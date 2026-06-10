@@ -1,0 +1,189 @@
+// Prisma Schema for Adyapan CRM
+// Run: npx prisma generate && npx prisma migrate dev
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ──────────────────────────────────────────────────────────
+
+enum UserRole {
+  admin
+  team_lead
+  sales_member
+  student
+}
+
+enum LeadStatus {
+  new
+  contacted
+  interested
+  demo_scheduled
+  negotiation
+  converted
+  lost
+}
+
+enum PaymentStatus {
+  paid
+  pending
+  overdue
+  failed
+}
+
+enum SaleStatus {
+  completed
+  pending
+  refunded
+}
+
+enum StudentStatus {
+  active
+  inactive
+  pending
+}
+
+// ── Models ─────────────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  avatar       String?
+  role         UserRole  @default(sales_member)
+  joinedAt     DateTime  @default(now())
+
+  leads        Lead[]    @relation("AssignedTo")
+  sales        Sale[]    @relation("SalesPerson")
+  teamMembers  TeamMember[]
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Student {
+  id            String        @id @default(cuid())
+  name          String
+  email         String        @unique
+  phone         String
+  avatar        String?
+  totalPaid     Float         @default(0)
+  pendingAmount Float         @default(0)
+  dueDate       DateTime?
+  status        StudentStatus @default(active)
+  joinedAt      DateTime      @default(now())
+  lastActivity  DateTime      @default(now())
+
+  payments      Payment[]
+  sales         Sale[]
+  enrollments   Enrollment[]
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Course {
+  id               String    @id @default(cuid())
+  title            String
+  description      String
+  price            Float
+  thumbnail        String?
+  studentsEnrolled Int       @default(0)
+  revenueGenerated Float     @default(0)
+  category         String
+  duration         String
+  instructor       String
+  status           String    @default("active")
+
+  sales            Sale[]
+  payments         Payment[]
+  enrollments      Enrollment[]
+  leads            Lead[]
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  studentId String
+  courseId  String
+  student   Student  @relation(fields: [studentId], references: [id])
+  course    Course   @relation(fields: [courseId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, courseId])
+}
+
+model Lead {
+  id          String     @id @default(cuid())
+  name        String
+  email       String
+  phone       String
+  source      String
+  status      LeadStatus @default(new)
+  assignedTo  String?
+  value       Float
+  courseId    String?
+  notes       String?
+  lastContact DateTime?
+
+  assignee    User?      @relation("AssignedTo", fields: [assignedTo], references: [id])
+  course      Course?    @relation(fields: [courseId], references: [id])
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Sale {
+  id            String     @id @default(cuid())
+  studentId     String
+  courseId      String
+  amount        Float
+  date          DateTime   @default(now())
+  status        SaleStatus @default(completed)
+  paymentMethod String
+  salesPersonId String
+
+  student       Student    @relation(fields: [studentId], references: [id])
+  course        Course     @relation(fields: [courseId], references: [id])
+  salesPerson   User       @relation("SalesPerson", fields: [salesPersonId], references: [id])
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  transactionId String        @unique
+  studentId     String
+  courseId      String
+  amount        Float
+  status        PaymentStatus @default(pending)
+  dueDate       DateTime
+  paidDate      DateTime?
+  paymentMethod String?
+
+  student       Student       @relation(fields: [studentId], references: [id])
+  course        Course        @relation(fields: [courseId], references: [id])
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model TeamMember {
+  id       String @id @default(cuid())
+  userId   String
+  teamLead String
+  role     String @default("Sales Executive")
+
+  user     User   @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+}

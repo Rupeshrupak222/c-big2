@@ -1,0 +1,284 @@
+"use client"
+
+import React, { useState } from 'react'
+import { motion } from 'framer-motion'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Modal } from '@/components/ui/modal'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { 
+  Search, Filter, Plus, Download, MoreHorizontal,
+  Eye, Edit, MessageSquare, Phone, Mail, Calendar,
+  Users, TrendingUp, X
+} from 'lucide-react'
+import { mockStudents } from '@/data/mock-data'
+import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
+import type { Student } from '@/types'
+
+const statusColors = { active: 'success', inactive: 'secondary', pending: 'warning' } as const
+
+const emptyStudent = { name: '', email: '', phone: '', status: 'active' as 'active' | 'inactive' | 'pending' }
+
+export default function StudentsPage() {
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [students, setStudents] = useState(mockStudents)
+  const [addOpen, setAddOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [viewOpen, setViewOpen] = useState(false)
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+  const [form, setForm] = useState(emptyStudent)
+  const { toasts, addToast, removeToast } = useToast()
+
+  const filtered = students.filter(s => {
+    const matchSearch = s.name.toLowerCase().includes(searchQuery.toLowerCase()) || s.email.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchStatus = statusFilter === 'all' || s.status === statusFilter
+    return matchSearch && matchStatus
+  })
+
+  const stats = [
+    { title: 'Total Students', value: students.length.toString(), change: '+12%', icon: Users, color: 'from-blue-500 to-indigo-600' },
+    { title: 'Active Students', value: students.filter(s => s.status === 'active').length.toString(), change: '+8%', icon: TrendingUp, color: 'from-green-500 to-teal-600' },
+    { title: 'Total Revenue', value: formatCurrency(students.reduce((s, st) => s + st.totalPaid, 0)), change: '+15%', icon: TrendingUp, color: 'from-purple-500 to-pink-600' },
+    { title: 'Pending Payments', value: formatCurrency(students.reduce((s, st) => s + st.pendingAmount, 0)), change: '-5%', icon: Calendar, color: 'from-orange-500 to-red-600' },
+  ]
+
+  function handleAdd() {
+    if (!form.name || !form.email) { addToast({ title: 'Missing fields', description: 'Name and email are required.', type: 'error' }); return }
+    const newStudent: Student = {
+      id: `STU${Date.now()}`, name: form.name, email: form.email, phone: form.phone,
+      coursesEnrolled: [], totalPaid: 0, pendingAmount: 0, status: form.status,
+      joinedAt: new Date(), lastActivity: new Date()
+    }
+    setStudents(prev => [newStudent, ...prev])
+    setAddOpen(false)
+    setForm(emptyStudent)
+    addToast({ title: 'Student Added', description: `${form.name} has been added.`, type: 'success' })
+  }
+
+  function handleEdit(s: Student) { setSelectedStudent(s); setForm({ name: s.name, email: s.email, phone: s.phone, status: s.status }); setEditOpen(true) }
+  
+  function handleSaveEdit() {
+    if (!selectedStudent) return
+    setStudents(prev => prev.map(s => s.id === selectedStudent.id ? { ...s, ...form } : s))
+    setEditOpen(false)
+    addToast({ title: 'Student Updated', description: `${form.name}'s details have been saved.`, type: 'success' })
+  }
+
+  function handleView(s: Student) { setSelectedStudent(s); setViewOpen(true) }
+
+  function handleDelete(s: Student) {
+    setStudents(prev => prev.filter(x => x.id !== s.id))
+    addToast({ title: 'Student Removed', description: `${s.name} has been removed.`, type: 'info' })
+  }
+
+  function handleExport() {
+    const rows = [['ID','Name','Email','Phone','Status','Total Paid','Pending']]
+    students.forEach(s => rows.push([s.id, s.name, s.email, s.phone, s.status, s.totalPaid.toString(), s.pendingAmount.toString()]))
+    const csv = rows.map(r => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a'); a.href = url; a.download = 'students.csv'; a.click()
+    URL.revokeObjectURL(url)
+    addToast({ title: 'Export Complete', description: 'students.csv downloaded.', type: 'success' })
+  }
+
+  function handleCall(s: Student) { window.open(`tel:${s.phone}`); addToast({ title: 'Calling...', description: s.phone, type: 'info' }) }
+  function handleEmail(s: Student) { window.open(`mailto:${s.email}`); addToast({ title: 'Opening email...', description: s.email, type: 'info' }) }
+  function handleMessage(s: Student) { addToast({ title: 'Message Sent', description: `Message sent to ${s.name}.`, type: 'success' }) }
+
+  return (
+    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Manage and track all student enrollments and payments.</p>
+        </div>
+        <div className="flex items-center space-x-3">
+          <Button variant="outline" onClick={handleExport}><Download className="h-4 w-4 mr-2" />Export</Button>
+          <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => { setForm(emptyStudent); setAddOpen(true) }}><Plus className="h-4 w-4 mr-2" />Add Student</Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {stats.map((stat, i) => (
+          <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
+            <Card className="border-0 shadow-lg bg-white/50 hover:shadow-xl transition-all">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-gray-600">{stat.title}</p>
+                    <p className="text-2xl font-bold text-gray-900 mt-2">{stat.value}</p>
+                    <Badge variant="success" className="mt-2 text-xs">{stat.change} from last month</Badge>
+                  </div>
+                  <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}><stat.icon className="h-6 w-6 text-white" /></div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        ))}
+      </div>
+
+      <Card className="border-0 shadow-lg bg-white/50">
+        <CardHeader className="border-b border-gray-200">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-xl font-semibold flex items-center space-x-2">
+              <span>All Students</span><Badge variant="outline" className="ml-2">{filtered.length}</Badge>
+            </CardTitle>
+          </div>
+          <div className="flex items-center space-x-3 mt-4">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input placeholder="Search students..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
+            </div>
+            <div className="flex space-x-2">
+              {['all', 'active', 'inactive', 'pending'].map(s => (
+                <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>
+                  {['Student','Contact','Enrollment','Payment Status','Status','Actions'].map(h => (
+                    <th key={h} className={`py-3 px-6 text-xs font-medium text-gray-500 uppercase tracking-wider ${h === 'Actions' ? 'text-right' : 'text-left'}`}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {filtered.map((student, i) => (
+                  <motion.tr key={student.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="hover:bg-gray-50 transition-colors">
+                    <td className="py-4 px-6">
+                      <div className="flex items-center space-x-3">
+                        <Avatar className="h-10 w-10"><AvatarImage src={student.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 font-medium">{getInitials(student.name)}</AvatarFallback></Avatar>
+                        <div><p className="font-semibold text-gray-900">{student.name}</p><p className="text-sm text-gray-500">ID: {student.id}</p></div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="space-y-1">
+                        <div className="flex items-center space-x-2 text-sm"><Mail className="h-3 w-3 text-gray-400" /><span className="text-gray-600">{student.email}</span></div>
+                        <div className="flex items-center space-x-2 text-sm"><Phone className="h-3 w-3 text-gray-400" /><span className="text-gray-600">{student.phone}</span></div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6">
+                      <p className="text-sm font-medium text-gray-900">Joined: {formatDate(student.joinedAt)}</p>
+                      <p className="text-sm text-gray-500">Last: {formatDate(student.lastActivity)}</p>
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="space-y-1">
+                        <div className="flex justify-between"><span className="text-sm text-gray-600">Paid:</span><span className="font-semibold text-green-600">{formatCurrency(student.totalPaid)}</span></div>
+                        {student.pendingAmount > 0 && <div className="flex justify-between"><span className="text-sm text-gray-600">Pending:</span><span className="font-semibold text-orange-600">{formatCurrency(student.pendingAmount)}</span></div>}
+                      </div>
+                    </td>
+                    <td className="py-4 px-6"><Badge variant={statusColors[student.status]} className="capitalize">{student.status}</Badge></td>
+                    <td className="py-4 px-6 text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => handleView(student)}><Eye className="mr-2 h-4 w-4" />View Profile</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEdit(student)}><Edit className="mr-2 h-4 w-4" />Edit Student</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleMessage(student)}><MessageSquare className="mr-2 h-4 w-4" />Send Message</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleCall(student)}><Phone className="mr-2 h-4 w-4" />Call Student</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEmail(student)}><Mail className="mr-2 h-4 w-4" />Email Student</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleDelete(student)} className="text-red-600"><X className="mr-2 h-4 w-4" />Remove</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </td>
+                  </motion.tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {filtered.length === 0 && <div className="text-center py-12"><Users className="mx-auto h-12 w-12 text-gray-400" /><p className="text-gray-500 mt-4">No students found</p></div>}
+        </CardContent>
+      </Card>
+
+      {/* Add Modal */}
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Student">
+        <div className="space-y-4">
+          {[['Name','name','text','Full name'],['Email','email','email','Email address'],['Phone','phone','tel','Phone number']].map(([label, field, type, placeholder]) => (
+            <div key={field}>
+              <label className="text-sm font-semibold text-gray-700 block mb-1">{label}</label>
+              <Input type={type} placeholder={placeholder as string} value={(form as any)[field]} onChange={e => setForm(p => ({ ...p, [field]: e.target.value }))} />
+            </div>
+          ))}
+          <div>
+            <label className="text-sm font-semibold text-gray-700 block mb-1">Status</label>
+            <select className="w-full border-2 border-gray-200 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:border-orange-400" value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as any }))}>
+              <option value="active">Active</option><option value="inactive">Inactive</option><option value="pending">Pending</option>
+            </select>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1" onClick={handleAdd}>Add Student</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Edit Modal */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Student">
+        <div className="space-y-4">
+          {[['Name','name','text','Full name'],['Email','email','email','Email address'],['Phone','phone','tel','Phone number']].map(([label, field, type, placeholder]) => (
+            <div key={field}>
+              <label className="text-sm font-semibold text-gray-700 block mb-1">{label}</label>
+              <Input type={type} placeholder={placeholder as string} value={(form as any)[field]} onChange={e => setForm(p => ({ ...p, [field]: e.target.value }))} />
+            </div>
+          ))}
+          <div>
+            <label className="text-sm font-semibold text-gray-700 block mb-1">Status</label>
+            <select className="w-full border-2 border-gray-200 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:border-orange-400" value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as any }))}>
+              <option value="active">Active</option><option value="inactive">Inactive</option><option value="pending">Pending</option>
+            </select>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1" onClick={handleSaveEdit}>Save Changes</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setEditOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* View Modal */}
+      <Modal open={viewOpen} onClose={() => setViewOpen(false)} title="Student Profile">
+        {selectedStudent && (
+          <div className="space-y-6">
+            <div className="flex items-center gap-4">
+              <Avatar className="h-20 w-20 border-4 border-orange-200"><AvatarImage src={selectedStudent.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 font-bold text-xl">{getInitials(selectedStudent.name)}</AvatarFallback></Avatar>
+              <div>
+                <h3 className="text-2xl font-black text-gray-900">{selectedStudent.name}</h3>
+                <p className="text-gray-500">{selectedStudent.email}</p>
+                <Badge variant={statusColors[selectedStudent.status]} className="mt-1 capitalize">{selectedStudent.status}</Badge>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              {[['Phone', selectedStudent.phone],['Joined', formatDate(selectedStudent.joinedAt)],['Total Paid', formatCurrency(selectedStudent.totalPaid)],['Pending', formatCurrency(selectedStudent.pendingAmount)]].map(([k,v]) => (
+                <div key={k} className="bg-orange-50 border-2 border-orange-100 rounded-xl p-4">
+                  <p className="text-xs font-bold text-orange-600 uppercase">{k}</p>
+                  <p className="text-lg font-black text-gray-900 mt-1">{v}</p>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3">
+              <Button className="flex-1" onClick={() => { handleCall(selectedStudent); setViewOpen(false) }}><Phone className="h-4 w-4 mr-2" />Call</Button>
+              <Button variant="outline" className="flex-1" onClick={() => { handleEmail(selectedStudent); setViewOpen(false) }}><Mail className="h-4 w-4 mr-2" />Email</Button>
+              <Button variant="outline" className="flex-1" onClick={() => { setViewOpen(false); handleEdit(selectedStudent) }}><Edit className="h-4 w-4 mr-2" />Edit</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <ToastContainer toasts={toasts} onClose={removeToast} />
+    </div>
+  )
+}

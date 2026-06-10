@@ -1,0 +1,218 @@
+"use client"
+
+import React, { useState } from 'react'
+import { Search, Bell, Plus, Moon, Sun, User, X } from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { useRouter } from 'next/navigation'
+import { motion } from 'framer-motion'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Badge } from '@/components/ui/badge'
+import { logout } from '@/lib/auth'
+import { mockUsers, mockNotifications } from '@/data/mock-data'
+
+const quickAddOptions = [
+  { label: 'Add Student', href: '/students', icon: '🎓' },
+  { label: 'Add Course', href: '/courses', icon: '📚' },
+  { label: 'Record Payment', href: '/payments', icon: '💳' },
+  { label: 'Add Team Lead', href: '/team-leads', icon: '👥' },
+  { label: 'View Reports', href: '/reports', icon: '📊' },
+]
+
+const searchRoutes = [
+  { label: 'Dashboard', href: '/dashboard', icon: '📊' },
+  { label: 'Students', href: '/students', icon: '🎓' },
+  { label: 'Courses', href: '/courses', icon: '📚' },
+  { label: 'Sales', href: '/sales', icon: '📈' },
+  { label: 'Payments', href: '/payments', icon: '💳' },
+  { label: 'Team Leads', href: '/team-leads', icon: '👥' },
+  { label: 'Team Members', href: '/team-members', icon: '🧑‍💼' },
+  { label: 'Reports', href: '/reports', icon: '📋' },
+  { label: 'Notifications', href: '/notifications', icon: '🔔' },
+  { label: 'Settings', href: '/settings', icon: '⚙️' },
+]
+
+import { useProfile } from '@/lib/use-profile'
+
+export function Header() {
+  const { theme, setTheme } = useTheme()
+  const router = useRouter()
+  const profile = useProfile()
+  const unreadNotifications = mockNotifications.filter(n => !n.isRead).length
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const { toasts, addToast, removeToast } = useToast()
+
+  const initials = profile.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+
+  const searchResults = searchQuery.length > 0
+    ? searchRoutes.filter(r => r.label.toLowerCase().includes(searchQuery.toLowerCase()))
+    : []
+
+  function handleSearchNav(href: string, label: string) {
+    router.push(href)
+    setSearchQuery('')
+    setSearchFocused(false)
+  }
+
+  function handleLogout() {
+    logout()
+    router.replace('/login')
+  }
+
+  return (
+    <>
+      <header className="w-full h-16 flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
+        <div className="relative flex h-full w-full items-center justify-between px-6 gap-4">
+          {/* Search */}
+          <div className="flex-1 max-w-sm relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 z-10" />
+            <Input
+              placeholder="Search students, courses, reports..."
+              className="pl-9 h-9 text-sm bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-lg focus-visible:ring-1 focus-visible:ring-orange-500"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 200)}
+            />
+            {searchQuery && (
+              <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFocused && searchResults.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 overflow-hidden">
+                {searchResults.map(r => (
+                  <button key={r.href} onClick={() => handleSearchNav(r.href, r.label)}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 text-left border-b border-gray-100 dark:border-gray-800 last:border-b-0 transition-colors">
+                    <span className="text-base">{r.icon}</span>
+                    <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{r.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              className="h-9 px-4 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all"
+              onClick={() => setQuickAddOpen(true)}
+            >
+              <Plus className="mr-1.5 h-4 w-4" />
+              Quick Add
+            </Button>
+
+            <Button
+              variant="ghost" size="icon"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              className="w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+            >
+              <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+            </Button>
+
+            {/* Notifications */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
+                  <Bell className="h-4 w-4" />
+                  {unreadNotifications > 0 && (
+                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }}
+                      className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                      {unreadNotifications}
+                    </motion.span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80 rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                  <span className="font-semibold text-gray-900 dark:text-gray-100">Notifications</span>
+                  {unreadNotifications > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadNotifications} new</Badge>}
+                </div>
+                {mockNotifications.slice(0, 5).map((n) => (
+                  <DropdownMenuItem key={n.id}
+                    className="flex flex-col items-start gap-1 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-b-0 cursor-pointer"
+                    onClick={() => router.push('/notifications')}>
+                    <div className="flex w-full items-start justify-between gap-2">
+                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{n.title}</p>
+                      {!n.isRead && <span className="w-1.5 h-1.5 mt-1 rounded-full bg-orange-500 flex-shrink-0" />}
+                    </div>
+                    <p className="text-xs text-gray-500">{n.message}</p>
+                    <p className="text-[10px] text-gray-400">{n.createdAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem className="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer" onClick={() => router.push('/notifications')}>
+                  <span className="w-full text-center text-sm font-semibold text-orange-600">View all notifications</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* User */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="relative h-9 w-9 rounded-lg p-0 hover:bg-gray-100 dark:hover:bg-gray-800 overflow-hidden transition-all">
+                  <Avatar className="h-8 w-8 rounded-lg">
+                    <AvatarImage src={profile.avatarUrl || undefined} alt={profile.name} className="object-cover" />
+                    <AvatarFallback className="bg-gradient-to-br from-orange-400 to-orange-600 text-white font-semibold rounded-lg text-sm">{initials}</AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center gap-3">
+                  <Avatar className="h-9 w-9 rounded-lg flex-shrink-0">
+                    <AvatarImage src={profile.avatarUrl || undefined} className="object-cover" />
+                    <AvatarFallback className="bg-gradient-to-br from-orange-400 to-orange-600 text-white font-semibold text-xs rounded-lg">{initials}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{profile.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{profile.email}</p>
+                  </div>
+                </div>
+                <div className="py-1">
+                  {['Profile', 'Settings', 'Support'].map(item => (
+                    <DropdownMenuItem key={item}
+                      className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
+                      onClick={() => router.push('/settings')}>
+                      {item}
+                    </DropdownMenuItem>
+                  ))}
+                </div>
+                <DropdownMenuSeparator className="bg-gray-100 dark:bg-gray-800" />
+                <DropdownMenuItem className="px-4 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer" onClick={handleLogout}>
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </header>
+
+      {/* Quick Add Modal */}
+      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title="Quick Add" size="sm">
+        <div className="space-y-2">
+          <p className="text-sm text-gray-500 mb-3">Navigate to a section to add new records</p>
+          {quickAddOptions.map(opt => (
+            <button key={opt.href} onClick={() => { router.push(opt.href); setQuickAddOpen(false) }}
+              className="w-full flex items-center gap-3 p-3 bg-gray-50 hover:bg-orange-50 border border-gray-200 hover:border-orange-200 rounded-lg transition-all text-left group">
+              <span className="text-xl">{opt.icon}</span>
+              <span className="text-sm font-medium text-gray-700 group-hover:text-orange-700">{opt.label}</span>
+              <span className="ml-auto text-gray-400 group-hover:text-orange-500 text-xs">→</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
+
+      <ToastContainer toasts={toasts} onClose={removeToast} />
+    </>
+  )
+}

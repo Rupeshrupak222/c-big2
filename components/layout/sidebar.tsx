@@ -1,0 +1,165 @@
+"use client"
+
+import React, { useState, useEffect } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { motion, AnimatePresence } from 'framer-motion'
+import { 
+  LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
+  CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
+  ChevronLeft, ChevronRight,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Logo } from '@/components/ui/logo'
+
+interface SidebarProps {
+  className?: string
+  onCollapsedChange?: (collapsed: boolean) => void
+}
+
+const menuItems = [
+  { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
+  { icon: GraduationCap, label: 'Students', href: '/students' },
+  { icon: BookOpen, label: 'Courses', href: '/courses' },
+  { icon: TrendingUp, label: 'Sales', href: '/sales' },
+  { icon: CreditCard, label: 'Payments', href: '/payments' },
+  { icon: Users, label: 'Team Leads', href: '/team-leads' },
+  { icon: UserCheck, label: 'Team Members', href: '/team-members' },
+  { icon: BarChart3, label: 'Reports', href: '/reports' },
+  { icon: Bell, label: 'Notifications', href: '/notifications' },
+  { icon: Settings, label: 'Settings', href: '/settings' },
+]
+
+export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false)
+  const pathname = usePathname()
+
+  const toggleSidebar = () => {
+    const next = !isCollapsed
+    setIsCollapsed(next)
+    onCollapsedChange?.(next)
+  }
+
+  useEffect(() => {
+    onCollapsedChange?.(isCollapsed)
+  }, [isCollapsed, onCollapsedChange])
+
+  return (
+    <motion.div
+      className={cn(
+        "relative h-screen flex flex-col overflow-hidden bg-gray-900",
+        "border-r border-gray-800",
+        className
+      )}
+      animate={{ width: isCollapsed ? 64 : 256 }}
+      transition={{ duration: 0.25, ease: "easeInOut" }}
+      style={{ willChange: 'width' }}
+    >
+      {/* Logo */}
+      <div className="flex items-center justify-between px-4 py-5 border-b border-gray-800 flex-shrink-0">
+        <AnimatePresence mode="wait">
+          {!isCollapsed && (
+            <motion.div
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.2 }}
+              className="flex items-center gap-3 min-w-0"
+            >
+              <div className="relative flex-shrink-0 w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shadow-lg">
+                <Logo size={20} />
+                <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-gray-900 rounded-full" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
+                <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">CRM Suite</p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={toggleSidebar}
+          className={cn(
+            "flex-shrink-0 w-8 h-8 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-all",
+            isCollapsed && "mx-auto"
+          )}
+        >
+          {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        </Button>
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
+        {menuItems.map((item) => {
+          const Icon = item.icon
+          const isActive = pathname === item.href
+          return (
+            <Link key={item.href} href={item.href}>
+              <motion.div
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.98 }}
+                className={cn(
+                  "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
+                  isActive
+                    ? "bg-orange-500/15 text-orange-400"
+                    : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                )}
+              >
+                {isActive && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-orange-500 rounded-r-full" />
+                )}
+                <div className={cn(
+                  "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all",
+                  isActive ? "bg-orange-500/20" : "group-hover:bg-gray-700"
+                )}>
+                  <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
+                </div>
+                <AnimatePresence mode="wait">
+                  {!isCollapsed && (
+                    <motion.span
+                      initial={{ opacity: 0, x: -8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -8 }}
+                      transition={{ duration: 0.15 }}
+                      className={cn("text-sm font-medium truncate", isActive ? "text-orange-400" : "")}
+                    >
+                      {item.label}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+
+                {/* Collapsed tooltip */}
+                {isCollapsed && (
+                  <div className="absolute left-14 bg-gray-800 text-gray-100 text-xs font-medium rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-xl border border-gray-700">
+                    {item.label}
+                    <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1 w-2 h-2 bg-gray-800 rotate-45 border-l border-b border-gray-700" />
+                  </div>
+                )}
+              </motion.div>
+            </Link>
+          )
+        })}
+      </nav>
+
+      {/* Footer */}
+      <div className="flex-shrink-0 px-3 py-4 border-t border-gray-800">
+        <AnimatePresence mode="wait">
+          {!isCollapsed && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-800/60"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
+              <span className="text-gray-400 text-xs font-medium">All Systems Operational</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  )
+}

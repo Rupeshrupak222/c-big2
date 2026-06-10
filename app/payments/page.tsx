@@ -1,0 +1,242 @@
+"use client"
+
+import React, { useState } from 'react'
+import { motion } from 'framer-motion'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Modal } from '@/components/ui/modal'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Search, Filter, Download, CreditCard, Clock, AlertTriangle, CheckCircle,
+  MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp
+} from 'lucide-react'
+import { mockPayments } from '@/data/mock-data'
+import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
+import type { Payment } from '@/types'
+
+const statusColors = { paid: 'success', pending: 'warning', overdue: 'error', failed: 'destructive' } as const
+const statusIcons = { paid: CheckCircle, pending: Clock, overdue: AlertTriangle, failed: AlertTriangle }
+
+export default function PaymentsPage() {
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [payments, setPayments] = useState(mockPayments)
+  const [viewOpen, setViewOpen] = useState(false)
+  const [selected, setSelected] = useState<Payment | null>(null)
+  const { toasts, addToast, removeToast } = useToast()
+
+  const filtered = payments.filter(p => {
+    const matchSearch = p.student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.transactionId.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchStatus = statusFilter === 'all' || p.status === statusFilter
+    return matchSearch && matchStatus
+  })
+
+  const totalPaid = payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
+  const totalPending = payments.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
+  const totalOverdue = payments.filter(p => p.status === 'overdue').reduce((s, p) => s + p.amount, 0)
+
+  const stats = [
+    { title: 'Total Collected', value: formatCurrency(totalPaid), change: '+12.5%', icon: CheckCircle, color: 'from-green-500 to-teal-600' },
+    { title: 'Pending Payments', value: formatCurrency(totalPending), change: '-3.2%', icon: Clock, color: 'from-yellow-500 to-orange-600' },
+    { title: 'Overdue Amount', value: formatCurrency(totalOverdue), change: '-8.1%', icon: AlertTriangle, color: 'from-red-500 to-pink-600' },
+    { title: 'Collection Rate', value: '92.3%', change: '+4.2%', icon: TrendingUp, color: 'from-purple-500 to-indigo-600' },
+  ]
+
+  function handleExport() {
+    const rows = [['Transaction ID','Student','Course','Amount','Status','Due Date','Paid Date','Method']]
+    payments.forEach(p => rows.push([p.transactionId, p.student.name, p.course.title, p.amount.toString(), p.status, formatDate(p.dueDate), p.paidDate ? formatDate(p.paidDate) : '', p.paymentMethod || '']))
+    const csv = rows.map(r => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'payments.csv'; a.click(); URL.revokeObjectURL(url)
+    addToast({ title: 'Export Complete', description: 'payments.csv downloaded.', type: 'success' })
+  }
+
+  async function handleSendReminders() {
+    const overduePayments = payments.filter(p => p.status === 'pending' || p.status === 'overdue')
+    if (overduePayments.length === 0) { addToast({ title: 'No Pending Payments', description: 'All payments are up to date.', type: 'info' }); return }
+    await new Promise(r => setTimeout(r, 800))
+    addToast({ title: 'Reminders Sent', description: `Sent reminders to ${overduePayments.length} students.`, type: 'success' })
+  }
+
+  function handleMarkPaid(p: Payment) {
+    setPayments(prev => prev.map(x => x.id === p.id ? { ...x, status: 'paid' as const, paidDate: new Date() } : x))
+    addToast({ title: 'Payment Marked Paid', description: `${p.transactionId} marked as completed.`, type: 'success' })
+  }
+
+  function handleSendReminder(p: Payment) {
+    addToast({ title: 'Reminder Sent', description: `Payment reminder sent to ${p.student.name}.`, type: 'success' })
+  }
+
+  function handleCall(p: Payment) {
+    window.open(`tel:${p.student.phone}`)
+    addToast({ title: 'Calling...', description: p.student.phone || p.student.name, type: 'info' })
+  }
+
+  function handleDownloadReceipt(p: Payment) {
+    const text = `ADYAPAN CRM - PAYMENT RECEIPT\n\nTransaction: ${p.transactionId}\nStudent: ${p.student.name}\nCourse: ${p.course.title}\nAmount: ${formatCurrency(p.amount)}\nStatus: ${p.status}\nDue Date: ${formatDate(p.dueDate)}\n${p.paidDate ? `Paid Date: ${formatDate(p.paidDate)}\n` : ''}Method: ${p.paymentMethod || 'N/A'}`
+    const blob = new Blob([text], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `receipt-${p.transactionId}.txt`; a.click(); URL.revokeObjectURL(url)
+    addToast({ title: 'Receipt Downloaded', type: 'success' })
+  }
+
+  return (
+    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Track payments, manage dues, and monitor collection rates.</p>
+        </div>
+        <div className="flex items-center space-x-3">
+          <Button variant="outline" onClick={handleExport}><Download className="h-4 w-4 mr-2" />Export</Button>
+          <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSendReminders}><Send className="h-4 w-4 mr-2" />Send Reminders</Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {stats.map((stat, i) => (
+          <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
+            <Card className="border-0 shadow-lg bg-white/50 hover:shadow-xl transition-all">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-gray-600">{stat.title}</p>
+                    <p className="text-2xl font-bold text-gray-900 mt-2">{stat.value}</p>
+                    <Badge variant={stat.change.startsWith('+') ? 'success' : 'error'} className="mt-2 text-xs">{stat.change} vs last month</Badge>
+                  </div>
+                  <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}><stat.icon className="h-6 w-6 text-white" /></div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        ))}
+      </div>
+
+      <Card className="border-0 shadow-lg bg-white/50">
+        <CardHeader className="border-b border-gray-200">
+          <div className="flex items-center justify-between">
+            <CardTitle className="flex items-center gap-2">Payment Records <Badge variant="outline">{filtered.length}</Badge></CardTitle>
+          </div>
+          <div className="flex items-center space-x-3 mt-4">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input placeholder="Search payments..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
+            </div>
+            <div className="flex space-x-2">
+              {['all', 'paid', 'pending', 'overdue', 'failed'].map(s => (
+                <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>
+                  {['Payment Details','Student','Course','Amount','Due Date','Status','Actions'].map(h => (
+                    <th key={h} className={`py-3 px-6 text-xs font-medium text-gray-500 uppercase tracking-wider ${h === 'Actions' ? 'text-right' : 'text-left'}`}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {filtered.map((payment, i) => {
+                  const StatusIcon = statusIcons[payment.status]
+                  const isOverdue = payment.status === 'overdue' || (payment.status === 'pending' && new Date(payment.dueDate) < new Date())
+                  return (
+                    <motion.tr key={payment.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="hover:bg-gray-50 transition-colors">
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-3">
+                          <div className={`p-2 rounded-lg ${payment.status === 'paid' ? 'bg-green-100' : payment.status === 'pending' ? 'bg-yellow-100' : 'bg-red-100'}`}>
+                            <StatusIcon className={`h-4 w-4 ${payment.status === 'paid' ? 'text-green-600' : payment.status === 'pending' ? 'text-yellow-600' : 'text-red-600'}`} />
+                          </div>
+                          <div>
+                            <p className="font-medium text-gray-900">{payment.transactionId}</p>
+                            <p className="text-sm text-gray-500">{payment.id}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-10 w-10"><AvatarImage src={payment.student.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 font-medium">{getInitials(payment.student.name)}</AvatarFallback></Avatar>
+                          <div>
+                            <p className="font-semibold text-gray-900">{payment.student.name}</p>
+                            <p className="text-sm text-gray-500">{payment.student.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-4 px-6">
+                        <p className="font-medium text-gray-900">{payment.course.title}</p>
+                        <p className="text-sm text-gray-500">{payment.course.category}</p>
+                      </td>
+                      <td className="py-4 px-6">
+                        <p className="font-bold text-xl text-gray-900">{formatCurrency(payment.amount)}</p>
+                        {payment.paymentMethod && <p className="text-sm text-gray-500">via {payment.paymentMethod}</p>}
+                      </td>
+                      <td className="py-4 px-6">
+                        <p className={`font-medium ${isOverdue ? 'text-red-600' : 'text-gray-900'}`}>{formatDate(payment.dueDate)}</p>
+                        {payment.paidDate && <p className="text-sm text-green-600">Paid: {formatDate(payment.paidDate)}</p>}
+                        {isOverdue && !payment.paidDate && <p className="text-xs text-red-600">{Math.ceil((Date.now() - new Date(payment.dueDate).getTime()) / 86400000)} days overdue</p>}
+                      </td>
+                      <td className="py-4 px-6"><Badge variant={statusColors[payment.status]} className="capitalize flex items-center gap-1"><StatusIcon className="h-3 w-3" />{payment.status}</Badge></td>
+                      <td className="py-4 px-6 text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => { setSelected(payment); setViewOpen(true) }}><Eye className="mr-2 h-4 w-4" />View Details</DropdownMenuItem>
+                            {payment.status !== 'paid' && <DropdownMenuItem onClick={() => handleMarkPaid(payment)}><CheckCircle className="mr-2 h-4 w-4 text-green-600" />Mark as Paid</DropdownMenuItem>}
+                            {payment.status === 'pending' && <DropdownMenuItem onClick={() => handleSendReminder(payment)}><Send className="mr-2 h-4 w-4" />Send Reminder</DropdownMenuItem>}
+                            <DropdownMenuItem onClick={() => handleCall(payment)}><Phone className="mr-2 h-4 w-4" />Call Student</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDownloadReceipt(payment)}><Download className="mr-2 h-4 w-4" />Download Receipt</DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    </motion.tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {filtered.length === 0 && <div className="text-center py-12"><CreditCard className="mx-auto h-12 w-12 text-gray-400 mb-4" /><p className="text-gray-500">No payments found</p></div>}
+        </CardContent>
+      </Card>
+
+      {/* View Modal */}
+      <Modal open={viewOpen} onClose={() => setViewOpen(false)} title="Payment Details">
+        {selected && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              {[['Transaction ID', selected.transactionId],['Payment ID', selected.id],['Amount', formatCurrency(selected.amount)],['Status', selected.status],['Due Date', formatDate(selected.dueDate)],['Paid Date', selected.paidDate ? formatDate(selected.paidDate) : 'Not paid'],['Method', selected.paymentMethod || 'N/A'],['Course', selected.course.title]].map(([k,v]) => (
+                <div key={k} className="bg-orange-50 border-2 border-orange-100 rounded-xl p-3">
+                  <p className="text-xs font-bold text-orange-600 uppercase">{k}</p>
+                  <p className="font-bold text-gray-900 mt-1">{v}</p>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl border-2 border-gray-200">
+              <Avatar className="h-12 w-12"><AvatarImage src={selected.student.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 font-bold">{getInitials(selected.student.name)}</AvatarFallback></Avatar>
+              <div>
+                <p className="font-bold text-gray-900">{selected.student.name}</p>
+                <p className="text-sm text-gray-500">{selected.student.email}</p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              {selected.status !== 'paid' && <Button className="flex-1" onClick={() => { handleMarkPaid(selected); setViewOpen(false) }}><CheckCircle className="h-4 w-4 mr-2" />Mark Paid</Button>}
+              <Button variant="outline" className="flex-1" onClick={() => handleDownloadReceipt(selected)}><Download className="h-4 w-4 mr-2" />Receipt</Button>
+              <Button variant="outline" className="flex-1" onClick={() => { handleCall(selected); setViewOpen(false) }}><Phone className="h-4 w-4 mr-2" />Call</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <ToastContainer toasts={toasts} onClose={removeToast} />
+    </div>
+  )
+}
