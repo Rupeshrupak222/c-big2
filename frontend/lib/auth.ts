@@ -3,9 +3,25 @@ import { createClient } from '@/lib/supabase/client'
 export type LoginRole = 'admin' | 'teamlead'
 
 const ROLE_KEY = 'crm_login_role'
+const DEMO_SESSION_KEY = 'crm_demo_session'
+const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
+  admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
+  teamlead: { email: 'lead@adyapan.com', password: 'Lead@12345' },
+}
+
+function hasSupabaseConfig(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  )
+}
 
 export async function isAuthenticated(): Promise<boolean> {
   if (typeof window === 'undefined') return false
+
+  if (!hasSupabaseConfig()) {
+    return process.env.NODE_ENV !== 'production' && localStorage.getItem(DEMO_SESSION_KEY) === 'true'
+  }
 
   try {
     const supabase = createClient()
@@ -22,6 +38,21 @@ export function getAuthRole(): LoginRole | null {
 }
 
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
+  if (!hasSupabaseConfig()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Supabase is not configured.')
+    }
+
+    const demo = DEMO_CREDENTIALS[role]
+    if (email === demo.email && password === demo.password) {
+      localStorage.setItem(ROLE_KEY, role)
+      localStorage.setItem(DEMO_SESSION_KEY, 'true')
+      return
+    }
+
+    throw new Error('Invalid demo email or password.')
+  }
+
   const supabase = createClient()
   const { error } = await supabase.auth.signInWithPassword({ email, password })
 
@@ -35,7 +66,14 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
+  if (!hasSupabaseConfig()) {
+    localStorage.removeItem(ROLE_KEY)
+    localStorage.removeItem(DEMO_SESSION_KEY)
+    return
+  }
+
   const supabase = createClient()
   await supabase.auth.signOut()
   localStorage.removeItem(ROLE_KEY)
+  localStorage.removeItem(DEMO_SESSION_KEY)
 }

@@ -14,6 +14,11 @@ const LOGIN_HINTS = {
   teamlead: 'lead@adyapan.com',
 }
 
+const PASSWORD_HINTS = {
+  admin: 'Admin@12345',
+  teamlead: 'Lead@12345',
+}
+
 export default function LoginPage() {
   const router = useRouter()
   const [mode, setMode] = useState<Mode>(null)
@@ -193,7 +198,7 @@ export default function LoginPage() {
                 </h2>
               </div>
               <p className="text-gray-400 text-xs mb-7 ml-[52px]">
-                {LOGIN_HINTS[mode]}
+                {LOGIN_HINTS[mode]} / {PASSWORD_HINTS[mode]}
               </p>
 
               <form onSubmit={handleLogin} noValidate className="space-y-4">

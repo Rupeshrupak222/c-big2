@@ -21,6 +21,15 @@ Do not expose Supabase secret/service-role keys in frontend code. Only `NEXT_PUB
 Frontend login now uses Supabase Auth email/password via `supabase.auth.signInWithPassword`.
 Create the admin/team lead users in Supabase Auth before trying to sign in.
 
+For local development only, when Supabase environment variables are not set, the app accepts these demo credentials:
+
+```text
+Admin:     admin@adyapan.com / Admin@12345
+Team Lead: lead@adyapan.com  / Lead@12345
+```
+
+For production, create these users in Supabase Auth and use strong private passwords. The demo fallback is disabled in production.
+
 ## Database Security
 
 The Prisma schema still uses PostgreSQL. After running migrations against Supabase, enable RLS with:
