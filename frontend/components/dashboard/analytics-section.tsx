@@ -16,6 +16,7 @@ import { useToast, ToastContainer } from '@/components/ui/toast'
 type TabKey     = 'revenue' | 'sales' | 'students' | 'payments'
 type TimeKey    = 'daily' | 'weekly' | 'monthly' | 'yearly'
 type DateRange  = { key: string; label: string }
+type ChartPoint = { x: string; y: number; y2?: number }
 
 // ── Config ───────────────────────────────────────────────────────────────────
 const TABS: { key: TabKey; label: string; color: string; gradFrom: string; gradTo: string }[] = [
@@ -53,7 +54,7 @@ const FILTER_OPTIONS = [
 function AreaChart({
   data, color, gradFrom, gradTo, id, format, timeRange
 }: {
-  data: { x: string; y: number; y2?: number }[]
+  data: ChartPoint[]
   color: string
   gradFrom: string
   gradTo: string
@@ -275,7 +276,7 @@ export function AnalyticsSection() {
   const drLabel = DATE_OPTIONS.find(d => d.key === dateRange)?.label ?? 'Last 12 months'
 
   // ── Data helpers ──────────────────────────────────────────────────────────
-  function getRawData() {
+  function getRawData(): ChartPoint[] {
     const raw = {
       revenue:  mockAnalyticsData.revenue.chartData.map(d => ({ x: d.month, y: d.revenue, y2: d.sales * 50000 })),
       sales:    mockAnalyticsData.sales.chartData.map(d => ({ x: d.month, y: d.sales })),
@@ -285,7 +286,7 @@ export function AnalyticsSection() {
     return raw[activeTab]
   }
 
-  function getChartData() {
+  function getChartData(): ChartPoint[] {
     const raw = getRawData()
     // Slice based on date range
     const slices: Record<string, number> = {

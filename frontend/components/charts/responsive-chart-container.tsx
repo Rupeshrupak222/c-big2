@@ -6,7 +6,7 @@ import { ResponsiveContainer } from 'recharts'
 interface ResponsiveChartContainerProps {
   width?: string | number
   height?: string | number
-  children: React.ReactNode
+  children: React.ReactElement
   className?: string
 }
 

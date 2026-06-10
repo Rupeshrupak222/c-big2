@@ -123,7 +123,7 @@ export function ChartRenderer({ data, type, filters = {}, timeRange = 'monthly' 
             axisLine={false}
             tickLine={false}
             tick={{ fill: '#6B7280', fontSize: 12 }}
-            tickFormatter={(value) => `₹${(value / 1000000).toFixed(1)}M`}
+            tickFormatter={(value: number) => `₹${(value / 1000000).toFixed(1)}M`}
           />
           <Tooltip content={<CustomTooltip />} />
           <Area
@@ -286,7 +286,7 @@ export function ChartRenderer({ data, type, filters = {}, timeRange = 'monthly' 
           axisLine={false}
           tickLine={false}
           tick={{ fill: '#6B7280', fontSize: 12 }}
-          tickFormatter={(value) => `₹${(value / 1000000).toFixed(1)}M`}
+          tickFormatter={(value: number) => `₹${(value / 1000000).toFixed(1)}M`}
         />
         <Tooltip content={<CustomTooltip />} />
         <Area

@@ -8,7 +8,7 @@ import { ClientOnly } from "@/components/providers/client-only"
 export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
   return (
     <ClientOnly fallback={<div suppressHydrationWarning>{children}</div>}>
-      <NextThemesProvider {...props} suppressHydrationWarning>
+      <NextThemesProvider {...props}>
         {children}
       </NextThemesProvider>
     </ClientOnly>
