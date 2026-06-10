@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { Shield, Users, Eye, EyeOff, ArrowLeft } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { setAuth } from '@/lib/auth'
+import { signInWithPassword } from '@/lib/auth'
 
 type Mode = null | 'admin' | 'teamlead'
 
-const CREDENTIALS = {
-  admin:    { email: 'admin@adyapan.com', password: '12345678' },
-  teamlead: { email: 'lead@adyapan.com',  password: 'lead123'  },
+const LOGIN_HINTS = {
+  admin: 'admin@adyapan.com',
+  teamlead: 'lead@adyapan.com',
 }
 
 export default function LoginPage() {
@@ -52,21 +52,15 @@ export default function LoginPage() {
       return
     }
 
-    const valid = CREDENTIALS[mode]
-    if (trimEmail !== valid.email || trimPass !== valid.password) {
-      setError(
-        mode === 'admin'
-          ? 'Incorrect email or password. (admin@adyapan.com / 12345678)'
-          : 'Incorrect email or password.'
-      )
-      return
-    }
-
     setLoading(true)
-    // Simulate network delay — remove when wiring real API
-    await new Promise(r => setTimeout(r, 800))
-    setAuth(mode)
-    router.push('/dashboard')
+    try {
+      await signInWithPassword(trimEmail, trimPass, mode)
+      router.push('/dashboard')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -199,7 +193,7 @@ export default function LoginPage() {
                 </h2>
               </div>
               <p className="text-gray-400 text-xs mb-7 ml-[52px]">
-                {CREDENTIALS[mode].email}
+                {LOGIN_HINTS[mode]}
               </p>
 
               <form onSubmit={handleLogin} noValidate className="space-y-4">
@@ -212,7 +206,7 @@ export default function LoginPage() {
                     type="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    placeholder={CREDENTIALS[mode].email}
+                    placeholder={LOGIN_HINTS[mode]}
                     autoComplete="email"
                     autoFocus
                     className="w-full bg-white/90 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all placeholder:text-gray-300"

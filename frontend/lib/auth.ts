@@ -1,26 +1,41 @@
-/**
- * Auth helpers — client-side only.
- * Always guard with typeof window check before calling.
- */
+import { createClient } from '@/lib/supabase/client'
 
-const KEY = 'crm_auth'
+export type LoginRole = 'admin' | 'teamlead'
 
-export function isAuthenticated(): boolean {
+const ROLE_KEY = 'crm_login_role'
+
+export async function isAuthenticated(): Promise<boolean> {
   if (typeof window === 'undefined') return false
-  return !!localStorage.getItem(KEY)
+
+  try {
+    const supabase = createClient()
+    const { data, error } = await supabase.auth.getSession()
+    return !error && !!data.session
+  } catch {
+    return false
+  }
 }
 
-export function getAuthRole(): string | null {
+export function getAuthRole(): LoginRole | null {
   if (typeof window === 'undefined') return null
-  return localStorage.getItem(KEY)
+  return localStorage.getItem(ROLE_KEY) as LoginRole | null
 }
 
-export function setAuth(role: 'admin' | 'teamlead'): void {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(KEY, role)
+export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
+  const supabase = createClient()
+  const { error } = await supabase.auth.signInWithPassword({ email, password })
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  localStorage.setItem(ROLE_KEY, role)
 }
 
-export function logout(): void {
+export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
-  localStorage.removeItem(KEY)
+
+  const supabase = createClient()
+  await supabase.auth.signOut()
+  localStorage.removeItem(ROLE_KEY)
 }

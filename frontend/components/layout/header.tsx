@@ -63,8 +63,8 @@ export function Header() {
     setSearchFocused(false)
   }
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    await logout()
     router.replace('/login')
   }
 
