@@ -306,7 +306,7 @@ export function AnalyticsSection() {
       revenue:  { total: mockAnalyticsData.revenue.total,      monthly: mockAnalyticsData.revenue.monthly,   growth: mockAnalyticsData.revenue.growth,   label: 'Total Revenue',    label2: 'This Month' },
       sales:    { total: mockAnalyticsData.sales.total,        monthly: mockAnalyticsData.sales.monthly,     growth: mockAnalyticsData.sales.growth,     label: 'Total Sales',      label2: 'This Month' },
       students: { total: mockAnalyticsData.students.total,     monthly: mockAnalyticsData.students.active,   growth: mockAnalyticsData.students.growth,  label: 'Total Students',   label2: 'Active' },
-      payments: { total: mockAnalyticsData.payments.collected, monthly: mockAnalyticsData.payments.pending,  growth: 12.5,                               label: 'Total Collected',  label2: 'Pending' },
+      payments: { total: mockAnalyticsData.payments.collected, monthly: mockAnalyticsData.payments.pending,  growth: 0,                                  label: 'Total Collected',  label2: 'Pending' },
     }
     return m[activeTab]
   }

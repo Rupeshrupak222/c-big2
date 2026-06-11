@@ -74,28 +74,28 @@ export default function LeadsPage() {
     { 
       title: 'Total Leads', 
       value: mockLeads.length.toString(),
-      change: '+12',
+      change: '0',
       icon: Target,
       color: 'from-blue-500 to-indigo-600'
     },
     { 
       title: 'Hot Leads', 
       value: mockLeads.filter(l => ['demo_scheduled', 'negotiation'].includes(l.status)).length.toString(),
-      change: '+5',
+      change: '0',
       icon: TrendingUp,
       color: 'from-orange-500 to-red-600'
     },
     { 
       title: 'Conversion Rate', 
-      value: '24.5%',
-      change: '+2.3%',
+      value: '0%',
+      change: '0%',
       icon: Users,
       color: 'from-green-500 to-teal-600'
     },
     { 
       title: 'Pipeline Value', 
       value: formatCurrency(mockLeads.reduce((sum, l) => sum + l.value, 0)),
-      change: '+₹45K',
+      change: formatCurrency(0),
       icon: DollarSign,
       color: 'from-purple-500 to-pink-600'
     }

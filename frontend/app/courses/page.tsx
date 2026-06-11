@@ -53,28 +53,28 @@ export default function CoursesPage() {
     { 
       title: 'Total Courses', 
       value: mockCourses.length.toString(),
-      change: '+3',
+      change: '0',
       icon: BookOpen,
       color: 'from-blue-500 to-indigo-600'
     },
     { 
       title: 'Active Enrollments', 
       value: formatNumber(mockCourses.reduce((sum, c) => sum + c.studentsEnrolled, 0)),
-      change: '+156',
+      change: '0',
       icon: Users,
       color: 'from-green-500 to-teal-600'
     },
     { 
       title: 'Total Revenue', 
       value: formatCurrency(mockCourses.reduce((sum, c) => sum + c.revenueGenerated, 0)),
-      change: '+₹2.4M',
+      change: formatCurrency(0),
       icon: TrendingUp,
       color: 'from-purple-500 to-pink-600'
     },
     { 
       title: 'Avg. Course Rating', 
       value: '4.8',
-      change: '+0.2',
+      change: '0',
       icon: Star,
       color: 'from-yellow-500 to-orange-600'
     }

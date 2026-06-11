@@ -32,7 +32,7 @@ export default function TeamLeadDashboard() {
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<'revenue' | 'salesCount' | 'conversionRate'>('revenue')
   const { revenue, students, sales, payments } = TL_ANALYTICS
-  const targetPct = Math.round((revenue.total / TL_PROFILE.target) * 100)
+  const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
 
   const stats = [
     { title: 'Team Revenue', value: formatCurrency(revenue.total), change: revenue.growth, icon: DollarSign, color: '#f97316', light: 'bg-orange-50 text-orange-500', data: revenue.chartData },

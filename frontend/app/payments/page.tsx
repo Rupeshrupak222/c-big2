@@ -48,10 +48,10 @@ export default function PaymentsPage() {
   const totalOverdue = payments.filter(p => p.status === 'overdue').reduce((s, p) => s + p.amount, 0)
 
   const stats = [
-    { title: 'Total Collected', value: formatCurrency(totalPaid), change: '+12.5%', icon: CheckCircle, color: 'from-green-500 to-teal-600' },
-    { title: 'Pending Payments', value: formatCurrency(totalPending), change: '-3.2%', icon: Clock, color: 'from-yellow-500 to-orange-600' },
-    { title: 'Overdue Amount', value: formatCurrency(totalOverdue), change: '-8.1%', icon: AlertTriangle, color: 'from-red-500 to-pink-600' },
-    { title: 'Collection Rate', value: '92.3%', change: '+4.2%', icon: TrendingUp, color: 'from-purple-500 to-indigo-600' },
+    { title: 'Total Collected', value: formatCurrency(totalPaid), change: '0%', icon: CheckCircle, color: 'from-green-500 to-teal-600' },
+    { title: 'Pending Payments', value: formatCurrency(totalPending), change: '0%', icon: Clock, color: 'from-yellow-500 to-orange-600' },
+    { title: 'Overdue Amount', value: formatCurrency(totalOverdue), change: '0%', icon: AlertTriangle, color: 'from-red-500 to-pink-600' },
+    { title: 'Collection Rate', value: '0%', change: '0%', icon: TrendingUp, color: 'from-purple-500 to-indigo-600' },
   ]
 
   function handleExport() {
@@ -113,7 +113,7 @@ export default function PaymentsPage() {
                   <div>
                     <p className="text-sm font-medium text-gray-600">{stat.title}</p>
                     <p className="text-2xl font-bold text-gray-900 mt-2">{stat.value}</p>
-                    <Badge variant={stat.change.startsWith('+') ? 'success' : 'error'} className="mt-2 text-xs">{stat.change} vs last month</Badge>
+                    <Badge variant={stat.change.startsWith('-') ? 'error' : 'success'} className="mt-2 text-xs">{stat.change} vs last month</Badge>
                   </div>
                   <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}><stat.icon className="h-6 w-6 text-white" /></div>
                 </div>

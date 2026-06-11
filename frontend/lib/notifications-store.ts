@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { mockNotifications } from '@/data/mock-data'
 import type { Notification } from '@/types'
 
-const STORAGE_KEY = 'adyapan_notifications'
+const STORAGE_KEY = 'adyapan_notifications_v2'
 const NOTIFICATIONS_CHANGED = 'adyapan-notifications-changed'
 
 function serializeNotifications(notifications: Notification[]) {

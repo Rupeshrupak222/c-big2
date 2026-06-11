@@ -30,6 +30,11 @@ export function TopPerformers() {
       </CardHeader>
 
       <CardContent className="p-6">
+        {sortedPerformers.length === 0 && (
+          <div className="rounded-xl bg-gray-50 p-8 text-center text-sm text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+            No sales employees found
+          </div>
+        )}
         <div className="space-y-4">
           {sortedPerformers.map((performer, index) => {
             const Icon = performanceIcons[index] || Award
@@ -125,7 +130,7 @@ export function TopPerformers() {
                 Team Performance
               </p>
               <p className="text-xs text-gray-600 dark:text-gray-400">
-                Monthly revenue target: {formatCurrency(8500000)}
+                Monthly revenue target: {formatCurrency(0)}
               </p>
             </div>
           </div>
@@ -133,9 +138,9 @@ export function TopPerformers() {
           <div className="mt-3">
             <div className="flex justify-between text-xs text-gray-600 dark:text-gray-400 mb-1">
               <span>Progress</span>
-              <span>76.8%</span>
+              <span>0%</span>
             </div>
-            <Progress value={76.8} className="h-2" />
+            <Progress value={0} className="h-2" />
           </div>
         </div>
       </CardContent>

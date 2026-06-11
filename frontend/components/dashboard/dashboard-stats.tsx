@@ -45,8 +45,7 @@ const revenueData  = mockAnalyticsData.revenue.chartData.map(d => ({ x: d.month,
 const pendingData  = mockAnalyticsData.payments.chartData.map(d => ({ x: d.month, y: d.pending }))
 const studentsData = mockAnalyticsData.students.chartData.map(d => ({ x: d.month, y: d.students }))
 const salesData    = mockAnalyticsData.sales.chartData.map(d => ({ x: d.month, y: d.sales }))
-const teamData     = [15,18,20,22,24,24,25,26,26,26,26,26].map((y, i) => ({ x: mockAnalyticsData.revenue.chartData[i].month, y }))
-const monthlyData  = mockAnalyticsData.revenue.chartData.map(d => ({ x: d.month, y: Math.round(d.revenue * 0.23) }))
+const teamData     = mockAnalyticsData.revenue.chartData.map(d => ({ x: d.month, y: mockTeamLeads.length }))
 
 // ── Area sparkline (pure SVG — no Recharts needed) ────────────────────────────
 function SparklineChart({
@@ -237,13 +236,13 @@ export function DashboardStats() {
     },
     {
       key: 'teamleads', title: 'ACTIVE TEAM LEADS',
-      value: Math.round(26 * (m < 1 ? 0.5 + m * 0.5 : 1)),
-      change: 8.3,
+      value: Math.round(mockTeamLeads.length * m),
+      change: 0,
       icon: UserCheck, format: 'number',
       light: 'bg-sky-50 text-sky-500',
       iconColor: '#0ea5e9', trendColor: '#0ea5e9',
       gradientFrom: '#38bdf8', gradientTo: '#e0f2fe',
-      chartData: teamData.map(d => ({ ...d, y: Math.round(d.y * (m < 1 ? 0.5 + m * 0.5 : 1)) })),
+      chartData: teamData.map(d => ({ ...d, y: Math.round(d.y * m) })),
     },
   ]
 

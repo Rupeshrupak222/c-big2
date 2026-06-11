@@ -12,7 +12,7 @@ import { formatCurrency, formatNumber, getInitials } from '@/lib/utils'
 
 const salesData = mockAnalyticsData.sales.chartData.map(item => ({
   ...item,
-  target: item.sales + 20,
+  target: item.sales,
 }))
 
 const coursePerformance = mockCourses.map((course, index) => ({
@@ -84,13 +84,13 @@ export default function SalesPage() {
   if (getAuthRole() === 'teamlead') return <TLSales />
   const totalSales = mockAnalyticsData.sales.total
   const totalRevenue = mockAnalyticsData.revenue.total
-  const avgDealSize = totalRevenue / totalSales
+  const avgDealSize = totalSales > 0 ? totalRevenue / totalSales : 0
 
   const stats = [
-    { title: 'Total Sales', value: formatNumber(totalSales), change: '+12.5%', icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
-    { title: 'Sales Revenue', value: formatCurrency(totalRevenue), change: '+8.3%', icon: DollarSign, color: 'from-green-500 to-teal-600' },
-    { title: 'Avg. Deal Size', value: formatCurrency(avgDealSize), change: '+5.2%', icon: Target, color: 'from-purple-500 to-pink-600' },
-    { title: 'Conversion Rate', value: '24.5%', change: '+2.1%', icon: TrendingUp, color: 'from-orange-500 to-red-600' },
+    { title: 'Total Sales', value: formatNumber(totalSales), change: '0%', icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { title: 'Sales Revenue', value: formatCurrency(totalRevenue), change: '0%', icon: DollarSign, color: 'from-green-500 to-teal-600' },
+    { title: 'Avg. Deal Size', value: formatCurrency(avgDealSize), change: '0%', icon: Target, color: 'from-purple-500 to-pink-600' },
+    { title: 'Conversion Rate', value: '0%', change: '0%', icon: TrendingUp, color: 'from-orange-500 to-red-600' },
   ]
 
   return (

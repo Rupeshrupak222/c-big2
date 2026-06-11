@@ -50,10 +50,10 @@ export default function StudentsPage() {
   })
 
   const stats = [
-    { title: 'Total Students', value: students.length.toString(), change: '+12%', icon: Users, color: 'from-blue-500 to-indigo-600' },
-    { title: 'Active Students', value: students.filter(s => s.status === 'active').length.toString(), change: '+8%', icon: TrendingUp, color: 'from-green-500 to-teal-600' },
-    { title: 'Total Revenue', value: formatCurrency(students.reduce((s, st) => s + st.totalPaid, 0)), change: '+15%', icon: TrendingUp, color: 'from-purple-500 to-pink-600' },
-    { title: 'Pending Payments', value: formatCurrency(students.reduce((s, st) => s + st.pendingAmount, 0)), change: '-5%', icon: Calendar, color: 'from-orange-500 to-red-600' },
+    { title: 'Total Students', value: students.length.toString(), change: '0%', icon: Users, color: 'from-blue-500 to-indigo-600' },
+    { title: 'Active Students', value: students.filter(s => s.status === 'active').length.toString(), change: '0%', icon: TrendingUp, color: 'from-green-500 to-teal-600' },
+    { title: 'Total Revenue', value: formatCurrency(students.reduce((s, st) => s + st.totalPaid, 0)), change: '0%', icon: TrendingUp, color: 'from-purple-500 to-pink-600' },
+    { title: 'Pending Payments', value: formatCurrency(students.reduce((s, st) => s + st.pendingAmount, 0)), change: '0%', icon: Calendar, color: 'from-orange-500 to-red-600' },
   ]
 
   function handleAdd() {
