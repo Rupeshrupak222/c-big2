@@ -28,7 +28,11 @@ const statusColors = { active: 'success', inactive: 'secondary', pending: 'warni
 
 const emptyStudent = { name: '', email: '', phone: '', status: 'active' as 'active' | 'inactive' | 'pending' }
 
+import { getAuthRole } from '@/lib/auth'
+import { TLStudents } from '@/components/tl'
+
 export default function StudentsPage() {
+  if (getAuthRole() === 'teamlead') return <TLStudents />
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [students, setStudents] = useState(mockStudents)

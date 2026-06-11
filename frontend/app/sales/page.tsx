@@ -76,8 +76,12 @@ function CourseChart() {
   )
 }
 
+import { getAuthRole } from '@/lib/auth'
+import { TLSales } from '@/components/tl'
+
 // ── Main page ──
 export default function SalesPage() {
+  if (getAuthRole() === 'teamlead') return <TLSales />
   const totalSales = mockAnalyticsData.sales.total
   const totalRevenue = mockAnalyticsData.revenue.total
   const avgDealSize = totalRevenue / totalSales

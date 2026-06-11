@@ -32,7 +32,11 @@ import { mockCourses } from '@/data/mock-data'
 import { formatCurrency, formatNumber } from '@/lib/utils'
 import Image from 'next/image'
 
+import { getAuthRole } from '@/lib/auth'
+import { TLCourses } from '@/components/tl'
+
 export default function CoursesPage() {
+  if (getAuthRole() === 'teamlead') return <TLCourses />
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
 

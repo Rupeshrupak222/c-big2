@@ -160,7 +160,11 @@ function statusVariant(status: Employee['status']) {
   return 'secondary'
 }
 
+import { getAuthRole } from '@/lib/auth'
+import { TLTeamMembers } from '@/components/tl'
+
 export default function TeamMembersPage() {
+  if (getAuthRole() === 'teamlead') return <TLTeamMembers />
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
 
