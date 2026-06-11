@@ -1,41 +1,38 @@
 "use client"
 
-import React, { useState } from 'react'
+import React from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Bell, Check, Trash2, DollarSign, Users, Target, AlertTriangle } from 'lucide-react'
-import { mockNotifications } from '@/data/mock-data'
-import type { Notification } from '@/types'
+import { useNotifications } from '@/lib/notifications-store'
 
 const notificationIcons = { sales: DollarSign, payment: AlertTriangle, lead: Target, student: Users, system: Bell }
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<Notification[]>(mockNotifications)
+  const { notifications, unreadCount, markAllRead, clearAll, markRead, deleteOne } = useNotifications()
   const { toasts, addToast, removeToast } = useToast()
 
-  function markAllRead() {
-    setNotifications(prev => prev.map(n => ({ ...n, isRead: true })))
+  function handleMarkAllRead() {
+    markAllRead()
     addToast({ title: 'All Marked Read', description: 'All notifications marked as read.', type: 'success' })
   }
 
-  function clearAll() {
-    setNotifications([])
+  function handleClearAll() {
+    clearAll()
     addToast({ title: 'Cleared', description: 'All notifications cleared.', type: 'info' })
   }
 
-  function markRead(id: string) {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n))
+  function handleMarkRead(id: string) {
+    markRead(id)
   }
 
-  function deleteOne(id: string) {
-    setNotifications(prev => prev.filter(n => n.id !== id))
+  function handleDeleteOne(id: string) {
+    deleteOne(id)
     addToast({ title: 'Notification Removed', type: 'info' })
   }
-
-  const unreadCount = notifications.filter(n => !n.isRead).length
 
   return (
     <div className="p-6 space-y-6 min-h-screen bg-gray-50">
@@ -46,8 +43,8 @@ export default function NotificationsPage() {
         </div>
         <div className="flex items-center space-x-3">
           {unreadCount > 0 && <Badge className="bg-orange-100 text-orange-700 border-0 font-semibold">{unreadCount} unread</Badge>}
-          <Button variant="outline" onClick={markAllRead} disabled={unreadCount === 0}><Check className="h-4 w-4 mr-2" />Mark All Read</Button>
-          <Button variant="outline" onClick={clearAll} disabled={notifications.length === 0}><Trash2 className="h-4 w-4 mr-2" />Clear All</Button>
+          <Button variant="outline" onClick={handleMarkAllRead} disabled={unreadCount === 0}><Check className="h-4 w-4 mr-2" />Mark All Read</Button>
+          <Button variant="outline" onClick={handleClearAll} disabled={notifications.length === 0}><Trash2 className="h-4 w-4 mr-2" />Clear All</Button>
         </div>
       </div>
 
@@ -92,11 +89,11 @@ export default function NotificationsPage() {
                           </div>
                           <div className="flex items-center space-x-2 flex-shrink-0">
                             {!notification.isRead && (
-                              <Button variant="ghost" size="sm" onClick={() => markRead(notification.id)} title="Mark as read">
+                              <Button variant="ghost" size="sm" onClick={() => handleMarkRead(notification.id)} title="Mark as read">
                                 <Check className="h-4 w-4 text-green-600" />
                               </Button>
                             )}
-                            <Button variant="ghost" size="sm" onClick={() => deleteOne(notification.id)} title="Delete">
+                            <Button variant="ghost" size="sm" onClick={() => handleDeleteOne(notification.id)} title="Delete">
                               <Trash2 className="h-4 w-4 text-red-500" />
                             </Button>
                           </div>

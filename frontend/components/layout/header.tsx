@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Badge } from '@/components/ui/badge'
 import { getAuthRole, logout } from '@/lib/auth'
-import { mockNotifications } from '@/data/mock-data'
+import { useNotifications } from '@/lib/notifications-store'
 
 const adminQuickAddOptions = [
   { label: 'Add Student', href: '/students', icon: '🎓' },
@@ -70,7 +70,7 @@ export function Header({ onMenuClick }: HeaderProps) {
   const isTeamLead = role === 'teamlead'
   const quickAddOptions = isTeamLead ? teamLeadQuickAddOptions : adminQuickAddOptions
   const searchRoutes = isTeamLead ? teamLeadSearchRoutes : adminSearchRoutes
-  const unreadNotifications = mockNotifications.filter(n => !n.isRead).length
+  const { notifications, unreadCount } = useNotifications()
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
@@ -161,10 +161,10 @@ export function Header({ onMenuClick }: HeaderProps) {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
                   <Bell className="h-4 w-4" />
-                  {unreadNotifications > 0 && (
+                  {unreadCount > 0 && (
                     <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }}
                       className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                      {unreadNotifications}
+                      {unreadCount}
                     </motion.span>
                   )}
                 </Button>
@@ -172,9 +172,14 @@ export function Header({ onMenuClick }: HeaderProps) {
               <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
                   <span className="font-semibold text-gray-900 dark:text-gray-100">Notifications</span>
-                  {unreadNotifications > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadNotifications} new</Badge>}
+                  {unreadCount > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadCount} new</Badge>}
                 </div>
-                {mockNotifications.slice(0, 5).map((n) => (
+                {notifications.length === 0 && (
+                  <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                    No notifications
+                  </div>
+                )}
+                {notifications.slice(0, 5).map((n) => (
                   <DropdownMenuItem key={n.id}
                     className="flex flex-col items-start gap-1 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-b-0 cursor-pointer"
                     onClick={() => router.push('/notifications')}>
