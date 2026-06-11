@@ -1,5 +1,34 @@
 const http = require('http')
+const { URL } = require('url')
 const { prisma } = require('./db/prisma')
+const {
+  createRazorpayOrderWithEnrollment,
+  handleRazorpayWebhook,
+  verifyAndRecordPayment,
+} = require('./services/payment-workflow')
+const {
+  getAdminDashboard,
+  getAdminEnrollments,
+  getAdminPayments,
+  getAdminTeamsPerformance,
+  getEnrollmentPaymentHistory,
+  getSalesDashboard,
+  getSalesLeads,
+  getSalesPayments,
+  getSalesStudents,
+  getStudentFullDetails,
+  getTeamLeaderDashboard,
+  getTeamLeaderMembers,
+  getTeamLeaderPayments,
+  getTeamLeaderPerformance,
+} = require('./services/dashboard-service')
+const {
+  createTeamLeader,
+  createTeamMember,
+  deleteTeamLeader,
+  deleteTeamMember,
+  listTeamLeaders,
+} = require('./services/user-management-service')
 
 const PORT = process.env.PORT || 4000
 
@@ -7,24 +36,70 @@ function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Razorpay-Signature',
   })
   res.end(JSON.stringify(data))
 }
 
-const server = http.createServer((req, res) => {
+function sendError(res, error) {
+  const statusCode = error.statusCode || error.status || 500
+  sendJson(res, statusCode, {
+    success: false,
+    message: error.message || 'Internal server error',
+  })
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+async function readJsonBody(req) {
+  const rawBody = await readRawBody(req)
+  if (!rawBody) return {}
+  try {
+    return JSON.parse(rawBody)
+  } catch {
+    const error = new Error('Invalid JSON body')
+    error.statusCode = 400
+    throw error
+  }
+}
+
+function getActorId(req, url) {
+  return req.headers['x-user-id'] || url.searchParams.get('userId') || url.searchParams.get('actorId')
+}
+
+function requireActorId(req, url, label = 'userId') {
+  const actorId = getActorId(req, url)
+  if (!actorId) {
+    const error = new Error(`${label} is required. Pass it as X-User-Id header or ?userId= query.`)
+    error.statusCode = 400
+    throw error
+  }
+  return String(actorId)
+}
+
+async function routeRequest(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
+  const path = url.pathname
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Razorpay-Signature',
     })
     res.end()
     return
   }
 
-  if (req.url === '/' || req.url === '/health' || req.url === '/api/health') {
+  if (req.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {
     sendJson(res, 200, {
       status: 'ok',
       service: 'Adyapan CRM backend',
@@ -33,27 +108,163 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (req.method === 'GET' && req.url === '/api/health/db') {
-    prisma.$queryRaw`SELECT 1`
-      .then(() => {
-        sendJson(res, 200, {
-          success: true,
-          message: 'Supabase PostgreSQL connected successfully',
-        })
-      })
-      .catch((error) => {
-        sendJson(res, 500, {
-          success: false,
-          message: 'Supabase PostgreSQL connection failed',
-          error: error.message,
-        })
-      })
+  if (req.method === 'GET' && path === '/api/health/db') {
+    await prisma.$queryRaw`SELECT 1`
+    sendJson(res, 200, {
+      success: true,
+      message: 'Supabase PostgreSQL connected successfully',
+    })
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/razorpay/create-order') {
+    const body = await readJsonBody(req)
+    const result = await createRazorpayOrderWithEnrollment(prisma, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
+    const body = await readJsonBody(req)
+    const result = await verifyAndRecordPayment(prisma, body)
+    sendJson(res, 200, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/razorpay/webhook') {
+    const rawBody = await readRawBody(req)
+    const signature = req.headers['x-razorpay-signature']
+    const result = await handleRazorpayWebhook(prisma, { rawBody, signature })
+    sendJson(res, 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/dashboard') {
+    sendJson(res, 200, await getAdminDashboard(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/teams/performance') {
+    sendJson(res, 200, await getAdminTeamsPerformance(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/payments') {
+    sendJson(res, 200, await getAdminPayments(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/enrollments') {
+    sendJson(res, 200, await getAdminEnrollments(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/admin/team-leaders') {
+    sendJson(res, 200, await listTeamLeaders(prisma))
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/admin/team-leaders') {
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createTeamLeader(prisma, body))
+    return
+  }
+
+  const adminTeamLeaderMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)$/)
+  if (req.method === 'DELETE' && adminTeamLeaderMatch) {
+    sendJson(res, 200, await deleteTeamLeader(prisma, adminTeamLeaderMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/dashboard') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const result = await getTeamLeaderDashboard(prisma, userId)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/team-members') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const result = await getTeamLeaderMembers(prisma, userId)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/team-leader/team-members') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createTeamMember(prisma, userId, body))
+    return
+  }
+
+  const teamMemberMatch = path.match(/^\/api\/team-leader\/team-members\/([^/]+)$/)
+  if (req.method === 'DELETE' && teamMemberMatch) {
+    const userId = requireActorId(req, url, 'team leader userId')
+    sendJson(res, 200, await deleteTeamMember(prisma, userId, teamMemberMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/payments') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const result = await getTeamLeaderPayments(prisma, userId)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/performance') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const result = await getTeamLeaderPerformance(prisma, userId)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/sales/dashboard') {
+    const userId = requireActorId(req, url, 'salesperson userId')
+    const result = await getSalesDashboard(prisma, userId)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/sales/my-leads') {
+    const userId = requireActorId(req, url, 'salesperson userId')
+    sendJson(res, 200, await getSalesLeads(prisma, userId))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/sales/my-students') {
+    const userId = requireActorId(req, url, 'salesperson userId')
+    sendJson(res, 200, await getSalesStudents(prisma, userId))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/sales/my-payments') {
+    const userId = requireActorId(req, url, 'salesperson userId')
+    sendJson(res, 200, await getSalesPayments(prisma, userId))
+    return
+  }
+
+  const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
+  if (req.method === 'GET' && studentMatch) {
+    const result = await getStudentFullDetails(prisma, studentMatch[1])
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  const enrollmentMatch = path.match(/^\/api\/enrollments\/([^/]+)\/payment-history$/)
+  if (req.method === 'GET' && enrollmentMatch) {
+    const result = await getEnrollmentPaymentHistory(prisma, enrollmentMatch[1])
+    sendJson(res, result.statusCode || 200, result)
     return
   }
 
   sendJson(res, 404, {
+    success: false,
     message: 'Route not found',
   })
+}
+
+const server = http.createServer((req, res) => {
+  routeRequest(req, res).catch(error => sendError(res, error))
 })
 
 server.listen(PORT, () => {

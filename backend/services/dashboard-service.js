@@ -1,0 +1,480 @@
+function toNumber(value) {
+  if (value === null || value === undefined) return 0
+  return Number(value)
+}
+
+function sumDecimal(records, field) {
+  return records.reduce((sum, record) => sum + toNumber(record[field]), 0)
+}
+
+async function getAdminDashboard(prisma) {
+  const [
+    enrollments,
+    payments,
+    sales,
+    studentsCount,
+    teams,
+    courses,
+  ] = await Promise.all([
+    prisma.enrollment.findMany({
+      include: {
+        student: true,
+        course: true,
+        salesperson: true,
+        team: { include: { teamLeader: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.payment.findMany({
+      include: {
+        student: true,
+        course: true,
+        salesperson: true,
+        team: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.sale.findMany({
+      include: {
+        course: true,
+        salesperson: true,
+        team: true,
+      },
+    }),
+    prisma.student.count(),
+    prisma.team.findMany({ include: { teamLeader: true } }),
+    prisma.course.findMany(),
+  ])
+
+  const paidAmount = sumDecimal(enrollments, 'paidAmount')
+  const pendingAmount = sumDecimal(enrollments, 'pendingAmount')
+  const overdueAmount = enrollments
+    .filter(enrollment => enrollment.paymentStatus === 'OVERDUE')
+    .reduce((sum, enrollment) => sum + toNumber(enrollment.pendingAmount), 0)
+
+  const teamWiseRevenue = teams.map(team => {
+    const teamEnrollments = enrollments.filter(enrollment => enrollment.teamId === team.id)
+    const teamSales = sales.filter(sale => sale.teamId === team.id)
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      teamLeader: team.teamLeader?.name || null,
+      revenue: sumDecimal(teamEnrollments, 'paidAmount'),
+      pendingAmount: sumDecimal(teamEnrollments, 'pendingAmount'),
+      totalSales: teamSales.length,
+      totalEnrollments: teamEnrollments.length,
+    }
+  }).sort((a, b) => b.revenue - a.revenue)
+
+  const courseWiseSales = courses.map(course => {
+    const courseSales = sales.filter(sale => sale.courseId === course.id)
+    return {
+      courseId: course.id,
+      courseName: course.name,
+      category: course.category,
+      revenue: courseSales.reduce((sum, sale) => sum + toNumber(sale.amount), 0),
+      totalSales: courseSales.length,
+    }
+  }).sort((a, b) => b.revenue - a.revenue)
+
+  const salespersonMap = new Map()
+  sales.forEach(sale => {
+    const current = salespersonMap.get(sale.salespersonId) || {
+      salespersonId: sale.salespersonId,
+      name: sale.salesperson.name,
+      teamId: sale.teamId,
+      teamName: sale.team?.name || null,
+      revenue: 0,
+      salesCount: 0,
+    }
+    current.revenue += toNumber(sale.amount)
+    current.salesCount += 1
+    salespersonMap.set(sale.salespersonId, current)
+  })
+
+  const topSalesMembers = Array.from(salespersonMap.values())
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 10)
+
+  return {
+    success: true,
+    summary: {
+      totalRevenue: paidAmount,
+      paidAmount,
+      pendingAmount,
+      overdueAmount,
+      totalStudents: studentsCount,
+      totalEnrollments: enrollments.length,
+      totalSales: sales.length,
+    },
+    teamWiseRevenue,
+    teamWisePendingAmount: teamWiseRevenue.map(team => ({
+      teamId: team.teamId,
+      teamName: team.teamName,
+      pendingAmount: team.pendingAmount,
+    })),
+    courseWiseSales,
+    recentTransactions: payments.map(formatPayment),
+    topPerformingTeam: teamWiseRevenue[0] || null,
+    topPerformingSalesMembers: topSalesMembers,
+  }
+}
+
+async function getAdminTeamsPerformance(prisma) {
+  const dashboard = await getAdminDashboard(prisma)
+  return { success: true, teams: dashboard.teamWiseRevenue }
+}
+
+async function getAdminPayments(prisma) {
+  const payments = await prisma.payment.findMany({
+    include: { student: true, course: true, salesperson: true, team: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, payments: payments.map(formatPayment) }
+}
+
+async function getAdminEnrollments(prisma) {
+  const enrollments = await prisma.enrollment.findMany({
+    include: {
+      student: true,
+      course: true,
+      salesperson: true,
+      team: { include: { teamLeader: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, enrollments: enrollments.map(formatEnrollment) }
+}
+
+async function getTeamLeaderDashboard(prisma, teamLeaderId) {
+  const team = await prisma.team.findFirst({
+    where: { teamLeaderId },
+    include: { teamLeader: true, users: true },
+  })
+  if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
+
+  const [enrollments, payments, sales] = await Promise.all([
+    prisma.enrollment.findMany({
+      where: { teamId: team.id },
+      include: { student: true, course: true, salesperson: true, team: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.payment.findMany({
+      where: { teamId: team.id },
+      include: { student: true, course: true, salesperson: true, team: true },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.sale.findMany({
+      where: { teamId: team.id },
+      include: { course: true, salesperson: true, team: true },
+    }),
+  ])
+
+  return {
+    success: true,
+    team: { id: team.id, name: team.name, teamLeader: team.teamLeader.name },
+    summary: {
+      teamRevenue: sumDecimal(enrollments, 'paidAmount'),
+      teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
+      teamEnrollments: enrollments.length,
+      teamSales: sales.length,
+    },
+    membersPerformance: buildMembersPerformance(team.users, sales, enrollments),
+    courseWiseTeamSales: buildCourseSales(sales),
+    recentTeamPayments: payments.map(formatPayment),
+    studentEnrollmentList: enrollments.map(formatEnrollment),
+  }
+}
+
+async function getTeamLeaderMembers(prisma, teamLeaderId) {
+  const team = await prisma.team.findFirst({
+    where: { teamLeaderId },
+    include: { users: true },
+  })
+  if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
+  return { success: true, teamId: team.id, members: team.users.filter(user => user.role === 'SALES_MEMBER') }
+}
+
+async function getTeamLeaderPayments(prisma, teamLeaderId) {
+  const team = await prisma.team.findFirst({ where: { teamLeaderId } })
+  if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
+
+  const payments = await prisma.payment.findMany({
+    where: { teamId: team.id },
+    include: { student: true, course: true, salesperson: true, team: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, payments: payments.map(formatPayment) }
+}
+
+async function getTeamLeaderPerformance(prisma, teamLeaderId) {
+  const dashboard = await getTeamLeaderDashboard(prisma, teamLeaderId)
+  if (!dashboard.success) return dashboard
+  return { success: true, performance: dashboard.membersPerformance }
+}
+
+async function getSalesDashboard(prisma, salespersonId) {
+  const salesperson = await prisma.user.findUnique({ where: { id: salespersonId }, include: { team: true } })
+  if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
+
+  const [leads, enrollments, payments, sales] = await Promise.all([
+    prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true } }),
+  ])
+
+  return {
+    success: true,
+    salesperson: {
+      id: salesperson.id,
+      name: salesperson.name,
+      email: salesperson.email,
+      mobile: salesperson.mobile,
+      teamId: salesperson.teamId,
+      teamName: salesperson.team?.name || null,
+    },
+    summary: {
+      ownRevenue: sumDecimal(enrollments, 'paidAmount'),
+      ownPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
+      ownLeads: leads.length,
+      ownSales: sales.length,
+    },
+    leads,
+    enrolledStudents: enrollments.map(formatEnrollment),
+    courseSales: buildCourseSales(sales),
+    recentPayments: payments.map(formatPayment),
+    targetProgress: {
+      revenue: sumDecimal(enrollments, 'paidAmount'),
+      target: 0,
+      percentage: 0,
+    },
+  }
+}
+
+async function getSalesLeads(prisma, salespersonId) {
+  const leads = await prisma.lead.findMany({
+    where: { assignedToId: salespersonId },
+    include: { courseInterested: true, team: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, leads }
+}
+
+async function getSalesStudents(prisma, salespersonId) {
+  const enrollments = await prisma.enrollment.findMany({
+    where: { salespersonId },
+    include: { student: true, course: true, team: true, salesperson: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, students: enrollments.map(formatEnrollment) }
+}
+
+async function getSalesPayments(prisma, salespersonId) {
+  const payments = await prisma.payment.findMany({
+    where: { salespersonId },
+    include: { student: true, course: true, salesperson: true, team: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return { success: true, payments: payments.map(formatPayment) }
+}
+
+async function getStudentFullDetails(prisma, studentId) {
+  const student = await prisma.student.findUnique({
+    where: { id: studentId },
+    include: {
+      enrollments: {
+        include: {
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
+          payments: { orderBy: { createdAt: 'desc' } },
+        },
+        orderBy: { createdAt: 'desc' },
+      },
+    },
+  })
+
+  if (!student) return { success: false, message: 'Student not found', statusCode: 404 }
+
+  return {
+    success: true,
+    student: {
+      id: student.id,
+      name: student.name,
+      email: student.email,
+      mobile: student.mobile,
+      createdAt: student.createdAt,
+      enrollments: student.enrollments.map(enrollment => ({
+        enrollmentId: enrollment.id,
+        courseBought: enrollment.course.name,
+        courseCategory: enrollment.course.category,
+        coursePrice: toNumber(enrollment.course.price),
+        courseDuration: enrollment.courseDurationDays,
+        startDate: enrollment.courseStartDate,
+        endDate: enrollment.courseEndDate,
+        validTill: enrollment.accessValidTill,
+        totalFee: toNumber(enrollment.totalCourseFee),
+        paidAmount: toNumber(enrollment.paidAmount),
+        pendingAmount: toNumber(enrollment.pendingAmount),
+        paymentStatus: enrollment.paymentStatus,
+        dueDate: enrollment.payments.find(payment => payment.dueDate)?.dueDate || null,
+        salespersonName: enrollment.salesperson.name,
+        teamName: enrollment.team?.name || null,
+        teamLeaderName: enrollment.team?.teamLeader?.name || null,
+        paymentHistory: enrollment.payments.map(payment => ({
+          id: payment.id,
+          amountPaid: toNumber(payment.amountPaid),
+          paymentMode: payment.paymentMode,
+          paymentStatus: payment.paymentStatus,
+          razorpayOrderId: payment.razorpayOrderId,
+          razorpayPaymentId: payment.razorpayPaymentId,
+          dueAmount: toNumber(payment.dueAmount),
+          dueDate: payment.dueDate,
+          paidAt: payment.paidAt,
+          createdAt: payment.createdAt,
+        })),
+      })),
+    },
+  }
+}
+
+async function getEnrollmentPaymentHistory(prisma, enrollmentId) {
+  const enrollment = await prisma.enrollment.findUnique({
+    where: { id: enrollmentId },
+    include: {
+      payments: { orderBy: { createdAt: 'desc' } },
+      student: true,
+      course: true,
+    },
+  })
+  if (!enrollment) return { success: false, message: 'Enrollment not found', statusCode: 404 }
+
+  return {
+    success: true,
+    enrollmentId: enrollment.id,
+    student: enrollment.student,
+    course: enrollment.course,
+    totalCourseFee: toNumber(enrollment.totalCourseFee),
+    paidAmount: toNumber(enrollment.paidAmount),
+    pendingAmount: toNumber(enrollment.pendingAmount),
+    paymentStatus: enrollment.paymentStatus,
+    payments: enrollment.payments.map(payment => ({
+      ...payment,
+      amountPaid: toNumber(payment.amountPaid),
+      dueAmount: toNumber(payment.dueAmount),
+    })),
+  }
+}
+
+function buildMembersPerformance(users, sales, enrollments) {
+  return users
+    .filter(user => user.role === 'SALES_MEMBER')
+    .map(user => {
+      const userSales = sales.filter(sale => sale.salespersonId === user.id)
+      const userEnrollments = enrollments.filter(enrollment => enrollment.salespersonId === user.id)
+      const revenue = userSales.reduce((sum, sale) => sum + toNumber(sale.amount), 0)
+      const pendingAmount = userEnrollments.reduce((sum, enrollment) => sum + toNumber(enrollment.pendingAmount), 0)
+      return {
+        salespersonId: user.id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        revenue,
+        pendingAmount,
+        salesCount: userSales.length,
+        students: new Set(userEnrollments.map(enrollment => enrollment.studentId)).size,
+      }
+    })
+    .sort((a, b) => b.revenue - a.revenue)
+}
+
+function buildCourseSales(sales) {
+  const map = new Map()
+  sales.forEach(sale => {
+    const current = map.get(sale.courseId) || {
+      courseId: sale.courseId,
+      courseName: sale.course?.name || '',
+      category: sale.course?.category || '',
+      revenue: 0,
+      totalSales: 0,
+    }
+    current.revenue += toNumber(sale.amount)
+    current.totalSales += 1
+    map.set(sale.courseId, current)
+  })
+  return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue)
+}
+
+function formatPayment(payment) {
+  return {
+    id: payment.id,
+    enrollmentId: payment.enrollmentId,
+    studentId: payment.studentId,
+    studentName: payment.student?.name || null,
+    courseId: payment.courseId,
+    courseName: payment.course?.name || null,
+    salespersonId: payment.salespersonId,
+    salespersonName: payment.salesperson?.name || null,
+    teamId: payment.teamId,
+    teamName: payment.team?.name || null,
+    amountPaid: toNumber(payment.amountPaid),
+    paymentMode: payment.paymentMode,
+    paymentStatus: payment.paymentStatus,
+    razorpayOrderId: payment.razorpayOrderId,
+    razorpayPaymentId: payment.razorpayPaymentId,
+    dueAmount: toNumber(payment.dueAmount),
+    dueDate: payment.dueDate,
+    paidAt: payment.paidAt,
+    createdAt: payment.createdAt,
+  }
+}
+
+function formatEnrollment(enrollment) {
+  return {
+    id: enrollment.id,
+    studentId: enrollment.studentId,
+    studentName: enrollment.student?.name || null,
+    studentEmail: enrollment.student?.email || null,
+    studentMobile: enrollment.student?.mobile || null,
+    courseId: enrollment.courseId,
+    courseName: enrollment.course?.name || null,
+    courseCategory: enrollment.course?.category || null,
+    salespersonId: enrollment.salespersonId,
+    salespersonName: enrollment.salesperson?.name || null,
+    teamId: enrollment.teamId,
+    teamName: enrollment.team?.name || null,
+    teamLeaderName: enrollment.team?.teamLeader?.name || null,
+    totalCourseFee: toNumber(enrollment.totalCourseFee),
+    paidAmount: toNumber(enrollment.paidAmount),
+    pendingAmount: toNumber(enrollment.pendingAmount),
+    paymentStatus: enrollment.paymentStatus,
+    courseStartDate: enrollment.courseStartDate,
+    courseEndDate: enrollment.courseEndDate,
+    courseDurationDays: enrollment.courseDurationDays,
+    accessValidTill: enrollment.accessValidTill,
+    enrollmentDate: enrollment.enrollmentDate,
+    createdAt: enrollment.createdAt,
+  }
+}
+
+module.exports = {
+  getAdminDashboard,
+  getAdminTeamsPerformance,
+  getAdminPayments,
+  getAdminEnrollments,
+  getTeamLeaderDashboard,
+  getTeamLeaderMembers,
+  getTeamLeaderPayments,
+  getTeamLeaderPerformance,
+  getSalesDashboard,
+  getSalesLeads,
+  getSalesStudents,
+  getSalesPayments,
+  getStudentFullDetails,
+  getEnrollmentPaymentHistory,
+}
