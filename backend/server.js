@@ -18,7 +18,6 @@ const {
   getSalesStudents,
   getStudentFullDetails,
   getTeamLeaderDashboard,
-  getTeamLeaderMembers,
   getTeamLeaderPayments,
   getTeamLeaderPerformance,
 } = require('./services/dashboard-service')
@@ -27,7 +26,10 @@ const {
   createTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  findUserByEmail,
+  listEmployees,
   listTeamLeaders,
+  listTeamMembersForLeader,
 } = require('./services/user-management-service')
 
 const PORT = process.env.PORT || 4000
@@ -165,6 +167,16 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'GET' && path === '/api/admin/employees') {
+    sendJson(res, 200, await listEmployees(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/users/by-email') {
+    sendJson(res, 200, await findUserByEmail(prisma, url.searchParams.get('email')))
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/admin/team-leaders') {
     const body = await readJsonBody(req)
     sendJson(res, 201, await createTeamLeader(prisma, body))
@@ -186,7 +198,7 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
     const userId = requireActorId(req, url, 'team leader userId')
-    const result = await getTeamLeaderMembers(prisma, userId)
+    const result = await listTeamMembersForLeader(prisma, userId)
     sendJson(res, result.statusCode || 200, result)
     return
   }

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Search, Target, TrendingUp, UserCheck, Users, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,6 +14,10 @@ type Employee = {
   id: string
   name: string
   role: string
+  employeeId: string
+  designation: string
+  specialization: string
+  joiningDate: Date | null
   email: string
   phone: string
   teamName: string
@@ -24,7 +28,7 @@ type Employee = {
   conversionRate: number
 }
 
-const employees: Employee[] = []
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 function statusVariant(status: Employee['status']) {
   if (status === 'Active') return 'success'
@@ -51,7 +55,52 @@ function StatCard({ icon: Icon, label, value }: { icon: React.ElementType; label
 export default function TeamMembersPage() {
   if (getAuthRole() === 'teamlead') return <TLTeamMembers />
 
+  const [employees, setEmployees] = useState<Employee[]>([])
   const [searchQuery, setSearchQuery] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+
+    async function loadEmployees() {
+      try {
+        setLoading(true)
+        const response = await fetch(`${API_BASE}/admin/employees`)
+        const data = await response.json()
+        if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
+
+        if (!alive) return
+        setEmployees((data.employees || []).map((employee: any) => ({
+          id: employee.id,
+          name: employee.name,
+          role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Sales Member',
+          employeeId: employee.employeeId || '',
+          designation: employee.designation || '',
+          specialization: employee.specialization || '',
+          joiningDate: employee.joiningDate ? new Date(employee.joiningDate) : null,
+          email: employee.email,
+          phone: employee.mobile || '',
+          teamName: employee.teamName || '',
+          teamLeader: employee.teamLeaderName || '',
+          status: employee.isActive ? 'Active' : 'Needs Review',
+          revenue: Number(employee.revenue || 0),
+          salesCount: Number(employee.salesCount || 0),
+          conversionRate: Number(employee.conversionRate || 0),
+        })))
+        setError('')
+      } catch (err) {
+        if (alive) setError(err instanceof Error ? err.message : 'Unable to load employees.')
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+
+    loadEmployees()
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const filteredEmployees = useMemo(() => {
     const search = searchQuery.trim().toLowerCase()
@@ -61,6 +110,9 @@ export default function TeamMembersPage() {
       [
         employee.name,
         employee.role,
+        employee.employeeId,
+        employee.designation,
+        employee.specialization,
         employee.email,
         employee.phone,
         employee.teamName,
@@ -102,6 +154,12 @@ export default function TeamMembersPage() {
           <StatCard icon={Target} label="Avg. Conversion" value={`${avgConversion.toFixed(1)}%`} />
         </div>
 
+        {error && (
+          <div className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-600">
+            {error}
+          </div>
+        )}
+
         <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
           <CardHeader className="border-b border-gray-100">
             <CardTitle className="text-xl">Employee List</CardTitle>
@@ -124,9 +182,12 @@ export default function TeamMembersPage() {
                     <tr key={employee.id} className="hover:bg-gray-50">
                       <td className="px-5 py-4">
                         <p className="font-semibold text-gray-950">{employee.name}</p>
-                        <p className="text-sm text-gray-500">{employee.role}</p>
+                        <p className="text-sm text-gray-500">{employee.employeeId || 'No ID'} - {employee.role}</p>
                       </td>
-                      <td className="px-5 py-4 font-medium text-gray-800">{employee.teamName}</td>
+                      <td className="px-5 py-4">
+                        <p className="font-medium text-gray-800">{employee.teamName}</p>
+                        <p className="text-xs text-gray-500">{employee.specialization || employee.designation || '-'}</p>
+                      </td>
                       <td className="px-5 py-4 text-gray-600">{employee.teamLeader}</td>
                       <td className="px-5 py-4">
                         <p className="text-sm font-medium text-gray-800">{employee.phone}</p>
@@ -142,7 +203,13 @@ export default function TeamMembersPage() {
               </table>
             </div>
 
-            {filteredEmployees.length === 0 && (
+            {loading && (
+              <div className="py-12 text-center">
+                <p className="text-sm font-medium text-gray-500">Loading employees...</p>
+              </div>
+            )}
+
+            {!loading && filteredEmployees.length === 0 && (
               <div className="py-12 text-center">
                 <UserCheck className="mx-auto h-10 w-10 text-gray-300" />
                 <p className="mt-3 text-sm font-medium text-gray-500">No employee found.</p>

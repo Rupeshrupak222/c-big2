@@ -3,8 +3,10 @@ import { createClient } from '@/lib/supabase/client'
 export type LoginRole = 'admin' | 'teamlead'
 
 const ROLE_KEY = 'crm_login_role'
+const USER_ID_KEY = 'crm_user_id'
 const DEMO_SESSION_KEY = 'crm_demo_session'
 export const AUTH_STATE_CHANGED = 'auth-state-changed'
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
   admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
   teamlead: { email: 'teambaaz@adyapan.com', password: '12345678' },
@@ -38,6 +40,11 @@ export function getAuthRole(): LoginRole | null {
   return localStorage.getItem(ROLE_KEY) as LoginRole | null
 }
 
+export function getAuthUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem(USER_ID_KEY)
+}
+
 function setAuthRole(role: LoginRole): void {
   localStorage.setItem(ROLE_KEY, role)
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role } }))
@@ -45,7 +52,20 @@ function setAuthRole(role: LoginRole): void {
 
 function clearAuthRole(): void {
   localStorage.removeItem(ROLE_KEY)
+  localStorage.removeItem(USER_ID_KEY)
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
+}
+
+async function rememberDbUser(email: string): Promise<void> {
+  try {
+    const response = await fetch(`${API_BASE}/users/by-email?email=${encodeURIComponent(email)}`)
+    const data = await response.json()
+    if (response.ok && data.success && data.user?.id) {
+      localStorage.setItem(USER_ID_KEY, data.user.id)
+    }
+  } catch {
+    localStorage.removeItem(USER_ID_KEY)
+  }
 }
 
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
@@ -71,6 +91,7 @@ export async function signInWithPassword(email: string, password: string, role: 
     throw new Error(error.message)
   }
 
+  await rememberDbUser(email)
   setAuthRole(role)
 }
 
