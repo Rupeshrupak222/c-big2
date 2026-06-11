@@ -1,4 +1,5 @@
 const http = require('http')
+const { prisma } = require('./db/prisma')
 
 const PORT = process.env.PORT || 4000
 
@@ -29,6 +30,24 @@ const server = http.createServer((req, res) => {
       service: 'Adyapan CRM backend',
       timestamp: new Date().toISOString(),
     })
+    return
+  }
+
+  if (req.method === 'GET' && req.url === '/api/health/db') {
+    prisma.$queryRaw`SELECT 1`
+      .then(() => {
+        sendJson(res, 200, {
+          success: true,
+          message: 'Supabase PostgreSQL connected successfully',
+        })
+      })
+      .catch((error) => {
+        sendJson(res, 500, {
+          success: false,
+          message: 'Supabase PostgreSQL connection failed',
+          error: error.message,
+        })
+      })
     return
   }
 
