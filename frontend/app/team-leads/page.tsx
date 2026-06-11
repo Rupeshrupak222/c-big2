@@ -1,36 +1,334 @@
 "use client"
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Progress } from '@/components/ui/progress'
-import { TrendingUp, TrendingDown, DollarSign, Users, ShoppingCart, CreditCard, Trophy, Search, Target } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import {
+  Calendar,
+  CreditCard,
+  DollarSign,
+  Mail,
+  Phone,
+  Plus,
+  Search,
+  ShoppingCart,
+  Target,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Trophy,
+  UserCheck,
+  Users,
+} from 'lucide-react'
 import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
+import { getAuthRole } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 
+type MemberStatus = 'active' | 'inactive'
+
+type TeamMember = {
+  id: string
+  name: string
+  email: string
+  phone: string
+  avatar: string
+  role: string
+  status: MemberStatus
+  joinedAt: Date
+  targetSales: number
+  performance: {
+    revenue: number
+    salesCount: number
+    conversionRate: number
+    leadsAssigned: number
+    leadsConverted: number
+    studentsAdded: number
+  }
+}
+
+type TeamLeaderStatus = 'Active' | 'Inactive'
+
+type TeamLeader = {
+  id: string
+  name: string
+  email: string
+  phone: string
+  teamName: string
+  status: TeamLeaderStatus
+  joinedAt: Date
+}
+
+const emptyMemberForm = {
+  name: '',
+  email: '',
+  phone: '',
+  role: 'Sales Executive',
+  targetSales: '10',
+  status: 'active' as MemberStatus,
+}
+
+const emptyLeaderForm = {
+  name: '',
+  email: '',
+  phone: '',
+  teamName: '',
+  status: 'Active' as TeamLeaderStatus,
+}
+
 function Spark({ data, color }: { data: { m: string; v: number }[]; color: string }) {
-  const W = 180; const H = 44
+  const W = 180
+  const H = 44
   const vals = data.map(d => d.v)
-  const min = Math.min(...vals); const max = Math.max(...vals); const r = max - min || 1
+  const min = Math.min(...vals)
+  const max = Math.max(...vals)
+  const r = max - min || 1
   const pts = vals.map((v, i) => ({ x: (i / (vals.length - 1)) * W, y: H - ((v - min) / r) * H * 0.8 - H * 0.1 }))
-  const path = pts.reduce((a, p, i) => i === 0 ? `M${p.x},${p.y}` : `${a} C${(pts[i-1].x+p.x)/2},${pts[i-1].y} ${(pts[i-1].x+p.x)/2},${p.y} ${p.x},${p.y}`, '')
+  const path = pts.reduce((a, p, i) => i === 0 ? `M${p.x},${p.y}` : `${a} C${(pts[i - 1].x + p.x) / 2},${pts[i - 1].y} ${(pts[i - 1].x + p.x) / 2},${p.y} ${p.x},${p.y}`, '')
   const area = `${path} L${W},${H} L0,${H} Z`
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-11">
-      <defs><linearGradient id={`s-${color.slice(1)}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity="0.3"/><stop offset="100%" stopColor={color} stopOpacity="0.02"/></linearGradient></defs>
-      <path d={area} fill={`url(#s-${color.slice(1)})`}/>
-      <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/>
-      {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2.5" fill={color} stroke="white" strokeWidth="1"/>)}
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-11 w-full">
+      <defs>
+        <linearGradient id={`s-${color.slice(1)}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.3" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#s-${color.slice(1)})`} />
+      <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2.5" fill={color} stroke="white" strokeWidth="1" />)}
     </svg>
   )
 }
 
-export default function TeamLeadDashboard() {
+function FormField({
+  label,
+  value,
+  onChange,
+  type = 'text',
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+}) {
+  return (
+    <div>
+      <label className="mb-1 block text-sm font-semibold text-gray-700">{label}</label>
+      <Input type={type} value={value} onChange={event => onChange(event.target.value)} />
+    </div>
+  )
+}
+
+function AdminTeamLeaders() {
+  const [leaders, setLeaders] = useState<TeamLeader[]>([])
+  const [search, setSearch] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [selectedLeader, setSelectedLeader] = useState<TeamLeader | null>(null)
+  const [form, setForm] = useState(emptyLeaderForm)
+  const { toasts, addToast, removeToast } = useToast()
+
+  const filteredLeaders = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (!query) return leaders
+    return leaders.filter(leader =>
+      [leader.name, leader.email, leader.phone, leader.teamName].some(value => value.toLowerCase().includes(query))
+    )
+  }, [leaders, search])
+
+  const activeLeaders = leaders.filter(leader => leader.status === 'Active').length
+
+  function handleAddLeader() {
+    if (!form.name.trim() || !form.email.trim()) {
+      addToast({ title: 'Missing details', description: 'Name and email required.', type: 'error' })
+      return
+    }
+
+    const leader: TeamLeader = {
+      id: `TL${Date.now()}`,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      teamName: form.teamName.trim(),
+      status: form.status,
+      joinedAt: new Date(),
+    }
+
+    setLeaders(prev => [leader, ...prev])
+    setForm(emptyLeaderForm)
+    setAddOpen(false)
+    addToast({ title: 'Team Leader Added', description: `${leader.name} added successfully.`, type: 'success' })
+  }
+
+  function handleDeleteLeader() {
+    if (!selectedLeader) return
+
+    setLeaders(prev => prev.filter(leader => leader.id !== selectedLeader.id))
+    setDeleteOpen(false)
+    addToast({ title: 'Team Leader Deleted', description: `${selectedLeader.name} removed.`, type: 'info' })
+    setSelectedLeader(null)
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 p-6 text-gray-900">
+      <div className="space-y-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-950">Team Leaders</h1>
+            <p className="mt-1 text-sm text-gray-500">Manually add, search, and delete team leaders.</p>
+          </div>
+          <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Team Leader
+          </Button>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className="rounded-lg bg-orange-50 p-3 text-orange-600"><Users className="h-5 w-5" /></div>
+              <div><p className="text-sm font-medium text-gray-500">Total Team Leaders</p><p className="mt-1 text-2xl font-bold text-gray-950">{leaders.length}</p></div>
+            </CardContent>
+          </Card>
+          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className="rounded-lg bg-emerald-50 p-3 text-emerald-600"><UserCheck className="h-5 w-5" /></div>
+              <div><p className="text-sm font-medium text-gray-500">Active</p><p className="mt-1 text-2xl font-bold text-gray-950">{activeLeaders}</p></div>
+            </CardContent>
+          </Card>
+          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className="rounded-lg bg-blue-50 p-3 text-blue-600"><Target className="h-5 w-5" /></div>
+              <div><p className="text-sm font-medium text-gray-500">Teams Assigned</p><p className="mt-1 text-2xl font-bold text-gray-950">{leaders.filter(leader => leader.teamName).length}</p></div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+          <CardHeader className="border-b border-gray-100">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <CardTitle className="text-xl">Team Leader List</CardTitle>
+              <div className="relative w-full lg:w-96">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search leader, email, team..." className="pl-10" />
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-left">
+                <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-5 py-3 font-semibold">Team Leader</th>
+                    <th className="px-5 py-3 font-semibold">Team Name</th>
+                    <th className="px-5 py-3 font-semibold">Contact</th>
+                    <th className="px-5 py-3 font-semibold">Joined</th>
+                    <th className="px-5 py-3 font-semibold">Status</th>
+                    <th className="px-5 py-3 text-right font-semibold">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filteredLeaders.map(leader => (
+                    <tr key={leader.id} className="hover:bg-gray-50">
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-9 w-9">
+                            <AvatarFallback className="bg-orange-50 text-sm font-bold text-orange-700">
+                              {leader.name.split(' ').map(name => name[0]).join('')}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div><p className="font-semibold text-gray-950">{leader.name}</p><p className="text-xs text-gray-500">{leader.id}</p></div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 font-medium text-gray-800">{leader.teamName || 'Not assigned'}</td>
+                      <td className="px-5 py-4">
+                        <p className="flex items-center gap-2 text-sm font-medium text-gray-800"><Mail className="h-3.5 w-3.5 text-gray-400" />{leader.email}</p>
+                        <p className="mt-1 flex items-center gap-2 text-xs text-gray-500"><Phone className="h-3.5 w-3.5 text-gray-400" />{leader.phone || 'No phone'}</p>
+                      </td>
+                      <td className="px-5 py-4 text-sm text-gray-600">
+                        <span className="inline-flex items-center gap-2"><Calendar className="h-3.5 w-3.5 text-gray-400" />{leader.joinedAt.toLocaleDateString('en-IN')}</span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'}>{leader.status}</Badge>
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-red-500 hover:bg-red-50"
+                          onClick={() => { setSelectedLeader(leader); setDeleteOpen(true) }}
+                        >
+                          <Trash2 className="mr-1 h-3.5 w-3.5" />
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredLeaders.length === 0 && (
+              <div className="py-12 text-center">
+                <UserCheck className="mx-auto h-10 w-10 text-gray-300" />
+                <p className="mt-3 text-sm font-medium text-gray-500">No team leader found.</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Leader">
+        <div className="space-y-4">
+          <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
+          <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
+          <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Team Name" value={form.teamName} onChange={value => setForm(prev => ({ ...prev, teamName: value }))} />
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
+            <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as TeamLeaderStatus }))}>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-orange-500 text-white hover:bg-orange-600" onClick={handleAddLeader}>Add Team Leader</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete Team Leader">
+        <div className="space-y-4">
+          <p className="text-gray-600">Delete <strong>{selectedLeader?.name}</strong> from team leaders?</p>
+          <p className="text-xs text-gray-400">This removes the leader from this screen.</p>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-red-500 text-white hover:bg-red-600" onClick={handleDeleteLeader}>Yes, Delete</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setDeleteOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ToastContainer toasts={toasts} onClose={removeToast} />
+    </div>
+  )
+}
+
+function TeamLeadDashboard() {
+  const [members, setMembers] = useState<TeamMember[]>(TL_MEMBERS)
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<'revenue' | 'salesCount' | 'conversionRate'>('revenue')
+  const [addOpen, setAddOpen] = useState(false)
+  const [form, setForm] = useState(emptyMemberForm)
+  const { toasts, addToast, removeToast } = useToast()
   const { revenue, students, sales, payments } = TL_ANALYTICS
   const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
 
@@ -41,45 +339,72 @@ export default function TeamLeadDashboard() {
     { title: 'Pending Payments', value: formatCurrency(payments.pending), change: payments.growth, icon: CreditCard, color: '#a855f7', light: 'bg-violet-50 text-violet-500', data: payments.chartData },
   ]
 
-  const activeMembers = TL_MEMBERS.filter(m => m.status === 'active')
+  const activeMembers = members.filter(m => m.status === 'active')
   const leaderboard = [...activeMembers]
     .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.performance[sortBy] - a.performance[sortBy])
 
+  function handleAddMember() {
+    if (!form.name.trim() || !form.email.trim()) {
+      addToast({ title: 'Missing details', description: 'Name and email required.', type: 'error' })
+      return
+    }
+
+    const member: TeamMember = {
+      id: `TM${Date.now()}`,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      avatar: '',
+      role: form.role,
+      status: form.status,
+      joinedAt: new Date(),
+      targetSales: Number.parseInt(form.targetSales, 10) || 10,
+      performance: { revenue: 0, salesCount: 0, conversionRate: 0, leadsAssigned: 0, leadsConverted: 0, studentsAdded: 0 },
+    }
+
+    setMembers(prev => [member, ...prev])
+    setForm(emptyMemberForm)
+    setAddOpen(false)
+    addToast({ title: 'Team Member Added', description: `${member.name} added to your team.`, type: 'success' })
+  }
+
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <div className="min-h-screen space-y-6 bg-gray-50 p-6">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Team Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Welcome back, {TL_PROFILE.name}! Here's your team performance.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Team Dashboard</h1>
+          <p className="mt-0.5 text-sm text-gray-500">Welcome back, {TL_PROFILE.name}! Here's your team performance.</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyMemberForm); setAddOpen(true) }}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Team Member
+          </Button>
           <div className="text-right">
             <p className="text-xs text-gray-400">Revenue Target</p>
             <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {formatCurrency(TL_PROFILE.target)}</p>
           </div>
           <div className="w-24"><Progress value={targetPct} className="h-2" /></div>
-          <Badge className={targetPct >= 80 ? 'bg-emerald-50 text-emerald-700 border-0' : 'bg-orange-50 text-orange-700 border-0'}>{targetPct}%</Badge>
+          <Badge className={targetPct >= 80 ? 'border-0 bg-emerald-50 text-emerald-700' : 'border-0 bg-orange-50 text-orange-700'}>{targetPct}%</Badge>
         </div>
       </div>
 
-      {/* Stats 2x2 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {stats.map((stat, i) => (
           <motion.div key={stat.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
-            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-shadow bg-white">
+            <Card className="border border-gray-100 bg-white shadow-sm transition-shadow hover:shadow-md">
               <CardContent className="p-5">
-                <div className="flex items-start justify-between mb-2">
+                <div className="mb-2 flex items-start justify-between">
                   <div>
-                    <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">{stat.title}</p>
-                    <p className="text-2xl font-bold text-gray-900 mt-1" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>{stat.value}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-gray-400">{stat.title}</p>
+                    <p className="mt-1 text-2xl font-bold text-gray-900" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>{stat.value}</p>
                   </div>
-                  <div className={`${stat.light} p-2 rounded-xl`}><stat.icon className="h-4 w-4" /></div>
+                  <div className={`${stat.light} rounded-xl p-2`}><stat.icon className="h-4 w-4" /></div>
                 </div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className={`inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded-full ${stat.change > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
-                    {stat.change > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                <div className="mb-3 flex items-center gap-2">
+                  <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-semibold ${stat.change > 0 ? 'bg-emerald-50 text-emerald-600' : stat.change < 0 ? 'bg-red-50 text-red-500' : 'bg-gray-50 text-gray-500'}`}>
+                    {stat.change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
                     {stat.change > 0 ? '+' : ''}{stat.change.toFixed(1)}%
                   </span>
                   <span className="text-xs text-gray-400">vs last month</span>
@@ -91,20 +416,19 @@ export default function TeamLeadDashboard() {
         ))}
       </div>
 
-      {/* Team Performance Leaderboard */}
-      <Card className="border border-gray-100 shadow-sm bg-white">
-        <CardHeader className="pb-3 border-b border-gray-100">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-lg font-bold flex items-center gap-2"><Trophy className="h-5 w-5 text-yellow-500" />Team Performance</CardTitle>
-            <div className="flex items-center gap-3">
-              <div className="relative w-48">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-                <Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-8 text-xs" />
+      <Card className="border border-gray-100 bg-white shadow-sm">
+        <CardHeader className="border-b border-gray-100 pb-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <CardTitle className="flex items-center gap-2 text-lg font-bold"><Trophy className="h-5 w-5 text-yellow-500" />Team Performance</CardTitle>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-48">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                <Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="h-8 pl-8 text-xs" />
               </div>
               <div className="flex gap-1">
                 {([['revenue', 'Revenue'], ['salesCount', 'Sales'], ['conversionRate', 'Conv.']] as const).map(([key, label]) => (
                   <button key={key} onClick={() => setSortBy(key)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${sortBy === key ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${sortBy === key ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
                     {label}
                   </button>
                 ))}
@@ -115,30 +439,32 @@ export default function TeamLeadDashboard() {
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50"><tr>
-                {['Rank', 'Member', 'Sales', 'Revenue', 'Students', 'Conv. Rate', 'Score'].map(h => (
-                  <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider text-left">{h}</th>
-                ))}
-              </tr></thead>
+              <thead className="bg-gray-50">
+                <tr>
+                  {['Rank', 'Member', 'Sales', 'Revenue', 'Students', 'Conv. Rate', 'Score'].map(h => (
+                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">{h}</th>
+                  ))}
+                </tr>
+              </thead>
               <tbody className="divide-y divide-gray-50">
                 {leaderboard.map((m, i) => {
                   const score = Math.round(m.performance.revenue / 10000 + m.performance.salesCount * 5 + m.performance.conversionRate * 2)
                   return (
-                    <tr key={m.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="py-3 px-4">
-                        <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : i === 2 ? 'bg-orange-50 text-orange-600' : 'bg-gray-50 text-gray-400'}`}>#{i + 1}</span>
+                    <tr key={m.id} className="transition-colors hover:bg-gray-50/50">
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : i === 2 ? 'bg-orange-50 text-orange-600' : 'bg-gray-50 text-gray-400'}`}>#{i + 1}</span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <Avatar className="h-8 w-8"><AvatarImage src={m.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 text-xs font-bold">{m.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar>
+                          <Avatar className="h-8 w-8"><AvatarImage src={m.avatar} /><AvatarFallback className="bg-orange-100 text-xs font-bold text-orange-700">{m.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar>
                           <div><p className="text-sm font-semibold text-gray-900">{m.name}</p><p className="text-xs text-gray-400">{m.role}</p></div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-sm font-semibold text-gray-900">{m.performance.salesCount}</td>
-                      <td className="py-3 px-4 text-sm font-semibold text-emerald-600">{formatCurrency(m.performance.revenue)}</td>
-                      <td className="py-3 px-4 text-sm text-gray-700">{m.performance.studentsAdded}</td>
-                      <td className="py-3 px-4"><span className={`text-xs font-semibold ${m.performance.conversionRate > 20 ? 'text-emerald-600' : 'text-orange-500'}`}>{m.performance.conversionRate}%</span></td>
-                      <td className="py-3 px-4">
+                      <td className="px-4 py-3 text-sm font-semibold text-gray-900">{m.performance.salesCount}</td>
+                      <td className="px-4 py-3 text-sm font-semibold text-emerald-600">{formatCurrency(m.performance.revenue)}</td>
+                      <td className="px-4 py-3 text-sm text-gray-700">{m.performance.studentsAdded}</td>
+                      <td className="px-4 py-3"><span className={`text-xs font-semibold ${m.performance.conversionRate > 20 ? 'text-emerald-600' : 'text-orange-500'}`}>{m.performance.conversionRate}%</span></td>
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <div className="w-14"><Progress value={Math.min(score / 2, 100)} className="h-1.5" /></div>
                           <span className="text-xs font-bold text-gray-700">{score}</span>
@@ -150,9 +476,44 @@ export default function TeamLeadDashboard() {
               </tbody>
             </table>
           </div>
-          {leaderboard.length === 0 && <div className="text-center py-12 text-gray-400">No members found</div>}
+          {leaderboard.length === 0 && <div className="py-12 text-center text-gray-400">No members found</div>}
         </CardContent>
       </Card>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Member">
+        <div className="space-y-4">
+          <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
+          <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
+          <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Target Sales" type="number" value={form.targetSales} onChange={value => setForm(prev => ({ ...prev, targetSales: value }))} />
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Role</label>
+            <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.role} onChange={event => setForm(prev => ({ ...prev, role: event.target.value }))}>
+              <option>Sales Executive</option>
+              <option>Senior Sales Executive</option>
+              <option>Junior Sales</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
+            <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as MemberStatus }))}>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-orange-500 text-white hover:bg-orange-600" onClick={handleAddMember}>Add Member</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
+}
+
+export default function TeamLeadsPage() {
+  if (getAuthRole() === 'teamlead') return <TeamLeadDashboard />
+  return <AdminTeamLeaders />
 }
