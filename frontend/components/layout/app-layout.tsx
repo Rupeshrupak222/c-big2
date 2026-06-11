@@ -17,8 +17,8 @@ const PROTECTED = [
 ]
 
 const TEAM_LEAD_ALLOWED = [
-  '/team-leads', '/team-members', '/leads', '/sales',
-  '/reports', '/notifications', '/settings',
+  '/team-leads', '/team-members', '/students', '/courses',
+  '/sales', '/payments', '/settings',
 ]
 
 export function AppLayout({ children }: AppLayoutProps) {
