@@ -207,7 +207,7 @@ export function Header({ onMenuClick }: HeaderProps) {
                   </Avatar>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-[min(14rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+              <DropdownMenuContent align="end" className="w-[min(17rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center gap-3">
                   <Avatar className="h-9 w-9 rounded-lg flex-shrink-0">
                     <AvatarImage src={profile.avatarUrl || undefined} className="object-cover" />
@@ -215,10 +215,36 @@ export function Header({ onMenuClick }: HeaderProps) {
                   </Avatar>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{profile.name}</p>
-                    <p className="text-xs text-gray-500 truncate">{profile.email}</p>
-                    {isTeamLead && <p className="text-[10px] font-semibold uppercase tracking-wide text-orange-500">{profile.company}</p>}
+                    {profile.email && <p className="text-xs text-gray-500 truncate">{profile.email}</p>}
+                    {isTeamLead && <p className="text-[10px] font-semibold uppercase tracking-wide text-orange-500 truncate">{profile.company}</p>}
                   </div>
                 </div>
+                {isTeamLead && (
+                  <div className="space-y-1.5 border-b border-gray-100 px-4 py-3 text-xs dark:border-gray-800">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-gray-400">Team</span>
+                      <span className="truncate font-semibold text-gray-700 dark:text-gray-200">{profile.company || 'Assigned Team'}</span>
+                    </div>
+                    {profile.phone && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-gray-400">Phone</span>
+                        <span className="truncate font-medium text-gray-600 dark:text-gray-300">{profile.phone}</span>
+                      </div>
+                    )}
+                    {profile.employeeId && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-gray-400">Employee ID</span>
+                        <span className="truncate font-medium text-gray-600 dark:text-gray-300">{profile.employeeId}</span>
+                      </div>
+                    )}
+                    {profile.designation && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-gray-400">Role</span>
+                        <span className="truncate font-medium text-gray-600 dark:text-gray-300">{profile.designation}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="py-1">
                   {[
                     { label: 'Profile', href: isTeamLead ? '/team-leads' : '/settings' },

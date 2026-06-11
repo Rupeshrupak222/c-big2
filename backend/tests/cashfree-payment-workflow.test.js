@@ -4,6 +4,7 @@ const test = require('node:test')
 const {
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
+  getRegistrationFeeForCoursePrice,
   verifyCashfreeWebhookSignature,
 } = require('../services/cashfree-payment-workflow')
 
@@ -24,6 +25,14 @@ test('calculates sale status from payment progress', () => {
   assert.equal(calculateSaleStatus({ paidAmount: 5000, totalCourseFee: 15000 }), 'PARTIAL')
   assert.equal(calculateSaleStatus({ paidAmount: 15000, totalCourseFee: 15000 }), 'SUCCESS')
   assert.equal(calculateSaleStatus({ paidAmount: 15000, totalCourseFee: 15000, refunded: true }), 'REFUNDED')
+})
+
+test('calculates registration fee from course price', () => {
+  assert.equal(getRegistrationFeeForCoursePrice(3000), 1000)
+  assert.equal(getRegistrationFeeForCoursePrice(3500), 1500)
+  assert.equal(getRegistrationFeeForCoursePrice(5000), 1500)
+  assert.equal(getRegistrationFeeForCoursePrice(50000), 1500)
+  assert.equal(getRegistrationFeeForCoursePrice(15000), 2000)
 })
 
 test('verifies Cashfree webhook signature', () => {

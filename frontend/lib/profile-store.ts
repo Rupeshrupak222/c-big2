@@ -16,6 +16,8 @@ export interface ProfileData {
   phone: string
   company: string
   avatarUrl: string
+  employeeId?: string
+  designation?: string
 }
 
 export const DEFAULT_ADMIN_PROFILE: ProfileData = {
@@ -27,10 +29,10 @@ export const DEFAULT_ADMIN_PROFILE: ProfileData = {
 }
 
 export const DEFAULT_TEAM_LEAD_PROFILE: ProfileData = {
-  name: 'Rupesh Kumar Rupak',
-  email: 'lead@adyapan.com',
-  phone: '+91 98765 43021',
-  company: 'Team Marvel',
+  name: 'Team Lead',
+  email: '',
+  phone: '',
+  company: 'Assigned Team',
   avatarUrl: TEAM_LEAD_AVATAR,
 }
 

@@ -3,6 +3,7 @@ const { URL } = require('url')
 const { prisma } = require('./db/prisma')
 const {
   createCashfreeOrderWithEnrollment,
+  createTeamLeaderRegistrationPaymentLink,
   handleCashfreeWebhook,
   verifyAndRecordCashfreePayment,
 } = require('./services/cashfree-payment-workflow')
@@ -27,6 +28,7 @@ const {
   deleteTeamLeader,
   deleteTeamMember,
   findUserByEmail,
+  findUserById,
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
@@ -126,6 +128,14 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const body = await readJsonBody(req)
+    const result = await createTeamLeaderRegistrationPaymentLink(prisma, userId, body)
+    sendJson(res, 201, result)
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
     const body = await readJsonBody(req)
     const result = await verifyAndRecordCashfreePayment(prisma, body)
@@ -174,6 +184,32 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/users/by-email') {
     sendJson(res, 200, await findUserByEmail(prisma, url.searchParams.get('email')))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/users/by-id') {
+    sendJson(res, 200, await findUserById(prisma, url.searchParams.get('userId')))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/courses') {
+    const courses = await prisma.course.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+    })
+    sendJson(res, 200, {
+      success: true,
+      courses: courses.map(course => ({
+        id: course.id,
+        name: course.name,
+        category: course.category,
+        price: Number(course.price),
+        durationDays: course.durationDays,
+        instructorName: course.instructorName,
+        description: course.description,
+        isActive: course.isActive,
+      })),
+    })
     return
   }
 

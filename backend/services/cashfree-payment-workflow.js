@@ -31,6 +31,22 @@ function hasCashfreeCredentials() {
   return Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY)
 }
 
+function isCashfreeProduction() {
+  return process.env.CASHFREE_ENV === 'production'
+}
+
+function cashfreePublicUrl(value) {
+  if (typeof value !== 'string' || value.trim() === '') return null
+
+  try {
+    const url = new URL(value.trim())
+    if (isCashfreeProduction() && url.protocol !== 'https:') return null
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
 function calculateEnrollmentPaymentStatus({ paidAmount, totalCourseFee, dueDate, now = new Date(), failed = false }) {
   const paid = toNumber(paidAmount)
   const total = toNumber(totalCourseFee)
@@ -68,6 +84,37 @@ function requireString(value, field) {
   return value.trim()
 }
 
+function formatPersonName(value) {
+  return requireString(value, 'studentName')
+    .replace(/[^a-zA-Z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ')
+}
+
+function requireEmail(value) {
+  const email = requireString(value, 'email').toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const error = new Error('email must be a valid email address')
+    error.statusCode = 400
+    throw error
+  }
+  return email
+}
+
+function normalizeMobile(value) {
+  const mobile = requireString(value, 'mobile').replace(/\D/g, '')
+  if (mobile.length !== 10) {
+    const error = new Error('mobile must be exactly 10 digits')
+    error.statusCode = 400
+    throw error
+  }
+  return mobile
+}
+
 function requireAmount(value, field = 'amount') {
   const amount = Number(value)
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -76,6 +123,14 @@ function requireAmount(value, field = 'amount') {
     throw error
   }
   return amount
+}
+
+function getRegistrationFeeForCoursePrice(coursePrice) {
+  const price = Number(coursePrice)
+
+  if (price === 3000) return 1000
+  if ([3500, 5000, 50000].includes(price)) return 1500
+  return 2000
 }
 
 function resolveFeeType(value) {
@@ -88,10 +143,111 @@ function resolveFeeType(value) {
   return feeType
 }
 
+async function findTeamSalesperson(prisma, { teamLeaderId, salespersonId }) {
+  const leaderId = requireString(teamLeaderId, 'teamLeaderId')
+  const memberId = requireString(salespersonId, 'salespersonId')
+
+  const team = await prisma.team.findFirst({
+    where: { teamLeaderId: leaderId },
+    include: { teamLeader: true },
+  })
+
+  if (!team || !team.teamLeader?.isActive) {
+    const error = new Error('Active team leader team is required')
+    error.statusCode = 404
+    throw error
+  }
+
+  if (memberId === leaderId) {
+    return { team, salesperson: team.teamLeader }
+  }
+
+  const salesperson = await prisma.user.findUnique({ where: { id: memberId } })
+  if (!salesperson || salesperson.role !== 'SALES_MEMBER' || salesperson.teamId !== team.id || !salesperson.isActive) {
+    const error = new Error('Salesperson must be an active member of this team leader team')
+    error.statusCode = 400
+    throw error
+  }
+
+  return { team, salesperson }
+}
+
+async function findOrCreatePaymentStudent(prisma, input) {
+  const name = formatPersonName(input.studentName || input.name)
+  if (!/^[A-Z][a-z]*(?: [A-Z][a-z]*)*$/.test(name)) {
+    const error = new Error('studentName must contain letters only and start with a capital letter')
+    error.statusCode = 400
+    throw error
+  }
+  const mobile = normalizeMobile(input.mobile || input.phone)
+  const email = requireEmail(input.email)
+
+  const existing = await prisma.student.findFirst({
+    where: {
+      OR: [
+        { mobile },
+        { email },
+      ],
+    },
+  })
+
+  if (existing) {
+    return prisma.student.update({
+      where: { id: existing.id },
+      data: {
+        name,
+        mobile: existing.mobile || mobile,
+        email: existing.email || email,
+      },
+    })
+  }
+
+  return prisma.student.create({
+    data: {
+      name,
+      email,
+      mobile,
+    },
+  })
+}
+
+function buildRegisterPaymentUrl(baseUrl, order) {
+  const origin = requireString(baseUrl || process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000', 'paymentBaseUrl')
+    .replace(/\/+$/, '')
+  const url = new URL('/pay/register', origin)
+  url.searchParams.set('session', order.paymentSessionId)
+  url.searchParams.set('order', order.cashfreeOrderId)
+  url.searchParams.set('enrollment', order.enrollmentId)
+  return url.toString()
+}
+
+async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, input) {
+  const { salesperson } = await findTeamSalesperson(prisma, {
+    teamLeaderId,
+    salespersonId: input.salespersonId,
+  })
+  const student = await findOrCreatePaymentStudent(prisma, input)
+  const order = await createCashfreeOrderWithEnrollment(prisma, {
+    studentId: student.id,
+    courseId: input.courseId,
+    salespersonId: salesperson.id,
+    feeType: 'REGISTRATION',
+    returnUrl: input.returnUrl,
+    notifyUrl: input.notifyUrl,
+  })
+  const paymentLink = buildRegisterPaymentUrl(input.paymentBaseUrl, order)
+
+  return {
+    ...order,
+    student,
+    amount: Number(order.order?.order_amount || 0),
+    paymentLink,
+  }
+}
+
 async function createCashfreeOrderWithEnrollment(prisma, input) {
   const salespersonId = requireString(input.salespersonId, 'salespersonId')
   const courseId = requireString(input.courseId, 'courseId')
-  const amount = requireAmount(input.amount)
   const feeType = resolveFeeType(input.feeType)
   const studentId = input.studentId ? String(input.studentId).trim() : null
   const leadId = input.leadId ? String(input.leadId).trim() : null
@@ -103,8 +259,8 @@ async function createCashfreeOrderWithEnrollment(prisma, input) {
   }
 
   const salesperson = await prisma.user.findUnique({ where: { id: salespersonId } })
-  if (!salesperson || salesperson.role !== 'SALES_MEMBER' || !salesperson.isActive) {
-    const error = new Error('Valid active SALES_MEMBER salesperson is required')
+  if (!salesperson || !['SALES_MEMBER', 'TEAM_LEADER'].includes(salesperson.role) || !salesperson.isActive) {
+    const error = new Error('Valid active salesperson or team leader is required')
     error.statusCode = 400
     throw error
   }
@@ -115,6 +271,10 @@ async function createCashfreeOrderWithEnrollment(prisma, input) {
     error.statusCode = 400
     throw error
   }
+
+  const amount = feeType === 'REGISTRATION'
+    ? getRegistrationFeeForCoursePrice(course.price)
+    : requireAmount(input.amount)
 
   let student = null
   let lead = null
@@ -233,6 +393,12 @@ async function createCashfreeOrder({ amount, metadata, customer, returnUrl, noti
     }
   }
 
+  const orderMeta = {}
+  const cashfreeReturnUrl = cashfreePublicUrl(returnUrl || process.env.CASHFREE_RETURN_URL)
+  const cashfreeNotifyUrl = cashfreePublicUrl(notifyUrl || process.env.CASHFREE_NOTIFY_URL)
+  if (cashfreeReturnUrl) orderMeta.return_url = cashfreeReturnUrl
+  if (cashfreeNotifyUrl) orderMeta.notify_url = cashfreeNotifyUrl
+
   const body = {
     order_id: orderId,
     order_amount: amount,
@@ -243,10 +409,7 @@ async function createCashfreeOrder({ amount, metadata, customer, returnUrl, noti
       customer_email: customer.email,
       customer_phone: customer.phone,
     },
-    order_meta: {
-      return_url: returnUrl || process.env.CASHFREE_RETURN_URL || '',
-      notify_url: notifyUrl || process.env.CASHFREE_NOTIFY_URL || '',
-    },
+    order_meta: orderMeta,
     order_note: `Adyapan CRM ${metadata.feeType}`,
     order_tags: metadata,
   }
@@ -321,8 +484,8 @@ async function recordSuccessfulPayment(prisma, input) {
       throw error
     }
 
-    if (enrollment.salesperson.role !== 'SALES_MEMBER') {
-      const error = new Error('Enrollment salesperson must be a SALES_MEMBER')
+    if (!['SALES_MEMBER', 'TEAM_LEADER'].includes(enrollment.salesperson.role)) {
+      const error = new Error('Enrollment salesperson must be a sales member or team leader')
       error.statusCode = 400
       throw error
     }
@@ -524,6 +687,8 @@ module.exports = {
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
   createCashfreeOrderWithEnrollment,
+  createTeamLeaderRegistrationPaymentLink,
+  getRegistrationFeeForCoursePrice,
   handleCashfreeWebhook,
   recordSuccessfulPayment,
   verifyAndRecordCashfreePayment,

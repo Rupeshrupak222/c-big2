@@ -86,6 +86,7 @@ export function TLTeamMembers() {
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
           mobile: form.phone.trim(),
+          password: form.password.trim() || undefined,
           designation: form.role,
           specialization: form.role,
           isActive: form.status === 'active',

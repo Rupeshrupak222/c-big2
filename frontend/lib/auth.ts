@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client'
+import { saveProfile } from '@/lib/profile-store'
 
 export type LoginRole = 'admin' | 'teamlead'
 
@@ -56,15 +57,57 @@ function clearAuthRole(): void {
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
 }
 
+function saveDbUserProfile(data: any, fallbackEmail = ''): void {
+  if (!data?.user?.id) return
+  localStorage.setItem(USER_ID_KEY, data.user.id)
+  saveProfile({
+    name: data.user.name || '',
+    email: data.user.email || fallbackEmail,
+    phone: data.user.mobile || '',
+    company: data.user.teamName || 'Assigned Team',
+    employeeId: data.user.employeeId || '',
+    designation: data.user.designation || data.user.specialization || '',
+  })
+}
+
 async function rememberDbUser(email: string): Promise<void> {
   try {
     const response = await fetch(`${API_BASE}/users/by-email?email=${encodeURIComponent(email)}`)
     const data = await response.json()
     if (response.ok && data.success && data.user?.id) {
-      localStorage.setItem(USER_ID_KEY, data.user.id)
+      saveDbUserProfile(data, email)
     }
   } catch {
     localStorage.removeItem(USER_ID_KEY)
+  }
+}
+
+export async function syncCurrentUserProfile(): Promise<void> {
+  if (typeof window === 'undefined') return
+
+  const userId = getAuthUserId()
+  if (userId) {
+    try {
+      const response = await fetch(`${API_BASE}/users/by-id?userId=${encodeURIComponent(userId)}`)
+      const data = await response.json()
+      if (response.ok && data.success) {
+        saveDbUserProfile(data)
+        return
+      }
+    } catch {
+      // Fall back to session email below.
+    }
+  }
+
+  if (!hasSupabaseConfig()) return
+
+  try {
+    const supabase = createClient()
+    const { data } = await supabase.auth.getSession()
+    const email = data.session?.user?.email
+    if (email) await rememberDbUser(email)
+  } catch {
+    // Keep the current local profile if session lookup fails.
   }
 }
 
@@ -78,6 +121,7 @@ export async function signInWithPassword(email: string, password: string, role: 
     if (email === demo.email && password === demo.password) {
       setAuthRole(role)
       localStorage.setItem(DEMO_SESSION_KEY, 'true')
+      await rememberDbUser(email)
       return
     }
 
@@ -91,8 +135,8 @@ export async function signInWithPassword(email: string, password: string, role: 
     throw new Error(error.message)
   }
 
-  await rememberDbUser(email)
   setAuthRole(role)
+  await rememberDbUser(email)
 }
 
 export async function logout(): Promise<void> {

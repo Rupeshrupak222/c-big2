@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { getProfile, type ProfileData } from './profile-store'
-import { AUTH_STATE_CHANGED } from './auth'
+import { AUTH_STATE_CHANGED, syncCurrentUserProfile } from './auth'
 
 export function useProfile() {
   const [profile, setProfile] = useState<ProfileData>(getProfile)
@@ -10,6 +10,7 @@ export function useProfile() {
   useEffect(() => {
     // Sync on mount (handles SSR hydration)
     setProfile(getProfile())
+    syncCurrentUserProfile().catch(() => undefined)
 
     function onUpdate(e: Event) {
       setProfile((e as CustomEvent<ProfileData>).detail)
@@ -17,6 +18,7 @@ export function useProfile() {
 
     function refreshProfile() {
       setProfile(getProfile())
+      syncCurrentUserProfile().catch(() => undefined)
     }
 
     window.addEventListener('profile-updated', onUpdate)
