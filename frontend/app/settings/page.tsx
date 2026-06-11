@@ -16,7 +16,11 @@ import {
 import { saveProfile, saveAvatar, getProfile } from '@/lib/profile-store'
 import { useProfile } from '@/lib/use-profile'
 
+import { getAuthRole } from '@/lib/auth'
+import { TLSettings } from '@/components/tl'
+
 export default function SettingsPage() {
+  if (getAuthRole() === 'teamlead') return <TLSettings />
   const { theme, setTheme } = useTheme()
   const { toasts, addToast, removeToast } = useToast()
   const profile = useProfile()

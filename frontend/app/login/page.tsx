@@ -11,12 +11,12 @@ type Mode = null | 'admin' | 'teamlead'
 
 const LOGIN_HINTS = {
   admin: 'admin@adyapan.com',
-  teamlead: 'lead@adyapan.com',
+  teamlead: 'teambaaz@adyapan.com',
 }
 
 const PASSWORD_HINTS = {
   admin: 'Admin@12345',
-  teamlead: 'Lead@12345',
+  teamlead: '12345678',
 }
 
 export default function LoginPage() {

@@ -1,528 +1,158 @@
 "use client"
 
-import React, { useMemo, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import React, { useState } from 'react'
 import { motion } from 'framer-motion'
-import {
-  Award,
-  Briefcase,
-  CalendarDays,
-  CheckCircle2,
-  Clock3,
-  Mail,
-  MapPin,
-  Phone,
-  Search,
-  ShieldCheck,
-  Star,
-  Target,
-  TrendingUp,
-  UserCheck,
-  Users,
-  Wallet,
-} from 'lucide-react'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Progress } from '@/components/ui/progress'
-import { cn, formatCurrency, getInitials } from '@/lib/utils'
-import { getTeamBySlug } from '@/lib/team-data'
+import { TrendingUp, TrendingDown, DollarSign, Users, ShoppingCart, CreditCard, Trophy, Search, Target } from 'lucide-react'
+import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
+import { formatCurrency } from '@/lib/utils'
 
-type TeamMember = {
-  id: string
-  name: string
-  role: string
-  email: string
-  phone: string
-  avatar: string
-  location: string
-  territory: string
-  status: 'On Track' | 'Needs Focus' | 'Top Performer'
-  revenue: number
-  salesCount: number
-  conversionRate: number
-  leadsAssigned: number
-  leadsConverted: number
-  targetAchieved: number
-  avgTicket: number
-  joined: string
-  nextFollowUp: string
-  specialty: string
-  recentWins: string[]
+function Spark({ data, color }: { data: { m: string; v: number }[]; color: string }) {
+  const W = 180; const H = 44
+  const vals = data.map(d => d.v)
+  const min = Math.min(...vals); const max = Math.max(...vals); const r = max - min || 1
+  const pts = vals.map((v, i) => ({ x: (i / (vals.length - 1)) * W, y: H - ((v - min) / r) * H * 0.8 - H * 0.1 }))
+  const path = pts.reduce((a, p, i) => i === 0 ? `M${p.x},${p.y}` : `${a} C${(pts[i-1].x+p.x)/2},${pts[i-1].y} ${(pts[i-1].x+p.x)/2},${p.y} ${p.x},${p.y}`, '')
+  const area = `${path} L${W},${H} L0,${H} Z`
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-11">
+      <defs><linearGradient id={`s-${color.slice(1)}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity="0.3"/><stop offset="100%" stopColor={color} stopOpacity="0.02"/></linearGradient></defs>
+      <path d={area} fill={`url(#s-${color.slice(1)})`}/>
+      <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/>
+      {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2.5" fill={color} stroke="white" strokeWidth="1"/>)}
+    </svg>
+  )
 }
 
-const baseLeader = {
-  role: 'Team Leader - Sales',
-  avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=face',
-  joined: '1/15/2024',
-  revenue: 675000,
-  salesCount: 18,
-  conversionRate: 25.2,
-  leadsAssigned: 52,
-  leadsConverted: 13,
-  targetAchieved: 86,
-  activePipeline: 39,
-  avgResponseTime: '18 min',
-}
+export default function TeamLeadDashboard() {
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'revenue' | 'salesCount' | 'conversionRate'>('revenue')
+  const { revenue, students, sales, payments } = TL_ANALYTICS
+  const targetPct = Math.round((revenue.total / TL_PROFILE.target) * 100)
 
-const teamMembers: TeamMember[] = [
-  {
-    id: 'TM-101',
-    name: 'Raj Patel',
-    role: 'Senior Sales Executive',
-    email: 'raj.patel@adyapan.com',
-    phone: '+91 98765 43210',
-    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&h=150&fit=crop&crop=face',
-    location: 'Bengaluru',
-    territory: 'South Zone',
-    status: 'Top Performer',
-    revenue: 675000,
-    salesCount: 18,
-    conversionRate: 25.2,
-    leadsAssigned: 52,
-    leadsConverted: 13,
-    targetAchieved: 108,
-    avgTicket: 37500,
-    joined: '1/15/2024',
-    nextFollowUp: 'Today, 5:30 PM',
-    specialty: 'High-ticket course closing',
-    recentWins: ['Data Science Pro - Riya Sharma', 'Full Stack Web - Arnav Mehta', 'Digital Marketing - Kavya Rao'],
-  },
-  {
-    id: 'TM-102',
-    name: 'Catherine Francisco',
-    role: 'Sales Executive',
-    email: 'catherine.f@adyapan.com',
-    phone: '+91 98765 43211',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&h=150&fit=crop&crop=face',
-    location: 'Mumbai',
-    territory: 'West Zone',
-    status: 'On Track',
-    revenue: 425000,
-    salesCount: 12,
-    conversionRate: 18.5,
-    leadsAssigned: 45,
-    leadsConverted: 8,
-    targetAchieved: 82,
-    avgTicket: 35417,
-    joined: '2/1/2024',
-    nextFollowUp: 'Tomorrow, 11:00 AM',
-    specialty: 'Demo nurturing',
-    recentWins: ['UI UX Design - Meera Joshi', 'MERN Stack - Rahul Sinha'],
-  },
-  {
-    id: 'TM-103',
-    name: 'Aman Verma',
-    role: 'Admission Counselor',
-    email: 'aman.verma@adyapan.com',
-    phone: '+91 98765 43212',
-    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150&h=150&fit=crop&crop=face',
-    location: 'Delhi',
-    territory: 'North Zone',
-    status: 'On Track',
-    revenue: 515000,
-    salesCount: 14,
-    conversionRate: 22.4,
-    leadsAssigned: 48,
-    leadsConverted: 11,
-    targetAchieved: 94,
-    avgTicket: 36786,
-    joined: '2/12/2024',
-    nextFollowUp: 'Today, 7:00 PM',
-    specialty: 'Parent consultation',
-    recentWins: ['AI Foundation - Nikhil Gupta', 'Data Analytics - Siya Jain'],
-  },
-  {
-    id: 'TM-104',
-    name: 'Priya Nair',
-    role: 'Sales Executive',
-    email: 'priya.nair@adyapan.com',
-    phone: '+91 98765 43213',
-    avatar: 'https://images.unsplash.com/photo-1494790108755-2616b332c2c2?w=150&h=150&fit=crop&crop=face',
-    location: 'Kochi',
-    territory: 'Kerala Desk',
-    status: 'Needs Focus',
-    revenue: 285000,
-    salesCount: 8,
-    conversionRate: 14.7,
-    leadsAssigned: 41,
-    leadsConverted: 6,
-    targetAchieved: 61,
-    avgTicket: 35625,
-    joined: '3/5/2024',
-    nextFollowUp: 'Friday, 4:00 PM',
-    specialty: 'Cold lead recovery',
-    recentWins: ['Digital Marketing - Arjun Menon'],
-  },
-]
-
-function statusVariant(status: TeamMember['status']) {
-  if (status === 'Top Performer') return 'success'
-  if (status === 'Needs Focus') return 'warning'
-  return 'secondary'
-}
-
-export default function TeamLeadsPage() {
-  const searchParams = useSearchParams()
-  const selectedTeam = getTeamBySlug(searchParams.get('team'))
-  const leader = {
-    ...baseLeader,
-    teamName: selectedTeam.name,
-    name: selectedTeam.leader,
-    email: selectedTeam.email,
-    phone: selectedTeam.phone,
-    location: selectedTeam.location,
-  }
-  const [query, setQuery] = useState('')
-  const [selectedId, setSelectedId] = useState(teamMembers[0].id)
-
-  const filteredMembers = useMemo(() => {
-    const search = query.trim().toLowerCase()
-    if (!search) return teamMembers
-
-    return teamMembers.filter(member =>
-      [member.name, member.role, member.email, member.phone, member.territory, member.location]
-        .some(value => value.toLowerCase().includes(search))
-    )
-  }, [query])
-
-  const selectedMember = teamMembers.find(member => member.id === selectedId) ?? teamMembers[0]
-  const totalTeamRevenue = teamMembers.reduce((sum, member) => sum + member.revenue, 0)
-  const totalSales = teamMembers.reduce((sum, member) => sum + member.salesCount, 0)
-  const totalAssigned = teamMembers.reduce((sum, member) => sum + member.leadsAssigned, 0)
-  const totalConverted = teamMembers.reduce((sum, member) => sum + member.leadsConverted, 0)
-  const teamConversion = totalAssigned ? ((totalConverted / totalAssigned) * 100).toFixed(1) : '0.0'
-  const leaderStats = [
-    { label: 'Revenue', value: formatCurrency(leader.revenue), icon: Wallet, tone: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
-    { label: 'Sales Count', value: leader.salesCount.toString(), icon: TrendingUp, tone: 'bg-blue-50 text-blue-700 border-blue-100' },
-    { label: 'Conversion Rate', value: `${leader.conversionRate}%`, icon: Target, tone: 'bg-violet-50 text-violet-700 border-violet-100' },
-    { label: 'Leads Assigned', value: leader.leadsAssigned.toString(), icon: Users, tone: 'bg-orange-50 text-orange-700 border-orange-100' },
-    { label: 'Leads Converted', value: leader.leadsConverted.toString(), icon: CheckCircle2, tone: 'bg-cyan-50 text-cyan-700 border-cyan-100' },
-    { label: 'Joined', value: leader.joined, icon: CalendarDays, tone: 'bg-slate-50 text-slate-700 border-slate-100' },
+  const stats = [
+    { title: 'Team Revenue', value: formatCurrency(revenue.total), change: revenue.growth, icon: DollarSign, color: '#f97316', light: 'bg-orange-50 text-orange-500', data: revenue.chartData },
+    { title: 'Team Students', value: students.total.toString(), change: students.growth, icon: Users, color: '#3b82f6', light: 'bg-blue-50 text-blue-500', data: students.chartData },
+    { title: 'Team Sales', value: sales.total.toString(), change: sales.growth, icon: ShoppingCart, color: '#10b981', light: 'bg-emerald-50 text-emerald-500', data: sales.chartData },
+    { title: 'Pending Payments', value: formatCurrency(payments.pending), change: payments.growth, icon: CreditCard, color: '#a855f7', light: 'bg-violet-50 text-violet-500', data: payments.chartData },
   ]
 
+  const activeMembers = TL_MEMBERS.filter(m => m.status === 'active')
+  const leaderboard = [...activeMembers]
+    .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => b.performance[sortBy] - a.performance[sortBy])
+
   return (
-    <div className="min-h-screen bg-gray-50 p-6 text-gray-900">
-      <div className="space-y-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-orange-500 text-white hover:bg-orange-500">{leader.teamName}</Badge>
-              <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">
-                Active Team
-              </Badge>
-            </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-gray-950">{leader.teamName} Dashboard</h1>
-            <p className="mt-1 text-sm text-gray-500">Sales command view for team performance, member profiles, and follow-ups.</p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ['Team Revenue', formatCurrency(totalTeamRevenue)],
-              ['Team Sales', totalSales.toString()],
-              ['Assigned', totalAssigned.toString()],
-              ['Converted', `${teamConversion}%`],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-sm">
-                <p className="text-xs font-medium text-gray-500">{label}</p>
-                <p className="mt-1 text-lg font-bold text-gray-950">{value}</p>
-              </div>
-            ))}
-          </div>
+    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Team Dashboard</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Welcome back, {TL_PROFILE.name}! Here's your team performance.</p>
         </div>
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <p className="text-xs text-gray-400">Revenue Target</p>
+            <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {formatCurrency(TL_PROFILE.target)}</p>
+          </div>
+          <div className="w-24"><Progress value={targetPct} className="h-2" /></div>
+          <Badge className={targetPct >= 80 ? 'bg-emerald-50 text-emerald-700 border-0' : 'bg-orange-50 text-orange-700 border-0'}>{targetPct}%</Badge>
+        </div>
+      </div>
 
-        <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
-          <Card className="overflow-hidden rounded-lg border-gray-200 bg-white shadow-sm">
-            <div className="bg-gray-950 px-6 py-5 text-white">
-              <div className="flex items-center gap-4">
-                <Avatar className="h-20 w-20 border-4 border-white/15">
-                  <AvatarImage src={leader.avatar} alt={leader.name} />
-                  <AvatarFallback className="bg-orange-500 text-lg font-bold text-white">
-                    {getInitials(leader.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-widest text-orange-300">Team Leader</p>
-                  <h2 className="mt-1 truncate text-2xl font-bold">{leader.name}</h2>
-                  <p className="text-sm text-gray-300">{leader.role}</p>
-                </div>
-              </div>
-            </div>
-            <CardContent className="space-y-5 p-6">
-              <div className="grid gap-3 text-sm">
-                <div className="flex items-center gap-3 text-gray-600">
-                  <Mail className="h-4 w-4 text-orange-500" />
-                  <span className="truncate">{leader.email}</span>
-                </div>
-                <div className="flex items-center gap-3 text-gray-600">
-                  <Phone className="h-4 w-4 text-orange-500" />
-                  <span>{leader.phone}</span>
-                </div>
-                <div className="flex items-center gap-3 text-gray-600">
-                  <MapPin className="h-4 w-4 text-orange-500" />
-                  <span>{leader.location}</span>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-orange-100 bg-orange-50 p-4">
-                <div className="flex items-center justify-between">
+      {/* Stats 2x2 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {stats.map((stat, i) => (
+          <motion.div key={stat.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
+            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-shadow bg-white">
+              <CardContent className="p-5">
+                <div className="flex items-start justify-between mb-2">
                   <div>
-                    <p className="text-xs font-semibold uppercase text-orange-700">Target Achieved</p>
-                    <p className="mt-1 text-2xl font-bold text-gray-950">{leader.targetAchieved}%</p>
+                    <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">{stat.title}</p>
+                    <p className="text-2xl font-bold text-gray-900 mt-1" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>{stat.value}</p>
                   </div>
-                  <Award className="h-9 w-9 text-orange-500" />
+                  <div className={`${stat.light} p-2 rounded-xl`}><stat.icon className="h-4 w-4" /></div>
                 </div>
-                <Progress value={leader.targetAchieved} className="mt-3 h-2 bg-orange-100" />
-              </div>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className={`inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded-full ${stat.change > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'}`}>
+                    {stat.change > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                    {stat.change > 0 ? '+' : ''}{stat.change.toFixed(1)}%
+                  </span>
+                  <span className="text-xs text-gray-400">vs last month</span>
+                </div>
+                <Spark data={stat.data} color={stat.color} />
+              </CardContent>
+            </Card>
+          </motion.div>
+        ))}
+      </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-lg border border-gray-200 p-3">
-                  <p className="text-xs text-gray-500">Active Pipeline</p>
-                  <p className="mt-1 text-xl font-bold">{leader.activePipeline}</p>
-                </div>
-                <div className="rounded-lg border border-gray-200 p-3">
-                  <p className="text-xs text-gray-500">Avg. Response</p>
-                  <p className="mt-1 text-xl font-bold">{leader.avgResponseTime}</p>
-                </div>
+      {/* Team Performance Leaderboard */}
+      <Card className="border border-gray-100 shadow-sm bg-white">
+        <CardHeader className="pb-3 border-b border-gray-100">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg font-bold flex items-center gap-2"><Trophy className="h-5 w-5 text-yellow-500" />Team Performance</CardTitle>
+            <div className="flex items-center gap-3">
+              <div className="relative w-48">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                <Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-8 text-xs" />
               </div>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {leaderStats.map((stat, index) => {
-              const Icon = stat.icon
-              return (
-                <motion.div
-                  key={stat.label}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.04 }}
-                >
-                  <Card className="h-full rounded-lg border-gray-200 bg-white shadow-sm">
-                    <CardContent className="flex items-center gap-4 p-5">
-                      <div className={cn('rounded-lg border p-3', stat.tone)}>
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-gray-500">{stat.label}</p>
-                        <p className="mt-1 text-2xl font-bold text-gray-950">{stat.value}</p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[1fr_390px]">
-          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
-            <CardHeader className="gap-4 border-b border-gray-100 pb-5">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <CardTitle className="text-xl">Team Members</CardTitle>
-                  <p className="mt-1 text-sm text-gray-500">Member-wise contact, sales, conversion, and target details.</p>
-                </div>
-                <div className="relative w-full md:w-80">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                  <Input
-                    value={query}
-                    onChange={event => setQuery(event.target.value)}
-                    placeholder="Search member, phone, city..."
-                    className="pl-10"
-                  />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="divide-y divide-gray-100">
-                {filteredMembers.map(member => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() => setSelectedId(member.id)}
-                    className={cn(
-                      'w-full px-5 py-4 text-left transition-colors hover:bg-gray-50',
-                      selectedMember.id === member.id && 'bg-orange-50/70'
-                    )}
-                  >
-                    <div className="grid gap-4 lg:grid-cols-[minmax(220px,1.2fr)_repeat(4,minmax(105px,0.7fr))] lg:items-center">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Avatar className="h-12 w-12">
-                          <AvatarImage src={member.avatar} alt={member.name} />
-                          <AvatarFallback className="bg-gray-900 text-white">{getInitials(member.name)}</AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="truncate font-semibold text-gray-950">{member.name}</p>
-                            <Badge variant={statusVariant(member.status)}>{member.status}</Badge>
-                          </div>
-                          <p className="truncate text-sm text-gray-500">{member.role}</p>
-                        </div>
-                      </div>
-                      <Metric label="Revenue" value={formatCurrency(member.revenue)} />
-                      <Metric label="Sales" value={member.salesCount.toString()} />
-                      <Metric label="Conversion" value={`${member.conversionRate}%`} />
-                      <Metric label="Contact" value={member.phone} />
-                    </div>
+              <div className="flex gap-1">
+                {([['revenue', 'Revenue'], ['salesCount', 'Sales'], ['conversionRate', 'Conv.']] as const).map(([key, label]) => (
+                  <button key={key} onClick={() => setSortBy(key)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${sortBy === key ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                    {label}
                   </button>
                 ))}
               </div>
-
-              {filteredMembers.length === 0 && (
-                <div className="px-5 py-12 text-center">
-                  <Users className="mx-auto h-10 w-10 text-gray-300" />
-                  <p className="mt-3 text-sm font-medium text-gray-500">No matching member found.</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
-            <CardHeader className="border-b border-gray-100 pb-5">
-              <div className="flex items-start gap-4">
-                <Avatar className="h-16 w-16 border-4 border-orange-100">
-                  <AvatarImage src={selectedMember.avatar} alt={selectedMember.name} />
-                  <AvatarFallback className="bg-orange-500 text-white">{getInitials(selectedMember.name)}</AvatarFallback>
-                </Avatar>
-                <div className="min-w-0">
-                  <Badge variant={statusVariant(selectedMember.status)}>{selectedMember.status}</Badge>
-                  <CardTitle className="mt-2 truncate text-xl">{selectedMember.name}</CardTitle>
-                  <p className="text-sm text-gray-500">{selectedMember.role}</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-5 p-5">
-              <div className="grid gap-3 text-sm">
-                <InfoRow icon={Phone} label="Phone" value={selectedMember.phone} />
-                <InfoRow icon={Mail} label="Email" value={selectedMember.email} />
-                <InfoRow icon={MapPin} label="Location" value={`${selectedMember.location} - ${selectedMember.territory}`} />
-                <InfoRow icon={CalendarDays} label="Joined" value={selectedMember.joined} />
-                <InfoRow icon={Briefcase} label="Specialty" value={selectedMember.specialty} />
-                <InfoRow icon={Clock3} label="Next Follow-up" value={selectedMember.nextFollowUp} />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <DetailBox label="Revenue" value={formatCurrency(selectedMember.revenue)} />
-                <DetailBox label="Avg. Ticket" value={formatCurrency(selectedMember.avgTicket)} />
-                <DetailBox label="Leads Assigned" value={selectedMember.leadsAssigned.toString()} />
-                <DetailBox label="Leads Converted" value={selectedMember.leadsConverted.toString()} />
-              </div>
-
-              <div className="rounded-lg border border-gray-200 p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-gray-700">Target Progress</p>
-                  <p className="text-sm font-bold text-orange-600">{selectedMember.targetAchieved}%</p>
-                </div>
-                <Progress value={selectedMember.targetAchieved} className="mt-3 h-2" />
-              </div>
-
-              <div>
-                <p className="mb-3 text-sm font-semibold text-gray-700">Recent Sales Wins</p>
-                <div className="space-y-2">
-                  {selectedMember.recentWins.map(win => (
-                    <div key={win} className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
-                      <Star className="h-4 w-4 text-orange-500" />
-                      <span>{win}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <Button className="bg-orange-500 text-white shadow-none hover:bg-orange-600">
-                  <Phone className="mr-2 h-4 w-4" />
-                  Call
-                </Button>
-                <Button variant="outline">
-                  <Mail className="mr-2 h-4 w-4" />
-                  Email
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <SummaryCard
-            icon={ShieldCheck}
-            title="Leader Focus"
-            value="Daily review at 6 PM"
-            description="Review pending follow-ups, high-value demos, and members below 75% target."
-          />
-          <SummaryCard
-            icon={UserCheck}
-            title="Best Member"
-            value="Raj Patel"
-            description="Highest revenue and 108% target achievement this month."
-          />
-          <SummaryCard
-            icon={Target}
-            title="Next Goal"
-            value={formatCurrency(850000)}
-            description={`${leader.teamName} monthly revenue target with 20+ converted leads.`}
-          />
-        </div>
-      </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50"><tr>
+                {['Rank', 'Member', 'Sales', 'Revenue', 'Students', 'Conv. Rate', 'Score'].map(h => (
+                  <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider text-left">{h}</th>
+                ))}
+              </tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {leaderboard.map((m, i) => {
+                  const score = Math.round(m.performance.revenue / 10000 + m.performance.salesCount * 5 + m.performance.conversionRate * 2)
+                  return (
+                    <tr key={m.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : i === 2 ? 'bg-orange-50 text-orange-600' : 'bg-gray-50 text-gray-400'}`}>#{i + 1}</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-8 w-8"><AvatarImage src={m.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 text-xs font-bold">{m.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar>
+                          <div><p className="text-sm font-semibold text-gray-900">{m.name}</p><p className="text-xs text-gray-400">{m.role}</p></div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-sm font-semibold text-gray-900">{m.performance.salesCount}</td>
+                      <td className="py-3 px-4 text-sm font-semibold text-emerald-600">{formatCurrency(m.performance.revenue)}</td>
+                      <td className="py-3 px-4 text-sm text-gray-700">{m.performance.studentsAdded}</td>
+                      <td className="py-3 px-4"><span className={`text-xs font-semibold ${m.performance.conversionRate > 20 ? 'text-emerald-600' : 'text-orange-500'}`}>{m.performance.conversionRate}%</span></td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="w-14"><Progress value={Math.min(score / 2, 100)} className="h-1.5" /></div>
+                          <span className="text-xs font-bold text-gray-700">{score}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {leaderboard.length === 0 && <div className="text-center py-12 text-gray-400">No members found</div>}
+        </CardContent>
+      </Card>
     </div>
-  )
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{label}</p>
-      <p className="mt-1 truncate text-sm font-semibold text-gray-800">{value}</p>
-    </div>
-  )
-}
-
-function InfoRow({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: string }) {
-  return (
-    <div className="flex items-start gap-3">
-      <Icon className="mt-0.5 h-4 w-4 flex-shrink-0 text-orange-500" />
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-gray-400">{label}</p>
-        <p className="break-words font-medium text-gray-700">{value}</p>
-      </div>
-    </div>
-  )
-}
-
-function DetailBox({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-      <p className="text-xs font-medium text-gray-500">{label}</p>
-      <p className="mt-1 text-lg font-bold text-gray-950">{value}</p>
-    </div>
-  )
-}
-
-function SummaryCard({
-  icon: Icon,
-  title,
-  value,
-  description,
-}: {
-  icon: React.ElementType
-  title: string
-  value: string
-  description: string
-}) {
-  return (
-    <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
-      <CardContent className="flex gap-4 p-5">
-        <div className="h-11 w-11 flex-shrink-0 rounded-lg bg-gray-950 text-white flex items-center justify-center">
-          <Icon className="h-5 w-5" />
-        </div>
-        <div>
-          <p className="text-sm font-medium text-gray-500">{title}</p>
-          <p className="mt-1 text-lg font-bold text-gray-950">{value}</p>
-          <p className="mt-1 text-sm leading-6 text-gray-500">{description}</p>
-        </div>
-      </CardContent>
-    </Card>
   )
 }

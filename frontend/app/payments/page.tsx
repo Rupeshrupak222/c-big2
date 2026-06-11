@@ -23,7 +23,11 @@ import type { Payment } from '@/types'
 const statusColors = { paid: 'success', pending: 'warning', overdue: 'error', failed: 'destructive' } as const
 const statusIcons = { paid: CheckCircle, pending: Clock, overdue: AlertTriangle, failed: AlertTriangle }
 
+import { getAuthRole } from '@/lib/auth'
+import { TLPayments } from '@/components/tl'
+
 export default function PaymentsPage() {
+  if (getAuthRole() === 'teamlead') return <TLPayments />
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [payments, setPayments] = useState(mockPayments)

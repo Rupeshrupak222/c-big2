@@ -7,12 +7,12 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
-  ChevronDown, ChevronLeft, ChevronRight, X,
+  ChevronDown, ChevronLeft, ChevronRight, X, LogOut,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, logout } from '@/lib/auth'
 import { teamList } from '@/lib/team-data'
 
 interface SidebarProps {
@@ -37,12 +37,12 @@ const adminMenuItems = [
 ]
 
 const teamLeadMenuItems = [
-  { icon: LayoutDashboard, label: 'My Dashboard', href: '/team-leads' },
-  { icon: UserCheck, label: 'Employee', href: '/team-members' },
-  { icon: Users, label: 'Leads', href: '/leads' },
+  { icon: LayoutDashboard, label: 'Dashboard', href: '/team-leads' },
+  { icon: GraduationCap, label: 'Students', href: '/students' },
+  { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
-  { icon: BarChart3, label: 'Reports', href: '/reports' },
-  { icon: Bell, label: 'Notifications', href: '/notifications' },
+  { icon: CreditCard, label: 'Payments', href: '/payments' },
+  { icon: UserCheck, label: 'Team Members', href: '/team-members' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
@@ -268,21 +268,18 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
         })}
       </nav>
 
-      {/* Footer */}
-      <div className="flex-shrink-0 px-3 py-4 border-t border-gray-800">
-        <AnimatePresence mode="wait">
-          {(!isCollapsed || isMobile) && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-800/60"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
-              <span className="text-gray-400 text-xs font-medium">All Systems Operational</span>
-            </motion.div>
+      {/* Logout */}
+      <div className="flex-shrink-0 px-3 py-3 border-t border-gray-800">
+        <button
+          onClick={async () => { await logout(); window.location.href = '/login' }}
+          className={cn(
+            "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all",
+            (isCollapsed && !isMobile) && "justify-center"
           )}
-        </AnimatePresence>
+        >
+          <LogOut className="w-4 h-4 flex-shrink-0" />
+          {(!isCollapsed || isMobile) && <span className="text-sm font-medium">Logout</span>}
+        </button>
       </div>
     </motion.div>
   )
