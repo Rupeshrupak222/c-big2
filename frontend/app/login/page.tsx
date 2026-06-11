@@ -98,19 +98,15 @@ export default function LoginPage() {
         >
           <p className="text-white/90 text-lg font-medium mb-6 tracking-wide">Welcome to</p>
 
-          {/* Gold coin — enhanced */}
+          {/* Logo */}
           <div className="relative mb-6">
-            <div className="absolute inset-0 bg-orange-400/20 rounded-full blur-2xl scale-150" />
-            <div
-              className="relative w-36 h-36 rounded-full flex flex-col items-center justify-center select-none"
-              style={{
-                background: 'radial-gradient(circle at 38% 32%, #ffe566 0%, #f5a820 42%, #c97800 100%)',
-                boxShadow: '0 12px 40px rgba(201, 120, 0, 0.5), inset 0 2px 12px rgba(255,255,255,0.4)',
-              }}
-            >
-              <span className="text-3xl font-black" style={{ color: '#5c2e00', letterSpacing: '-1px' }}>ady.</span>
-              <span className="text-[9px] font-bold tracking-[4px] mt-0.5" style={{ color: '#7a4000' }}>ADYAPAN</span>
-            </div>
+            <Image
+              src="/newlogo.png"
+              alt="Adyapan Logo"
+              width={140}
+              height={140}
+              className="relative rounded-full"
+            />
           </div>
 
           <h1 className="text-white text-4xl font-black mb-3" style={{ letterSpacing: '8px', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>

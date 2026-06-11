@@ -80,8 +80,8 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
   return (
     <motion.div
       className={cn(
-        "relative h-dvh flex flex-col overflow-hidden bg-gray-900",
-        "border-r border-gray-800",
+        "relative h-dvh flex flex-col overflow-hidden bg-white dark:bg-gray-900",
+        "border-r border-gray-200 dark:border-gray-800",
         className
       )}
       animate={{ width: isMobile ? 288 : isCollapsed ? 64 : 256 }}
@@ -89,7 +89,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       style={{ willChange: 'width' }}
     >
       {/* Logo */}
-      <div className="flex items-center justify-between px-4 py-5 border-b border-gray-800 flex-shrink-0">
+      <div className="flex items-center justify-between px-4 py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
         <AnimatePresence mode="wait">
           {(!isCollapsed || isMobile) && (
             <motion.div
@@ -101,10 +101,10 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
             >
               <div className="relative flex-shrink-0 w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center shadow-lg">
                 <Logo size={20} />
-                <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-gray-900 rounded-full" />
+                <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-white dark:border-gray-900 rounded-full" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
+                <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
                   {isTeamLead ? 'Team Marvel' : 'CRM Suite'}
                 </p>
@@ -117,7 +117,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
           size="icon"
           onClick={toggleSidebar}
           className={cn(
-            "flex-shrink-0 w-8 h-8 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-all",
+            "flex-shrink-0 w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-all",
             isCollapsed && "mx-auto"
           )}
         >
@@ -142,7 +142,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                     "group relative flex w-full items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
                     isActive
                       ? "bg-orange-500/15 text-orange-400"
-                      : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                      : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
                   )}
                 >
                   {isActive && (
@@ -150,9 +150,9 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                   )}
                   <div className={cn(
                     "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all",
-                    isActive ? "bg-orange-500/20" : "group-hover:bg-gray-700"
+                    isActive ? "bg-orange-500/20" : "group-hover:bg-gray-100 dark:group-hover:bg-gray-700"
                   )}>
-                    <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
+                    <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-gray-200")} strokeWidth={2} />
                   </div>
                   <AnimatePresence mode="wait">
                     {(!isCollapsed || isMobile) && (
@@ -193,7 +193,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                       transition={{ duration: 0.18 }}
                       className="overflow-hidden"
                     >
-                      <div className="ml-11 mt-1 space-y-0.5 border-l border-gray-800 pl-3">
+                      <div className="ml-11 mt-1 space-y-0.5 border-l border-gray-200 dark:border-gray-800 pl-3">
                         {teamList.map(team => {
                           const teamActive = pathname === '/team-leads' && selectedTeam === team.slug
 
@@ -204,7 +204,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                                   "rounded-md px-3 py-2 text-xs font-medium transition-colors",
                                   teamActive
                                     ? "bg-orange-500/15 text-orange-300"
-                                    : "text-gray-500 hover:bg-gray-800 hover:text-gray-200"
+                                    : "text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
                                 )}
                               >
                                 {team.name}
@@ -229,7 +229,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                   "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
                   isActive
                     ? "bg-orange-500/15 text-orange-400"
-                    : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                    : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
                 )}
               >
                 {isActive && (
@@ -237,9 +237,9 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                 )}
                 <div className={cn(
                   "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all",
-                  isActive ? "bg-orange-500/20" : "group-hover:bg-gray-700"
+                  isActive ? "bg-orange-500/20" : "group-hover:bg-gray-100 dark:group-hover:bg-gray-700"
                 )}>
-                  <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
+                  <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-gray-200")} strokeWidth={2} />
                 </div>
                 <AnimatePresence mode="wait">
                   {(!isCollapsed || isMobile) && (
@@ -269,11 +269,11 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       </nav>
 
       {/* Logout */}
-      <div className="flex-shrink-0 px-3 py-3 border-t border-gray-800">
+      <div className="flex-shrink-0 px-3 py-3 border-t border-gray-200 dark:border-gray-800">
         <button
           onClick={async () => { await logout(); window.location.href = '/login' }}
           className={cn(
-            "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all",
+            "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all",
             (isCollapsed && !isMobile) && "justify-center"
           )}
         >
@@ -284,3 +284,10 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
     </motion.div>
   )
 }
+
+
+
+
+
+
+
