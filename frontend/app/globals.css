@@ -533,3 +533,369 @@ html, body {
     }
   }
 }
+
+/* ── Dark Mode Glowing Borders ──────────────────────────────────────── */
+@layer utilities {
+  .dark .glow-border {
+    border-color: rgba(249, 115, 22, 0.3);
+    box-shadow: 
+      0 0 8px rgba(249, 115, 22, 0.15),
+      inset 0 0 8px rgba(249, 115, 22, 0.05);
+  }
+
+  .dark .glow-border:hover {
+    border-color: rgba(249, 115, 22, 0.5);
+    box-shadow: 
+      0 0 16px rgba(249, 115, 22, 0.25),
+      inset 0 0 12px rgba(249, 115, 22, 0.08);
+  }
+}
+
+/* Apply glowing borders to cards, inputs, and containers in dark mode */
+.dark [class*="rounded"] {
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* Cards glow */
+.dark .border,
+.dark [class*="border-gray"] {
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Stat cards & main cards */
+.dark [class*="shadow-md"],
+.dark [class*="shadow-sm"] {
+  box-shadow: 
+    0 0 1px rgba(249, 115, 22, 0.2),
+    0 0 12px rgba(249, 115, 22, 0.05),
+    0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.dark [class*="shadow-md"]:hover,
+.dark [class*="shadow-sm"]:hover {
+  box-shadow: 
+    0 0 2px rgba(249, 115, 22, 0.4),
+    0 0 20px rgba(249, 115, 22, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Sidebar glow line */
+.dark .border-r {
+  border-color: rgba(249, 115, 22, 0.15);
+  box-shadow: 1px 0 12px rgba(249, 115, 22, 0.08);
+}
+
+/* Header bottom border glow */
+.dark .border-b {
+  border-color: rgba(249, 115, 22, 0.12);
+  box-shadow: 0 1px 10px rgba(249, 115, 22, 0.06);
+}
+
+/* Active sidebar item glow */
+.dark [class*="bg-orange-500\\/15"] {
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.2);
+}
+
+/* Input focus glow in dark mode */
+.dark input:focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: rgba(249, 115, 22, 0.5) !important;
+  box-shadow: 
+    0 0 0 3px rgba(249, 115, 22, 0.1),
+    0 0 12px rgba(249, 115, 22, 0.15) !important;
+}
+
+/* Button glow in dark mode */
+.dark [class*="bg-orange-500"],
+.dark [class*="from-orange-500"] {
+  box-shadow: 
+    0 0 12px rgba(249, 115, 22, 0.3),
+    0 4px 12px rgba(249, 115, 22, 0.2);
+}
+
+.dark [class*="bg-orange-500"]:hover,
+.dark [class*="from-orange-500"]:hover {
+  box-shadow: 
+    0 0 20px rgba(249, 115, 22, 0.4),
+    0 6px 16px rgba(249, 115, 22, 0.3);
+}
+
+/* Filter bar glow */
+.dark [class*="rounded-2xl"][class*="bg-white"] {
+  background: rgb(31, 41, 55) !important;
+  border-color: rgba(249, 115, 22, 0.12);
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.05);
+}
+
+/* Animated gradient border for the main content area */
+.dark .app-main {
+  position: relative;
+}
+
+.dark .app-main::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(249, 115, 22, 0.4), rgba(168, 85, 247, 0.3), transparent);
+  animation: shimmer 4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+/* ── Global Dark Mode Fixes ─────────────────────────────────────────── */
+/* Catch any remaining hardcoded white backgrounds in dark mode — scoped to app area */
+.dark .app-main .bg-white {
+  background-color: rgb(31, 41, 55); /* gray-800 */
+}
+
+.dark .app-main .bg-gray-50 {
+  background-color: rgb(17, 24, 39); /* gray-900 */
+}
+
+.dark .app-main .bg-gray-100 {
+  background-color: rgb(31, 41, 55); /* gray-800 */
+}
+
+/* Fix text colors that are invisible in dark mode — scoped to main app area only */
+.dark .app-main .text-gray-900 {
+  color: rgb(243, 244, 246); /* gray-100 */
+}
+
+.dark .app-main .text-gray-800 {
+  color: rgb(229, 231, 235); /* gray-200 */
+}
+
+.dark .app-main .text-gray-700 {
+  color: rgb(209, 213, 219); /* gray-300 */
+}
+
+.dark .app-main .text-gray-600 {
+  color: rgb(156, 163, 175); /* gray-400 */
+}
+
+.dark .app-main .text-gray-500 {
+  color: rgb(156, 163, 175); /* gray-400 */
+}
+
+.dark .app-main .text-gray-400 {
+  color: rgb(156, 163, 175); /* keep gray-400 */
+}
+
+.dark .app-main .text-gray-300 {
+  color: rgb(209, 213, 219); /* stay visible */
+}
+
+.dark .app-main .text-gray-950 {
+  color: rgb(243, 244, 246); /* gray-100 */
+}
+
+.dark .app-main .text-slate-900 {
+  color: rgb(243, 244, 246);
+}
+
+.dark .app-main .text-slate-800 {
+  color: rgb(229, 231, 235);
+}
+
+.dark .app-main .text-slate-700 {
+  color: rgb(209, 213, 219);
+}
+
+/* Fix borders in dark mode — scoped to app area */
+.dark .app-main .border-gray-100 {
+  border-color: rgba(55, 65, 81, 0.8); /* gray-700 */
+}
+
+.dark .app-main .border-gray-200 {
+  border-color: rgba(55, 65, 81, 0.9); /* gray-700 */
+}
+
+.dark .app-main .border-gray-300 {
+  border-color: rgba(75, 85, 99, 0.8); /* gray-600 */
+}
+
+/* Fix ring/focus colors */
+.dark .ring-gray-100,
+.dark .ring-gray-200 {
+  --tw-ring-color: rgba(55, 65, 81, 0.8) !important;
+}
+
+/* Fix divide colors */
+.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(55, 65, 81, 0.8) !important;
+}
+
+/* Placeholder text in dark mode — only in app area */
+.dark .app-main input::placeholder,
+.dark .app-main textarea::placeholder {
+  color: rgb(107, 114, 128) !important; /* gray-500 */
+}
+
+/* Ensure login page inputs always have dark text (they're on white background) */
+input[type="email"],
+input[type="password"],
+input[type="text"] {
+  color: #111827; /* gray-900 — always dark text in inputs */
+}
+
+/* But in dark mode inside app-main, inputs should have light text */
+.dark .app-main input[type="email"],
+.dark .app-main input[type="password"],
+.dark .app-main input[type="text"],
+.dark .app-main input[type="search"],
+.dark .app-main textarea {
+  color: rgb(229, 231, 235); /* gray-200 */
+}
+
+/* Fix any white text on white background situations */
+.dark .text-white {
+  color: rgb(255, 255, 255) !important;
+}
+
+/* Upload Photo button and similar light buttons in dark mode */
+.dark .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.15) !important;
+}
+
+.dark .text-orange-500 {
+  color: rgb(251, 146, 60) !important; /* orange-400 for better visibility */
+}
+
+.dark .text-orange-600 {
+  color: rgb(251, 146, 60) !important;
+}
+
+.dark .text-orange-700 {
+  color: rgb(253, 186, 116) !important;
+}
+
+/* Hover states in dark mode — ensure text stays visible */
+.dark button:hover .text-orange-500,
+.dark a:hover .text-orange-500 {
+  color: rgb(253, 186, 116) !important;
+}
+
+/* Light colored buttons that become invisible in dark */
+.dark .bg-orange-100 {
+  background-color: rgba(249, 115, 22, 0.2) !important;
+}
+
+.dark .bg-orange-50\/80,
+.dark [class*="bg-orange-50"] {
+  background-color: rgba(249, 115, 22, 0.15) !important;
+}
+
+/* Employee page specific — ensure "Employee List" heading and table text are visible */
+.dark .text-black {
+  color: rgb(243, 244, 246) !important;
+}
+
+/* Ensure all hover backgrounds don't hide text */
+.dark .hover\:bg-gray-50:hover {
+  background-color: rgba(55, 65, 81, 0.5) !important;
+}
+
+.dark .hover\:bg-gray-100:hover {
+  background-color: rgba(55, 65, 81, 0.7) !important;
+}
+
+.dark .hover\:bg-orange-50:hover {
+  background-color: rgba(249, 115, 22, 0.12) !important;
+}
+
+/* Fix border colors on outline buttons in dark mode */
+.dark .border-orange-200 {
+  border-color: rgba(249, 115, 22, 0.4) !important;
+}
+
+.dark .border-red-200 {
+  border-color: rgba(239, 68, 68, 0.4) !important;
+}
+
+.dark .border-blue-200 {
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+.dark .border-green-200 {
+  border-color: rgba(16, 185, 129, 0.4) !important;
+}
+
+/* Fix text on hover that goes invisible */
+.dark .hover\:text-orange-700:hover {
+  color: rgb(253, 186, 116) !important;
+}
+
+.dark .hover\:text-gray-700:hover {
+  color: rgb(209, 213, 219) !important;
+}
+
+.dark .hover\:text-gray-600:hover {
+  color: rgb(156, 163, 175) !important;
+}
+
+/* Toggle switch visibility in dark mode */
+.dark .bg-gray-300 {
+  background-color: rgb(75, 85, 99) !important; /* gray-600 — visible track in dark */
+}
+
+.dark [class*="rounded-full"][class*="w-11"] {
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.3), 0 0 8px rgba(249, 115, 22, 0.15);
+}
+
+/* Table headers in dark mode */
+.dark th,
+.dark thead {
+  color: rgb(156, 163, 175) !important; /* gray-400 */
+  border-color: rgba(55, 65, 81, 0.8) !important;
+}
+
+/* Table rows in dark mode */
+.dark tr {
+  border-color: rgba(55, 65, 81, 0.5) !important;
+}
+
+.dark tbody tr:hover {
+  background-color: rgba(31, 41, 55, 0.5) !important;
+}
+
+/* Badges - ensure readable */
+.dark .bg-blue-50 { background-color: rgba(59, 130, 246, 0.15) !important; }
+.dark .bg-green-50 { background-color: rgba(16, 185, 129, 0.15) !important; }
+.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.15) !important; }
+.dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.15) !important; }
+.dark .bg-orange-50 { background-color: rgba(249, 115, 22, 0.15) !important; }
+.dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.15) !important; }
+.dark .bg-yellow-50 { background-color: rgba(234, 179, 8, 0.15) !important; }
+.dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.15) !important; }
+.dark .bg-sky-50 { background-color: rgba(14, 165, 233, 0.15) !important; }
+.dark .bg-pink-50 { background-color: rgba(236, 72, 153, 0.15) !important; }
+
+/* Fix card shadows in dark mode for depth */
+.dark .shadow-sm {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 1px rgba(249, 115, 22, 0.1) !important;
+}
+
+.dark .shadow-md {
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4), 0 0 2px rgba(249, 115, 22, 0.08) !important;
+}
+
+.dark .shadow-lg {
+  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.4), 0 0 3px rgba(249, 115, 22, 0.06) !important;
+}
+
+.dark .shadow-xl {
+  box-shadow: 0 20px 25px rgba(0, 0, 0, 0.4), 0 0 4px rgba(249, 115, 22, 0.05) !important;
+}
+
+/* SVG/icons that use currentColor — ensure they adapt */
+.dark svg.text-gray-400 { color: rgb(156, 163, 175) !important; }
+.dark svg.text-gray-500 { color: rgb(107, 114, 128) !important; }
+.dark svg.text-gray-600 { color: rgb(156, 163, 175) !important; }

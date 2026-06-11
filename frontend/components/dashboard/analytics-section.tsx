@@ -131,9 +131,9 @@ function AreaChart({
         return (
           <g key={i}>
             <line x1={PAD.left} y1={y} x2={PAD.left + IW} y2={y}
-              stroke="#f3f4f6" strokeWidth={1} />
+              stroke="currentColor" strokeWidth={1} className="text-gray-200 dark:text-gray-600" />
             <text x={PAD.left - 6} y={y + 4} textAnchor="end"
-              fontSize={11} fill="#9ca3af">{fmtY(v)}</text>
+              fontSize={11} className="fill-gray-400 dark:fill-gray-400">{fmtY(v)}</text>
           </g>
         )
       })}
@@ -155,18 +155,18 @@ function AreaChart({
       {/* Dots + hover tooltip targets */}
       {values.map((v, i) => (
         <circle key={i} cx={px(i)} cy={py(v)} r={4.5}
-          fill={color} stroke="white" strokeWidth={2} />
+          fill={color} className="stroke-white dark:stroke-gray-800" strokeWidth={2} />
       ))}
       {values2.length > 0 && values2.map((v, i) => v > 0 && (
         <circle key={i} cx={px(i)} cy={py(v)} r={3}
-          fill={color} stroke="white" strokeWidth={1.5} fillOpacity={0.6} />
+          fill={color} className="stroke-white dark:stroke-gray-800" strokeWidth={1.5} fillOpacity={0.6} />
       ))}
 
       {/* X axis labels */}
       {xLabels.map((label, i) => (
         i % showEvery === 0 && (
           <text key={i} x={px(i)} y={H - 6} textAnchor="middle"
-            fontSize={11} fill="#9ca3af">{label}</text>
+            fontSize={11} className="fill-gray-400 dark:fill-gray-400">{label}</text>
         )
       ))}
     </svg>
@@ -183,17 +183,17 @@ function DropDown({ label, options, value, onChange }: {
     <div className="relative">
       <button
         onClick={() => setOpen(v => !v)}
-        className="flex items-center gap-1.5 h-8 px-3 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-orange-300 transition-all"
+        className="flex items-center gap-1.5 h-8 px-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:border-orange-300 transition-all"
       >
         <CalendarDays className="w-3.5 h-3.5 text-gray-400" />
         {display}
         <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 min-w-[170px] py-1">
+        <div className="absolute top-full left-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-50 min-w-[170px] py-1">
           {options.map(o => (
             <button key={o.key} onClick={() => { onChange(o.key); setOpen(false) }}
-              className={`w-full text-left px-4 py-2 text-sm transition-colors hover:bg-orange-50 hover:text-orange-700 ${value === o.key ? 'bg-orange-50 text-orange-700 font-semibold' : 'text-gray-700'}`}>
+              className={`w-full text-left px-4 py-2 text-sm transition-colors hover:bg-orange-50 dark:hover:bg-gray-700 hover:text-orange-700 dark:hover:text-orange-400 ${value === o.key ? 'bg-orange-50 dark:bg-gray-700 text-orange-700 dark:text-orange-400 font-semibold' : 'text-gray-700 dark:text-gray-300'}`}>
               {o.label}
             </button>
           ))}
@@ -212,21 +212,21 @@ function FilterDropdown({ filters, onChange }: {
   return (
     <div className="relative">
       <button onClick={() => setOpen(v => !v)}
-        className="flex items-center gap-1 h-8 w-8 justify-center bg-white border border-gray-200 rounded-lg text-gray-500 hover:border-orange-300 hover:text-orange-500 transition-all">
+        className="flex items-center gap-1 h-8 w-8 justify-center bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-500 dark:text-gray-300 hover:border-orange-300 hover:text-orange-500 transition-all">
         <Filter className="w-3.5 h-3.5" />
       </button>
       {open && (
-        <div className="absolute top-full right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 w-52 py-2">
+        <div className="absolute top-full right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-50 w-52 py-2">
           <p className="px-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">Chart Options</p>
           {FILTER_OPTIONS.map(opt => (
-            <label key={opt.key} className="flex items-center gap-3 px-4 py-2 cursor-pointer hover:bg-gray-50 select-none">
+            <label key={opt.key} className="flex items-center gap-3 px-4 py-2 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 select-none">
               <input
                 type="checkbox"
                 checked={!!filters[opt.key]}
                 onChange={e => { onChange(opt.key, e.target.checked); setOpen(false) }}
                 className="w-4 h-4 accent-orange-500 rounded"
               />
-              <span className="text-sm text-gray-700">{opt.label}</span>
+              <span className="text-sm text-gray-700 dark:text-gray-300">{opt.label}</span>
             </label>
           ))}
         </div>
@@ -242,15 +242,15 @@ function ExportDropdown({ onExport, exporting }: { onExport: (f: string) => void
   return (
     <div className="relative">
       <button onClick={() => setOpen(v => !v)} disabled={exporting}
-        className="flex items-center gap-1 h-8 w-8 justify-center bg-white border border-gray-200 rounded-lg text-gray-500 hover:border-orange-300 hover:text-orange-500 transition-all disabled:opacity-50">
+        className="flex items-center gap-1 h-8 w-8 justify-center bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-500 dark:text-gray-300 hover:border-orange-300 hover:text-orange-500 transition-all disabled:opacity-50">
         <Download className={`w-3.5 h-3.5 ${exporting ? 'animate-bounce' : ''}`} />
       </button>
       {open && !exporting && (
-        <div className="absolute top-full right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 w-44 py-1">
+        <div className="absolute top-full right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-50 w-44 py-1">
           <p className="px-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide pt-2">Export as</p>
           {fmts.map(f => (
             <button key={f} onClick={() => { onExport(f.toLowerCase()); setOpen(false) }}
-              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-700 flex items-center gap-2">
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-orange-50 dark:hover:bg-gray-700 hover:text-orange-700 dark:hover:text-orange-400 flex items-center gap-2">
               <FileDown className="w-3.5 h-3.5" />
               {f}
             </button>
@@ -368,13 +368,13 @@ export function AnalyticsSection() {
 
   return (
     <>
-      <Card className="border border-gray-200 shadow-sm bg-white overflow-hidden">
+      <Card className="border border-gray-200 dark:border-gray-700 shadow-sm bg-white dark:bg-gray-800 overflow-hidden">
         {/* ── Header ── */}
         <div className="px-6 pt-5 pb-0">
           <div className="flex items-start justify-between">
             <div>
-              <h2 className="text-lg font-bold text-gray-900">Analytics Overview</h2>
-              <p className="text-sm text-gray-500 mt-0.5">Track your business performance and growth metrics</p>
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Analytics Overview</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Track your business performance and growth metrics</p>
             </div>
             <div className="flex items-center gap-2">
               <DropDown label="Date Range" options={DATE_OPTIONS} value={dateRange} onChange={handleDateChange} />
@@ -384,13 +384,13 @@ export function AnalyticsSection() {
           </div>
 
           {/* ── Tabs ── */}
-          <div className="flex mt-5 border-b border-gray-100">
+          <div className="flex mt-5 border-b border-gray-100 dark:border-gray-700">
             {TABS.map(t => (
               <button
                 key={t.key}
                 onClick={() => setActiveTab(t.key)}
                 className={`relative flex-1 py-3 text-sm font-semibold transition-colors ${
-                  activeTab === t.key ? 'text-gray-900' : 'text-gray-400 hover:text-gray-600'
+                  activeTab === t.key ? 'text-gray-900 dark:text-white' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
                 }`}
               >
                 {t.label}
@@ -454,12 +454,12 @@ export function AnalyticsSection() {
         {/* ── Chart area ── */}
         <CardContent className="px-6 pb-0 pt-0">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-base font-semibold text-gray-900">Performance Trends</h3>
+            <h3 className="text-base font-semibold text-gray-900 dark:text-white">Performance Trends</h3>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-500 bg-gray-100 px-2.5 py-1 rounded-lg font-medium">
+              <span className="text-xs text-gray-500 bg-gray-100 dark:bg-gray-700 dark:text-gray-300 px-2.5 py-1 rounded-lg font-medium">
                 {isCurrency() ? 'Amount in ₹' : activeTab === 'sales' ? 'Number of Sales' : 'Student Count'}
               </span>
-              <span className="text-xs text-gray-500 bg-gray-100 px-2.5 py-1 rounded-lg font-medium">
+              <span className="text-xs text-gray-500 bg-gray-100 dark:bg-gray-700 dark:text-gray-300 px-2.5 py-1 rounded-lg font-medium">
                 {drLabel}
               </span>
               {exporting && (
@@ -478,7 +478,7 @@ export function AnalyticsSection() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.3 }}
-              className="w-full border border-gray-100 rounded-xl overflow-hidden bg-white p-4"
+              className="w-full border border-gray-100 dark:border-gray-700 rounded-xl overflow-hidden bg-white dark:bg-gray-900 p-4"
             >
               <AreaChart
                 data={chartData}
@@ -494,15 +494,15 @@ export function AnalyticsSection() {
         </CardContent>
 
         {/* ── Summary stats ── */}
-        <div className="grid grid-cols-3 gap-0 border-t border-gray-100 mt-4">
+        <div className="grid grid-cols-3 gap-0 border-t border-gray-100 dark:border-gray-700 mt-4">
           {[
             { label: stats.label,  value: isCurrency() ? formatCurrency(stats.total)   : stats.total.toLocaleString('en-IN') },
             { label: stats.label2, value: isCurrency() ? formatCurrency(stats.monthly) : stats.monthly.toLocaleString('en-IN') },
             { label: 'Growth Rate', value: `${stats.growth > 0 ? '+' : ''}${stats.growth.toFixed(1)}%`, isGrowth: true },
           ].map((s, i) => (
-            <div key={i} className={`text-center py-4 ${i < 2 ? 'border-r border-gray-100' : ''}`}>
+            <div key={i} className={`text-center py-4 ${i < 2 ? 'border-r border-gray-100 dark:border-gray-700' : ''}`}>
               <div className={`text-xl font-bold tracking-tight ${
-                'isGrowth' in s ? (stats.growth > 0 ? 'text-emerald-600' : 'text-red-500') : 'text-gray-900'
+                'isGrowth' in s ? (stats.growth > 0 ? 'text-emerald-600' : 'text-red-500') : 'text-gray-900 dark:text-white'
               }`}
                 style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
                 {'isGrowth' in s

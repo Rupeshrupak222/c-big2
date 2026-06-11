@@ -103,11 +103,11 @@ function SparklineChart({
         </defs>
         {/* Y labels */}
         {yLabels.map((l, i) => (
-          <text key={i} x={-4} y={l.y + 4} textAnchor="end" fontSize={9} fill="#9ca3af">{fmt(l.val)}</text>
+          <text key={i} x={-4} y={l.y + 4} textAnchor="end" fontSize={9} className="fill-gray-400">{fmt(l.val)}</text>
         ))}
         {/* Horizontal grid lines */}
         {yLabels.map((l, i) => (
-          <line key={i} x1={0} y1={l.y} x2={W} y2={l.y} stroke="#f3f4f6" strokeWidth={1} />
+          <line key={i} x1={0} y1={l.y} x2={W} y2={l.y} className="stroke-gray-200 dark:stroke-gray-600" strokeWidth={1} />
         ))}
         {/* Area fill */}
         <path d={areaPath} fill={`url(#grad-${id})`} />
@@ -115,11 +115,11 @@ function SparklineChart({
         <path d={path} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
         {/* Dots */}
         {pts.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r={3} fill={color} stroke="white" strokeWidth={1.5} />
+          <circle key={i} cx={p.x} cy={p.y} r={3} fill={color} className="stroke-white dark:stroke-gray-800" strokeWidth={1.5} />
         ))}
         {/* X labels — show 3 evenly spaced */}
         {[0, Math.floor(pts.length / 2), pts.length - 1].map(i => (
-          <text key={i} x={pts[i].x} y={H + 14} textAnchor="middle" fontSize={9} fill="#9ca3af">
+          <text key={i} x={pts[i].x} y={H + 14} textAnchor="middle" fontSize={9} className="fill-gray-400">
             {data[i].x}
           </text>
         ))}
@@ -152,19 +152,19 @@ function FilterSelect({
     <div className="relative">
       <button
         onClick={() => setOpen(o => !o)}
-        className="flex items-center gap-1.5 h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 hover:border-orange-300 hover:bg-orange-50 transition-all whitespace-nowrap"
+        className="flex items-center gap-1.5 h-8 px-2.5 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-xs text-gray-700 dark:text-gray-200 hover:border-orange-300 hover:bg-orange-50 dark:hover:bg-gray-600 transition-all whitespace-nowrap"
       >
-        {icon && <span className="text-gray-400 flex-shrink-0">{icon}</span>}
+        {icon && <span className="text-gray-400 dark:text-gray-500 flex-shrink-0">{icon}</span>}
         <span className="truncate max-w-[100px]">{value}</span>
         <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 min-w-[180px] py-1 overflow-hidden">
+        <div className="absolute top-full left-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-50 min-w-[180px] py-1 overflow-hidden">
           {options.map(opt => (
             <button
               key={opt}
               onClick={() => { onChange(opt); setOpen(false) }}
-              className={`w-full text-left px-4 py-2 text-sm hover:bg-orange-50 hover:text-orange-700 transition-colors ${value === opt ? 'bg-orange-50 text-orange-700 font-semibold' : 'text-gray-700'}`}
+              className={`w-full text-left px-4 py-2 text-sm hover:bg-orange-50 dark:hover:bg-gray-700 hover:text-orange-700 dark:hover:text-orange-400 transition-colors ${value === opt ? 'bg-orange-50 dark:bg-gray-700 text-orange-700 dark:text-orange-400 font-semibold' : 'text-gray-700 dark:text-gray-300'}`}
             >
               {opt}
             </button>
@@ -258,7 +258,7 @@ export function DashboardStats() {
   return (
     <div className="space-y-5">
       {/* ── Filter bar ── */}
-      <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 shadow-sm">
+      <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-2xl px-5 py-3.5 shadow-sm">
         <div className="flex items-center gap-2 flex-wrap">
           {/* Filter icon + label */}
           <button
@@ -321,7 +321,7 @@ export function DashboardStats() {
           <div className="flex items-center gap-2 ml-auto flex-shrink-0">
             <button
               onClick={handleReset}
-              className="flex items-center gap-1.5 h-8 px-3 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-all whitespace-nowrap"
+              className="flex items-center gap-1.5 h-8 px-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600 transition-all whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset
@@ -346,21 +346,23 @@ export function DashboardStats() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.06, duration: 0.35, ease: 'easeOut' }}
           >
-            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-shadow duration-200 bg-white overflow-hidden">
+            <Card className="border-0 shadow-md hover:shadow-xl transition-all duration-300 bg-white dark:bg-gray-800 overflow-hidden group relative">
+              {/* Subtle top accent border */}
+              <div className="absolute top-0 left-0 right-0 h-1 rounded-t-xl" style={{ background: `linear-gradient(to right, ${stat.gradientFrom}, ${stat.gradientTo})` }} />
               <CardContent className="p-5 pb-3">
                 {/* Title + icon */}
                 <div className="flex items-center justify-between mb-1">
                   <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">
                     {stat.title}
                   </p>
-                  <div className={`${stat.light} p-2 rounded-xl`}>
+                  <div className={`${stat.light} p-2.5 rounded-xl shadow-sm group-hover:scale-110 transition-transform duration-300`}>
                     <stat.icon className="h-4 w-4" strokeWidth={2} />
                   </div>
                 </div>
 
                 {/* Value */}
-                <ClientOnly fallback={<div className="h-9 w-36 bg-gray-100 rounded animate-pulse my-1" />}>
-                  <div className="text-[28px] font-bold text-gray-900 tracking-tight leading-none my-1"
+                <ClientOnly fallback={<div className="h-9 w-36 bg-gray-100 dark:bg-gray-700 rounded animate-pulse my-1" />}>
+                  <div className="text-[28px] font-bold text-gray-900 dark:text-white tracking-tight leading-none my-1"
                     style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
                     {stat.format === 'currency'
                       ? formatCurrency(stat.value)
@@ -370,14 +372,18 @@ export function DashboardStats() {
 
                 {/* Change */}
                 <div className="flex items-center gap-2 mb-3">
-                  <span className={`inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded-full ${
+                  <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
                     stat.change > 0
                       ? 'bg-emerald-50 text-emerald-600'
-                      : 'bg-red-50 text-red-500'
+                      : stat.change < 0
+                      ? 'bg-red-50 text-red-500'
+                      : 'bg-gray-50 text-gray-400'
                   }`}>
                     {stat.change > 0
                       ? <TrendingUp className="h-3 w-3" />
-                      : <TrendingDown className="h-3 w-3" />}
+                      : stat.change < 0
+                      ? <TrendingDown className="h-3 w-3" />
+                      : null}
                     {formatPercent(stat.change)}
                   </span>
                   <span className="text-xs text-gray-400">vs last month</span>

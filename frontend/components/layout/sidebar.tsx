@@ -99,7 +99,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               transition={{ duration: 0.2 }}
               className="flex items-center gap-3 min-w-0"
             >
-              <div className="relative flex-shrink-0 w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shadow-lg">
+              <div className="relative flex-shrink-0 w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center shadow-lg">
                 <Logo size={20} />
                 <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-gray-900 rounded-full" />
               </div>
