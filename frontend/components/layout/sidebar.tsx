@@ -2,64 +2,96 @@
 
 import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
-  ChevronLeft, ChevronRight,
+  ChevronDown, ChevronLeft, ChevronRight, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
+import { getAuthRole } from '@/lib/auth'
+import { teamList } from '@/lib/team-data'
 
 interface SidebarProps {
   className?: string
   onCollapsedChange?: (collapsed: boolean) => void
+  isMobile?: boolean
+  onClose?: () => void
+  onNavigate?: () => void
 }
 
-const menuItems = [
+const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
   { icon: GraduationCap, label: 'Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
   { icon: CreditCard, label: 'Payments', href: '/payments' },
-  { icon: Users, label: 'Team Leads', href: '/team-leads' },
-  { icon: UserCheck, label: 'Team Members', href: '/team-members' },
+  { icon: Users, label: 'Team Leader', href: '/team-leads' },
+  { icon: UserCheck, label: 'Employee', href: '/team-members' },
   { icon: BarChart3, label: 'Reports', href: '/reports' },
   { icon: Bell, label: 'Notifications', href: '/notifications' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
-export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
+const teamLeadMenuItems = [
+  { icon: LayoutDashboard, label: 'My Dashboard', href: '/team-leads' },
+  { icon: UserCheck, label: 'Employee', href: '/team-members' },
+  { icon: Users, label: 'Leads', href: '/leads' },
+  { icon: TrendingUp, label: 'Sales', href: '/sales' },
+  { icon: BarChart3, label: 'Reports', href: '/reports' },
+  { icon: Bell, label: 'Notifications', href: '/notifications' },
+  { icon: Settings, label: 'Settings', href: '/settings' },
+]
+
+export function Sidebar({ className, onCollapsedChange, isMobile = false, onClose, onNavigate }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [teamListOpen, setTeamListOpen] = useState(false)
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const isTeamLead = getAuthRole() === 'teamlead'
+  const menuItems = isTeamLead ? teamLeadMenuItems : adminMenuItems
+  const selectedTeam = searchParams.get('team') ?? 'marvel'
 
   const toggleSidebar = () => {
+    if (isMobile) {
+      onClose?.()
+      return
+    }
+
     const next = !isCollapsed
     setIsCollapsed(next)
     onCollapsedChange?.(next)
   }
 
   useEffect(() => {
+    if (isMobile) return
     onCollapsedChange?.(isCollapsed)
-  }, [isCollapsed, onCollapsedChange])
+  }, [isCollapsed, isMobile, onCollapsedChange])
+
+  useEffect(() => {
+    if (pathname === '/team-leads') {
+      setTeamListOpen(true)
+    }
+  }, [pathname])
 
   return (
     <motion.div
       className={cn(
-        "relative h-screen flex flex-col overflow-hidden bg-gray-900",
+        "relative h-dvh flex flex-col overflow-hidden bg-gray-900",
         "border-r border-gray-800",
         className
       )}
-      animate={{ width: isCollapsed ? 64 : 256 }}
+      animate={{ width: isMobile ? 288 : isCollapsed ? 64 : 256 }}
       transition={{ duration: 0.25, ease: "easeInOut" }}
       style={{ willChange: 'width' }}
     >
       {/* Logo */}
       <div className="flex items-center justify-between px-4 py-5 border-b border-gray-800 flex-shrink-0">
         <AnimatePresence mode="wait">
-          {!isCollapsed && (
+          {(!isCollapsed || isMobile) && (
             <motion.div
               initial={{ opacity: 0, x: -12 }}
               animate={{ opacity: 1, x: 0 }}
@@ -73,7 +105,9 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
               </div>
               <div className="min-w-0">
                 <h1 className="text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
-                <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">CRM Suite</p>
+                <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
+                  {isTeamLead ? 'Team Marvel' : 'CRM Suite'}
+                </p>
               </div>
             </motion.div>
           )}
@@ -87,7 +121,7 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
             isCollapsed && "mx-auto"
           )}
         >
-          {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          {isMobile ? <X className="h-4 w-4" /> : isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </Button>
       </div>
 
@@ -95,9 +129,99 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
       <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
         {menuItems.map((item) => {
           const Icon = item.icon
+          const isTeamLeaderMenu = !isTeamLead && item.href === '/team-leads'
           const isActive = pathname === item.href
+
+          if (isTeamLeaderMenu) {
+            return (
+              <div key={item.href}>
+                <button
+                  type="button"
+                  onClick={() => setTeamListOpen(open => !open)}
+                  className={cn(
+                    "group relative flex w-full items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
+                    isActive
+                      ? "bg-orange-500/15 text-orange-400"
+                      : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                  )}
+                >
+                  {isActive && (
+                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-orange-500 rounded-r-full" />
+                  )}
+                  <div className={cn(
+                    "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all",
+                    isActive ? "bg-orange-500/20" : "group-hover:bg-gray-700"
+                  )}>
+                    <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
+                  </div>
+                  <AnimatePresence mode="wait">
+                    {(!isCollapsed || isMobile) && (
+                      <>
+                        <motion.span
+                          initial={{ opacity: 0, x: -8 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -8 }}
+                          transition={{ duration: 0.15 }}
+                          className={cn("text-sm font-medium truncate flex-1 text-left", isActive ? "text-orange-400" : "")}
+                        >
+                          {item.label}
+                        </motion.span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 transition-transform",
+                            teamListOpen && "rotate-180"
+                          )}
+                        />
+                      </>
+                    )}
+                  </AnimatePresence>
+
+                  {isCollapsed && !isMobile && (
+                    <div className="absolute left-14 bg-gray-800 text-gray-100 text-xs font-medium rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-xl border border-gray-700">
+                      {item.label}
+                      <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1 w-2 h-2 bg-gray-800 rotate-45 border-l border-b border-gray-700" />
+                    </div>
+                  )}
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {teamListOpen && (!isCollapsed || isMobile) && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.18 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="ml-11 mt-1 space-y-0.5 border-l border-gray-800 pl-3">
+                        {teamList.map(team => {
+                          const teamActive = pathname === '/team-leads' && selectedTeam === team.slug
+
+                          return (
+                            <Link key={team.slug} href={`/team-leads?team=${team.slug}`} onClick={onNavigate}>
+                              <div
+                                className={cn(
+                                  "rounded-md px-3 py-2 text-xs font-medium transition-colors",
+                                  teamActive
+                                    ? "bg-orange-500/15 text-orange-300"
+                                    : "text-gray-500 hover:bg-gray-800 hover:text-gray-200"
+                                )}
+                              >
+                                {team.name}
+                              </div>
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )
+          }
+
           return (
-            <Link key={item.href} href={item.href}>
+            <Link key={item.href} href={item.href} onClick={onNavigate}>
               <motion.div
                 whileHover={{ x: 2 }}
                 whileTap={{ scale: 0.98 }}
@@ -118,7 +242,7 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
                   <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
                 </div>
                 <AnimatePresence mode="wait">
-                  {!isCollapsed && (
+                  {(!isCollapsed || isMobile) && (
                     <motion.span
                       initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -132,7 +256,7 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
                 </AnimatePresence>
 
                 {/* Collapsed tooltip */}
-                {isCollapsed && (
+                {isCollapsed && !isMobile && (
                   <div className="absolute left-14 bg-gray-800 text-gray-100 text-xs font-medium rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-xl border border-gray-700">
                     {item.label}
                     <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1 w-2 h-2 bg-gray-800 rotate-45 border-l border-b border-gray-700" />
@@ -147,7 +271,7 @@ export function Sidebar({ className, onCollapsedChange }: SidebarProps) {
       {/* Footer */}
       <div className="flex-shrink-0 px-3 py-4 border-t border-gray-800">
         <AnimatePresence mode="wait">
-          {!isCollapsed && (
+          {(!isCollapsed || isMobile) && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

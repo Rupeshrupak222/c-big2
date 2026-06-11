@@ -4,6 +4,7 @@ export type LoginRole = 'admin' | 'teamlead'
 
 const ROLE_KEY = 'crm_login_role'
 const DEMO_SESSION_KEY = 'crm_demo_session'
+export const AUTH_STATE_CHANGED = 'auth-state-changed'
 const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
   admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
   teamlead: { email: 'lead@adyapan.com', password: 'Lead@12345' },
@@ -37,6 +38,16 @@ export function getAuthRole(): LoginRole | null {
   return localStorage.getItem(ROLE_KEY) as LoginRole | null
 }
 
+function setAuthRole(role: LoginRole): void {
+  localStorage.setItem(ROLE_KEY, role)
+  window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role } }))
+}
+
+function clearAuthRole(): void {
+  localStorage.removeItem(ROLE_KEY)
+  window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
+}
+
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
   if (!hasSupabaseConfig()) {
     if (process.env.NODE_ENV === 'production') {
@@ -45,7 +56,7 @@ export async function signInWithPassword(email: string, password: string, role: 
 
     const demo = DEMO_CREDENTIALS[role]
     if (email === demo.email && password === demo.password) {
-      localStorage.setItem(ROLE_KEY, role)
+      setAuthRole(role)
       localStorage.setItem(DEMO_SESSION_KEY, 'true')
       return
     }
@@ -60,20 +71,20 @@ export async function signInWithPassword(email: string, password: string, role: 
     throw new Error(error.message)
   }
 
-  localStorage.setItem(ROLE_KEY, role)
+  setAuthRole(role)
 }
 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
   if (!hasSupabaseConfig()) {
-    localStorage.removeItem(ROLE_KEY)
+    clearAuthRole()
     localStorage.removeItem(DEMO_SESSION_KEY)
     return
   }
 
   const supabase = createClient()
   await supabase.auth.signOut()
-  localStorage.removeItem(ROLE_KEY)
+  clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
 }

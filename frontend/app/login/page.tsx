@@ -60,7 +60,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
-      router.push('/dashboard')
+      router.push(mode === 'teamlead' ? '/team-leads' : '/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.')
     } finally {
@@ -153,13 +153,13 @@ export default function LoginPage() {
                     <Users className="w-7 h-7 text-orange-500" strokeWidth={1.5} />
                   </div>
                   <div className="text-center">
-                    <p className="font-bold text-gray-800">Team Lead Login</p>
+                    <p className="font-bold text-gray-800">Team Leader Login</p>
                     <p className="text-gray-400 text-xs mt-1 leading-relaxed">
                       Access team data, manage activities and track progress.
                     </p>
                   </div>
                   <span className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-2.5 rounded-xl text-sm text-center transition-colors shadow-sm block">
-                    Login as Team Lead
+                    Login as Team Leader
                   </span>
                 </button>
               </div>
@@ -194,7 +194,7 @@ export default function LoginPage() {
                   {mode === 'admin' ? <Shield className="w-5 h-5 text-orange-500" /> : <Users className="w-5 h-5 text-orange-500" />}
                 </div>
                 <h2 className="text-2xl font-bold text-orange-500">
-                  {mode === 'admin' ? 'Admin Login' : 'Team Lead Login'}
+                  {mode === 'admin' ? 'Admin Login' : 'Team Leader Login'}
                 </h2>
               </div>
               <p className="text-gray-400 text-xs mb-7 ml-[52px]">
@@ -262,7 +262,7 @@ export default function LoginPage() {
                       Signing in…
                     </>
                   ) : (
-                    `Sign in as ${mode === 'admin' ? 'Admin' : 'Team Lead'}`
+                    `Sign in as ${mode === 'admin' ? 'Admin' : 'Team Leader'}`
                   )}
                 </button>
               </form>

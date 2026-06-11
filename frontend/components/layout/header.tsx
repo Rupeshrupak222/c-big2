@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState } from 'react'
-import { Search, Bell, Plus, Moon, Sun, User, X } from 'lucide-react'
+import { Search, Bell, Plus, Moon, Sun, Menu, X } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
@@ -15,36 +15,61 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Badge } from '@/components/ui/badge'
-import { logout } from '@/lib/auth'
-import { mockUsers, mockNotifications } from '@/data/mock-data'
+import { getAuthRole, logout } from '@/lib/auth'
+import { mockNotifications } from '@/data/mock-data'
 
-const quickAddOptions = [
+const adminQuickAddOptions = [
   { label: 'Add Student', href: '/students', icon: '🎓' },
   { label: 'Add Course', href: '/courses', icon: '📚' },
   { label: 'Record Payment', href: '/payments', icon: '💳' },
-  { label: 'Add Team Lead', href: '/team-leads', icon: '👥' },
+  { label: 'Add Team Leader', href: '/team-leads', icon: '👥' },
   { label: 'View Reports', href: '/reports', icon: '📊' },
 ]
 
-const searchRoutes = [
+const adminSearchRoutes = [
   { label: 'Dashboard', href: '/dashboard', icon: '📊' },
   { label: 'Students', href: '/students', icon: '🎓' },
   { label: 'Courses', href: '/courses', icon: '📚' },
   { label: 'Sales', href: '/sales', icon: '📈' },
   { label: 'Payments', href: '/payments', icon: '💳' },
-  { label: 'Team Leads', href: '/team-leads', icon: '👥' },
-  { label: 'Team Members', href: '/team-members', icon: '🧑‍💼' },
+  { label: 'Team Leader', href: '/team-leads', icon: '👥' },
+  { label: 'Employee', href: '/team-members', icon: 'EM' },
   { label: 'Reports', href: '/reports', icon: '📋' },
   { label: 'Notifications', href: '/notifications', icon: '🔔' },
   { label: 'Settings', href: '/settings', icon: '⚙️' },
 ]
 
+const teamLeadQuickAddOptions = [
+  { label: 'Add Lead', href: '/leads', icon: 'LD' },
+  { label: 'View Employee', href: '/team-members', icon: 'EM' },
+  { label: 'Record Sale', href: '/sales', icon: 'SL' },
+  { label: 'View Reports', href: '/reports', icon: 'RP' },
+]
+
+const teamLeadSearchRoutes = [
+  { label: 'My Dashboard', href: '/team-leads', icon: 'DB' },
+  { label: 'Employee', href: '/team-members', icon: 'EM' },
+  { label: 'Leads', href: '/leads', icon: 'LD' },
+  { label: 'Sales', href: '/sales', icon: 'SL' },
+  { label: 'Reports', href: '/reports', icon: 'RP' },
+  { label: 'Notifications', href: '/notifications', icon: 'NT' },
+  { label: 'Settings', href: '/settings', icon: 'ST' },
+]
+
 import { useProfile } from '@/lib/use-profile'
 
-export function Header() {
+interface HeaderProps {
+  onMenuClick?: () => void
+}
+
+export function Header({ onMenuClick }: HeaderProps) {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
   const profile = useProfile()
+  const role = getAuthRole()
+  const isTeamLead = role === 'teamlead'
+  const quickAddOptions = isTeamLead ? teamLeadQuickAddOptions : adminQuickAddOptions
+  const searchRoutes = isTeamLead ? teamLeadSearchRoutes : adminSearchRoutes
   const unreadNotifications = mockNotifications.filter(n => !n.isRead).length
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -70,13 +95,23 @@ export function Header() {
 
   return (
     <>
-      <header className="w-full h-16 flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
-        <div className="relative flex h-full w-full items-center justify-between px-6 gap-4">
+      <header className="flex h-16 w-full items-center border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+        <div className="relative flex h-full w-full min-w-0 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4 lg:px-6">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 flex-shrink-0 rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 lg:hidden"
+            onClick={onMenuClick}
+            aria-label="Open navigation"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+
           {/* Search */}
-          <div className="flex-1 max-w-sm relative">
+          <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-xs md:max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 z-10" />
             <Input
-              placeholder="Search students, courses, reports..."
+              placeholder={isTeamLead ? 'Search employees, leads, reports...' : 'Search students, courses, reports...'}
               className="pl-9 h-9 text-sm bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-lg focus-visible:ring-1 focus-visible:ring-orange-500"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
@@ -102,14 +137,14 @@ export function Header() {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
             <Button
               size="sm"
-              className="h-9 px-4 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all"
+              className="h-9 px-3 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
               onClick={() => setQuickAddOpen(true)}
             >
-              <Plus className="mr-1.5 h-4 w-4" />
-              Quick Add
+              <Plus className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">{isTeamLead ? 'Team Action' : 'Quick Add'}</span>
             </Button>
 
             <Button
@@ -134,7 +169,7 @@ export function Header() {
                   )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-80 rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+              <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
                   <span className="font-semibold text-gray-900 dark:text-gray-100">Notifications</span>
                   {unreadNotifications > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadNotifications} new</Badge>}
@@ -167,7 +202,7 @@ export function Header() {
                   </Avatar>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+              <DropdownMenuContent align="end" className="w-[min(14rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center gap-3">
                   <Avatar className="h-9 w-9 rounded-lg flex-shrink-0">
                     <AvatarImage src={profile.avatarUrl || undefined} className="object-cover" />
@@ -176,14 +211,19 @@ export function Header() {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{profile.name}</p>
                     <p className="text-xs text-gray-500 truncate">{profile.email}</p>
+                    {isTeamLead && <p className="text-[10px] font-semibold uppercase tracking-wide text-orange-500">{profile.company}</p>}
                   </div>
                 </div>
                 <div className="py-1">
-                  {['Profile', 'Settings', 'Support'].map(item => (
-                    <DropdownMenuItem key={item}
+                  {[
+                    { label: 'Profile', href: isTeamLead ? '/team-leads' : '/settings' },
+                    { label: 'Settings', href: '/settings' },
+                    { label: 'Support', href: '/notifications' },
+                  ].map(item => (
+                    <DropdownMenuItem key={item.label}
                       className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
-                      onClick={() => router.push('/settings')}>
-                      {item}
+                      onClick={() => router.push(item.href)}>
+                      {item.label}
                     </DropdownMenuItem>
                   ))}
                 </div>
@@ -198,9 +238,11 @@ export function Header() {
       </header>
 
       {/* Quick Add Modal */}
-      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title="Quick Add" size="sm">
+      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title={isTeamLead ? 'Team Actions' : 'Quick Add'} size="sm">
         <div className="space-y-2">
-          <p className="text-sm text-gray-500 mb-3">Navigate to a section to add new records</p>
+          <p className="text-sm text-gray-500 mb-3">
+            {isTeamLead ? 'Open team work areas for follow-ups and sales updates' : 'Navigate to a section to add new records'}
+          </p>
           {quickAddOptions.map(opt => (
             <button key={opt.href} onClick={() => { router.push(opt.href); setQuickAddOpen(false) }}
               className="w-full flex items-center gap-3 p-3 bg-gray-50 hover:bg-orange-50 border border-gray-200 hover:border-orange-200 rounded-lg transition-all text-left group">

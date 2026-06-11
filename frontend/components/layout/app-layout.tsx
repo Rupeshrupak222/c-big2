@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
-import { isAuthenticated } from '@/lib/auth'
+import { getAuthRole, isAuthenticated } from '@/lib/auth'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -16,10 +16,16 @@ const PROTECTED = [
   '/notifications', '/settings',
 ]
 
+const TEAM_LEAD_ALLOWED = [
+  '/team-leads', '/team-members', '/leads', '/sales',
+  '/reports', '/notifications', '/settings',
+]
+
 export function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [authState, setAuthState] = useState<null | 'ok' | 'redirect'>(null)
 
   const isProtected = PROTECTED.some(p => pathname.startsWith(p))
@@ -30,11 +36,23 @@ export function AppLayout({ children }: AppLayoutProps) {
 
     async function checkAuth() {
       const authed = await isAuthenticated()
+      const role = getAuthRole()
+      const homePath = role === 'teamlead' ? '/team-leads' : '/dashboard'
 
       if (!active) return
 
       if (isLoginPage && authed) {
-        router.replace('/dashboard')
+        router.replace(homePath)
+        return
+      }
+
+      if (pathname === '/dashboard' && role === 'teamlead') {
+        router.replace('/team-leads')
+        return
+      }
+
+      if (isProtected && role === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
+        router.replace('/team-leads')
         return
       }
 
@@ -67,25 +85,38 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   const sidebarWidth = sidebarCollapsed ? 64 : 256
+  const shellStyle = { '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <div className="fixed left-0 top-0 h-screen z-30">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950" style={shellStyle}>
+      <div className="fixed left-0 top-0 z-30 hidden h-dvh lg:block">
         <Sidebar onCollapsedChange={setSidebarCollapsed} />
       </div>
 
-      <div
-        className="flex flex-col"
-        style={{ marginLeft: sidebarWidth, transition: 'margin-left 0.25s ease-in-out' }}
-      >
-        <div
-          className="fixed top-0 right-0 z-20"
-          style={{ left: sidebarWidth, transition: 'left 0.25s ease-in-out' }}
-        >
-          <Header />
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="absolute inset-0 bg-gray-950/60 backdrop-blur-[2px]"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <div className="absolute left-0 top-0 h-dvh max-w-[86vw]">
+            <Sidebar
+              isMobile
+              onClose={() => setMobileSidebarOpen(false)}
+              onNavigate={() => setMobileSidebarOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-col transition-[margin-left] duration-300 ease-in-out lg:ml-[var(--sidebar-width)]">
+        <div className="fixed left-0 right-0 top-0 z-20 transition-[left] duration-300 ease-in-out lg:left-[var(--sidebar-width)]">
+          <Header onMenuClick={() => setMobileSidebarOpen(true)} />
         </div>
 
-        <main className="overflow-y-auto pt-16 min-h-screen bg-gray-50 dark:bg-gray-950">
+        <main className="app-main min-h-screen overflow-x-hidden overflow-y-auto bg-gray-50 pt-16 dark:bg-gray-950">
           {children}
         </main>
       </div>

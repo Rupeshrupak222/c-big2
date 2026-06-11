@@ -176,15 +176,16 @@ export default function LeadsPage() {
       </Card>
 
       {/* Kanban Board */}
-      <div className="grid grid-cols-1 lg:grid-cols-7 gap-6 min-h-screen">
-        {leadStatuses.map((status, columnIndex) => (
-          <motion.div
-            key={status.key}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: columnIndex * 0.1 }}
-            className="flex flex-col"
-          >
+      <div className="overflow-x-auto pb-2">
+        <div className="grid min-w-[1120px] grid-cols-7 gap-4 xl:gap-6">
+          {leadStatuses.map((status, columnIndex) => (
+            <motion.div
+              key={status.key}
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: columnIndex * 0.1 }}
+              className="flex flex-col"
+            >
             <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm mb-4">
               <CardHeader className="pb-4">
                 <div className="flex items-center justify-between">
@@ -344,8 +345,9 @@ export default function LeadsPage() {
                 </Card>
               </motion.div>
             </div>
-          </motion.div>
-        ))}
+            </motion.div>
+          ))}
+        </div>
       </div>
     </div>
   )

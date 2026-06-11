@@ -7,6 +7,8 @@
 
 const AVATAR_KEY = 'crm_avatar'
 const PROFILE_KEY = 'crm_profile'
+const TEAM_LEAD_AVATAR =
+  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=face'
 
 export interface ProfileData {
   name: string
@@ -16,7 +18,7 @@ export interface ProfileData {
   avatarUrl: string
 }
 
-export const DEFAULT_PROFILE: ProfileData = {
+export const DEFAULT_ADMIN_PROFILE: ProfileData = {
   name: 'Admin User',
   email: 'admin@adyapan.com',
   phone: '+91 9876500000',
@@ -24,13 +26,38 @@ export const DEFAULT_PROFILE: ProfileData = {
   avatarUrl: '',
 }
 
+export const DEFAULT_TEAM_LEAD_PROFILE: ProfileData = {
+  name: 'Rupesh Kumar Rupak',
+  email: 'lead@adyapan.com',
+  phone: '+91 98765 43021',
+  company: 'Team Marvel',
+  avatarUrl: TEAM_LEAD_AVATAR,
+}
+
+export const DEFAULT_PROFILE = DEFAULT_ADMIN_PROFILE
+
+function getRole(): 'admin' | 'teamlead' {
+  if (typeof window === 'undefined') return 'admin'
+  return localStorage.getItem('crm_login_role') === 'teamlead' ? 'teamlead' : 'admin'
+}
+
+function getDefaultProfile(): ProfileData {
+  return getRole() === 'teamlead' ? DEFAULT_TEAM_LEAD_PROFILE : DEFAULT_ADMIN_PROFILE
+}
+
+function getProfileKey(): string {
+  return `${PROFILE_KEY}_${getRole()}`
+}
+
 export function getProfile(): ProfileData {
-  if (typeof window === 'undefined') return DEFAULT_PROFILE
+  if (typeof window === 'undefined') return DEFAULT_ADMIN_PROFILE
+  const defaultProfile = getDefaultProfile()
+
   try {
-    const raw = localStorage.getItem(PROFILE_KEY)
-    return raw ? { ...DEFAULT_PROFILE, ...JSON.parse(raw) } : DEFAULT_PROFILE
+    const raw = localStorage.getItem(getProfileKey())
+    return raw ? { ...defaultProfile, ...JSON.parse(raw) } : defaultProfile
   } catch {
-    return DEFAULT_PROFILE
+    return defaultProfile
   }
 }
 
@@ -38,7 +65,7 @@ export function saveProfile(data: Partial<ProfileData>): void {
   if (typeof window === 'undefined') return
   const current = getProfile()
   const updated = { ...current, ...data }
-  localStorage.setItem(PROFILE_KEY, JSON.stringify(updated))
+  localStorage.setItem(getProfileKey(), JSON.stringify(updated))
   window.dispatchEvent(new CustomEvent('profile-updated', { detail: updated }))
 }
 
