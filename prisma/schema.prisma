@@ -32,7 +32,7 @@ enum EnrollmentPaymentStatus {
 }
 
 enum PaymentMode {
-  RAZORPAY
+  CASHFREE
   CASH
   UPI
   BANK_TRANSFER
@@ -197,9 +197,9 @@ model Payment {
   amountPaid         Decimal       @db.Decimal(12, 2)
   paymentMode        PaymentMode
   paymentStatus      PaymentStatus @default(CREATED)
-  razorpayOrderId    String?       @unique
-  razorpayPaymentId  String?       @unique
-  razorpaySignature  String?
+  cashfreeOrderId    String?       @unique
+  cashfreePaymentId  String?       @unique
+  cashfreeSignature  String?
   dueAmount          Decimal       @db.Decimal(12, 2)
   dueDate            DateTime?
   paidAt             DateTime?

@@ -25,8 +25,9 @@ export const API = {
   PAYMENTS: {
     BASE: '/payments',
     BY_ID: (id: string) => `/payments/${id}`,
-    CREATE_ORDER: '/payments/create-order',
-    VERIFY: '/payments/verify',
+    CREATE_ORDER: '/cashfree/create-order',
+    VERIFY: '/cashfree/verify-payment',
+    WEBHOOK: '/cashfree/webhook',
     REMIND: (id: string) => `/payments/${id}/remind`,
     MARK_PAID: (id: string) => `/payments/${id}/mark-paid`,
   },

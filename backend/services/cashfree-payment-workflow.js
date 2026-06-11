@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const CASHFREE_API_VERSION = '2023-08-01'
 
 function toNumber(value) {
   if (value === null || value === undefined) return 0
@@ -9,6 +10,25 @@ function toNumber(value) {
 
 function addDays(date, days) {
   return new Date(date.getTime() + Number(days) * DAY_MS)
+}
+
+function getCashfreeBaseUrl() {
+  return process.env.CASHFREE_ENV === 'production'
+    ? 'https://api.cashfree.com/pg'
+    : 'https://sandbox.cashfree.com/pg'
+}
+
+function getCashfreeHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'x-client-id': process.env.CASHFREE_APP_ID || '',
+    'x-client-secret': process.env.CASHFREE_SECRET_KEY || '',
+    'x-api-version': process.env.CASHFREE_API_VERSION || CASHFREE_API_VERSION,
+  }
+}
+
+function hasCashfreeCredentials() {
+  return Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY)
 }
 
 function calculateEnrollmentPaymentStatus({ paidAmount, totalCourseFee, dueDate, now = new Date(), failed = false }) {
@@ -28,20 +48,13 @@ function calculateSaleStatus({ paidAmount, totalCourseFee, failed = false, refun
   return toNumber(paidAmount) >= toNumber(totalCourseFee) ? 'SUCCESS' : 'PARTIAL'
 }
 
-function verifyRazorpayPaymentSignature({ orderId, paymentId, signature, secret }) {
-  if (!orderId || !paymentId || !signature || !secret) return false
+function verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret }) {
+  if (!rawBody || !timestamp || !signature || !secret) return false
   const expected = crypto
     .createHmac('sha256', secret)
-    .update(`${orderId}|${paymentId}`)
-    .digest('hex')
+    .update(`${timestamp}${rawBody}`)
+    .digest('base64')
 
-  if (expected.length !== signature.length) return false
-  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
-}
-
-function verifyRazorpayWebhookSignature({ rawBody, signature, secret }) {
-  if (!rawBody || !signature || !secret) return false
-  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
   if (expected.length !== signature.length) return false
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
 }
@@ -65,10 +78,21 @@ function requireAmount(value, field = 'amount') {
   return amount
 }
 
-async function createRazorpayOrderWithEnrollment(prisma, input) {
+function resolveFeeType(value) {
+  const feeType = String(value || 'COURSE_FEE').trim().toUpperCase()
+  if (!['REGISTRATION', 'COURSE_FEE', 'INSTALLMENT', 'PENDING_FEE'].includes(feeType)) {
+    const error = new Error('feeType must be REGISTRATION, COURSE_FEE, INSTALLMENT, or PENDING_FEE')
+    error.statusCode = 400
+    throw error
+  }
+  return feeType
+}
+
+async function createCashfreeOrderWithEnrollment(prisma, input) {
   const salespersonId = requireString(input.salespersonId, 'salespersonId')
   const courseId = requireString(input.courseId, 'courseId')
   const amount = requireAmount(input.amount)
+  const feeType = resolveFeeType(input.feeType)
   const studentId = input.studentId ? String(input.studentId).trim() : null
   const leadId = input.leadId ? String(input.leadId).trim() : null
 
@@ -157,63 +181,85 @@ async function createRazorpayOrderWithEnrollment(prisma, input) {
     },
   })
 
-  const notes = {
+  const metadata = {
+    project: 'ADYAPAN_CRM',
     studentId: student.id,
     leadId: leadId || '',
     courseId: course.id,
     salespersonId: salesperson.id,
     enrollmentId: savedEnrollment.id,
+    feeType,
+    amount: amount.toString(),
   }
 
-  const order = await createRazorpayOrder({
-    amountInPaise: Math.round(amount * 100),
-    notes,
+  const order = await createCashfreeOrder({
+    amount,
+    metadata,
+    customer: {
+      id: student.id,
+      name: student.name,
+      email: student.email,
+      phone: student.mobile,
+    },
+    returnUrl: input.returnUrl,
+    notifyUrl: input.notifyUrl,
   })
 
   return {
     success: true,
     order,
+    paymentSessionId: order.payment_session_id,
+    cashfreeOrderId: order.order_id,
     enrollmentId: savedEnrollment.id,
     studentId: student.id,
     courseId: course.id,
     salespersonId: salesperson.id,
+    feeType,
   }
 }
 
-async function createRazorpayOrder({ amountInPaise, notes }) {
-  const keyId = process.env.RAZORPAY_KEY_ID
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET
+async function createCashfreeOrder({ amount, metadata, customer, returnUrl, notifyUrl }) {
+  const orderId = `adyapan_${metadata.enrollmentId}_${Date.now()}`
 
-  if (!keyId || !keySecret) {
+  if (!hasCashfreeCredentials()) {
     return {
-      id: `order_local_${Date.now()}`,
-      amount: amountInPaise,
-      currency: 'INR',
-      receipt: `rcpt_${Date.now()}`,
-      status: 'created',
-      notes,
+      order_id: orderId,
+      order_amount: amount,
+      order_currency: 'INR',
+      payment_session_id: `session_local_${Date.now()}`,
+      order_status: 'ACTIVE',
+      order_tags: metadata,
       mode: 'local_stub',
     }
   }
 
-  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
-  const response = await fetch('https://api.razorpay.com/v1/orders', {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${auth}`,
-      'Content-Type': 'application/json',
+  const body = {
+    order_id: orderId,
+    order_amount: amount,
+    order_currency: 'INR',
+    customer_details: {
+      customer_id: customer.id,
+      customer_name: customer.name,
+      customer_email: customer.email,
+      customer_phone: customer.phone,
     },
-    body: JSON.stringify({
-      amount: amountInPaise,
-      currency: 'INR',
-      receipt: `rcpt_${Date.now()}`,
-      notes,
-    }),
+    order_meta: {
+      return_url: returnUrl || process.env.CASHFREE_RETURN_URL || '',
+      notify_url: notifyUrl || process.env.CASHFREE_NOTIFY_URL || '',
+    },
+    order_note: `Adyapan CRM ${metadata.feeType}`,
+    order_tags: metadata,
+  }
+
+  const response = await fetch(`${getCashfreeBaseUrl()}/orders`, {
+    method: 'POST',
+    headers: getCashfreeHeaders(),
+    body: JSON.stringify(body),
   })
 
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const error = new Error(payload.error?.description || 'Razorpay order creation failed')
+    const error = new Error(payload.message || payload.error_description || 'Cashfree order creation failed')
     error.statusCode = response.status
     throw error
   }
@@ -221,18 +267,36 @@ async function createRazorpayOrder({ amountInPaise, notes }) {
   return payload
 }
 
+async function fetchCashfreeOrderPayments(orderId) {
+  if (!hasCashfreeCredentials()) return []
+
+  const response = await fetch(`${getCashfreeBaseUrl()}/orders/${encodeURIComponent(orderId)}/payments`, {
+    method: 'GET',
+    headers: getCashfreeHeaders(),
+  })
+
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(payload.message || payload.error_description || 'Cashfree payment verification failed')
+    error.statusCode = response.status
+    throw error
+  }
+
+  return Array.isArray(payload) ? payload : []
+}
+
 async function recordSuccessfulPayment(prisma, input) {
   const enrollmentId = requireString(input.enrollmentId, 'enrollmentId')
-  const razorpayOrderId = requireString(input.razorpayOrderId, 'razorpayOrderId')
-  const razorpayPaymentId = requireString(input.razorpayPaymentId, 'razorpayPaymentId')
+  const cashfreeOrderId = requireString(input.cashfreeOrderId, 'cashfreeOrderId')
+  const cashfreePaymentId = requireString(input.cashfreePaymentId, 'cashfreePaymentId')
   const amountPaid = requireAmount(input.amountPaid)
 
   return prisma.$transaction(async (tx) => {
     const duplicate = await tx.payment.findFirst({
       where: {
         OR: [
-          { razorpayPaymentId },
-          { razorpayOrderId, paymentStatus: 'PAID' },
+          { cashfreePaymentId },
+          { cashfreeOrderId, paymentStatus: 'PAID' },
         ],
       },
       include: { sale: true },
@@ -296,11 +360,11 @@ async function recordSuccessfulPayment(prisma, input) {
         salespersonId: enrollment.salespersonId,
         teamId,
         amountPaid,
-        paymentMode: input.paymentMode || 'RAZORPAY',
+        paymentMode: input.paymentMode || 'CASHFREE',
         paymentStatus: 'PAID',
-        razorpayOrderId,
-        razorpayPaymentId,
-        razorpaySignature: input.razorpaySignature || null,
+        cashfreeOrderId,
+        cashfreePaymentId,
+        cashfreeSignature: input.cashfreeSignature || null,
         dueAmount: pendingAmount,
         dueDate: input.dueDate ? new Date(input.dueDate) : null,
         paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
@@ -341,77 +405,83 @@ async function recordSuccessfulPayment(prisma, input) {
   })
 }
 
-async function verifyAndRecordPayment(prisma, input) {
-  const secret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET
-  const valid = verifyRazorpayPaymentSignature({
-    orderId: input.razorpayOrderId,
-    paymentId: input.razorpayPaymentId,
-    signature: input.razorpaySignature,
-    secret,
-  })
+async function verifyAndRecordCashfreePayment(prisma, input) {
+  const cashfreeOrderId = requireString(input.cashfreeOrderId || input.order_id, 'cashfreeOrderId')
+  const verifiedPayments = await fetchCashfreeOrderPayments(cashfreeOrderId)
+  const successful = verifiedPayments.find(payment => payment.payment_status === 'SUCCESS')
 
-  if (!valid) {
-    const error = new Error('Invalid Razorpay payment signature')
+  if (hasCashfreeCredentials() && !successful) {
+    const error = new Error('Cashfree payment is not successful')
     error.statusCode = 400
     throw error
   }
 
-  return recordSuccessfulPayment(prisma, input)
+  const cashfreePaymentId = input.cashfreePaymentId || successful?.cf_payment_id || `cf_local_${Date.now()}`
+  const amountPaid = input.amountPaid || successful?.payment_amount
+
+  return recordSuccessfulPayment(prisma, {
+    ...input,
+    cashfreeOrderId,
+    cashfreePaymentId: String(cashfreePaymentId),
+    amountPaid,
+    paymentMode: 'CASHFREE',
+    paidAt: successful?.payment_time || input.paidAt || new Date(),
+  })
 }
 
-async function handleRazorpayWebhook(prisma, { rawBody, signature }) {
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET
-  const valid = verifyRazorpayWebhookSignature({ rawBody, signature, secret })
+async function handleCashfreeWebhook(prisma, { rawBody, timestamp, signature }) {
+  const secret = process.env.CASHFREE_WEBHOOK_SECRET
+  const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret })
 
   if (!valid) {
-    const error = new Error('Invalid Razorpay webhook signature')
+    const error = new Error('Invalid Cashfree webhook signature')
     error.statusCode = 400
     throw error
   }
 
   const event = JSON.parse(rawBody)
-  const paymentEntity = event.payload?.payment?.entity
-  const orderEntity = event.payload?.order?.entity
+  const eventType = String(event.type || event.event || '').toUpperCase()
+  const order = event.data?.order || event.order || {}
+  const payment = event.data?.payment || event.payment || {}
+  const tags = order.order_tags || event.data?.order_tags || {}
 
-  if (!paymentEntity && !orderEntity) {
-    return { success: true, ignored: true, reason: 'unsupported_event' }
+  if (eventType.includes('FAILED')) {
+    return markPaymentFailed(prisma, { order, payment, tags })
   }
 
-  if (event.event === 'payment.failed') {
-    return markPaymentFailed(prisma, paymentEntity)
+  if (!eventType.includes('SUCCESS') && payment.payment_status !== 'SUCCESS') {
+    return { success: true, ignored: true, reason: eventType || payment.payment_status || 'unsupported_event' }
   }
 
-  if (event.event !== 'payment.captured' && event.event !== 'order.paid') {
-    return { success: true, ignored: true, reason: event.event }
-  }
-
-  const notes = paymentEntity?.notes || orderEntity?.notes || {}
-  const enrollmentId = notes.enrollmentId
-  const razorpayOrderId = paymentEntity?.order_id || orderEntity?.id
-  const razorpayPaymentId = paymentEntity?.id
-  const amountPaid = Number(paymentEntity?.amount || orderEntity?.amount_paid || 0) / 100
+  const enrollmentId = tags.enrollmentId || event.data?.customer_details?.enrollmentId
+  const cashfreeOrderId = order.order_id || payment.order_id
+  const cashfreePaymentId = payment.cf_payment_id || payment.payment_id || cashfreeOrderId
+  const amountPaid = Number(payment.payment_amount || order.order_amount || tags.amount || 0)
 
   return recordSuccessfulPayment(prisma, {
     enrollmentId,
-    razorpayOrderId,
-    razorpayPaymentId,
+    cashfreeOrderId,
+    cashfreePaymentId: String(cashfreePaymentId),
     amountPaid,
-    paidAt: paymentEntity?.created_at ? new Date(paymentEntity.created_at * 1000) : new Date(),
+    paidAt: payment.payment_time || new Date(),
+    cashfreeSignature: signature,
   })
 }
 
-async function markPaymentFailed(prisma, paymentEntity) {
-  const notes = paymentEntity?.notes || {}
-  const enrollmentId = notes.enrollmentId
+async function markPaymentFailed(prisma, { order = {}, payment = {}, tags = {} }) {
+  const enrollmentId = tags.enrollmentId
   if (!enrollmentId) return { success: true, ignored: true, reason: 'missing_enrollment' }
 
   return prisma.$transaction(async (tx) => {
-    if (paymentEntity?.id || paymentEntity?.order_id) {
+    const cashfreeOrderId = order.order_id || payment.order_id || null
+    const cashfreePaymentId = payment.cf_payment_id || payment.payment_id || null
+
+    if (cashfreePaymentId || cashfreeOrderId) {
       const duplicate = await tx.payment.findFirst({
         where: {
           OR: [
-            ...(paymentEntity?.id ? [{ razorpayPaymentId: paymentEntity.id }] : []),
-            ...(paymentEntity?.order_id ? [{ razorpayOrderId: paymentEntity.order_id, paymentStatus: 'FAILED' }] : []),
+            ...(cashfreePaymentId ? [{ cashfreePaymentId: String(cashfreePaymentId) }] : []),
+            ...(cashfreeOrderId ? [{ cashfreeOrderId, paymentStatus: 'FAILED' }] : []),
           ],
         },
       })
@@ -429,23 +499,23 @@ async function markPaymentFailed(prisma, paymentEntity) {
       data: { paymentStatus: 'FAILED', teamId: enrollment.salesperson.teamId },
     })
 
-    const payment = await tx.payment.create({
+    const paymentRecord = await tx.payment.create({
       data: {
         enrollmentId,
         studentId: enrollment.studentId,
         courseId: enrollment.courseId,
         salespersonId: enrollment.salespersonId,
         teamId: enrollment.salesperson.teamId,
-        amountPaid: Number(paymentEntity?.amount || 0) / 100,
-        paymentMode: 'RAZORPAY',
+        amountPaid: Number(payment.payment_amount || order.order_amount || 0),
+        paymentMode: 'CASHFREE',
         paymentStatus: 'FAILED',
-        razorpayOrderId: paymentEntity?.order_id || null,
-        razorpayPaymentId: paymentEntity?.id || null,
+        cashfreeOrderId,
+        cashfreePaymentId: cashfreePaymentId ? String(cashfreePaymentId) : null,
         dueAmount: enrollment.pendingAmount,
       },
     })
 
-    return { success: true, payment }
+    return { success: true, payment: paymentRecord }
   })
 }
 
@@ -453,10 +523,9 @@ module.exports = {
   addDays,
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
-  createRazorpayOrderWithEnrollment,
+  createCashfreeOrderWithEnrollment,
+  handleCashfreeWebhook,
   recordSuccessfulPayment,
-  verifyAndRecordPayment,
-  verifyRazorpayPaymentSignature,
-  verifyRazorpayWebhookSignature,
-  handleRazorpayWebhook,
+  verifyAndRecordCashfreePayment,
+  verifyCashfreeWebhookSignature,
 }

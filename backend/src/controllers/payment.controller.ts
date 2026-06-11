@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { paymentService } from '../services/payment.service'
-import { razorpayService } from '../services/razorpay.service'
+import { cashfreeService } from '../services/cashfree.service'
 import type { AuthRequest } from '../middleware/auth.middleware'
 
 export const paymentController = {
@@ -21,18 +21,24 @@ export const paymentController = {
 
   async createOrder(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { amount, studentId, courseId } = req.body
-      const order = await razorpayService.createOrder(amount, { studentId, courseId })
+      const { amount, studentId, courseId, salespersonId, enrollmentId, feeType } = req.body
+      const order = await cashfreeService.createOrder(amount, {
+        project: 'ADYAPAN_CRM',
+        studentId,
+        courseId,
+        salespersonId,
+        enrollmentId,
+        feeType: feeType || 'COURSE_FEE',
+        amount: String(amount),
+      })
       res.status(201).json(order)
     } catch (err) { next(err) }
   },
 
   async verifyPayment(req: Request, res: Response, next: NextFunction) {
     try {
-      const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body
-      const isValid = razorpayService.verifySignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)
-      if (!isValid) return res.status(400).json({ message: 'Invalid payment signature' })
-      await paymentService.markAsPaid(razorpayOrderId)
+      const { cashfreeOrderId } = req.body
+      await paymentService.markAsPaid(cashfreeOrderId)
       res.json({ success: true })
     } catch (err) { next(err) }
   },

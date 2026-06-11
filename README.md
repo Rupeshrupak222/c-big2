@@ -54,7 +54,7 @@ project-root/
 │       │   ├── auth.service.ts
 │       │   ├── lead.service.ts
 │       │   ├── payment.service.ts
-│       │   ├── razorpay.service.ts
+│       │   ├── cashfree.service.ts
 │       │   └── sales.service.ts
 │       ├── repositories/       # Database access layer (Prisma)
 │       │   ├── lead.repository.ts
@@ -65,7 +65,7 @@ project-root/
 │       │   ├── role.middleware.ts    # RBAC
 │       │   └── error.middleware.ts   # Global error handler
 │       └── webhooks/
-│           └── razorpay.webhook.ts
+│           └── cashfree.webhook.ts
 │
 ├── database/
 │   ├── prisma/
@@ -133,10 +133,14 @@ JWT_SECRET="your-super-secret-key"
 JWT_EXPIRES="15m"
 REFRESH_EXPIRES="7d"
 
-# Razorpay
-RAZORPAY_KEY_ID="rzp_test_xxxx"
-RAZORPAY_SECRET="your-razorpay-secret"
-RAZORPAY_WEBHOOK_SECRET="your-webhook-secret"
+# Cashfree
+CASHFREE_APP_ID=""
+CASHFREE_SECRET_KEY=""
+CASHFREE_WEBHOOK_SECRET=""
+CASHFREE_ENV="sandbox"
+CASHFREE_RETURN_URL="http://localhost:3000/payments"
+CASHFREE_NOTIFY_URL="http://localhost:4000/api/cashfree/webhook"
+NEXT_PUBLIC_CASHFREE_ENV="sandbox"
 
 # URLs
 NEXT_PUBLIC_API_URL="http://localhost:4000/api"
@@ -151,7 +155,7 @@ PORT=4000
 npm install
 
 # Backend (when separating)
-npm install express cors helmet jsonwebtoken bcryptjs @prisma/client razorpay
+npm install express cors helmet jsonwebtoken bcryptjs @prisma/client
 npm install -D @types/express @types/cors @types/jsonwebtoken @types/bcryptjs ts-node
 ```
 
@@ -211,9 +215,9 @@ const { students, loading, error } = useStudents()
 
 ---
 
-## Razorpay Integration
+## Cashfree Integration
 
-1. Create an order: `POST /api/payments/create-order`
-2. Open Razorpay checkout on frontend with the returned `order.id`
-3. On success, call `POST /api/payments/verify` with the payment signature
-4. Register `POST /api/webhooks/razorpay` in your Razorpay dashboard for server-side confirmation
+1. Create an order: `POST /api/cashfree/create-order`
+2. Open Cashfree checkout with the returned `paymentSessionId`
+3. On success, call `POST /api/cashfree/verify-payment` with `cashfreeOrderId`
+4. Register `POST /api/cashfree/webhook` in your Cashfree dashboard for server-side confirmation

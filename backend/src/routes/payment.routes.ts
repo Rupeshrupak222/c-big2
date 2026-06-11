@@ -5,7 +5,7 @@ import { requireRole } from '../middleware/role.middleware'
 
 export const paymentRouter = Router()
 
-// Public webhook from Razorpay — no auth middleware
+// Public verification callback from Cashfree - no auth middleware.
 paymentRouter.post('/verify', paymentController.verifyPayment)
 
 paymentRouter.use(authMiddleware)
