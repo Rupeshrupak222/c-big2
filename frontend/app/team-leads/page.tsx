@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -28,7 +28,7 @@ import {
   Users,
 } from 'lucide-react'
 import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 
 type MemberStatus = 'active' | 'inactive'
@@ -60,10 +60,15 @@ type TeamLeader = {
   name: string
   email: string
   phone: string
+  employeeId: string
+  designation: string
+  specialization: string
   teamName: string
   status: TeamLeaderStatus
   joinedAt: Date
 }
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 const emptyMemberForm = {
   name: '',
@@ -78,6 +83,10 @@ const emptyLeaderForm = {
   name: '',
   email: '',
   phone: '',
+  employeeId: '',
+  designation: 'Sales',
+  specialization: 'Sales',
+  joiningDate: '',
   teamName: '',
   status: 'Active' as TeamLeaderStatus,
 }
@@ -130,11 +139,44 @@ function FormField({
 function AdminTeamLeaders() {
   const [leaders, setLeaders] = useState<TeamLeader[]>([])
   const [search, setSearch] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedLeader, setSelectedLeader] = useState<TeamLeader | null>(null)
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
+
+  useEffect(() => {
+    loadLeaders()
+  }, [])
+
+  async function loadLeaders() {
+    try {
+      setLoading(true)
+      const response = await fetch(`${API_BASE}/admin/team-leaders`)
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team leaders.')
+
+      setLeaders((data.teamLeaders || []).map((leader: any) => ({
+        id: leader.id,
+        name: leader.name,
+        email: leader.email,
+        phone: leader.mobile || '',
+        employeeId: leader.employeeId || '',
+        designation: leader.designation || '',
+        specialization: leader.specialization || '',
+        teamName: leader.teamName || '',
+        status: leader.isActive ? 'Active' : 'Inactive',
+        joinedAt: leader.joiningDate ? new Date(leader.joiningDate) : new Date(leader.createdAt),
+      })))
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load team leaders.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const filteredLeaders = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -146,35 +188,55 @@ function AdminTeamLeaders() {
 
   const activeLeaders = leaders.filter(leader => leader.status === 'Active').length
 
-  function handleAddLeader() {
+  async function handleAddLeader() {
     if (!form.name.trim() || !form.email.trim()) {
       addToast({ title: 'Missing details', description: 'Name and email required.', type: 'error' })
       return
     }
 
-    const leader: TeamLeader = {
-      id: `TL${Date.now()}`,
-      name: form.name.trim(),
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      teamName: form.teamName.trim(),
-      status: form.status,
-      joinedAt: new Date(),
-    }
+    try {
+      const response = await fetch(`${API_BASE}/admin/team-leaders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          email: form.email.trim().toLowerCase(),
+          mobile: form.phone.trim(),
+          employeeId: form.employeeId.trim() || null,
+          designation: form.designation.trim() || 'Sales',
+          specialization: form.specialization.trim() || 'Sales',
+          joiningDate: form.joiningDate || null,
+          teamName: form.teamName.trim(),
+          isActive: form.status === 'Active',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to add team leader.')
 
-    setLeaders(prev => [leader, ...prev])
-    setForm(emptyLeaderForm)
-    setAddOpen(false)
-    addToast({ title: 'Team Leader Added', description: `${leader.name} added successfully.`, type: 'success' })
+      await loadLeaders()
+      setForm(emptyLeaderForm)
+      setAddOpen(false)
+      addToast({ title: 'Team Leader Added', description: `${form.name.trim()} added successfully.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Unable to add', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
-  function handleDeleteLeader() {
+  async function handleDeleteLeader() {
     if (!selectedLeader) return
 
-    setLeaders(prev => prev.filter(leader => leader.id !== selectedLeader.id))
-    setDeleteOpen(false)
-    addToast({ title: 'Team Leader Deleted', description: `${selectedLeader.name} removed.`, type: 'info' })
-    setSelectedLeader(null)
+    try {
+      const response = await fetch(`${API_BASE}/admin/team-leaders/${selectedLeader.id}`, { method: 'DELETE' })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team leader.')
+
+      setLeaders(prev => prev.filter(leader => leader.id !== selectedLeader.id))
+      setDeleteOpen(false)
+      addToast({ title: 'Team Leader Deleted', description: `${selectedLeader.name} removed.`, type: 'info' })
+      setSelectedLeader(null)
+    } catch (err) {
+      addToast({ title: 'Unable to delete', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
   return (
@@ -223,6 +285,11 @@ function AdminTeamLeaders() {
             </div>
           </CardHeader>
           <CardContent className="p-0">
+            {error && (
+              <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm font-medium text-red-600">
+                {error}
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
@@ -245,10 +312,13 @@ function AdminTeamLeaders() {
                               {leader.name.split(' ').map(name => name[0]).join('')}
                             </AvatarFallback>
                           </Avatar>
-                          <div><p className="font-semibold text-gray-950">{leader.name}</p><p className="text-xs text-gray-500">{leader.id}</p></div>
+                          <div><p className="font-semibold text-gray-950">{leader.name}</p><p className="text-xs text-gray-500">{leader.employeeId || leader.id}</p></div>
                         </div>
                       </td>
-                      <td className="px-5 py-4 font-medium text-gray-800">{leader.teamName || 'Not assigned'}</td>
+                      <td className="px-5 py-4">
+                        <p className="font-medium text-gray-800">{leader.teamName || 'Not assigned'}</p>
+                        <p className="text-xs text-gray-500">{leader.specialization || leader.designation || '-'}</p>
+                      </td>
                       <td className="px-5 py-4">
                         <p className="flex items-center gap-2 text-sm font-medium text-gray-800"><Mail className="h-3.5 w-3.5 text-gray-400" />{leader.email}</p>
                         <p className="mt-1 flex items-center gap-2 text-xs text-gray-500"><Phone className="h-3.5 w-3.5 text-gray-400" />{leader.phone || 'No phone'}</p>
@@ -276,7 +346,13 @@ function AdminTeamLeaders() {
               </table>
             </div>
 
-            {filteredLeaders.length === 0 && (
+            {loading && (
+              <div className="py-12 text-center">
+                <p className="text-sm font-medium text-gray-500">Loading team leaders...</p>
+              </div>
+            )}
+
+            {!loading && filteredLeaders.length === 0 && (
               <div className="py-12 text-center">
                 <UserCheck className="mx-auto h-10 w-10 text-gray-300" />
                 <p className="mt-3 text-sm font-medium text-gray-500">No team leader found.</p>
@@ -291,7 +367,11 @@ function AdminTeamLeaders() {
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Employee ID" value={form.employeeId} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
           <FormField label="Team Name" value={form.teamName} onChange={value => setForm(prev => ({ ...prev, teamName: value }))} />
+          <FormField label="Designation" value={form.designation} onChange={value => setForm(prev => ({ ...prev, designation: value }))} />
+          <FormField label="Specialization" value={form.specialization} onChange={value => setForm(prev => ({ ...prev, specialization: value }))} />
+          <FormField label="Joining Date" type="date" value={form.joiningDate} onChange={value => setForm(prev => ({ ...prev, joiningDate: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as TeamLeaderStatus }))}>
@@ -332,6 +412,45 @@ function TeamLeadDashboard() {
   const { revenue, students, sales, payments } = TL_ANALYTICS
   const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
 
+  useEffect(() => {
+    loadMembers()
+  }, [])
+
+  async function loadMembers() {
+    const userId = getAuthUserId()
+    if (!userId) return
+
+    try {
+      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+        headers: { 'X-User-Id': userId },
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team members.')
+
+      setMembers((data.teamMembers || []).map((member: any) => ({
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        phone: member.mobile || '',
+        avatar: '',
+        role: member.designation || 'Sales Executive',
+        status: member.isActive ? 'active' : 'inactive',
+        joinedAt: member.joiningDate ? new Date(member.joiningDate) : new Date(),
+        targetSales: 10,
+        performance: {
+          revenue: Number(member.revenue || 0),
+          salesCount: Number(member.salesCount || 0),
+          conversionRate: Number(member.conversionRate || 0),
+          leadsAssigned: 0,
+          leadsConverted: 0,
+          studentsAdded: Number(member.studentsAdded || 0),
+        },
+      })))
+    } catch (err) {
+      addToast({ title: 'Unable to load', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
+  }
+
   const stats = [
     { title: 'Team Revenue', value: formatCurrency(revenue.total), change: revenue.growth, icon: DollarSign, color: '#f97316', light: 'bg-orange-50 text-orange-500', data: revenue.chartData },
     { title: 'Team Students', value: students.total.toString(), change: students.growth, icon: Users, color: '#3b82f6', light: 'bg-blue-50 text-blue-500', data: students.chartData },
@@ -344,29 +463,41 @@ function TeamLeadDashboard() {
     .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.performance[sortBy] - a.performance[sortBy])
 
-  function handleAddMember() {
+  async function handleAddMember() {
     if (!form.name.trim() || !form.email.trim()) {
       addToast({ title: 'Missing details', description: 'Name and email required.', type: 'error' })
       return
     }
 
-    const member: TeamMember = {
-      id: `TM${Date.now()}`,
-      name: form.name.trim(),
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      avatar: '',
-      role: form.role,
-      status: form.status,
-      joinedAt: new Date(),
-      targetSales: Number.parseInt(form.targetSales, 10) || 10,
-      performance: { revenue: 0, salesCount: 0, conversionRate: 0, leadsAssigned: 0, leadsConverted: 0, studentsAdded: 0 },
+    const userId = getAuthUserId()
+    if (!userId) {
+      addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' })
+      return
     }
 
-    setMembers(prev => [member, ...prev])
-    setForm(emptyMemberForm)
-    setAddOpen(false)
-    addToast({ title: 'Team Member Added', description: `${member.name} added to your team.`, type: 'success' })
+    try {
+      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          email: form.email.trim().toLowerCase(),
+          mobile: form.phone.trim(),
+          designation: form.role,
+          specialization: form.role,
+          isActive: form.status === 'active',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to add team member.')
+
+      await loadMembers()
+      setForm(emptyMemberForm)
+      setAddOpen(false)
+      addToast({ title: 'Team Member Added', description: `${form.name.trim()} added to your team.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Unable to add', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
   return (

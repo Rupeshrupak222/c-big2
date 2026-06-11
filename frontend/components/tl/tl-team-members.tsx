@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -12,12 +12,14 @@ import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Search, Plus, Edit, Trash2, Eye, Users, DollarSign, Target, UserCheck } from 'lucide-react'
 import { TL_MEMBERS } from '@/data/team-lead-data'
+import { getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 
 type MemberStatus = 'active' | 'inactive'
 interface Member { id: string; name: string; email: string; phone: string; avatar: string; role: string; status: MemberStatus; joinedAt: Date; targetSales: number; performance: { revenue: number; salesCount: number; conversionRate: number; leadsAssigned: number; leadsConverted: number; studentsAdded: number } }
 
 const emptyForm = { name: '', email: '', phone: '', password: '', role: 'Sales Executive', targetSales: '10', status: 'active' as MemberStatus }
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 export function TLTeamMembers() {
   const [members, setMembers] = useState<Member[]>(TL_MEMBERS)
@@ -30,13 +32,75 @@ export function TLTeamMembers() {
   const [form, setForm] = useState(emptyForm)
   const { toasts, addToast, removeToast } = useToast()
 
+  useEffect(() => {
+    loadMembers()
+  }, [])
+
+  async function loadMembers() {
+    const userId = getAuthUserId()
+    if (!userId) return
+
+    try {
+      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+        headers: { 'X-User-Id': userId },
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team members.')
+
+      setMembers((data.teamMembers || []).map((member: any) => ({
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        phone: member.mobile || '',
+        avatar: '',
+        role: member.designation || 'Sales Executive',
+        status: member.isActive ? 'active' : 'inactive',
+        joinedAt: member.joiningDate ? new Date(member.joiningDate) : new Date(),
+        targetSales: 10,
+        performance: {
+          revenue: Number(member.revenue || 0),
+          salesCount: Number(member.salesCount || 0),
+          conversionRate: Number(member.conversionRate || 0),
+          leadsAssigned: 0,
+          leadsConverted: 0,
+          studentsAdded: Number(member.studentsAdded || 0),
+        },
+      })))
+    } catch (err) {
+      addToast({ title: 'Unable to load', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
+  }
+
   const filtered = members.filter(m => m.name.toLowerCase().includes(search.toLowerCase()) || m.email.toLowerCase().includes(search.toLowerCase()))
 
-  function handleAdd() {
+  async function handleAdd() {
     if (!form.name || !form.email) { addToast({ title: 'Error', description: 'Name and email required.', type: 'error' }); return }
-    const n: Member = { id: `TM${Date.now()}`, name: form.name, email: form.email, phone: form.phone, avatar: '', role: form.role, status: form.status, joinedAt: new Date(), targetSales: parseInt(form.targetSales) || 10, performance: { revenue: 0, salesCount: 0, conversionRate: 0, leadsAssigned: 0, leadsConverted: 0, studentsAdded: 0 } }
-    setMembers(prev => [n, ...prev]); setAddOpen(false); setForm(emptyForm)
-    addToast({ title: 'Member Added', description: `${form.name} added. Welcome email sent!`, type: 'success' })
+    const userId = getAuthUserId()
+    if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
+
+    try {
+      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          email: form.email.trim().toLowerCase(),
+          mobile: form.phone.trim(),
+          designation: form.role,
+          specialization: form.role,
+          isActive: form.status === 'active',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to add team member.')
+
+      await loadMembers()
+      setAddOpen(false)
+      setForm(emptyForm)
+      addToast({ title: 'Member Added', description: `${form.name} added to your team.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Unable to add', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
   function openEdit(m: Member) { setSelected(m); setForm({ name: m.name, email: m.email, phone: m.phone, password: '', role: m.role, targetSales: m.targetSales.toString(), status: m.status }); setEditOpen(true) }
@@ -47,10 +111,24 @@ export function TLTeamMembers() {
     setEditOpen(false); addToast({ title: 'Updated', description: `${form.name} saved.`, type: 'success' })
   }
 
-  function handleDelete() {
+  async function handleDelete() {
     if (!selected) return
-    setMembers(prev => prev.filter(m => m.id !== selected.id)); setDeleteOpen(false)
-    addToast({ title: 'Removed', description: `${selected.name} removed from your team.`, type: 'info' })
+    const userId = getAuthUserId()
+    if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
+
+    try {
+      const response = await fetch(`${API_BASE}/team-leader/team-members/${selected.id}`, {
+        method: 'DELETE',
+        headers: { 'X-User-Id': userId },
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to remove team member.')
+
+      setMembers(prev => prev.filter(m => m.id !== selected.id)); setDeleteOpen(false)
+      addToast({ title: 'Removed', description: `${selected.name} removed from your team.`, type: 'info' })
+    } catch (err) {
+      addToast({ title: 'Unable to remove', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
   const activeCount = members.filter(m => m.status === 'active').length

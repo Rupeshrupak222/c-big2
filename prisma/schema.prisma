@@ -32,7 +32,7 @@ enum EnrollmentPaymentStatus {
 }
 
 enum PaymentMode {
-  RAZORPAY
+  CASHFREE
   CASH
   UPI
   BANK_TRANSFER
@@ -74,6 +74,10 @@ model User {
   name               String
   email              String       @unique
   mobile             String       @unique
+  employeeId         String?      @unique
+  designation        String?
+  specialization     String?
+  joiningDate        DateTime?
   role               UserRole
   teamId             String?
   team               Team?        @relation("TeamUsers", fields: [teamId], references: [id], onDelete: SetNull)
@@ -88,6 +92,7 @@ model User {
 
   @@index([teamId])
   @@index([role])
+  @@index([employeeId])
   @@index([createdAt])
 }
 
@@ -197,9 +202,9 @@ model Payment {
   amountPaid         Decimal       @db.Decimal(12, 2)
   paymentMode        PaymentMode
   paymentStatus      PaymentStatus @default(CREATED)
-  razorpayOrderId    String?       @unique
-  razorpayPaymentId  String?       @unique
-  razorpaySignature  String?
+  cashfreeOrderId    String?       @unique
+  cashfreePaymentId  String?       @unique
+  cashfreeSignature  String?
   dueAmount          Decimal       @db.Decimal(12, 2)
   dueDate            DateTime?
   paidAt             DateTime?

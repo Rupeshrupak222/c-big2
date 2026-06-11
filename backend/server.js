@@ -2,10 +2,10 @@ const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
 const {
-  createRazorpayOrderWithEnrollment,
-  handleRazorpayWebhook,
-  verifyAndRecordPayment,
-} = require('./services/payment-workflow')
+  createCashfreeOrderWithEnrollment,
+  handleCashfreeWebhook,
+  verifyAndRecordCashfreePayment,
+} = require('./services/cashfree-payment-workflow')
 const {
   getAdminDashboard,
   getAdminEnrollments,
@@ -18,7 +18,6 @@ const {
   getSalesStudents,
   getStudentFullDetails,
   getTeamLeaderDashboard,
-  getTeamLeaderMembers,
   getTeamLeaderPayments,
   getTeamLeaderPerformance,
 } = require('./services/dashboard-service')
@@ -27,7 +26,10 @@ const {
   createTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  findUserByEmail,
+  listEmployees,
   listTeamLeaders,
+  listTeamMembersForLeader,
 } = require('./services/user-management-service')
 
 const PORT = process.env.PORT || 4000
@@ -37,7 +39,7 @@ function sendJson(res, statusCode, data) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Razorpay-Signature',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
   })
   res.end(JSON.stringify(data))
 }
@@ -93,7 +95,7 @@ async function routeRequest(req, res) {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Razorpay-Signature',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
     })
     res.end()
     return
@@ -117,24 +119,25 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'POST' && path === '/api/razorpay/create-order') {
+  if (req.method === 'POST' && path === '/api/cashfree/create-order') {
     const body = await readJsonBody(req)
-    const result = await createRazorpayOrderWithEnrollment(prisma, body)
+    const result = await createCashfreeOrderWithEnrollment(prisma, body)
     sendJson(res, 201, result)
     return
   }
 
-  if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
+  if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
     const body = await readJsonBody(req)
-    const result = await verifyAndRecordPayment(prisma, body)
+    const result = await verifyAndRecordCashfreePayment(prisma, body)
     sendJson(res, 200, result)
     return
   }
 
-  if (req.method === 'POST' && path === '/api/razorpay/webhook') {
+  if (req.method === 'POST' && path === '/api/cashfree/webhook') {
     const rawBody = await readRawBody(req)
-    const signature = req.headers['x-razorpay-signature']
-    const result = await handleRazorpayWebhook(prisma, { rawBody, signature })
+    const signature = req.headers['x-webhook-signature'] || req.headers['x-cashfree-signature']
+    const timestamp = req.headers['x-webhook-timestamp']
+    const result = await handleCashfreeWebhook(prisma, { rawBody, signature, timestamp })
     sendJson(res, 200, result)
     return
   }
@@ -164,6 +167,16 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'GET' && path === '/api/admin/employees') {
+    sendJson(res, 200, await listEmployees(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/users/by-email') {
+    sendJson(res, 200, await findUserByEmail(prisma, url.searchParams.get('email')))
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/admin/team-leaders') {
     const body = await readJsonBody(req)
     sendJson(res, 201, await createTeamLeader(prisma, body))
@@ -185,7 +198,7 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
     const userId = requireActorId(req, url, 'team leader userId')
-    const result = await getTeamLeaderMembers(prisma, userId)
+    const result = await listTeamMembersForLeader(prisma, userId)
     sendJson(res, result.statusCode || 200, result)
     return
   }

@@ -11,7 +11,7 @@ async function listTeamLeaders(prisma) {
   const leaders = await prisma.user.findMany({
     where: { role: 'TEAM_LEADER' },
     include: { leadingTeam: true, team: true },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { name: 'asc' },
   })
 
   return {
@@ -21,6 +21,10 @@ async function listTeamLeaders(prisma) {
       name: leader.name,
       email: leader.email,
       mobile: leader.mobile,
+      employeeId: leader.employeeId,
+      designation: leader.designation,
+      specialization: leader.specialization,
+      joiningDate: leader.joiningDate,
       isActive: leader.isActive,
       teamId: leader.leadingTeam?.id || leader.teamId,
       teamName: leader.leadingTeam?.name || leader.team?.name || '',
@@ -42,6 +46,10 @@ async function createTeamLeader(prisma, input) {
         name,
         email,
         mobile,
+        employeeId: input.employeeId || null,
+        designation: input.designation || 'Sales',
+        specialization: input.specialization || 'Sales',
+        joiningDate: input.joiningDate ? new Date(input.joiningDate) : null,
         role: 'TEAM_LEADER',
         isActive: input.isActive !== false,
       },
@@ -67,6 +75,10 @@ async function createTeamLeader(prisma, input) {
         name: updatedLeader.name,
         email: updatedLeader.email,
         mobile: updatedLeader.mobile,
+        employeeId: updatedLeader.employeeId,
+        designation: updatedLeader.designation,
+        specialization: updatedLeader.specialization,
+        joiningDate: updatedLeader.joiningDate,
         isActive: updatedLeader.isActive,
         teamId: team.id,
         teamName: team.name,
@@ -139,6 +151,10 @@ async function createTeamMember(prisma, teamLeaderId, input) {
       name,
       email,
       mobile,
+      employeeId: input.employeeId || null,
+      designation: input.designation || input.role || 'Sales',
+      specialization: input.specialization || input.role || 'Sales',
+      joiningDate: input.joiningDate ? new Date(input.joiningDate) : null,
       role: 'SALES_MEMBER',
       teamId: team.id,
       isActive: input.isActive !== false,
@@ -152,6 +168,10 @@ async function createTeamMember(prisma, teamLeaderId, input) {
       name: member.name,
       email: member.email,
       mobile: member.mobile,
+      employeeId: member.employeeId,
+      designation: member.designation,
+      specialization: member.specialization,
+      joiningDate: member.joiningDate,
       role: member.role,
       teamId: member.teamId,
       teamName: team.name,
@@ -189,10 +209,140 @@ async function deleteTeamMember(prisma, teamLeaderId, memberId) {
   return { success: true, deletedId: userId, softDeleted: false }
 }
 
+async function listEmployees(prisma) {
+  const users = await prisma.user.findMany({
+    where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] } },
+    include: {
+      team: {
+        include: {
+          teamLeader: true,
+        },
+      },
+      leadingTeam: true,
+      sales: true,
+      enrollmentsSold: true,
+    },
+    orderBy: [{ role: 'asc' }, { name: 'asc' }],
+  })
+
+  return {
+    success: true,
+    employees: users.map(user => {
+      const team = user.leadingTeam || user.team
+      const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
+      const revenue = user.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
+
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        employeeId: user.employeeId,
+        designation: user.designation,
+        specialization: user.specialization,
+        joiningDate: user.joiningDate,
+        role: user.role,
+        teamId: team?.id || user.teamId,
+        teamName: team?.name || '',
+        teamLeaderId: teamLeader?.id || '',
+        teamLeaderName: teamLeader?.name || '',
+        isActive: user.isActive,
+        revenue,
+        salesCount: user.sales.length,
+        studentsAdded: user.enrollmentsSold.length,
+        conversionRate: user.enrollmentsSold.length > 0 ? 100 : 0,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      }
+    }),
+  }
+}
+
+async function findUserByEmail(prisma, emailInput) {
+  const email = requireString(emailInput, 'email').toLowerCase()
+  const user = await prisma.user.findUnique({
+    where: { email },
+    include: { team: true, leadingTeam: true },
+  })
+
+  if (!user) {
+    const error = new Error('User not found')
+    error.statusCode = 404
+    throw error
+  }
+
+  return {
+    success: true,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      mobile: user.mobile,
+      employeeId: user.employeeId,
+      role: user.role,
+      teamId: user.leadingTeam?.id || user.teamId,
+      teamName: user.leadingTeam?.name || user.team?.name || '',
+      isActive: user.isActive,
+    },
+  }
+}
+
+async function listTeamMembersForLeader(prisma, teamLeaderId) {
+  const leaderId = requireString(teamLeaderId, 'teamLeaderId')
+  const team = await prisma.team.findFirst({
+    where: { teamLeaderId: leaderId },
+    include: {
+      users: {
+        where: { role: 'SALES_MEMBER' },
+        include: {
+          sales: true,
+          enrollmentsSold: true,
+        },
+        orderBy: { name: 'asc' },
+      },
+    },
+  })
+
+  if (!team) {
+    const error = new Error('Team not found for team leader')
+    error.statusCode = 404
+    throw error
+  }
+
+  return {
+    success: true,
+    teamId: team.id,
+    teamName: team.name,
+    teamMembers: team.users.map(member => {
+      const revenue = member.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
+
+      return {
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        mobile: member.mobile,
+        employeeId: member.employeeId,
+        designation: member.designation,
+        specialization: member.specialization,
+        joiningDate: member.joiningDate,
+        role: member.role,
+        isActive: member.isActive,
+        revenue,
+        salesCount: member.sales.length,
+        studentsAdded: member.enrollmentsSold.length,
+        conversionRate: member.enrollmentsSold.length > 0 ? 100 : 0,
+      }
+    }),
+  }
+}
+
 module.exports = {
   createTeamLeader,
   createTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  findUserByEmail,
+  listEmployees,
   listTeamLeaders,
+  listTeamMembersForLeader,
 }

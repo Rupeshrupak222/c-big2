@@ -4,9 +4,8 @@ const test = require('node:test')
 const {
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
-  verifyRazorpayPaymentSignature,
-  verifyRazorpayWebhookSignature,
-} = require('../services/payment-workflow')
+  verifyCashfreeWebhookSignature,
+} = require('../services/cashfree-payment-workflow')
 
 test('calculates enrollment payment status from paid and pending values', () => {
   assert.equal(calculateEnrollmentPaymentStatus({ paidAmount: 0, totalCourseFee: 15000 }), 'PENDING')
@@ -27,21 +26,12 @@ test('calculates sale status from payment progress', () => {
   assert.equal(calculateSaleStatus({ paidAmount: 15000, totalCourseFee: 15000, refunded: true }), 'REFUNDED')
 })
 
-test('verifies Razorpay payment signature', () => {
-  const secret = 'test_secret'
-  const orderId = 'order_123'
-  const paymentId = 'pay_123'
-  const signature = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex')
-
-  assert.equal(verifyRazorpayPaymentSignature({ orderId, paymentId, signature, secret }), true)
-  assert.equal(verifyRazorpayPaymentSignature({ orderId, paymentId, signature: 'bad', secret }), false)
-})
-
-test('verifies Razorpay webhook signature', () => {
+test('verifies Cashfree webhook signature', () => {
   const secret = 'webhook_secret'
-  const rawBody = JSON.stringify({ event: 'payment.captured' })
-  const signature = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
+  const timestamp = '1780000000'
+  const rawBody = JSON.stringify({ type: 'PAYMENT_SUCCESS_WEBHOOK' })
+  const signature = crypto.createHmac('sha256', secret).update(`${timestamp}${rawBody}`).digest('base64')
 
-  assert.equal(verifyRazorpayWebhookSignature({ rawBody, signature, secret }), true)
-  assert.equal(verifyRazorpayWebhookSignature({ rawBody, signature: 'bad', secret }), false)
+  assert.equal(verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret }), true)
+  assert.equal(verifyCashfreeWebhookSignature({ rawBody, timestamp, signature: 'bad', secret }), false)
 })
