@@ -13,7 +13,7 @@ interface AppLayoutProps {
 const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
   '/team-leads', '/team-members', '/leads', '/reports',
-  '/notifications', '/settings',
+  '/notifications', '/settings', '/hr',
 ]
 
 const TEAM_LEAD_ALLOWED = [
@@ -37,7 +37,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     async function checkAuth() {
       const authed = await isAuthenticated()
       const role = getAuthRole()
-      const homePath = role === 'teamlead' ? '/team-leads' : '/dashboard'
+      const homePath = role === 'teamlead' ? '/team-leads' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
 
       if (!active) return
 
@@ -53,6 +53,11 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       if (isProtected && role === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
         router.replace('/team-leads')
+        return
+      }
+
+      if (isProtected && role === 'hr' && !pathname.startsWith('/hr')) {
+        router.replace('/hr/dashboard')
         return
       }
 
@@ -73,6 +78,14 @@ export function AppLayout({ children }: AppLayoutProps) {
   }, [pathname, isProtected, isLoginPage, router])
 
   if (!isProtected) {
+    return <>{children}</>
+  }
+
+  // HR routes have their own layout with sidebar
+  if (pathname.startsWith('/hr')) {
+    if (authState !== 'ok') {
+      return <div className="min-h-screen bg-gray-50 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
+    }
     return <>{children}</>
   }
 
