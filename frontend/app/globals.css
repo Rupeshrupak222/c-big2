@@ -442,14 +442,34 @@ html, body {
 
   .btn-3d {
     @apply neo-btn;
+    transition: all 0.2s ease;
   }
 
   .btn-3d:hover {
     transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(249, 115, 22, 0.3);
   }
 
   .btn-3d:active {
     transform: translateY(0);
+  }
+
+  /* Global button pop effect for all clickable orange buttons */
+  button[class*="bg-orange"],
+  a[class*="bg-orange"] {
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  button[class*="bg-orange"]:hover,
+  a[class*="bg-orange"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(249, 115, 22, 0.35);
+  }
+
+  button[class*="bg-orange"]:active,
+  a[class*="bg-orange"]:active {
+    transform: translateY(0px);
+    box-shadow: 0 2px 8px rgba(249, 115, 22, 0.2);
   }
 
   .sidebar-3d {

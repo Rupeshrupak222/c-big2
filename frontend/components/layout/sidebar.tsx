@@ -92,24 +92,26 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       <div className="flex items-center justify-between px-4 py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
         <AnimatePresence mode="wait">
           {(!isCollapsed || isMobile) && (
-            <motion.div
-              initial={{ opacity: 0, x: -12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.2 }}
-              className="flex items-center gap-3 min-w-0"
-            >
-              <div className="relative flex-shrink-0 w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center shadow-lg">
-                <Logo size={20} />
-                <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-white dark:border-gray-900 rounded-full" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
-                <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                  {isTeamLead ? 'Team Marvel' : 'CRM Suite'}
-                </p>
-              </div>
-            </motion.div>
+            <Link href="/dashboard">
+              <motion.div
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-center gap-3 min-w-0 cursor-pointer"
+              >
+                <div className="relative flex-shrink-0 w-9 h-9">
+                  <img src="/newlogo.png" alt="Adyapan" className="w-9 h-9 rounded-full object-cover" />
+                  <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-white dark:border-gray-900 rounded-full" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
+                  <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
+                    {isTeamLead ? 'Team Marvel' : 'Adyapan Hub'}
+                  </p>
+                </div>
+              </motion.div>
+            </Link>
           )}
         </AnimatePresence>
         <Button
@@ -223,17 +225,17 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
           return (
             <Link key={item.href} href={item.href} onClick={onNavigate}>
               <motion.div
-                whileHover={{ x: 2 }}
-                whileTap={{ scale: 0.98 }}
+                whileHover={{ y: -3, scale: 1.02 }}
+                whileTap={{ scale: 0.96, y: 0 }}
                 className={cn(
-                  "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
+                  "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200",
                   isActive
-                    ? "bg-orange-500/15 text-orange-400"
-                    : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
+                    ? "bg-orange-500/15 text-orange-500 shadow-md shadow-orange-500/10"
+                    : "text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400 hover:shadow-md hover:shadow-orange-500/10"
                 )}
               >
                 {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-orange-500 rounded-r-full" />
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-orange-500 rounded-r-full shadow-sm shadow-orange-500/50" />
                 )}
                 <div className={cn(
                   "flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all",

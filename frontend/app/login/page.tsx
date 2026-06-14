@@ -114,7 +114,7 @@ export default function LoginPage() {
           </h1>
           <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-orange-400 to-transparent mb-4" />
           <p className="text-white/80 text-sm font-medium leading-relaxed max-w-xs">
-            CRM for Smarter Connections,<br />
+            Hub for Smarter Connections,<br />
             Stronger Relationships, Better Results.
           </p>
         </motion.div>
