@@ -1,60 +1,123 @@
-"use client"
-import React, { useState } from 'react'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { ToastContainer, useToast } from '@/components/ui/toast'
-import { Clock, CheckCircle, XCircle } from 'lucide-react'
-import { HR_LEAVES } from '@/data/hr-data'
+'use client'
 
-export default function HRLeavesPage() {
-  const [leaves, setLeaves] = useState(HR_LEAVES)
-  const { toasts, addToast, removeToast } = useToast()
-  const [filter, setFilter] = useState('all')
+import React, { useMemo, useState } from 'react'
+import { Check, Trash2, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
+import {
+  HRDataState,
+  HRField,
+  HRPageHeader,
+  HRStatus,
+  HRTd,
+  HRTable,
+  HRTh,
+  formatDate,
+  hrInputClass,
+  hrTextareaClass,
+} from '@/components/hr/hr-ui'
+import { hrApi, jsonBody } from '@/lib/hr-api'
+import { useHrData } from '@/lib/use-hr-data'
+import type { Employee, LeaveRequest } from '@/types/hr'
 
-  const filtered = leaves.filter(l => filter === 'all' || l.status === filter)
+type LeavesPayload = { success: boolean; leaves: LeaveRequest[] }
+type EmployeesPayload = { success: boolean; employees: Employee[] }
 
-  function handleAction(id: string, action: 'approved' | 'rejected') {
-    setLeaves(prev => prev.map(l => l.id === id ? { ...l, status: action as any } : l))
-    addToast({ title: `Leave ${action === 'approved' ? 'Approved' : 'Rejected'}`, type: action === 'approved' ? 'success' : 'info' })
+const emptyForm = { userId: '', leaveType: 'Casual Leave', startDate: '', endDate: '', totalDays: '', reason: '' }
+
+export default function LeavesPage() {
+  const { data, loading, error, reload } = useHrData<LeavesPayload>('/leaves', { success: true, leaves: [] })
+  const employeesData = useHrData<EmployeesPayload>('/employees', { success: true, employees: [] })
+  const [filter, setFilter] = useState('ALL')
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState(emptyForm)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  const rows = useMemo(() => filter === 'ALL' ? data.leaves : data.leaves.filter(leave => leave.status === filter), [data.leaves, filter])
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setFormError('')
+    try {
+      await hrApi('/leaves', { method: 'POST', body: jsonBody(form) })
+      setOpen(false)
+      setForm(emptyForm)
+      await reload()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to create leave request')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function review(id: string, status: 'APPROVED' | 'REJECTED') {
+    const note = window.prompt(status === 'APPROVED' ? 'Optional approval note' : 'Reason for rejection') || ''
+    await hrApi(`/leaves/${id}`, { method: 'PATCH', body: jsonBody({ status, reviewNote: note }) })
+    await reload()
+  }
+
+  async function remove(leave: LeaveRequest) {
+    if (!window.confirm(`Delete ${leave.employeeName}'s leave request?`)) return
+    await hrApi(`/leaves/${leave.id}`, { method: 'DELETE' })
+    await reload()
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div><h1 className="text-2xl font-bold text-gray-900">Leave Management</h1><p className="text-sm text-gray-500 mt-0.5">Approve, reject, or forward leave requests.</p></div>
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader title="Leaves" description="Create, approve and reject employee leave requests with a permanent review trail." actionLabel="Add Leave Request" onAction={() => { setFormError(''); setOpen(true) }} onRefresh={reload} />
 
-      <div className="grid grid-cols-3 gap-4">
-        {[{ l: 'Pending', v: leaves.filter(l => l.status === 'pending').length, i: Clock, c: 'bg-yellow-50 text-yellow-500' }, { l: 'Approved', v: leaves.filter(l => l.status === 'approved').length, i: CheckCircle, c: 'bg-emerald-50 text-emerald-500' }, { l: 'Rejected', v: leaves.filter(l => l.status === 'rejected').length, i: XCircle, c: 'bg-red-50 text-red-500' }].map((s, i) => (
-          <Card key={i} className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4 flex items-center gap-3"><div className={`${s.c} p-2 rounded-lg`}><s.i className="h-4 w-4" /></div><div><p className="text-lg font-bold text-gray-900">{s.v}</p><p className="text-xs text-gray-400">{s.l}</p></div></CardContent></Card>
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
+        {['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(value => (
+          <button key={value} onClick={() => setFilter(value)} className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300'}`}>
+            {value.replace(/_/g, ' ')}
+          </button>
         ))}
       </div>
 
-      <div className="flex gap-1.5">{['all','pending','approved','rejected'].map(s => (<button key={s} onClick={() => setFilter(s)} className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize ${filter === s ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500'}`}>{s}</button>))}</div>
+      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={rows.length === 0} emptyLabel={data.leaves.length ? 'No leave requests match this status.' : 'No leave requests exist in the live database.'} onRetry={reload}>
+        <HRTable>
+          <thead><tr><HRTh>Employee</HRTh><HRTh>Leave type</HRTh><HRTh>Dates</HRTh><HRTh>Days</HRTh><HRTh>Reason</HRTh><HRTh>Status</HRTh><HRTh>Reviewed by</HRTh><HRTh>Actions</HRTh></tr></thead>
+          <tbody>
+            {rows.map(leave => (
+              <tr key={leave.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+                <HRTd><p className="font-semibold text-gray-900 dark:text-gray-100">{leave.employeeName}</p><p className="text-xs text-gray-400">{leave.employeeCode || '-'}</p></HRTd>
+                <HRTd>{leave.leaveType}</HRTd>
+                <HRTd>{formatDate(leave.startDate)}<br /><span className="text-xs text-gray-400">to {formatDate(leave.endDate)}</span></HRTd>
+                <HRTd>{leave.totalDays}</HRTd>
+                <HRTd className="max-w-64"><p className="line-clamp-2">{leave.reason}</p>{leave.reviewNote && <p className="mt-1 text-xs text-gray-400">Note: {leave.reviewNote}</p>}</HRTd>
+                <HRTd><HRStatus value={leave.status} /></HRTd>
+                <HRTd>{leave.reviewerName || '-'}</HRTd>
+                <HRTd>
+                  <div className="flex gap-1">
+                    {leave.status === 'PENDING' && <>
+                      <Button variant="ghost" size="icon" className="text-emerald-600" onClick={() => void review(leave.id, 'APPROVED')} aria-label="Approve leave"><Check className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="icon" className="text-red-500" onClick={() => void review(leave.id, 'REJECTED')} aria-label="Reject leave"><X className="h-4 w-4" /></Button>
+                    </>}
+                    <Button variant="ghost" size="icon" className="text-red-500" onClick={() => void remove(leave)} aria-label="Delete leave request"><Trash2 className="h-4 w-4" /></Button>
+                  </div>
+                </HRTd>
+              </tr>
+            ))}
+          </tbody>
+        </HRTable>
+      </HRDataState>
 
-      <div className="space-y-3">
-        {filtered.map(l => (
-          <Card key={l.id} className="border border-gray-100 shadow-sm bg-white">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-gray-900">{l.employee}</p>
-                <p className="text-xs text-gray-500">{l.type} • {l.from.toLocaleDateString()} to {l.to.toLocaleDateString()}</p>
-                <p className="text-xs text-gray-400 mt-1">Reason: {l.reason}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                {l.status === 'pending' ? (
-                  <>
-                    <button onClick={() => handleAction(l.id, 'approved')} className="px-3 py-1.5 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-lg hover:bg-emerald-100">Approve</button>
-                    <button onClick={() => handleAction(l.id, 'rejected')} className="px-3 py-1.5 bg-red-50 text-red-600 text-xs font-semibold rounded-lg hover:bg-red-100">Reject</button>
-                  </>
-                ) : (
-                  <Badge className={`text-[10px] border-0 ${l.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>{l.status}</Badge>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-        {filtered.length === 0 && <div className="text-center py-12 text-gray-400">No leave requests</div>}
-      </div>
-      <ToastContainer toasts={toasts} onClose={removeToast} />
+      <Modal open={open} onClose={() => setOpen(false)} title="Add Leave Request" size="md">
+        <form onSubmit={save} className="space-y-4">
+          <HRField label="Employee"><select required value={form.userId} onChange={event => setForm(current => ({ ...current, userId: event.target.value }))} className={hrInputClass}><option value="">Select employee</option>{employeesData.data.employees.filter(employee => employee.isActive).map(employee => <option key={employee.id} value={employee.id}>{employee.name} {employee.employeeId ? `(${employee.employeeId})` : ''}</option>)}</select></HRField>
+          <HRField label="Leave type"><select value={form.leaveType} onChange={event => setForm(current => ({ ...current, leaveType: event.target.value }))} className={hrInputClass}><option>Casual Leave</option><option>Sick Leave</option><option>Paid Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option></select></HRField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <HRField label="Start date"><input required type="date" value={form.startDate} onChange={event => setForm(current => ({ ...current, startDate: event.target.value }))} className={hrInputClass} /></HRField>
+            <HRField label="End date"><input required type="date" value={form.endDate} onChange={event => setForm(current => ({ ...current, endDate: event.target.value }))} className={hrInputClass} /></HRField>
+          </div>
+          <HRField label="Total days (optional override)"><input type="number" min="0.5" step="0.5" value={form.totalDays} onChange={event => setForm(current => ({ ...current, totalDays: event.target.value }))} className={hrInputClass} /></HRField>
+          <HRField label="Reason"><textarea required value={form.reason} onChange={event => setForm(current => ({ ...current, reason: event.target.value }))} className={hrTextareaClass} /></HRField>
+          {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving...' : 'Create Request'}</Button></div>
+        </form>
+      </Modal>
     </div>
   )
 }

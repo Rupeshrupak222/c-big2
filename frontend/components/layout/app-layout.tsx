@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
-import { getAuthRole, isAuthenticated } from '@/lib/auth'
+import { getVerifiedAuth } from '@/lib/auth'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -40,8 +40,9 @@ export function AppLayout({ children }: AppLayoutProps) {
     let active = true
 
     async function checkAuth() {
-      const authed = await isAuthenticated()
-      const role = getAuthRole()
+      const verified = await getVerifiedAuth()
+      const authed = Boolean(verified)
+      const role = verified?.role || null
       const homePath = role === 'teamlead' ? '/team-leads' : role === 'teammember' ? '/employee-dashboard' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
 
       if (!active) return
@@ -73,6 +74,11 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       if (isProtected && role === 'hr' && !pathname.startsWith('/hr')) {
         router.replace('/hr/dashboard')
+        return
+      }
+
+      if (isProtected && role === 'admin' && pathname.startsWith('/hr')) {
+        router.replace('/dashboard')
         return
       }
 

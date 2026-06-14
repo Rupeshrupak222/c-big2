@@ -1,53 +1,169 @@
-"use client"
-import React, { useState } from 'react'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Search, Calendar, CheckCircle, XCircle, Clock } from 'lucide-react'
-import { HR_ATTENDANCE } from '@/data/hr-data'
+'use client'
 
-const statusStyles: Record<string, string> = { present: 'bg-emerald-50 text-emerald-700', absent: 'bg-red-50 text-red-600', late: 'bg-yellow-50 text-yellow-700', halfday: 'bg-blue-50 text-blue-700', wfh: 'bg-violet-50 text-violet-700' }
+import React, { useMemo, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
+import {
+  HRDataState,
+  HRField,
+  HRPageHeader,
+  HRStatus,
+  HRTd,
+  HRTable,
+  HRTh,
+  formatDate,
+  formatTime,
+  hrInputClass,
+  hrTextareaClass,
+} from '@/components/hr/hr-ui'
+import { hrApi, jsonBody } from '@/lib/hr-api'
+import { useHrData } from '@/lib/use-hr-data'
+import type { Attendance, Employee } from '@/types/hr'
 
-export default function HRAttendancePage() {
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
+type AttendancePayload = { success: boolean; attendance: Attendance[] }
+type EmployeesPayload = { success: boolean; employees: Employee[] }
 
-  const filtered = HR_ATTENDANCE.filter(a => {
-    const ms = a.name.toLowerCase().includes(search.toLowerCase())
-    const mf = filter === 'all' || a.status === filter
-    return ms && mf
-  })
+const today = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).format(new Date())
 
-  const present = HR_ATTENDANCE.filter(a => a.status === 'present' || a.status === 'wfh').length
-  const rate = Math.round((present / HR_ATTENDANCE.length) * 100)
+const blankForm = {
+  userId: '',
+  date: today,
+  checkIn: '09:00',
+  checkOut: '18:00',
+  status: 'PRESENT',
+  notes: '',
+}
+
+function toTime(value: string | null) {
+  if (!value) return ''
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(value))
+  const hour = parts.find(part => part.type === 'hour')?.value || '09'
+  const minute = parts.find(part => part.type === 'minute')?.value || '00'
+  return `${hour}:${minute}`
+}
+
+export default function AttendancePage() {
+  const [date, setDate] = useState(today)
+  const { data, loading, error, reload } = useHrData<AttendancePayload>(`/attendance?date=${date}`, { success: true, attendance: [] })
+  const employeesData = useHrData<EmployeesPayload>('/employees', { success: true, employees: [] })
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState(blankForm)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  const activeEmployees = useMemo(() => employeesData.data.employees.filter(employee => employee.isActive), [employeesData.data.employees])
+  const totals = useMemo(() => data.attendance.reduce<Record<string, number>>((result, row) => {
+    result[row.status] = (result[row.status] || 0) + 1
+    return result
+  }, {}), [data.attendance])
+
+  function openCreate() {
+    setForm({ ...blankForm, date })
+    setFormError('')
+    setOpen(true)
+  }
+
+  function openEdit(row: Attendance) {
+    setForm({
+      userId: row.userId,
+      date: row.date.slice(0, 10),
+      checkIn: toTime(row.checkIn),
+      checkOut: toTime(row.checkOut),
+      status: row.status,
+      notes: row.notes || '',
+    })
+    setFormError('')
+    setOpen(true)
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setFormError('')
+    try {
+      await hrApi('/attendance', { method: 'POST', body: jsonBody(form) })
+      setOpen(false)
+      if (form.date !== date) setDate(form.date)
+      else await reload()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save attendance')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove(row: Attendance) {
+    if (!window.confirm(`Delete attendance for ${row.employeeName} on ${formatDate(row.date)}?`)) return
+    await hrApi(`/attendance/${row.id}`, { method: 'DELETE' })
+    await reload()
+  }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div><h1 className="text-2xl font-bold text-gray-900">Attendance</h1><p className="text-sm text-gray-500 mt-0.5">Track daily employee attendance.</p></div>
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader title="Attendance" description="Record and review daily employee attendance directly from the live database." actionLabel="Mark Attendance" onAction={openCreate} onRefresh={reload} />
 
-      <div className="grid grid-cols-4 gap-4">
-        {[{ l: 'Present', v: HR_ATTENDANCE.filter(a => a.status === 'present').length, i: CheckCircle, c: 'bg-emerald-50 text-emerald-500' }, { l: 'Absent', v: HR_ATTENDANCE.filter(a => a.status === 'absent').length, i: XCircle, c: 'bg-red-50 text-red-500' }, { l: 'Late', v: HR_ATTENDANCE.filter(a => a.status === 'late').length, i: Clock, c: 'bg-yellow-50 text-yellow-500' }, { l: 'Attendance Rate', v: `${rate}%`, i: Calendar, c: 'bg-blue-50 text-blue-500' }].map((s, i) => (
-          <Card key={i} className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4 flex items-center gap-3"><div className={`${s.c} p-2 rounded-lg`}><s.i className="h-4 w-4" /></div><div><p className="text-lg font-bold text-gray-900">{s.v}</p><p className="text-xs text-gray-400">{s.l}</p></div></CardContent></Card>
-        ))}
+      <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[220px_1fr] dark:border-gray-800 dark:bg-gray-900">
+        <HRField label="Attendance date"><input type="date" value={date} onChange={event => setDate(event.target.value)} className={hrInputClass} /></HRField>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ['Present', (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0)],
+            ['Late', totals.LATE || 0],
+            ['Half day', totals.HALF_DAY || 0],
+            ['Absent / Leave', (totals.ABSENT || 0) + (totals.LEAVE || 0)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800">
+              <p className="text-xs text-gray-400">{label}</p>
+              <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{value}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-        <div className="flex gap-1.5">{['all','present','absent','late','halfday','wfh'].map(s => (<button key={s} onClick={() => setFilter(s)} className={`px-2.5 py-1 rounded-lg text-xs font-medium capitalize ${filter === s ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500'}`}>{s === 'all' ? 'All' : s === 'wfh' ? 'WFH' : s}</button>))}</div>
-      </div>
+      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={data.attendance.length === 0} emptyLabel={`No attendance has been recorded for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+        <HRTable>
+          <thead><tr><HRTh>Employee</HRTh><HRTh>Date</HRTh><HRTh>Check in</HRTh><HRTh>Check out</HRTh><HRTh>Hours</HRTh><HRTh>Status</HRTh><HRTh>Notes</HRTh><HRTh>Actions</HRTh></tr></thead>
+          <tbody>
+            {data.attendance.map(row => (
+              <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+                <HRTd><p className="font-semibold text-gray-900 dark:text-gray-100">{row.employeeName}</p><p className="text-xs text-gray-400">{row.employeeCode || row.department}</p></HRTd>
+                <HRTd>{formatDate(row.date)}</HRTd>
+                <HRTd>{formatTime(row.checkIn)}</HRTd>
+                <HRTd>{formatTime(row.checkOut)}</HRTd>
+                <HRTd>{row.workMinutes ? `${Math.floor(row.workMinutes / 60)}h ${row.workMinutes % 60}m` : '-'}</HRTd>
+                <HRTd><HRStatus value={row.status} /></HRTd>
+                <HRTd className="max-w-48 truncate">{row.notes || '-'}</HRTd>
+                <HRTd><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Edit attendance for ${row.employeeName}`} onClick={() => openEdit(row)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete attendance for ${row.employeeName}`} className="text-red-500" onClick={() => void remove(row)}><Trash2 className="h-4 w-4" /></Button></div></HRTd>
+              </tr>
+            ))}
+          </tbody>
+        </HRTable>
+      </HRDataState>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full"><thead className="bg-gray-50"><tr>{['Employee','Date','Check In','Check Out','Hours','Status'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">
-        {filtered.map(a => (
-          <tr key={a.id} className="hover:bg-gray-50/50">
-            <td className="py-3 px-4 text-sm font-medium text-gray-900">{a.name}</td>
-            <td className="py-3 px-4 text-xs text-gray-500">{a.date.toLocaleDateString()}</td>
-            <td className="py-3 px-4 text-sm text-gray-600">{a.checkIn}</td>
-            <td className="py-3 px-4 text-sm text-gray-600">{a.checkOut}</td>
-            <td className="py-3 px-4 text-sm text-gray-600">{a.hours}</td>
-            <td className="py-3 px-4"><Badge className={`text-[10px] border-0 capitalize ${statusStyles[a.status] || 'bg-gray-100 text-gray-500'}`}>{a.status === 'wfh' ? 'WFH' : a.status}</Badge></td>
-          </tr>
-        ))}
-      </tbody></table></div></CardContent></Card>
+      <Modal open={open} onClose={() => setOpen(false)} title="Mark Attendance" size="md">
+        <form onSubmit={save} className="space-y-4">
+          <HRField label="Employee"><select required value={form.userId} onChange={event => setForm(current => ({ ...current, userId: event.target.value }))} className={hrInputClass}><option value="">Select employee</option>{activeEmployees.map(employee => <option key={employee.id} value={employee.id}>{employee.name} {employee.employeeId ? `(${employee.employeeId})` : ''}</option>)}</select></HRField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <HRField label="Date"><input required type="date" value={form.date} onChange={event => setForm(current => ({ ...current, date: event.target.value }))} className={hrInputClass} /></HRField>
+            <HRField label="Status"><select value={form.status} onChange={event => setForm(current => ({ ...current, status: event.target.value }))} className={hrInputClass}><option value="PRESENT">Present</option><option value="LATE">Late</option><option value="HALF_DAY">Half day</option><option value="WORK_FROM_HOME">Work from home</option><option value="ABSENT">Absent</option><option value="LEAVE">Leave</option></select></HRField>
+            <HRField label="Check in"><input type="time" value={form.checkIn} onChange={event => setForm(current => ({ ...current, checkIn: event.target.value }))} className={hrInputClass} /></HRField>
+            <HRField label="Check out"><input type="time" value={form.checkOut} onChange={event => setForm(current => ({ ...current, checkOut: event.target.value }))} className={hrInputClass} /></HRField>
+          </div>
+          <HRField label="Notes"><textarea value={form.notes} onChange={event => setForm(current => ({ ...current, notes: event.target.value }))} className={hrTextareaClass} /></HRField>
+          {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving...' : 'Save Attendance'}</Button></div>
+        </form>
+      </Modal>
     </div>
   )
 }

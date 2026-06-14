@@ -56,6 +56,27 @@ const teamLeadSearchRoutes = [
   { label: 'Settings', href: '/settings', icon: 'ST' },
 ]
 
+const hrQuickAddOptions = [
+  { label: 'Add Employee', href: '/hr/employees', icon: 'EM' },
+  { label: 'Mark Attendance', href: '/hr/attendance', icon: 'AT' },
+  { label: 'Create Job', href: '/hr/recruitment', icon: 'JB' },
+  { label: 'Run Payroll', href: '/hr/payroll', icon: 'PR' },
+  { label: 'Post Announcement', href: '/hr/announcements', icon: 'AN' },
+]
+
+const hrSearchRoutes = [
+  { label: 'HR Dashboard', href: '/hr/dashboard', icon: 'DB' },
+  { label: 'Employees', href: '/hr/employees', icon: 'EM' },
+  { label: 'Recruitment', href: '/hr/recruitment', icon: 'RC' },
+  { label: 'Attendance', href: '/hr/attendance', icon: 'AT' },
+  { label: 'Leaves', href: '/hr/leaves', icon: 'LV' },
+  { label: 'Payroll', href: '/hr/payroll', icon: 'PR' },
+  { label: 'Documents', href: '/hr/documents', icon: 'DC' },
+  { label: 'Performance', href: '/hr/performance', icon: 'PF' },
+  { label: 'Announcements', href: '/hr/announcements', icon: 'AN' },
+  { label: 'Settings', href: '/hr/settings', icon: 'ST' },
+]
+
 import { useProfile } from '@/lib/use-profile'
 
 interface HeaderProps {
@@ -68,8 +89,9 @@ export function Header({ onMenuClick }: HeaderProps) {
   const profile = useProfile()
   const role = getAuthRole()
   const isTeamLead = role === 'teamlead'
-  const quickAddOptions = isTeamLead ? teamLeadQuickAddOptions : adminQuickAddOptions
-  const searchRoutes = isTeamLead ? teamLeadSearchRoutes : adminSearchRoutes
+  const isHr = role === 'hr'
+  const quickAddOptions = isHr ? hrQuickAddOptions : isTeamLead ? teamLeadQuickAddOptions : adminQuickAddOptions
+  const searchRoutes = isHr ? hrSearchRoutes : isTeamLead ? teamLeadSearchRoutes : adminSearchRoutes
   const { notifications, unreadCount } = useNotifications()
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -111,7 +133,7 @@ export function Header({ onMenuClick }: HeaderProps) {
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-xs md:max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 z-10" />
             <Input
-              placeholder={isTeamLead ? 'Search employees, leads, reports...' : 'Search students, courses, reports...'}
+              placeholder={isHr ? 'Search HR modules...' : isTeamLead ? 'Search employees, leads, reports...' : 'Search students, courses, reports...'}
               className="pl-9 h-9 text-sm bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-lg focus-visible:ring-1 focus-visible:ring-orange-500"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
@@ -144,7 +166,7 @@ export function Header({ onMenuClick }: HeaderProps) {
               onClick={() => setQuickAddOpen(true)}
             >
               <Plus className="h-4 w-4 sm:mr-1.5" />
-              <span className="hidden sm:inline">{isTeamLead ? 'Team Action' : 'Quick Add'}</span>
+              <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
             </Button>
 
             <Button
@@ -247,9 +269,9 @@ export function Header({ onMenuClick }: HeaderProps) {
                 )}
                 <div className="py-1">
                   {[
-                    { label: 'Profile', href: isTeamLead ? '/team-leads' : '/settings' },
-                    { label: 'Settings', href: '/settings' },
-                    { label: 'Support', href: '/notifications' },
+                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : '/settings' },
+                    { label: 'Settings', href: isHr ? '/hr/settings' : '/settings' },
+                    { label: isHr ? 'Announcements' : 'Support', href: isHr ? '/hr/announcements' : '/notifications' },
                   ].map(item => (
                     <DropdownMenuItem key={item.label}
                       className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
@@ -269,10 +291,10 @@ export function Header({ onMenuClick }: HeaderProps) {
       </header>
 
       {/* Quick Add Modal */}
-      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title={isTeamLead ? 'Team Actions' : 'Quick Add'} size="sm">
+      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title={isHr ? 'HR Actions' : isTeamLead ? 'Team Actions' : 'Quick Add'} size="sm">
         <div className="space-y-2">
           <p className="text-sm text-gray-500 mb-3">
-            {isTeamLead ? 'Open team work areas for follow-ups and sales updates' : 'Navigate to a section to add new records'}
+            {isHr ? 'Open a live HR workspace to add or update records' : isTeamLead ? 'Open team work areas for follow-ups and sales updates' : 'Navigate to a section to add new records'}
           </p>
           {quickAddOptions.map(opt => (
             <button key={opt.href} onClick={() => { router.push(opt.href); setQuickAddOpen(false) }}

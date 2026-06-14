@@ -8,9 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency } from '@/lib/utils'
-import { apiUrl } from '@/lib/api-base'
-
-import { getAuthRole, getAuthUserId } from '@/lib/auth'
+import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { TLTeamMembers } from '@/components/tl'
 
 type EmployeeApiItem = {
@@ -89,9 +87,7 @@ export default function TeamMembersPage() {
         const userId = getAuthUserId()
         if (!userId) throw new Error('Admin login required.')
 
-        const response = await fetch(apiUrl('/admin/employees'), {
-          headers: { 'X-User-Id': userId },
-        })
+        const response = await authFetch('/admin/employees')
         const data = await response.json()
         if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
 

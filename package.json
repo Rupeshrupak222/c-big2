@@ -16,9 +16,11 @@
     "db:check": "node backend/scripts/check-db.js",
     "db:clear": "prisma db execute --file backend/database/supabase/clear-crm-data.sql --schema prisma/schema.prisma",
     "db:seed-real-employees": "node backend/scripts/seed-real-employees.js",
+    "employees:sync": "node backend/scripts/seed-real-employees.js",
     "admin:seed": "node backend/scripts/seed-admin.js",
     "hr:seed": "node backend/scripts/seed-hr.js",
-    "test:payment": "node --test backend/tests/cashfree-payment-workflow.test.js"
+    "test:payment": "node --test backend/tests/cashfree-payment-workflow.test.js",
+    "test:security": "node --test backend/tests/role-access-security.test.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -26,6 +28,10 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "dotenv": "^17.4.2",
+    "exceljs": "^4.4.0",
     "prisma": "^6.19.3"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }

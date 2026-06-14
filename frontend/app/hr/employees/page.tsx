@@ -1,112 +1,259 @@
-"use client"
+'use client'
 
-import React, { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import React, { useMemo, useState } from 'react'
+import { Pencil, Search, UserX } from 'lucide-react'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Modal } from '@/components/ui/modal'
-import { ToastContainer, useToast } from '@/components/ui/toast'
-import { Search, Plus, Eye, Edit, Trash2, Users, UserCheck, UserPlus, Download } from 'lucide-react'
-import { HR_EMPLOYEES } from '@/data/hr-data'
-import { formatCurrency } from '@/lib/utils'
+import {
+  HRDataState,
+  HRField,
+  HRPageHeader,
+  HRStatus,
+  HRTd,
+  HRTable,
+  HRTh,
+  formatCurrency,
+  formatDate,
+  hrInputClass,
+  hrTextareaClass,
+  initials,
+} from '@/components/hr/hr-ui'
+import { hrApi, jsonBody } from '@/lib/hr-api'
+import { useHrData } from '@/lib/use-hr-data'
+import type { Employee, TeamOption } from '@/types/hr'
 
-export default function HREmployeesPage() {
-  const [employees, setEmployees] = useState(HR_EMPLOYEES)
-  const [search, setSearch] = useState('')
-  const [deptFilter, setDeptFilter] = useState('all')
-  const [addOpen, setAddOpen] = useState(false)
-  const [viewOpen, setViewOpen] = useState(false)
-  const [selected, setSelected] = useState<typeof HR_EMPLOYEES[0] | null>(null)
-  const [form, setForm] = useState({ name: '', email: '', phone: '', department: 'Sales', designation: '', salary: '', reportingManager: '' })
-  const { toasts, addToast, removeToast } = useToast()
+type EmployeesPayload = { success: boolean; employees: Employee[]; teams: TeamOption[] }
 
-  const depts = ['all', ...new Set(employees.map(e => e.department))]
-  const filtered = employees.filter(e => {
-    const ms = e.name.toLowerCase().includes(search.toLowerCase()) || e.email.toLowerCase().includes(search.toLowerCase())
-    const md = deptFilter === 'all' || e.department === deptFilter
-    return ms && md
-  })
+const emptyPayload: EmployeesPayload = { success: true, employees: [], teams: [] }
+const emptyForm = {
+  name: '',
+  email: '',
+  password: '',
+  mobile: '',
+  employeeId: '',
+  designation: '',
+  specialization: '',
+  department: '',
+  joiningDate: '',
+  dateOfBirth: '',
+  gender: '',
+  role: 'SALES_MEMBER',
+  teamId: '',
+  teamName: '',
+  employmentType: 'FULL_TIME',
+  baseSalary: '0',
+  address: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+  bankName: '',
+  bankAccountNumber: '',
+  bankIfsc: '',
+  panNumber: '',
+  uanNumber: '',
+  notes: '',
+  isActive: true,
+}
 
-  function handleAdd() {
-    if (!form.name || !form.email) { addToast({ title: 'Name and email required', type: 'error' }); return }
-    const newEmp = { ...form, id: `EMP${Date.now()}`, avatar: '', joiningDate: new Date(), salary: parseInt(form.salary) || 0, status: 'active' as const, dob: new Date('1995-01-01') }
-    setEmployees(prev => [newEmp, ...prev])
-    setAddOpen(false); setForm({ name: '', email: '', phone: '', department: 'Sales', designation: '', salary: '', reportingManager: '' })
-    addToast({ title: 'Employee Added', description: `${form.name} has been added. Login credentials generated.`, type: 'success' })
+export default function EmployeesPage() {
+  const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState('ALL')
+  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<Employee | null>(null)
+  const [form, setForm] = useState(emptyForm)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return data.employees.filter(employee => {
+      const matchesQuery = !needle || [
+        employee.name,
+        employee.email,
+        employee.employeeId || '',
+        employee.department,
+        employee.designation || '',
+        employee.teamName,
+      ].some(value => value.toLowerCase().includes(needle))
+      const matchesStatus = status === 'ALL' || (status === 'ACTIVE' ? employee.isActive : !employee.isActive)
+      return matchesQuery && matchesStatus
+    })
+  }, [data.employees, query, status])
+
+  function update(name: string, value: string | boolean) {
+    setForm(current => ({ ...current, [name]: value }))
   }
 
-  function handleDeactivate(emp: typeof HR_EMPLOYEES[0]) {
-    setEmployees(prev => prev.map(e => e.id === emp.id ? { ...e, status: e.status === 'active' ? 'inactive' as const : 'active' as const } : e))
-    addToast({ title: emp.status === 'active' ? 'Deactivated' : 'Activated', description: `${emp.name} status updated.`, type: 'info' })
+  function openCreate() {
+    setEditing(null)
+    setForm(emptyForm)
+    setFormError('')
+    setOpen(true)
   }
 
-  function handleExport() {
-    const rows = [['ID','Name','Email','Phone','Department','Designation','Joining Date','Status','Salary']]
-    filtered.forEach(e => rows.push([e.id, e.name, e.email, e.phone, e.department, e.designation, e.joiningDate.toLocaleDateString(), e.status, e.salary.toString()]))
-    const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'employees.csv'; a.click()
-    addToast({ title: 'Exported', type: 'success' })
+  function openEdit(employee: Employee) {
+    setEditing(employee)
+    setForm({
+      name: employee.name,
+      email: employee.email,
+      password: '',
+      mobile: employee.mobile,
+      employeeId: employee.employeeId || '',
+      designation: employee.designation || '',
+      specialization: employee.specialization || '',
+      department: employee.department,
+      joiningDate: employee.joiningDate?.slice(0, 10) || '',
+      dateOfBirth: employee.dateOfBirth?.slice(0, 10) || '',
+      gender: employee.gender,
+      role: employee.role,
+      teamId: employee.teamId || '',
+      teamName: employee.teamName,
+      employmentType: employee.employmentType,
+      baseSalary: String(employee.baseSalary),
+      address: employee.address,
+      emergencyContactName: employee.emergencyContactName,
+      emergencyContactPhone: employee.emergencyContactPhone,
+      bankName: employee.bankName,
+      bankAccountNumber: employee.bankAccountNumber,
+      bankIfsc: employee.bankIfsc,
+      panNumber: employee.panNumber,
+      uanNumber: employee.uanNumber,
+      notes: employee.notes,
+      isActive: employee.isActive,
+    })
+    setFormError('')
+    setOpen(true)
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setFormError('')
+    try {
+      await hrApi(editing ? `/employees/${editing.id}` : '/employees', {
+        method: editing ? 'PUT' : 'POST',
+        body: jsonBody(form),
+      })
+      setOpen(false)
+      await reload()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save employee')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deactivate(employee: Employee) {
+    if (!window.confirm(`Deactivate ${employee.name}? Existing CRM history will be preserved.`)) return
+    await hrApi(`/employees/${employee.id}`, { method: 'DELETE' })
+    await reload()
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900">Employees</h1><p className="text-sm text-gray-500 mt-0.5">Manage all employees in the organization.</p></div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={handleExport}><Download className="h-4 w-4 mr-2" />Export</Button>
-          <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-2" />Add Employee</Button>
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader title="Employees" description="Live employee accounts, HR profiles, team assignments and compensation details." actionLabel="Add Employee" onAction={openCreate} onRefresh={reload} />
+
+      <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[1fr_180px] dark:border-gray-800 dark:bg-gray-900">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name, employee ID, email, department or team" className={`${hrInputClass} pl-9`} />
         </div>
+        <select value={status} onChange={event => setStatus(event.target.value)} className={hrInputClass}>
+          <option value="ALL">All statuses</option>
+          <option value="ACTIVE">Active</option>
+          <option value="INACTIVE">Inactive</option>
+        </select>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        {[{ l: 'Total', v: employees.length, i: Users, c: 'bg-blue-50 text-blue-500' }, { l: 'Active', v: employees.filter(e => e.status === 'active').length, i: UserCheck, c: 'bg-emerald-50 text-emerald-500' }, { l: 'New This Month', v: 3, i: UserPlus, c: 'bg-orange-50 text-orange-500' }, { l: 'Departments', v: new Set(employees.map(e => e.department)).size, i: Users, c: 'bg-violet-50 text-violet-500' }].map((s, i) => (
-          <Card key={i} className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4 flex items-center gap-3"><div className={`${s.c} p-2 rounded-lg`}><s.i className="h-4 w-4" /></div><div><p className="text-lg font-bold text-gray-900">{s.v}</p><p className="text-xs text-gray-400">{s.l}</p></div></CardContent></Card>
-        ))}
-      </div>
+      <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'} onRetry={reload}>
+        <HRTable>
+          <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
+          <tbody>
+            {filtered.map(employee => (
+              <tr key={employee.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+                <HRTd>
+                  <div className="flex items-center gap-3">
+                    <Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">{initials(employee.name)}</AvatarFallback></Avatar>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{employee.name}</p>
+                      <p className="max-w-56 truncate text-xs text-gray-400">{employee.employeeId || 'No employee ID'} · {employee.email}</p>
+                    </div>
+                  </div>
+                </HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || employee.role.replace(/_/g, ' ')}</p></HRTd>
+                <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : 'No manager')}</p></HRTd>
+                <HRTd>{formatDate(employee.joiningDate)}</HRTd>
+                <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
+                <HRTd><HRStatus value={employee.isActive ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
+                <HRTd>
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="icon" onClick={() => openEdit(employee)} aria-label={`Edit ${employee.name}`}><Pencil className="h-4 w-4" /></Button>
+                    {employee.isActive && <Button variant="ghost" size="icon" className="text-red-500 hover:bg-red-50 hover:text-red-600" onClick={() => void deactivate(employee)} aria-label={`Deactivate ${employee.name}`}><UserX className="h-4 w-4" /></Button>}
+                  </div>
+                </HRTd>
+              </tr>
+            ))}
+          </tbody>
+        </HRTable>
+      </HRDataState>
 
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><Input placeholder="Search employees..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-        <div className="flex gap-1.5">{depts.map(d => (<button key={d} onClick={() => setDeptFilter(d)} className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${deptFilter === d ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{d}</button>))}</div>
-      </div>
+      <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Employee' : 'Add Live Employee'} size="xl">
+        <form onSubmit={save} className="space-y-5">
+          <section>
+            <h3 className="mb-3 text-sm font-bold text-gray-900">Account & Employment</h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="Full name"><input required value={form.name} onChange={event => update('name', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Email"><input required type="email" disabled={Boolean(editing)} value={form.email} onChange={event => update('email', event.target.value)} className={hrInputClass} /></HRField>
+              {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
+              <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option></select></HRField>
+              <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
+              {form.role === 'TEAM_LEADER' && !editing ? (
+                <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
+              ) : (
+                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></HRField>
+              )}
+              <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={event => update('joiningDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
+            </div>
+          </section>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full"><thead className="bg-gray-50"><tr>{['Employee','Department','Designation','Joined','Salary','Status','Actions'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">
-        {filtered.map(e => (
-          <tr key={e.id} className="hover:bg-gray-50/50">
-            <td className="py-3 px-4"><div className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarImage src={e.avatar} /><AvatarFallback className="bg-orange-50 text-orange-700 text-xs font-bold">{e.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar><div><p className="text-sm font-semibold text-gray-900">{e.name}</p><p className="text-xs text-gray-400">{e.email}</p></div></div></td>
-            <td className="py-3 px-4 text-sm text-gray-600">{e.department}</td>
-            <td className="py-3 px-4 text-sm text-gray-600">{e.designation}</td>
-            <td className="py-3 px-4 text-xs text-gray-400">{e.joiningDate.toLocaleDateString()}</td>
-            <td className="py-3 px-4 text-sm font-medium text-gray-900">{formatCurrency(e.salary)}</td>
-            <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${e.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{e.status}</Badge></td>
-            <td className="py-3 px-4"><div className="flex gap-1">
-              <button onClick={() => { setSelected(e); setViewOpen(true) }} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400"><Eye className="h-3.5 w-3.5" /></button>
-              <button onClick={() => handleDeactivate(e)} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400"><Edit className="h-3.5 w-3.5" /></button>
-            </div></td>
-          </tr>
-        ))}
-      </tbody></table></div>{filtered.length === 0 && <div className="text-center py-12 text-gray-400">No employees found</div>}</CardContent></Card>
+          <section>
+            <h3 className="mb-3 text-sm font-bold text-gray-900">Personal & Emergency</h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="Date of birth"><input type="date" value={form.dateOfBirth} onChange={event => update('dateOfBirth', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Gender"><input value={form.gender} onChange={event => update('gender', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Emergency contact"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Emergency phone"><input value={form.emergencyContactPhone} onChange={event => update('emergencyContactPhone', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Address" className="sm:col-span-2"><textarea value={form.address} onChange={event => update('address', event.target.value)} className={hrTextareaClass} /></HRField>
+            </div>
+          </section>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Employee">
-        <div className="space-y-3">
-          {[['Full Name','name','text'],['Email','email','email'],['Phone','phone','tel'],['Department','department','text'],['Designation','designation','text'],['Salary','salary','number'],['Reporting Manager','reportingManager','text']].map(([l,f,t]) => (
-            <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><Input type={t} value={(form as any)[f]} onChange={e => setForm(p => ({ ...p, [f]: e.target.value }))} /></div>
-          ))}
-          <div className="flex gap-3 pt-2"><Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleAdd}>Add Employee</Button><Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button></div>
-        </div>
-      </Modal>
+          <section>
+            <h3 className="mb-3 text-sm font-bold text-gray-900">Payroll & Statutory</h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="Base salary"><input type="number" min="0" value={form.baseSalary} onChange={event => update('baseSalary', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Bank name"><input value={form.bankName} onChange={event => update('bankName', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Account number"><input value={form.bankAccountNumber} onChange={event => update('bankAccountNumber', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="IFSC"><input value={form.bankIfsc} onChange={event => update('bankIfsc', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="PAN"><input value={form.panNumber} onChange={event => update('panNumber', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="UAN"><input value={form.uanNumber} onChange={event => update('uanNumber', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Internal notes" className="sm:col-span-2 lg:col-span-3"><textarea value={form.notes} onChange={event => update('notes', event.target.value)} className={hrTextareaClass} /></HRField>
+            </div>
+          </section>
 
-      <Modal open={viewOpen} onClose={() => setViewOpen(false)} title="Employee Profile">
-        {selected && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-4"><Avatar className="h-16 w-16 border-2 border-orange-200"><AvatarImage src={selected.avatar} /><AvatarFallback className="bg-orange-50 text-orange-700 font-bold text-lg">{selected.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar><div><h3 className="text-xl font-bold text-gray-900">{selected.name}</h3><p className="text-sm text-gray-500">{selected.designation} • {selected.department}</p><Badge className={`mt-1 text-[10px] border-0 ${selected.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{selected.status}</Badge></div></div>
-            <div className="grid grid-cols-2 gap-3">{[['Employee ID', selected.id],['Email', selected.email],['Phone', selected.phone],['Joined', selected.joiningDate.toLocaleDateString()],['Salary', formatCurrency(selected.salary)],['Manager', selected.reportingManager]].map(([k,v]) => (<div key={k} className="bg-gray-50 rounded-lg p-3"><p className="text-[10px] text-gray-400 uppercase font-semibold">{k}</p><p className="text-sm font-semibold text-gray-900 mt-0.5">{v}</p></div>))}</div>
+          {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} /> Employee account is active</label>}
+          {formError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{formError}</p>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Employee & Login'}</Button>
           </div>
-        )}
+        </form>
       </Modal>
-
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
 }

@@ -15,6 +15,7 @@ build/
 .env.test.local
 .env.production.local
 *.credentials.local.csv
+*.credentials.local.xlsx
 
 # Debug logs
 npm-debug.log*

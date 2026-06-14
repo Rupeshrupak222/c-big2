@@ -29,10 +29,9 @@ import {
 } from 'lucide-react'
 import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
-import { getAuthRole, getAuthUserId } from '@/lib/auth'
+import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency } from '@/lib/utils'
-import { apiUrl } from '@/lib/api-base'
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -160,9 +159,7 @@ function AdminTeamLeaders() {
       const userId = getAuthUserId()
       if (!userId) throw new Error('Admin login required.')
 
-      const response = await fetch(apiUrl('/admin/team-leaders'), {
-        headers: { 'X-User-Id': userId },
-      })
+      const response = await authFetch('/admin/team-leaders')
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team leaders.')
 
@@ -206,9 +203,8 @@ function AdminTeamLeaders() {
       const userId = getAuthUserId()
       if (!userId) throw new Error('Admin login required.')
 
-      const response = await fetch(apiUrl('/admin/team-leaders'), {
+      const response = await authFetch('/admin/team-leaders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
@@ -241,9 +237,8 @@ function AdminTeamLeaders() {
       const userId = getAuthUserId()
       if (!userId) throw new Error('Admin login required.')
 
-      const response = await fetch(apiUrl(`/admin/team-leaders/${selectedLeader.id}`), {
+      const response = await authFetch(`/admin/team-leaders/${selectedLeader.id}`, {
         method: 'DELETE',
-        headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team leader.')
@@ -441,9 +436,7 @@ function TeamLeadDashboard() {
     if (!userId) return
 
     try {
-      const response = await fetch(apiUrl('/team-leader/dashboard'), {
-        headers: { 'X-User-Id': userId },
-      })
+      const response = await authFetch('/team-leader/dashboard')
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team dashboard.')
 
@@ -468,9 +461,7 @@ function TeamLeadDashboard() {
     if (!userId) return
 
     try {
-      const response = await fetch(apiUrl('/team-leader/team-members'), {
-        headers: { 'X-User-Id': userId },
-      })
+      const response = await authFetch('/team-leader/team-members')
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team members.')
 
@@ -523,9 +514,8 @@ function TeamLeadDashboard() {
     }
 
     try {
-      const response = await fetch(apiUrl('/team-leader/team-members'), {
+      const response = await authFetch('/team-leader/team-members', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),

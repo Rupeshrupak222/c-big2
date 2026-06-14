@@ -1,133 +1,181 @@
-"use client"
+'use client'
 
 import React from 'react'
-import { motion } from 'framer-motion'
+import Link from 'next/link'
+import { Award, Briefcase, Cake, Calendar, Clock, UserPlus, Users } from 'lucide-react'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Users, UserPlus, Briefcase, Clock, Calendar, Cake, TrendingUp, Award } from 'lucide-react'
-import { HR_STATS, HR_EMPLOYEES, HR_LEAVES, HR_PERFORMANCE } from '@/data/hr-data'
+import { HRDataState, HRPageHeader, HRStatus, formatDate, initials } from '@/components/hr/hr-ui'
+import { hrApi, jsonBody } from '@/lib/hr-api'
+import { useHrData } from '@/lib/use-hr-data'
+import type { Employee, LeaveRequest } from '@/types/hr'
+
+type DashboardData = {
+  success: boolean
+  stats: {
+    totalEmployees: number
+    activeEmployees: number
+    newHiresThisMonth: number
+    openPositions: number
+    pendingLeaves: number
+    attendanceRate: number
+    upcomingBirthdays: number
+  }
+  topPerformers: Array<{
+    id: string
+    employeeId: string
+    name: string
+    department: string
+    overallScore: number
+    reviewPeriod: string
+  }>
+  pendingLeaves: LeaveRequest[]
+  recentEmployees: Employee[]
+}
+
+const emptyDashboard: DashboardData = {
+  success: true,
+  stats: {
+    totalEmployees: 0,
+    activeEmployees: 0,
+    newHiresThisMonth: 0,
+    openPositions: 0,
+    pendingLeaves: 0,
+    attendanceRate: 0,
+    upcomingBirthdays: 0,
+  },
+  topPerformers: [],
+  pendingLeaves: [],
+  recentEmployees: [],
+}
 
 export default function HRDashboard() {
+  const { data, loading, error, reload } = useHrData('/dashboard', emptyDashboard)
+
+  async function reviewLeave(id: string, status: 'APPROVED' | 'REJECTED') {
+    await hrApi(`/leaves/${id}`, {
+      method: 'PATCH',
+      body: jsonBody({ status }),
+    })
+    await reload()
+  }
+
   const stats = [
-    { title: 'Total Employees', value: HR_STATS.totalEmployees, icon: Users, color: 'bg-blue-50 text-blue-500', change: '+3 this quarter' },
-    { title: 'Active Employees', value: HR_STATS.activeEmployees, icon: UserPlus, color: 'bg-emerald-50 text-emerald-500', change: `${HR_STATS.newHiresThisMonth} new this month` },
-    { title: 'Open Positions', value: HR_STATS.openPositions, icon: Briefcase, color: 'bg-orange-50 text-orange-500', change: '28 applications' },
-    { title: 'Pending Leaves', value: HR_STATS.pendingLeaves, icon: Clock, color: 'bg-violet-50 text-violet-500', change: 'Awaiting approval' },
-    { title: 'Attendance Rate', value: `${HR_STATS.attendanceRate}%`, icon: Calendar, color: 'bg-sky-50 text-sky-500', change: 'This month' },
-    { title: 'Upcoming Birthdays', value: HR_STATS.upcomingBirthdays, icon: Cake, color: 'bg-pink-50 text-pink-500', change: 'This week' },
+    { title: 'Total Employees', value: data.stats.totalEmployees, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300', note: 'Live employee records' },
+    { title: 'Active Employees', value: data.stats.activeEmployees, icon: UserPlus, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300', note: `${data.stats.newHiresThisMonth} joined this month` },
+    { title: 'Open Positions', value: data.stats.openPositions, icon: Briefcase, tone: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300', note: 'Currently accepting candidates' },
+    { title: 'Pending Leaves', value: data.stats.pendingLeaves, icon: Clock, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300', note: 'Awaiting HR review' },
+    { title: 'Attendance Rate', value: `${data.stats.attendanceRate}%`, icon: Calendar, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300', note: 'Current month records' },
+    { title: 'Upcoming Birthdays', value: data.stats.upcomingBirthdays, icon: Cake, tone: 'bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300', note: 'Next seven days' },
   ]
 
-  const topPerformers = HR_PERFORMANCE.sort((a, b) => b.overall - a.overall).slice(0, 5)
-  const pendingLeaves = HR_LEAVES.filter(l => l.status === 'pending')
-
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">HR Dashboard</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Employee management and HR operations overview.</p>
-      </div>
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader title="HR Dashboard" description="Live workforce, attendance, leave and recruitment overview." onRefresh={reload} />
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {stats.map((stat, i) => (
-          <motion.div key={stat.title} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-            <Card className="border border-gray-100 shadow-sm bg-white hover:shadow-md transition-shadow">
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between">
+      <HRDataState loading={loading} error={error} empty={false} onRetry={reload}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {stats.map(stat => {
+            const Icon = stat.icon
+            return (
+              <Card key={stat.title} className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+                <CardContent className="flex items-start justify-between p-5">
                   <div>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{stat.title}</p>
-                    <p className="text-2xl font-bold text-gray-900 mt-1">{stat.value}</p>
-                    <p className="text-xs text-gray-400 mt-1">{stat.change}</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{stat.title}</p>
+                    <p className="mt-1 text-2xl font-bold text-gray-900 dark:text-gray-100">{stat.value}</p>
+                    <p className="mt-1 text-xs text-gray-400">{stat.note}</p>
                   </div>
-                  <div className={`${stat.color} p-2.5 rounded-xl`}><stat.icon className="h-5 w-5" /></div>
+                  <div className={`rounded-xl p-2.5 ${stat.tone}`}><Icon className="h-5 w-5" /></div>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <Card className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+            <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
+              <CardTitle className="flex items-center gap-2 text-base"><Award className="h-4 w-4 text-amber-500" />Top Performers</CardTitle>
+              <Link href="/hr/performance" className="text-xs font-semibold text-orange-600 hover:text-orange-700">View reviews</Link>
+            </CardHeader>
+            <CardContent className="p-0">
+              {data.topPerformers.length === 0 ? (
+                <p className="p-8 text-center text-sm text-gray-400">No performance reviews have been recorded.</p>
+              ) : data.topPerformers.map((performer, index) => (
+                <div key={performer.id} className="flex items-center gap-3 border-b border-gray-50 px-5 py-3 last:border-0 dark:border-gray-800">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">#{index + 1}</span>
+                  <Avatar className="h-9 w-9"><AvatarFallback className="bg-gray-100 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-200">{initials(performer.name)}</AvatarFallback></Avatar>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{performer.name}</p>
+                    <p className="truncate text-xs text-gray-400">{performer.department} · {performer.reviewPeriod}</p>
+                  </div>
+                  <p className="text-sm font-bold text-emerald-600">{performer.overallScore}%</p>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
-      </div>
+              ))}
+            </CardContent>
+          </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Top Performers */}
-        <Card className="border border-gray-100 shadow-sm bg-white">
-          <CardHeader className="pb-3 border-b border-gray-100">
-            <CardTitle className="text-base font-bold flex items-center gap-2"><Award className="h-4 w-4 text-yellow-500" />Top Performers</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-gray-50">
-              {topPerformers.map((p, i) => {
-                const emp = HR_EMPLOYEES.find(e => e.id === p.id)
-                return (
-                  <div key={p.id} className="flex items-center gap-3 px-5 py-3">
-                    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : 'bg-orange-50 text-orange-600'}`}>#{i + 1}</span>
-                    <Avatar className="h-8 w-8"><AvatarImage src={emp?.avatar} /><AvatarFallback className="bg-orange-50 text-orange-700 text-xs font-bold">{p.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{p.name}</p>
-                      <p className="text-xs text-gray-400">{p.department}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-emerald-600">{p.overall}%</p>
-                      <p className="text-[10px] text-gray-400">Score</p>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Pending Leave Requests */}
-        <Card className="border border-gray-100 shadow-sm bg-white">
-          <CardHeader className="pb-3 border-b border-gray-100">
-            <CardTitle className="text-base font-bold flex items-center gap-2"><Clock className="h-4 w-4 text-orange-500" />Pending Leave Requests</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-gray-50">
-              {pendingLeaves.map(l => (
-                <div key={l.id} className="flex items-center justify-between px-5 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">{l.employee}</p>
-                    <p className="text-xs text-gray-400">{l.type} • {l.from.toLocaleDateString()} - {l.to.toLocaleDateString()}</p>
+          <Card className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+            <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
+              <CardTitle className="flex items-center gap-2 text-base"><Clock className="h-4 w-4 text-orange-500" />Pending Leave Requests</CardTitle>
+              <Link href="/hr/leaves" className="text-xs font-semibold text-orange-600 hover:text-orange-700">View all</Link>
+            </CardHeader>
+            <CardContent className="p-0">
+              {data.pendingLeaves.length === 0 ? (
+                <p className="p-8 text-center text-sm text-gray-400">No leave requests are awaiting review.</p>
+              ) : data.pendingLeaves.map(leave => (
+                <div key={leave.id} className="flex flex-col gap-3 border-b border-gray-50 px-5 py-3 last:border-0 sm:flex-row sm:items-center dark:border-gray-800">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{leave.employeeName}</p>
+                    <p className="text-xs text-gray-400">{leave.leaveType} · {formatDate(leave.startDate)} to {formatDate(leave.endDate)}</p>
                   </div>
                   <div className="flex gap-2">
-                    <button className="px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-lg hover:bg-emerald-100 transition-colors">Approve</button>
-                    <button className="px-3 py-1 bg-red-50 text-red-600 text-xs font-semibold rounded-lg hover:bg-red-100 transition-colors">Reject</button>
+                    <Button size="sm" variant="outline" className="h-8 flex-1 border-red-200 text-xs text-red-600 hover:bg-red-50 sm:flex-none" onClick={() => void reviewLeave(leave.id, 'REJECTED')}>Reject</Button>
+                    <Button size="sm" className="h-8 flex-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700 sm:flex-none" onClick={() => void reviewLeave(leave.id, 'APPROVED')}>Approve</Button>
                   </div>
                 </div>
               ))}
-              {pendingLeaves.length === 0 && <div className="text-center py-8 text-gray-400 text-sm">No pending requests</div>}
-            </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="mt-6 border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+          <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
+            <CardTitle className="text-base">Recent Employees</CardTitle>
+            <Link href="/hr/employees" className="text-xs font-semibold text-orange-600 hover:text-orange-700">Manage employees</Link>
+          </CardHeader>
+          <CardContent className="p-0">
+            {data.recentEmployees.length === 0 ? (
+              <p className="p-8 text-center text-sm text-gray-400">No employee records found.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px]">
+                  <thead className="bg-gray-50 dark:bg-gray-800/70">
+                    <tr>{['Employee', 'Department', 'Designation', 'Joined', 'Status'].map(label => <th key={label} className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">{label}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {data.recentEmployees.map(employee => (
+                      <tr key={employee.id} className="border-t border-gray-50 dark:border-gray-800">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <Avatar className="h-8 w-8"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">{initials(employee.name)}</AvatarFallback></Avatar>
+                            <div><p className="text-sm font-medium text-gray-900 dark:text-gray-100">{employee.name}</p><p className="text-xs text-gray-400">{employee.employeeId || employee.email}</p></div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{employee.department}</td>
+                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{employee.designation || '-'}</td>
+                        <td className="px-4 py-3 text-sm text-gray-500">{formatDate(employee.joiningDate)}</td>
+                        <td className="px-4 py-3"><HRStatus value={employee.isActive ? 'ACTIVE' : 'INACTIVE'} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
-      </div>
-
-      {/* Recent Hires */}
-      <Card className="border border-gray-100 shadow-sm bg-white">
-        <CardHeader className="pb-3 border-b border-gray-100">
-          <CardTitle className="text-base font-bold flex items-center gap-2"><TrendingUp className="h-4 w-4 text-blue-500" />Recent Employees</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50"><tr>
-                {['Employee','Department','Designation','Joined','Status'].map(h => <th key={h} className="py-2.5 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}
-              </tr></thead>
-              <tbody className="divide-y divide-gray-50">
-                {HR_EMPLOYEES.slice(0, 6).map(e => (
-                  <tr key={e.id} className="hover:bg-gray-50/50">
-                    <td className="py-2.5 px-4"><div className="flex items-center gap-2"><Avatar className="h-7 w-7"><AvatarImage src={e.avatar} /><AvatarFallback className="bg-orange-50 text-orange-700 text-[10px] font-bold">{e.name.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar><span className="text-sm font-medium text-gray-900">{e.name}</span></div></td>
-                    <td className="py-2.5 px-4 text-sm text-gray-600">{e.department}</td>
-                    <td className="py-2.5 px-4 text-sm text-gray-600">{e.designation}</td>
-                    <td className="py-2.5 px-4 text-xs text-gray-400">{e.joiningDate.toLocaleDateString()}</td>
-                    <td className="py-2.5 px-4"><Badge className={`text-[10px] border-0 ${e.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{e.status}</Badge></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+      </HRDataState>
     </div>
   )
 }

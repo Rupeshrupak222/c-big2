@@ -1,18 +1,29 @@
-"use client"
+'use client'
 
-import React, { useState, useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { motion, AnimatePresence } from 'framer-motion'
+import { usePathname, useRouter } from 'next/navigation'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
-  LayoutDashboard, Users, Briefcase, Calendar, Clock,
-  CreditCard, FileText, Award, Bell, Settings,
-  ChevronLeft, ChevronRight, LogOut
+  Award,
+  Bell,
+  Briefcase,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  FileText,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+  Users,
+  X,
 } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import { Header } from '@/components/layout/header'
-import { isAuthenticated, getAuthRole, logout } from '@/lib/auth'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { getVerifiedAuth, logout } from '@/lib/auth'
 
 const hrMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/hr/dashboard' },
@@ -27,100 +38,165 @@ const hrMenuItems = [
   { icon: Settings, label: 'Settings', href: '/hr/settings' },
 ]
 
+function HRSidebar({
+  collapsed,
+  mobile,
+  pathname,
+  onClose,
+  onCollapse,
+  onLogout,
+}: {
+  collapsed: boolean
+  mobile?: boolean
+  pathname: string
+  onClose?: () => void
+  onCollapse?: () => void
+  onLogout: () => void
+}) {
+  return (
+    <div className="flex h-full flex-col overflow-hidden bg-gray-950 text-white">
+      <div className="flex h-16 flex-shrink-0 items-center justify-between border-b border-gray-800 px-4">
+        {!collapsed && (
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500 text-sm font-black shadow-lg shadow-orange-950/30">A</div>
+            <div>
+              <p className="text-sm font-black tracking-wide">ADYAPAN</p>
+              <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-gray-500">HR Portal</p>
+            </div>
+          </div>
+        )}
+        {mobile ? (
+          <Button variant="ghost" size="icon" onClick={onClose} className="ml-auto text-gray-400 hover:bg-gray-800 hover:text-white" aria-label="Close navigation">
+            <X className="h-5 w-5" />
+          </Button>
+        ) : (
+          <Button variant="ghost" size="icon" onClick={onCollapse} className={cn('text-gray-400 hover:bg-gray-800 hover:text-white', collapsed && 'mx-auto')} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </Button>
+        )}
+      </div>
+
+      <nav className="scrollbar-hide flex-1 space-y-1 overflow-y-auto px-2 py-3">
+        {hrMenuItems.map(item => {
+          const Icon = item.icon
+          const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
+          return (
+            <Link key={item.href} href={item.href} onClick={onClose} title={collapsed ? item.label : undefined}>
+              <div className={cn(
+                'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors',
+                active ? 'bg-orange-500/15 text-orange-400' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100',
+                collapsed && 'justify-center px-2',
+              )}>
+                {active && <span className="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r bg-orange-500" />}
+                <span className={cn('flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg', active ? 'bg-orange-500/20' : 'group-hover:bg-gray-700')}>
+                  <Icon className="h-4 w-4" />
+                </span>
+                {!collapsed && <span className="truncate text-sm font-medium">{item.label}</span>}
+              </div>
+            </Link>
+          )
+        })}
+      </nav>
+
+      <div className="border-t border-gray-800 p-3">
+        <button onClick={onLogout} className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-gray-400 transition hover:bg-red-500/10 hover:text-red-400', collapsed && 'justify-center')}>
+          <LogOut className="h-4 w-4 flex-shrink-0" />
+          {!collapsed && <span className="text-sm font-medium">Logout</span>}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function HRLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const [ready, setReady] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
 
   useEffect(() => {
+    let active = true
     async function check() {
-      const authed = await isAuthenticated()
-      const role = getAuthRole()
-      if (!authed || role !== 'hr') { router.replace('/login'); return }
+      const verified = await getVerifiedAuth()
+      if (!active) return
+      if (verified?.role !== 'hr') {
+        router.replace('/login')
+        return
+      }
       setReady(true)
     }
-    check()
+    void check()
+    return () => {
+      active = false
+    }
   }, [router])
 
-  if (!ready) {
-    return <div className="min-h-screen bg-gray-50 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [pathname])
+
+  async function handleLogout() {
+    await logout()
+    router.replace('/login')
   }
 
-  const sidebarWidth = collapsed ? 64 : 256
+  if (!ready) {
+    return <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950"><div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" /></div>
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Sidebar */}
-      <motion.div
-        className="fixed left-0 top-0 h-screen z-30 flex flex-col bg-gray-900 border-r border-gray-800 overflow-hidden"
-        animate={{ width: sidebarWidth }}
-        transition={{ duration: 0.25, ease: 'easeInOut' }}
-      >
-        {/* Logo */}
-        <div className="flex items-center justify-between px-4 py-5 border-b border-gray-800 flex-shrink-0">
-          <AnimatePresence mode="wait">
-            {!collapsed && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shadow-lg">
-                  <span className="text-white font-black text-sm">A</span>
-                </div>
-                <div>
-                  <h1 className="text-white font-bold text-base leading-none">ADYAPAN</h1>
-                  <p className="text-gray-500 text-[9px] font-medium uppercase tracking-widest mt-0.5">HR Portal</p>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <Button variant="ghost" size="icon" onClick={() => setCollapsed(v => !v)}
-            className={cn("w-8 h-8 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800", collapsed && "mx-auto")}>
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </Button>
-        </div>
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
+      <div className="fixed inset-y-0 left-0 z-30 hidden border-r border-gray-800 lg:block">
+        <motion.aside
+          animate={{ width: collapsed ? 80 : 256 }}
+          transition={{ duration: 0.2 }}
+          className="h-full"
+        >
+          <HRSidebar
+            collapsed={collapsed}
+            pathname={pathname}
+            onCollapse={() => setCollapsed(value => !value)}
+            onLogout={handleLogout}
+          />
+        </motion.aside>
+      </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
-          {hrMenuItems.map(item => {
-            const Icon = item.icon
-            const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
-            return (
-              <Link key={item.href} href={item.href}>
-                <div className={cn(
-                  "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all",
-                  isActive ? "bg-orange-500/15 text-orange-400" : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
-                )}>
-                  {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-orange-500 rounded-r-full" />}
-                  <div className={cn("flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center", isActive ? "bg-orange-500/20" : "group-hover:bg-gray-700")}>
-                    <Icon className={cn("w-4 h-4", isActive ? "text-orange-400" : "text-gray-400 group-hover:text-gray-200")} strokeWidth={2} />
-                  </div>
-                  {!collapsed && <span className={cn("text-sm font-medium truncate", isActive ? "text-orange-400" : "")}>{item.label}</span>}
-                  {collapsed && (
-                    <div className="absolute left-14 bg-gray-800 text-gray-100 text-xs font-medium rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-xl border border-gray-700">
-                      {item.label}
-                    </div>
-                  )}
-                </div>
-              </Link>
-            )
-          })}
-        </nav>
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <motion.button
+              aria-label="Close navigation"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/55"
+              onClick={() => setMobileOpen(false)}
+            />
+            <motion.aside
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+              className="relative h-full w-[min(280px,88vw)] border-r border-gray-800 shadow-2xl"
+            >
+              <HRSidebar
+                collapsed={false}
+                mobile
+                pathname={pathname}
+                onClose={() => setMobileOpen(false)}
+                onLogout={handleLogout}
+              />
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
-        {/* Logout */}
-        <div className="flex-shrink-0 px-3 py-3 border-t border-gray-800">
-          <button onClick={async () => { await logout(); router.replace('/login') }}
-            className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all", collapsed && "justify-center")}>
-            <LogOut className="w-4 h-4 flex-shrink-0" />
-            {!collapsed && <span className="text-sm font-medium">Logout</span>}
-          </button>
+      <div className={cn('min-h-screen transition-[padding] duration-200', collapsed ? 'lg:pl-20' : 'lg:pl-64')}>
+        <div className="sticky top-0 z-20">
+          <Header onMenuClick={() => setMobileOpen(true)} />
         </div>
-      </motion.div>
-
-      {/* Main */}
-      <div className="flex flex-col" style={{ marginLeft: sidebarWidth, transition: 'margin-left 0.25s ease-in-out' }}>
-        <div className="fixed top-0 right-0 z-20" style={{ left: sidebarWidth, transition: 'left 0.25s ease-in-out' }}>
-          <Header />
-        </div>
-        <main className="overflow-x-hidden overflow-y-auto pt-16 min-h-screen bg-gray-50">
+        <main className="app-main min-h-[calc(100vh-4rem)] overflow-x-hidden bg-gray-50 dark:bg-gray-950">
           {children}
         </main>
       </div>

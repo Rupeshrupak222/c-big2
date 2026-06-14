@@ -12,9 +12,8 @@ import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Search, Plus, Edit, Trash2, Eye, Users, DollarSign, Target, UserCheck } from 'lucide-react'
 import { TL_MEMBERS } from '@/data/team-lead-data'
-import { getAuthUserId } from '@/lib/auth'
+import { authFetch, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
-import { apiUrl } from '@/lib/api-base'
 
 type MemberStatus = 'active' | 'inactive'
 interface Member { id: string; name: string; email: string; phone: string; avatar: string; role: string; status: MemberStatus; joinedAt: Date; targetSales: number; performance: { revenue: number; salesCount: number; conversionRate: number; leadsAssigned: number; leadsConverted: number; studentsAdded: number } }
@@ -40,9 +39,7 @@ export function TLTeamMembers() {
     if (!userId) return
 
     try {
-      const response = await fetch(apiUrl('/team-leader/team-members'), {
-        headers: { 'X-User-Id': userId },
-      })
+      const response = await authFetch('/team-leader/team-members')
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team members.')
 
@@ -78,9 +75,8 @@ export function TLTeamMembers() {
     if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
 
     try {
-      const response = await fetch(apiUrl('/team-leader/team-members'), {
+      const response = await authFetch('/team-leader/team-members', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
@@ -117,9 +113,8 @@ export function TLTeamMembers() {
     if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
 
     try {
-      const response = await fetch(apiUrl(`/team-leader/team-members/${selected.id}`), {
+      const response = await authFetch(`/team-leader/team-members/${selected.id}`, {
         method: 'DELETE',
-        headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to remove team member.')

@@ -1,6 +1,7 @@
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
-const crypto = require('crypto')
+const ExcelJS = require('exceljs')
 const { PrismaClient } = require('@prisma/client')
 
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') })
@@ -8,6 +9,26 @@ require('dotenv').config({ path: path.resolve(__dirname, '..', '..', 'frontend',
 
 const prisma = new PrismaClient()
 const credentialsPath = path.resolve(__dirname, '..', 'data', 'employee-login-credentials.credentials.local.csv')
+const credentialsWorkbookPath = path.resolve(__dirname, '..', 'data', 'adyapanDataBase-with-logins.credentials.local.xlsx')
+const defaultWorkbookPath = process.env.EMPLOYEE_WORKBOOK_PATH || 'E:\\adyapanDataBase (2).xlsx'
+const dryRun = process.argv.includes('--dry-run')
+const workbookPath = path.resolve(
+  process.argv.find(argument => !argument.startsWith('--') && argument !== process.argv[0] && argument !== process.argv[1])
+    || defaultWorkbookPath,
+)
+
+const requiredHeaders = [
+  'Team Name',
+  'Team Leader Name',
+  'Employee ID',
+  'Employee Name',
+  'Designation',
+  'Contact',
+  'Email ID',
+  'Joining Date',
+  'Specialization',
+]
+
 const monthMap = new Map([
   ['january', 0],
   ['february', 1],
@@ -23,64 +44,48 @@ const monthMap = new Map([
   ['december', 11],
 ])
 
-const rows = [
-  ['Team Renu_reddy', 'Renuka Reddy', 'ADP0020', 'Renuka Reddy', 'Sales', '9281849055', 'renuka@adyapan.com', 'jan 19th 2026', 'sales'],
-  ['Team Renu_reddy', 'Renuka Reddy', 'ADP0428', 'Dinesh Kumar sharma', 'Sales', '9281849072', 'dks241655@gmail.com', '25-May-26', 'sales'],
-  ['Team Renu_reddy', 'Renuka Reddy', 'ADP0191', 'M.Manikanta Lohith', 'Sales', '9121677329', 'manikantalohith@adyapan.com', '30th March', 'sales'],
-  ['Team Poojitha', 'Poojitha', 'ADP0080', 'Poojitha', 'Sales', '9281849086', 'poojitha@adyapan.com', 'Jan 19th 2026', 'sales'],
-  ['Team Poojitha', 'Poojitha', 'ADP0137', 'Sneha Kasu', 'Sales', '9281849107', 'snehakasu@adyapan.com', '30-03-2026', 'sales'],
-  ['Team Poojitha', 'Poojitha', 'ADP0183', 'G Raviteja Reddy', 'Sales', '9281856906', 'raviteja@adyapan.com', 'March 25th 2026', 'sales'],
-  ['Team Punjab', 'Manpreet Kaur', 'ADP0105', 'Manpreet Kaur', 'Sales', '8427364900', 'manpreet@adyapan.com', '16-Feb-26', 'sales'],
-  ['Team Punjab', 'Harry Trikha', 'ADP0104', 'Harry Trikha', 'Sales', '8968732744', 'harry@adyapan.com', '16th February 2026', 'Sales'],
-  ['Team Punjab', 'Prabhjot kaur', 'ADP0103', 'Prabhjot kaur', 'Sales', '8360725898', 'prabhjot@adyapan.com', '16-Feb-26', 'Sales'],
-  ['Team Emmanuel', 'Emmanuel Francis', 'ADP0164', 'Emmanuel Francis', 'Sales', '9281849076', 'francisemmanuel@adyapan.com', '30th March', 'Sales'],
-  ['Team Emmanuel', 'Emmanuel Francis', 'ADP0167', 'Raksha', 'Sales', '9281849084', 'rakshashinde2020@gmail.com', '30-Mar', 'Sales'],
-  ['Team Emmanuel', 'Emmanuel Francis', '', 'Anshikha Paul', 'Sales', '7980462904', 'anshikhapaulofficial@gmail.com', '06-01-2026', 'Sales'],
-  ['Team Emmanuel', 'Emmanuel Francis', 'ADP0093', 'Komal Jangapalli', 'Sales', '9281849096', 'komal@adyapan.com', '02-05-2026', 'Sales'],
-  ['Team Naveen', 'Naveen', 'ADP0165', 'Naveen', 'Sales', '7425851343', 'naveen@adyapan.com', '30-Mar-26', 'Sales'],
-  ['Team Naveen', 'Naveen', 'ADP0142', 'Spoorthi Anumapuram', 'Sales', '9515766505', 'spoorthi@adyapan.com', '30-Mar-26', 'Sales'],
-  ['Team Naveen', 'Naveen', 'ADP0202', 'Vijay Raj', 'Sales', '8194976726', 'vijayraj@adyapan.com', '25-Mar-26', 'Sales'],
-  ['Team Naveen', 'Naveen', 'ADP0177', 'Ashish Kumar', 'Sales', '6350208004', 'ashish@adyapan.com', '30-Mar-26', 'Sales'],
-  ['Team Pranathi', 'Pranathi.K', 'ADP0069', 'Pranathi.K', 'Sales', '9281849109', 'pranathi@adyapan.com', 'January 19th', 'Sales'],
-  ['Team Pranathi', 'Pranathi.K', 'ADP0091', 'P Sainithin', 'Sales', '9281849106', 'sainithin@adyapan.com', 'January 25th', 'Sales'],
-  ['Team Pranathi', 'Pranathi.K', '', 'Venkata Naga Saideep Koutarapu', 'Sales', '9100526820', 'sai.deep22aug@gmail.com', '01-Jun', 'Sales'],
-  ['Team Sakshi', 'Sakshi', 'ADP0282', 'Anuj yogi', 'Lead gen', '9079002921', 'anujyogi893@gmail.com', '29-Apr-26', 'Lead gen'],
-  ['Team Sakshi', 'Sakshi', 'ADP0293', 'Nitesh kumar', 'Lead gen', '9376696947', 'nitesh042005@gmail.com', '29-04-2026', 'Lead gen'],
-  ['Team Sakshi', 'Sakshi', 'ADP0190', 'Nilesh', 'Lead gen', '9281849095', 'nileshlagad@adyapan.com', '05-Apr-26', 'Lead gen'],
-  ['Team Sakshi', 'Sakshi', 'ADP0241', 'Chaitanya Darekar', 'Lead gen', '9281849090', 'darekarchaitanya50@gmail.com', '05-May-26', 'Lead gen'],
-  ['Team Sakshi', 'Sakshi', 'ADP0409', 'S.Hima bindu', 'Sales', '9392973566', 'himabindhusimhadri074@gmail.com', '05-May-26', 'sales'],
-  ['Team Sakshi', 'Sakshi', 'ADP0076', 'Sakshi', 'Lead gen', '9281849065', 'sakshimor@adyapan.com', '', 'Lead gen'],
-]
-
-function normalizeEmail(email) {
-  return String(email || '').trim().toLowerCase()
-}
-
-function normalizePhone(phone) {
-  return String(phone || '').replace(/\D/g, '')
-}
-
 function normalizeText(value) {
   return String(value || '').trim().replace(/\s+/g, ' ')
 }
 
-function teamKey(teamName, teamLeaderName) {
-  return `${normalizeText(teamName).toLowerCase()}::${normalizeText(teamLeaderName).toLowerCase()}`
+function normalizeEmail(value) {
+  return normalizeText(value).toLowerCase()
+}
+
+function normalizePhone(value) {
+  return String(value || '').replace(/\D/g, '')
+}
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value))
+}
+
+function rowKey(row) {
+  return `${normalizeText(row.teamName).toLowerCase()}::${normalizeText(row.teamLeaderName).toLowerCase()}`
 }
 
 function isTeamLeader(row) {
   return normalizeText(row.employeeName).toLowerCase() === normalizeText(row.teamLeaderName).toLowerCase()
 }
 
-function displayTeamName(teamName, teamLeaderName, teamsWithDuplicateNames) {
-  const normalizedTeamName = normalizeText(teamName)
-  if (!teamsWithDuplicateNames.has(normalizedTeamName.toLowerCase())) return normalizedTeamName
-  return `${normalizedTeamName} - ${normalizeText(teamLeaderName)}`
+function dateOnly(value) {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
 }
 
 function parseJoiningDate(raw) {
+  if (raw instanceof Date) return dateOnly(raw)
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return dateOnly(new Date(Date.UTC(1899, 11, 30) + raw * 86400000))
+  }
+
   const value = normalizeText(raw)
   if (!value) return null
+  if (/^\d{5}(?:\.\d+)?$/.test(value)) {
+    return dateOnly(new Date(Date.UTC(1899, 11, 30) + Number(value) * 86400000))
+  }
 
   const numericDate = value.match(/^(\d{1,2})-(\d{1,2})-(\d{2,4})$/)
   if (numericDate) {
@@ -119,21 +124,7 @@ function parseJoiningDate(raw) {
 
   const withYear = /\b20\d{2}\b/.test(cleaned) ? cleaned : `${cleaned} 2026`
   const parsed = new Date(withYear)
-  if (Number.isNaN(parsed.getTime())) {
-    console.warn(`Could not parse joining date: ${raw}`)
-    return null
-  }
-  if (parsed.getFullYear() < 2000) parsed.setFullYear(2026)
-  return parsed
-}
-
-function readExistingCredentials() {
-  if (!fs.existsSync(credentialsPath)) return new Map()
-  const lines = fs.readFileSync(credentialsPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(1)
-  return new Map(lines.map(line => {
-    const [email, password] = parseCsvLine(line)
-    return [email, password]
-  }))
+  return Number.isNaN(parsed.getTime()) ? null : dateOnly(parsed)
 }
 
 function parseCsvLine(line) {
@@ -141,12 +132,12 @@ function parseCsvLine(line) {
   let cell = ''
   let inQuotes = false
 
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i]
-    const next = line[i + 1]
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index]
+    const next = line[index + 1]
     if (char === '"' && next === '"') {
       cell += '"'
-      i += 1
+      index += 1
     } else if (char === '"') {
       inQuotes = !inQuotes
     } else if (char === ',' && !inQuotes) {
@@ -161,165 +152,479 @@ function parseCsvLine(line) {
   return cells
 }
 
-function makePassword(existing, email) {
-  if (existing.has(email)) return existing.get(email)
-  return `Ady@${crypto.randomBytes(5).toString('hex')}!`
+function csvCell(value) {
+  return `"${String(value || '').replace(/"/g, '""')}"`
 }
 
-async function createSupabaseAuthUser({ email, password, name, role }) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!supabaseUrl || !serviceRoleKey) return { skipped: true }
+function readExistingCredentials() {
+  if (!fs.existsSync(credentialsPath)) return new Map()
+  const lines = fs.readFileSync(credentialsPath, 'utf8').split(/\r?\n/).filter(Boolean)
+  const headers = parseCsvLine(lines[0] || '').map(header => header.trim())
+  const records = new Map()
 
-  const response = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
-    method: 'POST',
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { name },
-      app_metadata: { role },
-    }),
+  for (const line of lines.slice(1)) {
+    const values = parseCsvLine(line)
+    const record = Object.fromEntries(headers.map((header, index) => [header, values[index] || '']))
+    if (record.email) records.set(normalizeEmail(record.email), record)
+  }
+  return records
+}
+
+function makePassword(existingCredential) {
+  if (existingCredential?.password && existingCredential.password.length >= 8) {
+    return existingCredential.password
+  }
+  return `Ady@${crypto.randomBytes(6).toString('hex')}!`
+}
+
+function authFingerprint({ email, password, role, name }) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ email: normalizeEmail(email), password, role, name }))
+    .digest('hex')
+}
+
+function workbookCellValue(cell) {
+  if (cell.value instanceof Date) return cell.value
+  if (typeof cell.value === 'number') return cell.value
+  return normalizeText(cell.text)
+}
+
+async function readEmployeeWorkbook(sourcePath) {
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`Employee workbook not found: ${sourcePath}`)
+  }
+
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(sourcePath)
+  const worksheet = workbook.worksheets[0]
+  if (!worksheet) throw new Error('Employee workbook does not contain a worksheet')
+
+  const headerMap = new Map()
+  worksheet.getRow(1).eachCell((cell, columnNumber) => {
+    headerMap.set(normalizeText(cell.text), columnNumber)
+  })
+  const missingHeaders = requiredHeaders.filter(header => !headerMap.has(header))
+  if (missingHeaders.length) {
+    throw new Error(`Employee workbook is missing columns: ${missingHeaders.join(', ')}`)
+  }
+
+  const rows = []
+  worksheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return
+    const value = header => workbookCellValue(row.getCell(headerMap.get(header)))
+    const employeeName = normalizeText(value('Employee Name'))
+    const email = normalizeEmail(value('Email ID'))
+    if (!employeeName && !email) return
+
+    rows.push({
+      sourceRow: rowNumber,
+      teamName: normalizeText(value('Team Name')),
+      teamLeaderName: normalizeText(value('Team Leader Name')),
+      employeeId: normalizeText(value('Employee ID')) || null,
+      employeeName,
+      designation: normalizeText(value('Designation')) || 'Sales',
+      mobile: normalizePhone(value('Contact')),
+      workbookEmail: email,
+      joiningDate: parseJoiningDate(value('Joining Date')),
+      specialization: normalizeText(value('Specialization')) || normalizeText(value('Designation')) || 'General',
+    })
   })
 
-  if (response.ok) return { created: true }
-  const payload = await response.json().catch(() => ({}))
-  const message = payload.msg || payload.message || ''
-  if (response.status === 422 || message.toLowerCase().includes('already')) return { exists: true }
-  return { error: message || `HTTP ${response.status}` }
+  return { workbook, rows }
+}
+
+function validateRows(rows) {
+  const errors = []
+  const duplicateEmployeeIds = new Map()
+  const duplicateEmails = new Map()
+
+  for (const row of rows) {
+    for (const field of ['teamName', 'teamLeaderName', 'employeeName', 'mobile']) {
+      if (!row[field]) errors.push(`Row ${row.sourceRow}: ${field} is required`)
+    }
+    if (!row.employeeId && !isValidEmail(row.workbookEmail)) {
+      errors.push(`Row ${row.sourceRow}: employee ID or a valid email is required`)
+    }
+    if (!row.joiningDate && normalizeText(row.joiningDate)) {
+      errors.push(`Row ${row.sourceRow}: joining date is invalid`)
+    }
+    if (row.employeeId) {
+      const key = row.employeeId.toLowerCase()
+      duplicateEmployeeIds.set(key, [...(duplicateEmployeeIds.get(key) || []), row.sourceRow])
+    }
+    if (isValidEmail(row.workbookEmail)) {
+      duplicateEmails.set(row.workbookEmail, [...(duplicateEmails.get(row.workbookEmail) || []), row.sourceRow])
+    }
+  }
+
+  for (const [employeeId, sourceRows] of duplicateEmployeeIds) {
+    if (sourceRows.length > 1) errors.push(`Employee ID ${employeeId} is duplicated on rows ${sourceRows.join(', ')}`)
+  }
+  for (const [email, sourceRows] of duplicateEmails) {
+    if (sourceRows.length > 1) errors.push(`Email ${email} is duplicated on rows ${sourceRows.join(', ')}`)
+  }
+
+  if (errors.length) throw new Error(errors.join('\n'))
+}
+
+function displayTeamName(row, leaderCounts) {
+  const count = leaderCounts.get(row.teamName.toLowerCase()) || 0
+  return count > 1 ? `${row.teamName} - ${row.teamLeaderName}` : row.teamName
+}
+
+function comparableUser(user) {
+  return {
+    name: user.name,
+    email: normalizeEmail(user.email),
+    mobile: normalizePhone(user.mobile),
+    employeeId: user.employeeId || null,
+    designation: user.designation || null,
+    specialization: user.specialization || null,
+    joiningDate: user.joiningDate ? dateOnly(user.joiningDate).toISOString() : null,
+    role: user.role,
+    teamId: user.teamId || null,
+    isActive: user.isActive,
+  }
+}
+
+function userDataForRow(row, email, role, teamId) {
+  return {
+    name: row.employeeName,
+    email,
+    mobile: row.mobile,
+    employeeId: row.employeeId,
+    designation: row.designation,
+    specialization: row.specialization,
+    joiningDate: row.joiningDate,
+    role,
+    teamId,
+    isActive: true,
+  }
+}
+
+async function findExistingUser(tx, row) {
+  const identifiers = []
+  if (row.employeeId) identifiers.push({ employeeId: row.employeeId })
+  if (isValidEmail(row.workbookEmail)) identifiers.push({ email: row.workbookEmail })
+  if (row.mobile) identifiers.push({ mobile: row.mobile })
+  if (!identifiers.length) return null
+
+  const matches = await tx.user.findMany({ where: { OR: identifiers } })
+  const uniqueMatches = [...new Map(matches.map(user => [user.id, user])).values()]
+  if (uniqueMatches.length > 1) {
+    throw new Error(`Row ${row.sourceRow}: employee ID, email, and mobile match different database users`)
+  }
+  return uniqueMatches[0] || null
+}
+
+async function upsertEmployee(tx, row, role, teamId, stats) {
+  const existing = await findExistingUser(tx, row)
+  const email = isValidEmail(row.workbookEmail)
+    ? row.workbookEmail
+    : existing?.email
+
+  if (!email || !isValidEmail(email)) {
+    throw new Error(`Row ${row.sourceRow}: ${row.employeeName} has no usable login email`)
+  }
+  if (!isValidEmail(row.workbookEmail) && existing?.email) {
+    stats.warnings.push(`Row ${row.sourceRow}: preserved ${existing.email} because workbook email is invalid`)
+  }
+
+  const finalTeamId = role === 'TEAM_LEADER' && existing ? existing.teamId : teamId
+  const data = userDataForRow(row, email, role, finalTeamId)
+  let user
+  if (existing) {
+    const before = comparableUser(existing)
+    user = await tx.user.update({ where: { id: existing.id }, data })
+    const after = comparableUser(user)
+    if (JSON.stringify(before) === JSON.stringify(after)) stats.unchanged += 1
+    else stats.updated += 1
+  } else {
+    user = await tx.user.create({ data })
+    stats.created += 1
+  }
+
+  await tx.employeeProfile.upsert({
+    where: { userId: user.id },
+    update: { department: row.specialization || row.designation || 'General' },
+    create: {
+      userId: user.id,
+      department: row.specialization || row.designation || 'General',
+      employmentType: 'FULL_TIME',
+    },
+  })
+
+  return { user, previousEmail: existing?.email || null }
+}
+
+function authHeaders(serviceRoleKey) {
+  return {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    'Content-Type': 'application/json',
+  }
+}
+
+async function listSupabaseAuthUsers(supabaseUrl, serviceRoleKey) {
+  const users = []
+  let page = 1
+  while (true) {
+    const response = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=${page}&per_page=1000`, {
+      headers: authHeaders(serviceRoleKey),
+    })
+    if (!response.ok) throw new Error(`Could not list Supabase Auth users: HTTP ${response.status}`)
+    const payload = await response.json()
+    const batch = Array.isArray(payload) ? payload : payload.users || []
+    users.push(...batch)
+    if (batch.length < 1000) break
+    page += 1
+  }
+  return users
+}
+
+async function syncSupabaseAuthUser({
+  authUsersByEmail,
+  email,
+  previousEmail,
+  password,
+  name,
+  role,
+  existingCredential,
+}) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!supabaseUrl || !serviceRoleKey) return { status: 'skipped' }
+
+  const existing = authUsersByEmail.get(normalizeEmail(email))
+    || (previousEmail ? authUsersByEmail.get(normalizeEmail(previousEmail)) : null)
+  const fingerprint = authFingerprint({ email, password, role, name })
+  const metadataMatches = existing
+    && existing.app_metadata?.role === role
+    && existing.user_metadata?.name === name
+  if (
+    metadataMatches
+    && existingCredential?.authUserId === existing.id
+    && existingCredential?.authFingerprint === fingerprint
+  ) {
+    return { status: 'skipped', authUserId: existing.id, authFingerprint: fingerprint }
+  }
+
+  const body = {
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { ...(existing?.user_metadata || {}), name },
+    app_metadata: { ...(existing?.app_metadata || {}), role },
+  }
+
+  const response = await fetch(
+    existing ? `${supabaseUrl}/auth/v1/admin/users/${existing.id}` : `${supabaseUrl}/auth/v1/admin/users`,
+    {
+      method: existing ? 'PUT' : 'POST',
+      headers: authHeaders(serviceRoleKey),
+      body: JSON.stringify(body),
+    },
+  )
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
+    throw new Error(payload.msg || payload.message || `HTTP ${response.status}`)
+  }
+
+  const payload = await response.json()
+  const authUser = payload.user || payload
+  authUsersByEmail.set(normalizeEmail(email), authUser)
+  if (previousEmail && normalizeEmail(previousEmail) !== normalizeEmail(email)) {
+    authUsersByEmail.delete(normalizeEmail(previousEmail))
+  }
+  return {
+    status: existing ? 'updated' : 'created',
+    authUserId: authUser.id,
+    authFingerprint: fingerprint,
+  }
+}
+
+function writeCredentialCsv(credentials) {
+  const headers = [
+    'email',
+    'password',
+    'role',
+    'employeeId',
+    'name',
+    'teamName',
+    'authUserId',
+    'authFingerprint',
+  ]
+  const records = [...credentials.values()].sort((left, right) => left.name.localeCompare(right.name))
+  const lines = [
+    headers.map(csvCell).join(','),
+    ...records.map(record => headers.map(header => csvCell(record[header])).join(',')),
+  ]
+  fs.mkdirSync(path.dirname(credentialsPath), { recursive: true })
+  fs.writeFileSync(credentialsPath, `${lines.join('\n')}\n`)
+}
+
+async function writeCredentialWorkbook(sourceWorkbook, importedCredentials) {
+  const existingSheet = sourceWorkbook.getWorksheet('Login Credentials')
+  if (existingSheet) sourceWorkbook.removeWorksheet(existingSheet.id)
+
+  const worksheet = sourceWorkbook.addWorksheet('Login Credentials')
+  worksheet.columns = [
+    { header: 'Employee ID', key: 'employeeId', width: 16 },
+    { header: 'Employee Name', key: 'name', width: 30 },
+    { header: 'Login ID', key: 'email', width: 38 },
+    { header: 'Password', key: 'password', width: 24 },
+    { header: 'Portal Role', key: 'role', width: 18 },
+    { header: 'Team', key: 'teamName', width: 32 },
+    { header: 'Auth Sync', key: 'authStatus', width: 16 },
+  ]
+  worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
+  worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF97316' } }
+  worksheet.views = [{ state: 'frozen', ySplit: 1 }]
+  worksheet.autoFilter = 'A1:G1'
+
+  for (const credential of importedCredentials.sort((left, right) => left.name.localeCompare(right.name))) {
+    worksheet.addRow(credential)
+  }
+
+  fs.mkdirSync(path.dirname(credentialsWorkbookPath), { recursive: true })
+  await sourceWorkbook.xlsx.writeFile(credentialsWorkbookPath)
 }
 
 async function main() {
-  const normalizedRows = rows.map(row => ({
-    teamName: normalizeText(row[0]),
-    teamLeaderName: normalizeText(row[1]),
-    employeeId: normalizeText(row[2]) || null,
-    employeeName: normalizeText(row[3]),
-    designation: normalizeText(row[4]),
-    mobile: normalizePhone(row[5]),
-    email: normalizeEmail(row[6]),
-    joiningDate: parseJoiningDate(row[7]),
-    specialization: normalizeText(row[8]),
-  }))
+  const { workbook, rows } = await readEmployeeWorkbook(workbookPath)
+  validateRows(rows)
 
-  const teamNameCounts = normalizedRows.reduce((map, row) => {
+  const leaderRows = rows.filter(isTeamLeader)
+  const memberRows = rows.filter(row => !isTeamLeader(row))
+  const leaderCounts = leaderRows.reduce((counts, row) => {
     const key = row.teamName.toLowerCase()
-    map.set(key, (map.get(key) || 0) + (isTeamLeader(row) ? 1 : 0))
-    return map
+    counts.set(key, (counts.get(key) || 0) + 1)
+    return counts
   }, new Map())
-  const duplicateTeamNames = new Set([...teamNameCounts.entries()].filter(([, count]) => count > 1).map(([name]) => name))
+  const stats = { created: 0, updated: 0, unchanged: 0, warnings: [] }
 
-  const leaderRows = normalizedRows.filter(isTeamLeader)
-  const teams = new Map()
-  const existingCredentials = readExistingCredentials()
-  const credentialRows = [['email', 'password', 'role', 'employeeId', 'name', 'teamName']]
-
-  for (const leaderRow of leaderRows) {
-    const password = makePassword(existingCredentials, leaderRow.email)
-    const leader = await prisma.user.upsert({
-      where: { email: leaderRow.email },
-      update: {
-        name: leaderRow.employeeName,
-        mobile: leaderRow.mobile,
-        employeeId: leaderRow.employeeId,
-        designation: leaderRow.designation,
-        specialization: leaderRow.specialization,
-        joiningDate: leaderRow.joiningDate,
-        role: 'TEAM_LEADER',
-        isActive: true,
-      },
-      create: {
-        name: leaderRow.employeeName,
-        email: leaderRow.email,
-        mobile: leaderRow.mobile,
-        employeeId: leaderRow.employeeId,
-        designation: leaderRow.designation,
-        specialization: leaderRow.specialization,
-        joiningDate: leaderRow.joiningDate,
-        role: 'TEAM_LEADER',
-        isActive: true,
-      },
-    })
-
-    const finalTeamName = displayTeamName(leaderRow.teamName, leaderRow.teamLeaderName, duplicateTeamNames)
-    const existingTeam = await prisma.team.findFirst({ where: { teamLeaderId: leader.id } })
-    const team = existingTeam
-      ? await prisma.team.update({ where: { id: existingTeam.id }, data: { name: finalTeamName } })
-      : await prisma.team.create({ data: { name: finalTeamName, teamLeaderId: leader.id } })
-
-    await prisma.user.update({ where: { id: leader.id }, data: { teamId: team.id } })
-    teams.set(teamKey(leaderRow.teamName, leaderRow.teamLeaderName), team)
-
-    credentialRows.push([leader.email, password, 'TEAM_LEADER', leaderRow.employeeId || '', leader.name, team.name])
-    const authResult = await createSupabaseAuthUser({ email: leader.email, password, name: leader.name, role: 'teamlead' })
-    if (authResult.error) console.warn(`Supabase Auth user failed for ${leader.email}: ${authResult.error}`)
+  if (dryRun) {
+    console.log(`Workbook valid: ${rows.length} employees, ${leaderRows.length} team leaders, ${memberRows.length} team members.`)
+    console.log('Dry run completed; database and Auth were not changed.')
+    return
   }
 
-  for (const employeeRow of normalizedRows.filter(row => !isTeamLeader(row))) {
-    const team = teams.get(teamKey(employeeRow.teamName, employeeRow.teamLeaderName))
-    if (!team) {
-      console.warn(`Skipping ${employeeRow.email}; no team found for ${employeeRow.teamName}/${employeeRow.teamLeaderName}`)
-      continue
+  const syncedUsers = await prisma.$transaction(async tx => {
+    const teamMap = new Map()
+    const result = []
+
+    for (const row of leaderRows) {
+      const { user, previousEmail } = await upsertEmployee(tx, row, 'TEAM_LEADER', null, stats)
+      const teamName = displayTeamName(row, leaderCounts)
+      const existingTeam = await tx.team.findUnique({ where: { teamLeaderId: user.id } })
+      const team = existingTeam
+        ? await tx.team.update({ where: { id: existingTeam.id }, data: { name: teamName } })
+        : await tx.team.create({ data: { name: teamName, teamLeaderId: user.id } })
+
+      await tx.user.update({ where: { id: user.id }, data: { teamId: team.id } })
+      teamMap.set(rowKey(row), team)
+      result.push({ row, user: { ...user, teamId: team.id }, team, previousEmail })
     }
 
-    const password = makePassword(existingCredentials, employeeRow.email)
-    const member = await prisma.user.upsert({
-      where: { email: employeeRow.email },
-      update: {
-        name: employeeRow.employeeName,
-        mobile: employeeRow.mobile,
-        employeeId: employeeRow.employeeId,
-        designation: employeeRow.designation,
-        specialization: employeeRow.specialization,
-        joiningDate: employeeRow.joiningDate,
-        role: 'SALES_MEMBER',
-        teamId: team.id,
-        isActive: true,
-      },
-      create: {
-        name: employeeRow.employeeName,
-        email: employeeRow.email,
-        mobile: employeeRow.mobile,
-        employeeId: employeeRow.employeeId,
-        designation: employeeRow.designation,
-        specialization: employeeRow.specialization,
-        joiningDate: employeeRow.joiningDate,
-        role: 'SALES_MEMBER',
-        teamId: team.id,
-        isActive: true,
-      },
-    })
+    for (const row of memberRows) {
+      const team = teamMap.get(rowKey(row))
+      if (!team) {
+        throw new Error(`Row ${row.sourceRow}: no team leader row found for ${row.teamName}/${row.teamLeaderName}`)
+      }
+      const { user, previousEmail } = await upsertEmployee(tx, row, 'SALES_MEMBER', team.id, stats)
+      result.push({ row, user, team, previousEmail })
+    }
 
-    credentialRows.push([member.email, password, 'SALES_MEMBER', employeeRow.employeeId || '', member.name, team.name])
-    const authResult = await createSupabaseAuthUser({ email: member.email, password, name: member.name, role: 'sales_member' })
-    if (authResult.error) console.warn(`Supabase Auth user failed for ${member.email}: ${authResult.error}`)
+    return result
+  }, {
+    maxWait: 15000,
+    timeout: 60000,
+  })
+
+  const credentialRecords = readExistingCredentials()
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const authUsers = supabaseUrl && serviceRoleKey
+    ? await listSupabaseAuthUsers(supabaseUrl, serviceRoleKey)
+    : []
+  const authUsersByEmail = new Map(authUsers.map(user => [normalizeEmail(user.email), user]))
+  const importedCredentials = []
+  const authStats = { created: 0, updated: 0, skipped: 0, failed: 0 }
+
+  for (const { row, user, team, previousEmail } of syncedUsers) {
+    const existingCredential = credentialRecords.get(normalizeEmail(user.email))
+      || (previousEmail ? credentialRecords.get(normalizeEmail(previousEmail)) : null)
+    const password = makePassword(existingCredential)
+    const role = user.role
+    const credential = {
+      email: user.email,
+      password,
+      role,
+      employeeId: user.employeeId || '',
+      name: user.name,
+      teamName: team.name,
+      authUserId: existingCredential?.authUserId || '',
+      authFingerprint: existingCredential?.authFingerprint || '',
+    }
+
+    if (previousEmail && normalizeEmail(previousEmail) !== normalizeEmail(user.email)) {
+      credentialRecords.delete(normalizeEmail(previousEmail))
+    }
+    credentialRecords.set(normalizeEmail(user.email), credential)
+
+    let authStatus = 'skipped'
+    try {
+      const authResult = await syncSupabaseAuthUser({
+        authUsersByEmail,
+        email: user.email,
+        previousEmail,
+        password,
+        name: user.name,
+        role: role === 'TEAM_LEADER' ? 'teamlead' : 'sales_member',
+        existingCredential,
+      })
+      authStatus = authResult.status
+      authStats[authStatus] += 1
+      credential.authUserId = authResult.authUserId || credential.authUserId
+      credential.authFingerprint = authResult.authFingerprint || credential.authFingerprint
+    } catch (error) {
+      authStatus = 'failed'
+      authStats.failed += 1
+      stats.warnings.push(`${user.email}: Supabase Auth sync failed (${error.message})`)
+    }
+
+    importedCredentials.push({ ...credential, authStatus })
   }
 
-  fs.mkdirSync(path.dirname(credentialsPath), { recursive: true })
-  fs.writeFileSync(credentialsPath, credentialRows.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n'))
+  writeCredentialCsv(credentialRecords)
+  const importedStatusByEmail = new Map(
+    importedCredentials.map(credential => [normalizeEmail(credential.email), credential.authStatus]),
+  )
+  const workbookCredentials = [...credentialRecords.values()].map(credential => ({
+    ...credential,
+    authStatus: importedStatusByEmail.get(normalizeEmail(credential.email)) || 'existing',
+  }))
+  await writeCredentialWorkbook(workbook, workbookCredentials)
 
-  const [teamCount, leaderCount, salesCount] = await Promise.all([
+  const [teamCount, employeeCount, profileCount] = await Promise.all([
     prisma.team.count(),
-    prisma.user.count({ where: { role: 'TEAM_LEADER' } }),
-    prisma.user.count({ where: { role: 'SALES_MEMBER' } }),
+    prisma.user.count({ where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] } } }),
+    prisma.employeeProfile.count(),
   ])
 
-  console.log(`Seeded real employee data: ${teamCount} teams, ${leaderCount} team leaders, ${salesCount} sales members.`)
-  console.log(`Login credentials written to ${credentialsPath}`)
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    console.log('Supabase Auth users were not created because SUPABASE_SERVICE_ROLE_KEY is not set.')
-  }
+  console.log(`Workbook synced: ${rows.length} rows (${stats.created} created, ${stats.updated} updated, ${stats.unchanged} unchanged).`)
+  console.log(`Supabase Auth: ${authStats.created} created, ${authStats.updated} updated, ${authStats.skipped} skipped, ${authStats.failed} failed.`)
+  console.log(`Live totals: ${teamCount} teams, ${employeeCount} employees, ${profileCount} HR profiles.`)
+  console.log(`Login workbook: ${credentialsWorkbookPath}`)
+  for (const warning of stats.warnings) console.warn(`Warning: ${warning}`)
+  if (authStats.failed) process.exitCode = 1
 }
 
 main()
-  .catch((error) => {
-    console.error(error)
-    process.exit(1)
+  .catch(error => {
+    console.error(error.message || error)
+    process.exitCode = 1
   })
   .finally(async () => {
     await prisma.$disconnect()

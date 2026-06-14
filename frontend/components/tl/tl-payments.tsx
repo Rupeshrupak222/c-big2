@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Copy, CreditCard, Link2, RefreshCw, Search, Send } from 'lucide-react'
 import { TL_PAYMENTS } from '@/data/team-lead-data'
-import { getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
+import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { apiUrl } from '@/lib/api-base'
@@ -136,7 +136,7 @@ export function TLPayments() {
         return
       }
 
-      const membersResponse = await fetch(apiUrl('/team-leader/team-members'), { headers: { 'X-User-Id': userId } })
+      const membersResponse = await authFetch('/team-leader/team-members')
       const membersData = await membersResponse.json()
       const teamMembers = membersResponse.ok
         ? ((membersData.teamMembers || []) as TeamMemberOption[]).filter(member => member.isActive !== false)
@@ -218,12 +218,8 @@ export function TLPayments() {
       const returnUrl = window.location.protocol === 'https:'
         ? `${window.location.origin}/pay/register/success`
         : undefined
-      const response = await fetch(apiUrl('/team-leader/registration-payment-link'), {
+      const response = await authFetch('/team-leader/registration-payment-link', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-User-Id': userId,
-        },
         body: JSON.stringify({
           studentName: studentName.trim(),
           email: studentEmail.trim().toLowerCase(),

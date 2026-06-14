@@ -1,0 +1,903 @@
+const { provisionLogin } = require('./user-management-service')
+
+const EMPLOYEE_ROLES = ['TEAM_LEADER', 'SALES_MEMBER']
+const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
+const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']
+const JOB_STATUSES = ['OPEN', 'PAUSED', 'CLOSED']
+const APPLICATION_STAGES = ['APPLIED', 'SCREENING', 'INTERVIEW', 'OFFERED', 'HIRED', 'REJECTED']
+const PAYROLL_STATUSES = ['DRAFT', 'PROCESSING', 'PAID', 'FAILED']
+const DOCUMENT_STATUSES = ['ACTIVE', 'EXPIRED', 'PENDING_REVIEW']
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
+const EMPLOYMENT_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN']
+
+function badRequest(message) {
+  const error = new Error(message)
+  error.statusCode = 400
+  throw error
+}
+
+function notFound(message) {
+  const error = new Error(message)
+  error.statusCode = 404
+  throw error
+}
+
+function required(value, field) {
+  if (typeof value !== 'string' || !value.trim()) badRequest(`${field} is required`)
+  return value.trim()
+}
+
+function optional(value) {
+  if (value === undefined || value === null || value === '') return null
+  return String(value).trim() || null
+}
+
+function numberValue(value, field, fallback = 0) {
+  if (value === undefined || value === null || value === '') return fallback
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) badRequest(`${field} must be a valid number`)
+  return parsed
+}
+
+function integerValue(value, field, fallback = 0) {
+  const parsed = numberValue(value, field, fallback)
+  if (!Number.isInteger(parsed)) badRequest(`${field} must be a whole number`)
+  return parsed
+}
+
+function dateValue(value, field, nullable = false) {
+  if (!value) {
+    if (nullable) return null
+    badRequest(`${field} is required`)
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) badRequest(`${field} must be a valid date`)
+  return date
+}
+
+function calendarDate(value, field = 'date') {
+  const raw = required(String(value || ''), field)
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) badRequest(`${field} must use YYYY-MM-DD format`)
+  return new Date(`${match[1]}-${match[2]}-${match[3]}T00:00:00.000Z`)
+}
+
+function monthDate(value) {
+  const raw = required(String(value || ''), 'payrollMonth')
+  const match = raw.match(/^(\d{4})-(\d{2})/)
+  if (!match) badRequest('payrollMonth must use YYYY-MM format')
+  return new Date(`${match[1]}-${match[2]}-01T00:00:00.000Z`)
+}
+
+function enumValue(value, allowed, field, fallback) {
+  const normalized = String(value || fallback || '').trim().toUpperCase()
+  if (!allowed.includes(normalized)) badRequest(`${field} is invalid`)
+  return normalized
+}
+
+function employeeWhere() {
+  return { role: { in: EMPLOYEE_ROLES } }
+}
+
+function employeeShape(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    mobile: user.mobile,
+    employeeId: user.employeeId,
+    designation: user.designation,
+    specialization: user.specialization,
+    joiningDate: user.joiningDate,
+    role: user.role,
+    teamId: user.leadingTeam?.id || user.teamId,
+    teamName: user.leadingTeam?.name || user.team?.name || '',
+    reportingManager: user.role === 'TEAM_LEADER' ? '' : user.team?.teamLeader?.name || '',
+    isActive: user.isActive,
+    department: user.employeeProfile?.department || user.specialization || user.designation || 'General',
+    dateOfBirth: user.employeeProfile?.dateOfBirth || null,
+    gender: user.employeeProfile?.gender || '',
+    address: user.employeeProfile?.address || '',
+    emergencyContactName: user.employeeProfile?.emergencyContactName || '',
+    emergencyContactPhone: user.employeeProfile?.emergencyContactPhone || '',
+    employmentType: user.employeeProfile?.employmentType || 'FULL_TIME',
+    baseSalary: Number(user.employeeProfile?.baseSalary || 0),
+    bankName: user.employeeProfile?.bankName || '',
+    bankAccountNumber: user.employeeProfile?.bankAccountNumber || '',
+    bankIfsc: user.employeeProfile?.bankIfsc || '',
+    panNumber: user.employeeProfile?.panNumber || '',
+    uanNumber: user.employeeProfile?.uanNumber || '',
+    notes: user.employeeProfile?.notes || '',
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  }
+}
+
+async function listEmployeeRows(prisma) {
+  return prisma.user.findMany({
+    where: employeeWhere(),
+    include: {
+      employeeProfile: true,
+      leadingTeam: true,
+      team: { include: { teamLeader: true } },
+    },
+    orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+  })
+}
+
+async function getEmployees(prisma) {
+  const [users, teams] = await Promise.all([
+    listEmployeeRows(prisma),
+    prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+  ])
+  return { success: true, employees: users.map(employeeShape), teams }
+}
+
+async function createEmployee(prisma, input) {
+  const name = required(input.name, 'name')
+  const email = required(input.email, 'email').toLowerCase()
+  const mobile = required(input.mobile, 'mobile').replace(/\D/g, '')
+  const password = required(input.password, 'password')
+  const role = enumValue(input.role, EMPLOYEE_ROLES, 'role', 'SALES_MEMBER')
+  const employmentType = enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME')
+
+  if (password.length < 8) badRequest('password must contain at least 8 characters')
+
+  const result = await prisma.$transaction(async tx => {
+    let user = await tx.user.create({
+      data: {
+        name,
+        email,
+        mobile,
+        employeeId: optional(input.employeeId),
+        designation: optional(input.designation),
+        specialization: optional(input.specialization),
+        joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : new Date(),
+        role,
+        teamId: role === 'SALES_MEMBER' ? optional(input.teamId) : null,
+        isActive: input.isActive !== false,
+        employeeProfile: {
+          create: {
+            department: required(input.department || input.specialization || input.designation || 'General', 'department'),
+            dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
+            gender: optional(input.gender),
+            address: optional(input.address),
+            emergencyContactName: optional(input.emergencyContactName),
+            emergencyContactPhone: optional(input.emergencyContactPhone),
+            employmentType,
+            baseSalary: numberValue(input.baseSalary, 'baseSalary'),
+            bankName: optional(input.bankName),
+            bankAccountNumber: optional(input.bankAccountNumber),
+            bankIfsc: optional(input.bankIfsc),
+            panNumber: optional(input.panNumber),
+            uanNumber: optional(input.uanNumber),
+            notes: optional(input.notes),
+          },
+        },
+      },
+    })
+
+    if (role === 'TEAM_LEADER') {
+      const team = await tx.team.create({
+        data: {
+          name: required(input.teamName, 'teamName'),
+          teamLeaderId: user.id,
+        },
+      })
+      user = await tx.user.update({
+        where: { id: user.id },
+        data: { teamId: team.id },
+      })
+    }
+
+    user = await tx.user.findUnique({
+      where: { id: user.id },
+      include: {
+        employeeProfile: true,
+        leadingTeam: true,
+        team: { include: { teamLeader: true } },
+      },
+    })
+    return employeeShape(user)
+  })
+
+  const login = await provisionLogin({
+    email,
+    password,
+    role,
+    employeeId: result.employeeId,
+    name,
+    teamName: result.teamName,
+  })
+
+  if (login.authError) {
+    await prisma.user.delete({ where: { id: result.id } })
+    const error = new Error(`Employee login could not be created: ${login.authError}`)
+    error.statusCode = 502
+    throw error
+  }
+
+  return { success: true, employee: result, login }
+}
+
+async function updateEmployee(prisma, id, input) {
+  const existing = await prisma.user.findUnique({ where: { id } })
+  if (!existing || !EMPLOYEE_ROLES.includes(existing.role)) notFound('Employee not found')
+
+  const profileData = {
+    department: required(input.department || input.specialization || input.designation || 'General', 'department'),
+    dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
+    gender: optional(input.gender),
+    address: optional(input.address),
+    emergencyContactName: optional(input.emergencyContactName),
+    emergencyContactPhone: optional(input.emergencyContactPhone),
+    employmentType: enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME'),
+    baseSalary: numberValue(input.baseSalary, 'baseSalary'),
+    bankName: optional(input.bankName),
+    bankAccountNumber: optional(input.bankAccountNumber),
+    bankIfsc: optional(input.bankIfsc),
+    panNumber: optional(input.panNumber),
+    uanNumber: optional(input.uanNumber),
+    notes: optional(input.notes),
+  }
+
+  const user = await prisma.user.update({
+    where: { id },
+    data: {
+      name: required(input.name || existing.name, 'name'),
+      mobile: required(input.mobile || existing.mobile, 'mobile').replace(/\D/g, ''),
+      employeeId: optional(input.employeeId),
+      designation: optional(input.designation),
+      specialization: optional(input.specialization),
+      joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : existing.joiningDate,
+      teamId: existing.role === 'SALES_MEMBER' ? optional(input.teamId) : existing.teamId,
+      isActive: input.isActive !== false,
+      employeeProfile: {
+        upsert: {
+          create: profileData,
+          update: profileData,
+        },
+      },
+    },
+    include: {
+      employeeProfile: true,
+      leadingTeam: true,
+      team: { include: { teamLeader: true } },
+    },
+  })
+
+  return { success: true, employee: employeeShape(user) }
+}
+
+async function deactivateEmployee(prisma, id) {
+  const existing = await prisma.user.findUnique({ where: { id } })
+  if (!existing || !EMPLOYEE_ROLES.includes(existing.role)) notFound('Employee not found')
+  await prisma.user.update({ where: { id }, data: { isActive: false } })
+  return { success: true, employeeId: id, isActive: false }
+}
+
+async function getDashboard(prisma) {
+  const now = new Date()
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+  const weekAhead = new Date(now.getTime() + 7 * 86400000)
+
+  const totalEmployees = await prisma.user.count({ where: employeeWhere() })
+  const activeEmployees = await prisma.user.count({ where: { ...employeeWhere(), isActive: true } })
+  const newHiresThisMonth = await prisma.user.count({
+      where: {
+        ...employeeWhere(),
+        OR: [
+          { joiningDate: { gte: monthStart, lt: monthEnd } },
+          { joiningDate: null, createdAt: { gte: monthStart, lt: monthEnd } },
+        ],
+      },
+    })
+  const openPositions = await prisma.jobOpening.count({ where: { status: 'OPEN' } })
+  const pendingLeaves = await prisma.leaveRequest.count({ where: { status: 'PENDING' } })
+  const attendance = await prisma.attendanceRecord.groupBy({
+      by: ['status'],
+      where: { date: { gte: monthStart, lt: monthEnd } },
+      _count: true,
+    })
+  const profiles = await prisma.employeeProfile.findMany({
+      where: { dateOfBirth: { not: null }, user: { isActive: true, role: { in: EMPLOYEE_ROLES } } },
+      select: { dateOfBirth: true },
+    })
+  const topPerformers = await prisma.performanceReview.findMany({
+      include: { user: { include: { employeeProfile: true } } },
+      orderBy: [{ overallScore: 'desc' }, { createdAt: 'desc' }],
+      take: 5,
+    })
+  const pendingLeaveRows = await prisma.leaveRequest.findMany({
+      where: { status: 'PENDING' },
+      include: { user: true },
+      orderBy: { createdAt: 'asc' },
+      take: 6,
+    })
+  const recentUsers = await prisma.user.findMany({
+      where: employeeWhere(),
+      include: {
+        employeeProfile: true,
+        leadingTeam: true,
+        team: { include: { teamLeader: true } },
+      },
+      orderBy: [{ joiningDate: 'desc' }, { createdAt: 'desc' }],
+      take: 6,
+    })
+
+  const attendanceTotal = attendance.reduce((sum, item) => sum + item._count, 0)
+  const attended = attendance.reduce((sum, item) => {
+    if (['PRESENT', 'LATE', 'WORK_FROM_HOME'].includes(item.status)) return sum + item._count
+    if (item.status === 'HALF_DAY') return sum + item._count * 0.5
+    return sum
+  }, 0)
+
+  const upcomingBirthdays = profiles.filter(profile => {
+    const dob = profile.dateOfBirth
+    if (!dob) return false
+    let next = new Date(now.getFullYear(), dob.getMonth(), dob.getDate())
+    if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
+      next = new Date(now.getFullYear() + 1, dob.getMonth(), dob.getDate())
+    }
+    return next <= weekAhead
+  }).length
+
+  return {
+    success: true,
+    stats: {
+      totalEmployees,
+      activeEmployees,
+      newHiresThisMonth,
+      openPositions,
+      pendingLeaves,
+      attendanceRate: attendanceTotal ? Number(((attended / attendanceTotal) * 100).toFixed(1)) : 0,
+      upcomingBirthdays,
+    },
+    topPerformers: topPerformers.map(review => ({
+      id: review.id,
+      employeeId: review.userId,
+      name: review.user.name,
+      department: review.user.employeeProfile?.department || review.user.specialization || 'General',
+      overallScore: review.overallScore,
+      reviewPeriod: review.reviewPeriod,
+    })),
+    pendingLeaves: pendingLeaveRows.map(leave => ({
+      id: leave.id,
+      employeeId: leave.userId,
+      employeeName: leave.user.name,
+      leaveType: leave.leaveType,
+      startDate: leave.startDate,
+      endDate: leave.endDate,
+      totalDays: Number(leave.totalDays),
+      reason: leave.reason,
+      status: leave.status,
+    })),
+    recentEmployees: recentUsers.map(employeeShape),
+  }
+}
+
+async function getAttendance(prisma, query) {
+  const date = query.date ? calendarDate(query.date) : null
+  const from = query.from ? calendarDate(query.from, 'from') : null
+  const to = query.to ? calendarDate(query.to, 'to') : null
+  const rows = await prisma.attendanceRecord.findMany({
+    where: {
+      ...(date ? { date } : {}),
+      ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+    },
+    include: { user: { include: { employeeProfile: true } } },
+    orderBy: [{ date: 'desc' }, { user: { name: 'asc' } }],
+  })
+  return {
+    success: true,
+    attendance: rows.map(row => ({
+      ...row,
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
+    })),
+  }
+}
+
+async function saveAttendance(prisma, input) {
+  const userId = required(input.userId, 'userId')
+  const date = calendarDate(input.date)
+  const status = enumValue(input.status, ATTENDANCE_STATUSES, 'status', 'PRESENT')
+  const checkIn = input.checkIn ? dateValue(`${String(input.date).slice(0, 10)}T${input.checkIn}:00+05:30`, 'checkIn') : null
+  const checkOut = input.checkOut ? dateValue(`${String(input.date).slice(0, 10)}T${input.checkOut}:00+05:30`, 'checkOut') : null
+  const workMinutes = checkIn && checkOut ? Math.max(0, Math.round((checkOut - checkIn) / 60000)) : 0
+
+  const employee = await prisma.user.findFirst({ where: { id: userId, role: { in: EMPLOYEE_ROLES } } })
+  if (!employee) notFound('Employee not found')
+
+  const record = await prisma.attendanceRecord.upsert({
+    where: { userId_date: { userId, date } },
+    create: { userId, date, status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
+    update: { status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
+    include: { user: { include: { employeeProfile: true } } },
+  })
+
+  return {
+    success: true,
+    attendance: {
+      ...record,
+      employeeName: record.user.name,
+      employeeCode: record.user.employeeId,
+      department: record.user.employeeProfile?.department || record.user.specialization || 'General',
+    },
+  }
+}
+
+async function deleteAttendance(prisma, id) {
+  await prisma.attendanceRecord.delete({ where: { id } }).catch(() => notFound('Attendance record not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getLeaves(prisma) {
+  const rows = await prisma.leaveRequest.findMany({
+    include: { user: true, reviewer: true },
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+  })
+  return {
+    success: true,
+    leaves: rows.map(row => ({
+      ...row,
+      totalDays: Number(row.totalDays),
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      reviewerName: row.reviewer?.name || '',
+    })),
+  }
+}
+
+async function createLeave(prisma, input) {
+  const userId = required(input.userId, 'userId')
+  const startDate = calendarDate(input.startDate, 'startDate')
+  const endDate = calendarDate(input.endDate, 'endDate')
+  if (endDate < startDate) badRequest('endDate cannot be before startDate')
+  const totalDays = input.totalDays
+    ? numberValue(input.totalDays, 'totalDays')
+    : Math.floor((endDate - startDate) / 86400000) + 1
+  const row = await prisma.leaveRequest.create({
+    data: {
+      userId,
+      leaveType: required(input.leaveType, 'leaveType'),
+      startDate,
+      endDate,
+      totalDays,
+      reason: required(input.reason, 'reason'),
+      status: enumValue(input.status, LEAVE_STATUSES, 'status', 'PENDING'),
+    },
+  })
+  return { success: true, leave: row }
+}
+
+async function updateLeave(prisma, id, input, actorId) {
+  const current = await prisma.leaveRequest.findUnique({ where: { id } })
+  if (!current) notFound('Leave request not found')
+  const status = enumValue(input.status, LEAVE_STATUSES, 'status', current.status)
+  const row = await prisma.leaveRequest.update({
+    where: { id },
+    data: {
+      status,
+      reviewNote: optional(input.reviewNote),
+      reviewerId: status === 'PENDING' ? null : actorId,
+      reviewedAt: status === 'PENDING' ? null : new Date(),
+    },
+  })
+  return { success: true, leave: row }
+}
+
+async function deleteLeave(prisma, id) {
+  await prisma.leaveRequest.delete({ where: { id } }).catch(() => notFound('Leave request not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getRecruitment(prisma) {
+  const openings = await prisma.jobOpening.findMany({
+    include: {
+      _count: { select: { applications: true } },
+      applications: { orderBy: { appliedAt: 'desc' } },
+    },
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+  })
+  return {
+    success: true,
+    openings: openings.map(opening => ({
+      ...opening,
+      applicationCount: opening._count.applications,
+      applications: opening.applications.map(application => ({
+        ...application,
+        experienceYears: application.experienceYears === null ? null : Number(application.experienceYears),
+      })),
+    })),
+  }
+}
+
+async function createJobOpening(prisma, input, actorId) {
+  const row = await prisma.jobOpening.create({
+    data: {
+      title: required(input.title, 'title'),
+      department: required(input.department, 'department'),
+      location: optional(input.location),
+      employmentType: enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME'),
+      vacancies: Math.max(1, integerValue(input.vacancies, 'vacancies', 1)),
+      description: optional(input.description),
+      requirements: optional(input.requirements),
+      status: enumValue(input.status, JOB_STATUSES, 'status', 'OPEN'),
+      closingDate: input.closingDate ? dateValue(input.closingDate, 'closingDate') : null,
+      createdById: actorId,
+    },
+  })
+  return { success: true, opening: row }
+}
+
+async function updateJobOpening(prisma, id, input) {
+  const current = await prisma.jobOpening.findUnique({ where: { id } })
+  if (!current) notFound('Job opening not found')
+  const row = await prisma.jobOpening.update({
+    where: { id },
+    data: {
+      title: required(input.title || current.title, 'title'),
+      department: required(input.department || current.department, 'department'),
+      location: optional(input.location),
+      employmentType: enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', current.employmentType),
+      vacancies: Math.max(1, integerValue(input.vacancies, 'vacancies', current.vacancies)),
+      description: optional(input.description),
+      requirements: optional(input.requirements),
+      status: enumValue(input.status, JOB_STATUSES, 'status', current.status),
+      closingDate: input.closingDate ? dateValue(input.closingDate, 'closingDate') : null,
+    },
+  })
+  return { success: true, opening: row }
+}
+
+async function deleteJobOpening(prisma, id) {
+  await prisma.jobOpening.delete({ where: { id } }).catch(() => notFound('Job opening not found'))
+  return { success: true, deletedId: id }
+}
+
+async function createApplication(prisma, openingId, input) {
+  const opening = await prisma.jobOpening.findUnique({ where: { id: openingId } })
+  if (!opening) notFound('Job opening not found')
+  const row = await prisma.jobApplication.create({
+    data: {
+      jobOpeningId: openingId,
+      candidateName: required(input.candidateName, 'candidateName'),
+      email: required(input.email, 'email').toLowerCase(),
+      mobile: required(input.mobile, 'mobile'),
+      resumeUrl: optional(input.resumeUrl),
+      currentCompany: optional(input.currentCompany),
+      experienceYears: input.experienceYears === '' || input.experienceYears === undefined
+        ? null
+        : numberValue(input.experienceYears, 'experienceYears'),
+      stage: enumValue(input.stage, APPLICATION_STAGES, 'stage', 'APPLIED'),
+      interviewAt: input.interviewAt ? dateValue(input.interviewAt, 'interviewAt') : null,
+      notes: optional(input.notes),
+    },
+  })
+  return { success: true, application: row }
+}
+
+async function updateApplication(prisma, id, input) {
+  const current = await prisma.jobApplication.findUnique({ where: { id } })
+  if (!current) notFound('Application not found')
+  const row = await prisma.jobApplication.update({
+    where: { id },
+    data: {
+      stage: enumValue(input.stage, APPLICATION_STAGES, 'stage', current.stage),
+      interviewAt: input.interviewAt ? dateValue(input.interviewAt, 'interviewAt') : null,
+      notes: optional(input.notes),
+      resumeUrl: input.resumeUrl === undefined ? current.resumeUrl : optional(input.resumeUrl),
+    },
+  })
+  return { success: true, application: row }
+}
+
+async function deleteApplication(prisma, id) {
+  await prisma.jobApplication.delete({ where: { id } }).catch(() => notFound('Application not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getPayroll(prisma, query) {
+  const month = query.month ? monthDate(query.month) : null
+  const rows = await prisma.payrollRecord.findMany({
+    where: month ? { payrollMonth: month } : {},
+    include: { user: { include: { employeeProfile: true } } },
+    orderBy: [{ payrollMonth: 'desc' }, { user: { name: 'asc' } }],
+  })
+  return {
+    success: true,
+    payroll: rows.map(row => ({
+      ...row,
+      baseSalary: Number(row.baseSalary),
+      bonus: Number(row.bonus),
+      deductions: Number(row.deductions),
+      netSalary: Number(row.netSalary),
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
+    })),
+  }
+}
+
+async function savePayroll(prisma, input) {
+  const userId = required(input.userId, 'userId')
+  const payrollMonth = monthDate(input.payrollMonth)
+  const employee = await prisma.user.findFirst({
+    where: { id: userId, role: { in: EMPLOYEE_ROLES } },
+    include: { employeeProfile: true },
+  })
+  if (!employee) notFound('Employee not found')
+  const baseSalary = numberValue(input.baseSalary, 'baseSalary', Number(employee.employeeProfile?.baseSalary || 0))
+  const bonus = numberValue(input.bonus, 'bonus')
+  const deductions = numberValue(input.deductions, 'deductions')
+  const netSalary = baseSalary + bonus - deductions
+  const status = enumValue(input.status, PAYROLL_STATUSES, 'status', 'DRAFT')
+  const data = {
+    baseSalary,
+    bonus,
+    deductions,
+    netSalary,
+    status,
+    paidAt: status === 'PAID' ? (input.paidAt ? dateValue(input.paidAt, 'paidAt') : new Date()) : null,
+    paymentReference: optional(input.paymentReference),
+    notes: optional(input.notes),
+  }
+  const row = await prisma.payrollRecord.upsert({
+    where: { userId_payrollMonth: { userId, payrollMonth } },
+    create: { userId, payrollMonth, ...data },
+    update: data,
+  })
+  return { success: true, payroll: row }
+}
+
+async function deletePayroll(prisma, id) {
+  await prisma.payrollRecord.delete({ where: { id } }).catch(() => notFound('Payroll record not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getDocuments(prisma) {
+  const rows = await prisma.employeeDocument.findMany({
+    include: { user: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return {
+    success: true,
+    documents: rows.map(row => ({
+      ...row,
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+    })),
+  }
+}
+
+async function createDocument(prisma, input) {
+  const row = await prisma.employeeDocument.create({
+    data: {
+      userId: required(input.userId, 'userId'),
+      name: required(input.name, 'name'),
+      documentType: required(input.documentType, 'documentType'),
+      fileUrl: required(input.fileUrl, 'fileUrl'),
+      issuedAt: input.issuedAt ? dateValue(input.issuedAt, 'issuedAt') : null,
+      expiresAt: input.expiresAt ? dateValue(input.expiresAt, 'expiresAt') : null,
+      status: enumValue(input.status, DOCUMENT_STATUSES, 'status', 'ACTIVE'),
+      notes: optional(input.notes),
+    },
+  })
+  return { success: true, document: row }
+}
+
+async function updateDocument(prisma, id, input) {
+  const current = await prisma.employeeDocument.findUnique({ where: { id } })
+  if (!current) notFound('Document not found')
+  const row = await prisma.employeeDocument.update({
+    where: { id },
+    data: {
+      name: required(input.name || current.name, 'name'),
+      documentType: required(input.documentType || current.documentType, 'documentType'),
+      fileUrl: required(input.fileUrl || current.fileUrl, 'fileUrl'),
+      issuedAt: input.issuedAt ? dateValue(input.issuedAt, 'issuedAt') : null,
+      expiresAt: input.expiresAt ? dateValue(input.expiresAt, 'expiresAt') : null,
+      status: enumValue(input.status, DOCUMENT_STATUSES, 'status', current.status),
+      notes: optional(input.notes),
+    },
+  })
+  return { success: true, document: row }
+}
+
+async function deleteDocument(prisma, id) {
+  await prisma.employeeDocument.delete({ where: { id } }).catch(() => notFound('Document not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getPerformance(prisma) {
+  const rows = await prisma.performanceReview.findMany({
+    include: { user: { include: { employeeProfile: true } }, reviewer: true },
+    orderBy: [{ reviewPeriod: 'desc' }, { overallScore: 'desc' }],
+  })
+  return {
+    success: true,
+    reviews: rows.map(row => ({
+      ...row,
+      managerRating: Number(row.managerRating),
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
+      reviewerName: row.reviewer.name,
+    })),
+  }
+}
+
+function score(value, field) {
+  const parsed = integerValue(value, field)
+  if (parsed < 0 || parsed > 100) badRequest(`${field} must be between 0 and 100`)
+  return parsed
+}
+
+async function savePerformance(prisma, input, actorId) {
+  const userId = required(input.userId, 'userId')
+  const reviewPeriod = required(input.reviewPeriod, 'reviewPeriod')
+  const attendanceScore = score(input.attendanceScore, 'attendanceScore')
+  const taskScore = score(input.taskScore, 'taskScore')
+  const punctualityScore = score(input.punctualityScore, 'punctualityScore')
+  const managerRating = numberValue(input.managerRating, 'managerRating')
+  if (managerRating < 0 || managerRating > 5) badRequest('managerRating must be between 0 and 5')
+  const overallScore = input.overallScore === undefined || input.overallScore === ''
+    ? Math.round((attendanceScore + taskScore + punctualityScore + managerRating * 20) / 4)
+    : score(input.overallScore, 'overallScore')
+  const data = {
+    reviewerId: actorId,
+    attendanceScore,
+    taskScore,
+    punctualityScore,
+    managerRating,
+    overallScore,
+    strengths: optional(input.strengths),
+    improvements: optional(input.improvements),
+    goals: optional(input.goals),
+  }
+  const row = await prisma.performanceReview.upsert({
+    where: { userId_reviewPeriod: { userId, reviewPeriod } },
+    create: { userId, reviewPeriod, ...data },
+    update: data,
+  })
+  return { success: true, review: row }
+}
+
+async function deletePerformance(prisma, id) {
+  await prisma.performanceReview.delete({ where: { id } }).catch(() => notFound('Performance review not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getAnnouncements(prisma) {
+  const rows = await prisma.announcement.findMany({
+    include: { createdBy: true },
+    orderBy: [{ isPublished: 'desc' }, { createdAt: 'desc' }],
+  })
+  return {
+    success: true,
+    announcements: rows.map(row => ({ ...row, createdByName: row.createdBy.name })),
+  }
+}
+
+async function createAnnouncement(prisma, input, actorId) {
+  const isPublished = input.isPublished !== false
+  const row = await prisma.announcement.create({
+    data: {
+      title: required(input.title, 'title'),
+      content: required(input.content, 'content'),
+      priority: enumValue(input.priority, PRIORITIES, 'priority', 'MEDIUM'),
+      audience: required(input.audience || 'ALL', 'audience').toUpperCase(),
+      isPublished,
+      publishedAt: isPublished ? new Date() : null,
+      createdById: actorId,
+    },
+  })
+  return { success: true, announcement: row }
+}
+
+async function updateAnnouncement(prisma, id, input) {
+  const current = await prisma.announcement.findUnique({ where: { id } })
+  if (!current) notFound('Announcement not found')
+  const isPublished = input.isPublished !== false
+  const row = await prisma.announcement.update({
+    where: { id },
+    data: {
+      title: required(input.title || current.title, 'title'),
+      content: required(input.content || current.content, 'content'),
+      priority: enumValue(input.priority, PRIORITIES, 'priority', current.priority),
+      audience: required(input.audience || current.audience, 'audience').toUpperCase(),
+      isPublished,
+      publishedAt: isPublished ? current.publishedAt || new Date() : null,
+    },
+  })
+  return { success: true, announcement: row }
+}
+
+async function deleteAnnouncement(prisma, id) {
+  await prisma.announcement.delete({ where: { id } }).catch(() => notFound('Announcement not found'))
+  return { success: true, deletedId: id }
+}
+
+async function getSettings(prisma) {
+  const settings = await prisma.hRSetting.upsert({
+    where: { id: 'company' },
+    create: { id: 'company' },
+    update: {},
+  })
+  return { success: true, settings }
+}
+
+async function updateSettings(prisma, input) {
+  const payrollDay = integerValue(input.payrollDay, 'payrollDay', 7)
+  if (payrollDay < 1 || payrollDay > 28) badRequest('payrollDay must be between 1 and 28')
+  const settings = await prisma.hRSetting.upsert({
+    where: { id: 'company' },
+    create: {
+      id: 'company',
+      companyName: required(input.companyName || 'Adyapan', 'companyName'),
+      workdayStart: required(input.workdayStart || '09:00', 'workdayStart'),
+      workdayEnd: required(input.workdayEnd || '18:00', 'workdayEnd'),
+      workingDays: required(input.workingDays || 'MON,TUE,WED,THU,FRI,SAT', 'workingDays'),
+      casualLeaveDays: integerValue(input.casualLeaveDays, 'casualLeaveDays', 12),
+      sickLeaveDays: integerValue(input.sickLeaveDays, 'sickLeaveDays', 12),
+      paidLeaveDays: integerValue(input.paidLeaveDays, 'paidLeaveDays', 18),
+      payrollDay,
+      lateGraceMinutes: integerValue(input.lateGraceMinutes, 'lateGraceMinutes', 15),
+      attendanceTimezone: required(input.attendanceTimezone || 'Asia/Kolkata', 'attendanceTimezone'),
+    },
+    update: {
+      companyName: required(input.companyName, 'companyName'),
+      workdayStart: required(input.workdayStart, 'workdayStart'),
+      workdayEnd: required(input.workdayEnd, 'workdayEnd'),
+      workingDays: required(input.workingDays, 'workingDays'),
+      casualLeaveDays: integerValue(input.casualLeaveDays, 'casualLeaveDays'),
+      sickLeaveDays: integerValue(input.sickLeaveDays, 'sickLeaveDays'),
+      paidLeaveDays: integerValue(input.paidLeaveDays, 'paidLeaveDays'),
+      payrollDay,
+      lateGraceMinutes: integerValue(input.lateGraceMinutes, 'lateGraceMinutes'),
+      attendanceTimezone: required(input.attendanceTimezone, 'attendanceTimezone'),
+    },
+  })
+  return { success: true, settings }
+}
+
+module.exports = {
+  createAnnouncement,
+  createApplication,
+  createDocument,
+  createEmployee,
+  createJobOpening,
+  createLeave,
+  deactivateEmployee,
+  deleteAnnouncement,
+  deleteApplication,
+  deleteAttendance,
+  deleteDocument,
+  deleteJobOpening,
+  deleteLeave,
+  deletePayroll,
+  deletePerformance,
+  getAnnouncements,
+  getAttendance,
+  getDashboard,
+  getDocuments,
+  getEmployees,
+  getLeaves,
+  getPayroll,
+  getPerformance,
+  getRecruitment,
+  getSettings,
+  saveAttendance,
+  savePayroll,
+  savePerformance,
+  updateAnnouncement,
+  updateApplication,
+  updateDocument,
+  updateEmployee,
+  updateJobOpening,
+  updateLeave,
+  updateSettings,
+}

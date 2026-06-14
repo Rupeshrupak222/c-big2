@@ -10,6 +10,16 @@ alter table if exists public."Enrollment" enable row level security;
 alter table if exists public."Lead" enable row level security;
 alter table if exists public."Sale" enable row level security;
 alter table if exists public."Payment" enable row level security;
+alter table if exists public."EmployeeProfile" enable row level security;
+alter table if exists public."AttendanceRecord" enable row level security;
+alter table if exists public."LeaveRequest" enable row level security;
+alter table if exists public."JobOpening" enable row level security;
+alter table if exists public."JobApplication" enable row level security;
+alter table if exists public."PayrollRecord" enable row level security;
+alter table if exists public."EmployeeDocument" enable row level security;
+alter table if exists public."PerformanceReview" enable row level security;
+alter table if exists public."Announcement" enable row level security;
+alter table if exists public."HRSetting" enable row level security;
 
 -- The application currently reads CRM data through server-side code or mock data.
 -- Add SELECT/INSERT/UPDATE/DELETE policies only after mapping Supabase auth.users

@@ -8,8 +8,7 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatCurrency } from '@/lib/utils'
-import { apiUrl } from '@/lib/api-base'
-import { getAuthUserId } from '@/lib/auth'
+import { authFetch, getAuthUserId } from '@/lib/auth'
 import { EmployeeStatsCards } from './employee-stats-cards'
 import { EmployeeLeadsPipeline } from './employee-leads-pipeline'
 import { EmployeeRecentPayments } from './employee-recent-payments'
@@ -59,9 +58,7 @@ export function EmployeeDashboardContent() {
         setLoading(false)
         return
       }
-      const response = await fetch(apiUrl(`/sales/dashboard?userId=${encodeURIComponent(userId)}`), {
-        headers: { 'X-User-Id': userId }
-      })
+      const response = await authFetch('/sales/dashboard')
       const result = await response.json()
       if (!response.ok || !result.success) {
         setError(result.message || 'Failed to load dashboard')

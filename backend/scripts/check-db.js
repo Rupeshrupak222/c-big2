@@ -6,35 +6,25 @@ require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') })
 const prisma = new PrismaClient()
 
 async function main() {
-  const [
-    teams,
-    users,
-    courses,
-    leads,
-    students,
-    enrollments,
-    payments,
-    sales,
-  ] = await Promise.all([
-    prisma.team.count(),
-    prisma.user.count(),
-    prisma.course.count(),
-    prisma.lead.count(),
-    prisma.student.count(),
-    prisma.enrollment.count(),
-    prisma.payment.count(),
-    prisma.sale.count(),
-  ])
-
   console.table({
-    teams,
-    users,
-    courses,
-    leads,
-    students,
-    enrollments,
-    payments,
-    sales,
+    teams: await prisma.team.count(),
+    users: await prisma.user.count(),
+    courses: await prisma.course.count(),
+    leads: await prisma.lead.count(),
+    students: await prisma.student.count(),
+    enrollments: await prisma.enrollment.count(),
+    payments: await prisma.payment.count(),
+    sales: await prisma.sale.count(),
+    employeeProfiles: await prisma.employeeProfile.count(),
+    attendance: await prisma.attendanceRecord.count(),
+    leaves: await prisma.leaveRequest.count(),
+    jobs: await prisma.jobOpening.count(),
+    applications: await prisma.jobApplication.count(),
+    payroll: await prisma.payrollRecord.count(),
+    documents: await prisma.employeeDocument.count(),
+    performanceReviews: await prisma.performanceReview.count(),
+    announcements: await prisma.announcement.count(),
+    hrSettings: await prisma.hRSetting.count(),
   })
 }
 

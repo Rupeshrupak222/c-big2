@@ -12,8 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
-import { getAuthRole, getAuthUserId, logout } from '@/lib/auth'
-import { apiUrl } from '@/lib/api-base'
+import { authFetch, getAuthRole, getAuthUserId, logout } from '@/lib/auth'
 
 interface SidebarProps {
   className?: string
@@ -118,9 +117,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
     async function loadTeamLeaders() {
       try {
         setTeamLeadersLoading(true)
-        const response = await fetch(apiUrl('/admin/team-leaders'), {
-          headers: { 'X-User-Id': adminUserId },
-        })
+        const response = await authFetch('/admin/team-leaders')
         const data = await response.json()
         if (!response.ok || !data.success) {
           throw new Error(data.message || 'Unable to load team leaders')

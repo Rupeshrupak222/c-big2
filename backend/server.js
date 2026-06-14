@@ -30,12 +30,49 @@ const {
   createTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
-  findUserByEmail,
   findUserById,
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
 } = require('./services/user-management-service')
+const { requireAuthenticatedActor } = require('./services/auth-service')
+const {
+  createAnnouncement,
+  createApplication,
+  createDocument,
+  createEmployee,
+  createJobOpening,
+  createLeave,
+  deactivateEmployee,
+  deleteAnnouncement,
+  deleteApplication,
+  deleteAttendance,
+  deleteDocument,
+  deleteJobOpening,
+  deleteLeave,
+  deletePayroll,
+  deletePerformance,
+  getAnnouncements,
+  getAttendance,
+  getDashboard: getHrDashboard,
+  getDocuments,
+  getEmployees: getHrEmployees,
+  getLeaves,
+  getPayroll,
+  getPerformance,
+  getRecruitment,
+  getSettings,
+  saveAttendance,
+  savePayroll,
+  savePerformance,
+  updateAnnouncement,
+  updateApplication,
+  updateDocument,
+  updateEmployee,
+  updateJobOpening,
+  updateLeave,
+  updateSettings,
+} = require('./services/hr-service')
 
 const PORT = process.env.PORT || 4000
 
@@ -44,7 +81,7 @@ function sendJson(res, statusCode, data) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
   })
   res.end(JSON.stringify(data))
 }
@@ -78,50 +115,93 @@ async function readJsonBody(req) {
   }
 }
 
-function getActorId(req, url) {
-  return req.headers['x-user-id'] || url.searchParams.get('userId') || url.searchParams.get('actorId')
+function forbidden(message = 'Forbidden: this login cannot access the requested data') {
+  const error = new Error(message)
+  error.statusCode = 403
+  throw error
 }
 
-function requireActorId(req, url, label = 'userId') {
-  const actorId = getActorId(req, url)
-  if (!actorId) {
-    const error = new Error(`${label} is required. Pass it as X-User-Id header or ?userId= query.`)
-    error.statusCode = 400
-    throw error
+async function requireSalespersonScope(actor, salespersonId) {
+  if (actor.role === 'ADMIN') return
+  if (actor.role === 'SALES_MEMBER') {
+    if (salespersonId !== actor.id) forbidden()
+    return
   }
-  return String(actorId)
+  if (actor.role === 'TEAM_LEADER') {
+    if (salespersonId === actor.id) return
+    const member = await prisma.user.findFirst({
+      where: {
+        id: salespersonId,
+        role: 'SALES_MEMBER',
+        team: { teamLeaderId: actor.id },
+        isActive: true,
+      },
+      select: { id: true },
+    })
+    if (!member) forbidden()
+    return
+  }
+  forbidden()
+}
+
+async function requireStudentAccess(actor, studentId) {
+  if (actor.role === 'ADMIN' || actor.role === 'HR') return
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      studentId,
+      ...(actor.role === 'TEAM_LEADER'
+        ? { team: { teamLeaderId: actor.id } }
+        : { salespersonId: actor.id }),
+    },
+    select: { id: true },
+  })
+  if (!enrollment) forbidden()
+}
+
+async function requireEnrollmentAccess(actor, enrollmentId) {
+  if (actor.role === 'ADMIN' || actor.role === 'HR') return
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      id: enrollmentId,
+      ...(actor.role === 'TEAM_LEADER'
+        ? { team: { teamLeaderId: actor.id } }
+        : { salespersonId: actor.id }),
+    },
+    select: { id: true },
+  })
+  if (!enrollment) forbidden()
 }
 
 async function routeRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
   const path = url.pathname
+  let actor = null
+  let hrActor = null
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-User-Id,X-User-Role,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
     })
     res.end()
     return
   }
 
-  // Enforce admin-only access for all /api/admin routes using DB role check
-  if (path.startsWith('/api/admin')) {
-    try {
-      const actorId = getActorId(req, url)
-      if (!actorId) {
-        const error = new Error('Admin access requires X-User-Id header')
-        error.statusCode = 401
-        throw error
-      }
+  let allowedRoles = null
+  if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
+  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/cashfree/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
 
-      const user = await prisma.user.findUnique({ where: { id: String(actorId) } })
-      if (!user || user.role !== 'ADMIN') {
-        const error = new Error('Forbidden: admin role required')
-        error.statusCode = 403
-        throw error
-      }
+  if (allowedRoles) {
+    try {
+      actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
+      if (actor.role === 'HR') hrActor = actor
     } catch (err) {
       sendError(res, err)
       return
@@ -148,15 +228,17 @@ async function routeRequest(req, res) {
 
   if (req.method === 'POST' && path === '/api/cashfree/create-order') {
     const body = await readJsonBody(req)
+    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
+    await requireSalespersonScope(actor, salespersonId)
+    body.salespersonId = salespersonId
     const result = await createCashfreeOrderWithEnrollment(prisma, body)
     sendJson(res, 201, result)
     return
   }
 
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
-    const userId = requireActorId(req, url, 'team leader userId')
     const body = await readJsonBody(req)
-    const result = await createTeamLeaderRegistrationPaymentLink(prisma, userId, body)
+    const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
     sendJson(res, 201, result)
     return
   }
@@ -207,13 +289,179 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'GET' && path === '/api/users/by-email') {
-    sendJson(res, 200, await findUserByEmail(prisma, url.searchParams.get('email')))
+  if (req.method === 'GET' && path === '/api/hr/dashboard') {
+    sendJson(res, 200, await getHrDashboard(prisma))
     return
   }
 
-  if (req.method === 'GET' && path === '/api/users/by-id') {
-    sendJson(res, 200, await findUserById(prisma, url.searchParams.get('userId')))
+  if (req.method === 'GET' && path === '/api/hr/employees') {
+    sendJson(res, 200, await getHrEmployees(prisma))
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/hr/employees') {
+    sendJson(res, 201, await createEmployee(prisma, await readJsonBody(req)))
+    return
+  }
+
+  const hrEmployeeMatch = path.match(/^\/api\/hr\/employees\/([^/]+)$/)
+  if (req.method === 'PUT' && hrEmployeeMatch) {
+    sendJson(res, 200, await updateEmployee(prisma, hrEmployeeMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrEmployeeMatch) {
+    sendJson(res, 200, await deactivateEmployee(prisma, hrEmployeeMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/attendance') {
+    sendJson(res, 200, await getAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/attendance') {
+    sendJson(res, 200, await saveAttendance(prisma, await readJsonBody(req)))
+    return
+  }
+
+  const hrAttendanceMatch = path.match(/^\/api\/hr\/attendance\/([^/]+)$/)
+  if (req.method === 'DELETE' && hrAttendanceMatch) {
+    sendJson(res, 200, await deleteAttendance(prisma, hrAttendanceMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/leaves') {
+    sendJson(res, 200, await getLeaves(prisma))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/leaves') {
+    sendJson(res, 201, await createLeave(prisma, await readJsonBody(req)))
+    return
+  }
+
+  const hrLeaveMatch = path.match(/^\/api\/hr\/leaves\/([^/]+)$/)
+  if (req.method === 'PATCH' && hrLeaveMatch) {
+    sendJson(res, 200, await updateLeave(prisma, hrLeaveMatch[1], await readJsonBody(req), hrActor.id))
+    return
+  }
+  if (req.method === 'DELETE' && hrLeaveMatch) {
+    sendJson(res, 200, await deleteLeave(prisma, hrLeaveMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/recruitment') {
+    sendJson(res, 200, await getRecruitment(prisma))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/recruitment') {
+    sendJson(res, 201, await createJobOpening(prisma, await readJsonBody(req), hrActor.id))
+    return
+  }
+
+  const hrOpeningMatch = path.match(/^\/api\/hr\/recruitment\/([^/]+)$/)
+  if (req.method === 'PUT' && hrOpeningMatch) {
+    sendJson(res, 200, await updateJobOpening(prisma, hrOpeningMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrOpeningMatch) {
+    sendJson(res, 200, await deleteJobOpening(prisma, hrOpeningMatch[1]))
+    return
+  }
+
+  const hrOpeningApplicationMatch = path.match(/^\/api\/hr\/recruitment\/([^/]+)\/applications$/)
+  if (req.method === 'POST' && hrOpeningApplicationMatch) {
+    sendJson(res, 201, await createApplication(prisma, hrOpeningApplicationMatch[1], await readJsonBody(req)))
+    return
+  }
+
+  const hrApplicationMatch = path.match(/^\/api\/hr\/applications\/([^/]+)$/)
+  if (req.method === 'PATCH' && hrApplicationMatch) {
+    sendJson(res, 200, await updateApplication(prisma, hrApplicationMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrApplicationMatch) {
+    sendJson(res, 200, await deleteApplication(prisma, hrApplicationMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/payroll') {
+    sendJson(res, 200, await getPayroll(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/payroll') {
+    sendJson(res, 200, await savePayroll(prisma, await readJsonBody(req)))
+    return
+  }
+
+  const hrPayrollMatch = path.match(/^\/api\/hr\/payroll\/([^/]+)$/)
+  if (req.method === 'DELETE' && hrPayrollMatch) {
+    sendJson(res, 200, await deletePayroll(prisma, hrPayrollMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/documents') {
+    sendJson(res, 200, await getDocuments(prisma))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/documents') {
+    sendJson(res, 201, await createDocument(prisma, await readJsonBody(req)))
+    return
+  }
+
+  const hrDocumentMatch = path.match(/^\/api\/hr\/documents\/([^/]+)$/)
+  if (req.method === 'PUT' && hrDocumentMatch) {
+    sendJson(res, 200, await updateDocument(prisma, hrDocumentMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrDocumentMatch) {
+    sendJson(res, 200, await deleteDocument(prisma, hrDocumentMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/performance') {
+    sendJson(res, 200, await getPerformance(prisma))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/performance') {
+    sendJson(res, 200, await savePerformance(prisma, await readJsonBody(req), hrActor.id))
+    return
+  }
+
+  const hrPerformanceMatch = path.match(/^\/api\/hr\/performance\/([^/]+)$/)
+  if (req.method === 'DELETE' && hrPerformanceMatch) {
+    sendJson(res, 200, await deletePerformance(prisma, hrPerformanceMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/announcements') {
+    sendJson(res, 200, await getAnnouncements(prisma))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/announcements') {
+    sendJson(res, 201, await createAnnouncement(prisma, await readJsonBody(req), hrActor.id))
+    return
+  }
+
+  const hrAnnouncementMatch = path.match(/^\/api\/hr\/announcements\/([^/]+)$/)
+  if (req.method === 'PUT' && hrAnnouncementMatch) {
+    sendJson(res, 200, await updateAnnouncement(prisma, hrAnnouncementMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrAnnouncementMatch) {
+    sendJson(res, 200, await deleteAnnouncement(prisma, hrAnnouncementMatch[1]))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hr/settings') {
+    sendJson(res, 200, await getSettings(prisma))
+    return
+  }
+  if (req.method === 'PUT' && path === '/api/hr/settings') {
+    sendJson(res, 200, await updateSettings(prisma, await readJsonBody(req)))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/auth/me') {
+    sendJson(res, 200, await findUserById(prisma, actor.id))
     return
   }
 
@@ -251,74 +499,65 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/dashboard') {
-    const userId = requireActorId(req, url, 'team leader userId')
-    const result = await getTeamLeaderDashboard(prisma, userId)
+    const result = await getTeamLeaderDashboard(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
     return
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
-    const userId = requireActorId(req, url, 'team leader userId')
-    const result = await listTeamMembersForLeader(prisma, userId)
+    const result = await listTeamMembersForLeader(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
     return
   }
 
   if (req.method === 'POST' && path === '/api/team-leader/team-members') {
-    const userId = requireActorId(req, url, 'team leader userId')
     const body = await readJsonBody(req)
-    sendJson(res, 201, await createTeamMember(prisma, userId, body))
+    sendJson(res, 201, await createTeamMember(prisma, actor.id, body))
     return
   }
 
   const teamMemberMatch = path.match(/^\/api\/team-leader\/team-members\/([^/]+)$/)
   if (req.method === 'DELETE' && teamMemberMatch) {
-    const userId = requireActorId(req, url, 'team leader userId')
-    sendJson(res, 200, await deleteTeamMember(prisma, userId, teamMemberMatch[1]))
+    sendJson(res, 200, await deleteTeamMember(prisma, actor.id, teamMemberMatch[1]))
     return
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/payments') {
-    const userId = requireActorId(req, url, 'team leader userId')
-    const result = await getTeamLeaderPayments(prisma, userId)
+    const result = await getTeamLeaderPayments(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
     return
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/performance') {
-    const userId = requireActorId(req, url, 'team leader userId')
-    const result = await getTeamLeaderPerformance(prisma, userId)
+    const result = await getTeamLeaderPerformance(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
     return
   }
 
   if (req.method === 'GET' && path === '/api/sales/dashboard') {
-    const userId = requireActorId(req, url, 'salesperson userId')
-    const result = await getSalesDashboard(prisma, userId)
+    const result = await getSalesDashboard(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
     return
   }
 
   if (req.method === 'GET' && path === '/api/sales/my-leads') {
-    const userId = requireActorId(req, url, 'salesperson userId')
-    sendJson(res, 200, await getSalesLeads(prisma, userId))
+    sendJson(res, 200, await getSalesLeads(prisma, actor.id))
     return
   }
 
   if (req.method === 'GET' && path === '/api/sales/my-students') {
-    const userId = requireActorId(req, url, 'salesperson userId')
-    sendJson(res, 200, await getSalesStudents(prisma, userId))
+    sendJson(res, 200, await getSalesStudents(prisma, actor.id))
     return
   }
 
   if (req.method === 'GET' && path === '/api/sales/my-payments') {
-    const userId = requireActorId(req, url, 'salesperson userId')
-    sendJson(res, 200, await getSalesPayments(prisma, userId))
+    sendJson(res, 200, await getSalesPayments(prisma, actor.id))
     return
   }
 
   const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
   if (req.method === 'GET' && studentMatch) {
+    await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
     sendJson(res, result.statusCode || 200, result)
     return
@@ -326,6 +565,7 @@ async function routeRequest(req, res) {
 
   const enrollmentMatch = path.match(/^\/api\/enrollments\/([^/]+)\/payment-history$/)
   if (req.method === 'GET' && enrollmentMatch) {
+    await requireEnrollmentAccess(actor, enrollmentMatch[1])
     const result = await getEnrollmentPaymentHistory(prisma, enrollmentMatch[1])
     sendJson(res, result.statusCode || 200, result)
     return

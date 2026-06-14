@@ -1,81 +1,129 @@
-"use client"
-import React, { useState, useRef } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+'use client'
+
+import React, { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { ToastContainer, useToast } from '@/components/ui/toast'
-import { Save, Camera, Shield, Eye, EyeOff, Bell } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { HRDataState, HRField, HRPageHeader, hrInputClass } from '@/components/hr/hr-ui'
+import { hrApi, jsonBody } from '@/lib/hr-api'
+import { useHrData } from '@/lib/use-hr-data'
+
+type Settings = {
+  companyName: string
+  workdayStart: string
+  workdayEnd: string
+  workingDays: string
+  casualLeaveDays: number
+  sickLeaveDays: number
+  paidLeaveDays: number
+  payrollDay: number
+  lateGraceMinutes: number
+  attendanceTimezone: string
+}
+
+type Payload = { success: boolean; settings: Settings }
+
+const defaults: Settings = {
+  companyName: 'Adyapan',
+  workdayStart: '09:00',
+  workdayEnd: '18:00',
+  workingDays: 'MON,TUE,WED,THU,FRI,SAT',
+  casualLeaveDays: 12,
+  sickLeaveDays: 12,
+  paidLeaveDays: 18,
+  payrollDay: 7,
+  lateGraceMinutes: 15,
+  attendanceTimezone: 'Asia/Kolkata',
+}
+
+const dayOptions = [
+  ['MON', 'Monday'],
+  ['TUE', 'Tuesday'],
+  ['WED', 'Wednesday'],
+  ['THU', 'Thursday'],
+  ['FRI', 'Friday'],
+  ['SAT', 'Saturday'],
+  ['SUN', 'Sunday'],
+]
 
 export default function HRSettingsPage() {
-  const { toasts, addToast, removeToast } = useToast()
-  const [profile, setProfile] = useState({ name: 'HR Manager', email: 'hr@adyapan.com', phone: '+91 9876500200' })
-  const [password, setPassword] = useState({ current: '', newPass: '', confirm: '' })
-  const [showPw, setShowPw] = useState(false)
-  const [avatar, setAvatar] = useState('')
+  const { data, loading, error, reload } = useHrData<Payload>('/settings', { success: true, settings: defaults })
+  const [form, setForm] = useState<Settings>(defaults)
   const [saving, setSaving] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [message, setMessage] = useState('')
+  const [formError, setFormError] = useState('')
 
-  function handleAvatar(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]; if (!file) return
-    const reader = new FileReader()
-    reader.onload = ev => { setAvatar(ev.target?.result as string); addToast({ title: 'Photo Updated', type: 'success' }) }
-    reader.readAsDataURL(file)
+  useEffect(() => {
+    setForm(data.settings)
+  }, [data.settings])
+
+  function update<K extends keyof Settings>(key: K, value: Settings[K]) {
+    setForm(current => ({ ...current, [key]: value }))
   }
 
-  async function handleSave() {
-    if (!profile.name) { addToast({ title: 'Name required', type: 'error' }); return }
-    setSaving(true); await new Promise(r => setTimeout(r, 800)); setSaving(false)
-    addToast({ title: 'Settings Saved', type: 'success' })
+  function toggleDay(day: string) {
+    const selected = new Set(form.workingDays.split(',').filter(Boolean))
+    if (selected.has(day)) selected.delete(day)
+    else selected.add(day)
+    update('workingDays', dayOptions.map(([code]) => code).filter(code => selected.has(code)).join(','))
   }
 
-  async function handlePw() {
-    if (!password.current) { addToast({ title: 'Enter current password', type: 'error' }); return }
-    if (password.newPass.length < 8) { addToast({ title: 'Min 8 characters', type: 'error' }); return }
-    if (password.newPass !== password.confirm) { addToast({ title: "Passwords don't match", type: 'error' }); return }
-    await new Promise(r => setTimeout(r, 800)); setPassword({ current: '', newPass: '', confirm: '' })
-    addToast({ title: 'Password Updated', type: 'success' })
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setMessage('')
+    setFormError('')
+    try {
+      await hrApi('/settings', { method: 'PUT', body: jsonBody(form) })
+      setMessage('HR settings saved to the live database.')
+      await reload()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save settings')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900">Settings</h1><p className="text-sm text-gray-500 mt-0.5">Manage your HR profile and preferences.</p></div>
-        <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving}><Save className="h-4 w-4 mr-2" />{saving ? 'Saving...' : 'Save'}</Button>
-      </div>
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader title="HR Settings" description="Configure attendance, leave and payroll rules used by the live HR portal." onRefresh={reload} />
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Profile</CardTitle></CardHeader><CardContent>
-        <div className="flex items-start gap-8">
-          <div className="flex flex-col items-center gap-3">
-            <div className="relative cursor-pointer group" onClick={() => fileRef.current?.click()}>
-              <Avatar className="h-24 w-24 border-4 border-orange-100"><AvatarImage src={avatar} className="object-cover" /><AvatarFallback className="bg-orange-50 text-orange-700 font-bold text-2xl">HR</AvatarFallback></Avatar>
-              <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><Camera className="w-6 h-6 text-white" /></div>
-            </div>
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatar} />
-          </div>
-          <div className="flex-1 grid grid-cols-2 gap-4">
-            <div><label className="text-sm font-semibold text-gray-700 block mb-1">Name</label><Input value={profile.name} onChange={e => setProfile(p => ({ ...p, name: e.target.value }))} /></div>
-            <div><label className="text-sm font-semibold text-gray-700 block mb-1">Email</label><Input value={profile.email} disabled className="bg-gray-50" /></div>
-            <div><label className="text-sm font-semibold text-gray-700 block mb-1">Phone</label><Input value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} /></div>
-            <div><label className="text-sm font-semibold text-gray-700 block mb-1">Role</label><Input value="HR Manager" disabled className="bg-gray-50" /></div>
-          </div>
-        </div>
-        <p className="text-xs text-gray-400 mt-4 italic">Role and permissions cannot be changed from this panel.</p>
-      </CardContent></Card>
+      <HRDataState loading={loading} error={error} empty={false} onRetry={reload}>
+        <form onSubmit={save} className="space-y-6">
+          <Card className="border-gray-200 bg-white hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+            <CardHeader><CardTitle className="text-base">Company & Attendance</CardTitle></CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="Company name"><input required value={form.companyName} onChange={event => update('companyName', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Workday starts"><input required type="time" value={form.workdayStart} onChange={event => update('workdayStart', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Workday ends"><input required type="time" value={form.workdayEnd} onChange={event => update('workdayEnd', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Late grace (minutes)"><input required type="number" min="0" value={form.lateGraceMinutes} onChange={event => update('lateGraceMinutes', Number(event.target.value))} className={hrInputClass} /></HRField>
+              <HRField label="Attendance timezone"><input required value={form.attendanceTimezone} onChange={event => update('attendanceTimezone', event.target.value)} className={hrInputClass} /></HRField>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Working days</p>
+                <div className="flex flex-wrap gap-2">
+                  {dayOptions.map(([code, label]) => {
+                    const checked = form.workingDays.split(',').includes(code)
+                    return <button type="button" key={code} onClick={() => toggleDay(code)} className={`rounded-xl border px-3 py-2 text-xs font-semibold ${checked ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300' : 'border-gray-200 text-gray-500 dark:border-gray-700'}`}>{label}</button>
+                  })}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Change Password</CardTitle></CardHeader><CardContent>
-        <div className="grid grid-cols-3 gap-4">
-          {[['Current','current'],['New','newPass'],['Confirm','confirm']].map(([l, f]) => (
-            <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><div className="relative"><Input type={showPw ? 'text' : 'password'} value={(password as any)[f]} onChange={e => setPassword(p => ({ ...p, [f]: e.target.value }))} />{f === 'current' && <button onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">{showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}</div></div>
-          ))}
-        </div>
-        <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePw}><Shield className="h-4 w-4 mr-2" />Update Password</Button>
-      </CardContent></Card>
+          <Card className="border-gray-200 bg-white hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+            <CardHeader><CardTitle className="text-base">Leave & Payroll Rules</CardTitle></CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <HRField label="Casual leave / year"><input required type="number" min="0" value={form.casualLeaveDays} onChange={event => update('casualLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
+              <HRField label="Sick leave / year"><input required type="number" min="0" value={form.sickLeaveDays} onChange={event => update('sickLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
+              <HRField label="Paid leave / year"><input required type="number" min="0" value={form.paidLeaveDays} onChange={event => update('paidLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
+              <HRField label="Monthly payroll day"><input required type="number" min="1" max="28" value={form.payrollDay} onChange={event => update('payrollDay', Number(event.target.value))} className={hrInputClass} /></HRField>
+            </CardContent>
+          </Card>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Notifications</CardTitle></CardHeader><CardContent>
-        <div className="space-y-3">{['New employee joined', 'Leave request submitted', 'Payroll processed', 'Performance review due', 'Document uploaded'].map(item => (<label key={item} className="flex items-center gap-3 cursor-pointer"><input type="checkbox" defaultChecked className="w-4 h-4 accent-orange-500 rounded" /><span className="text-sm text-gray-700">{item}</span></label>))}</div>
-      </CardContent></Card>
-      <ToastContainer toasts={toasts} onClose={removeToast} />
+          {message && <p className="rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{message}</p>}
+          {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end"><Button disabled={saving} className="w-full bg-orange-500 text-white hover:bg-orange-600 sm:w-auto">{saving ? 'Saving...' : 'Save HR Settings'}</Button></div>
+        </form>
+      </HRDataState>
     </div>
   )
 }
