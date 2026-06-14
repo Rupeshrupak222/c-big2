@@ -43,6 +43,27 @@ async function main() {
     },
   })
 
+  await prisma.user.upsert({
+    where: { email: 'hr@adyapan.com' },
+    update: {
+      name: 'HR Manager',
+      mobile: 'hr',
+      designation: 'Human Resources',
+      specialization: 'Human Resources',
+      role: 'HR',
+      isActive: true,
+    },
+    create: {
+      name: 'HR Manager',
+      email: 'hr@adyapan.com',
+      mobile: 'hr',
+      designation: 'Human Resources',
+      specialization: 'Human Resources',
+      role: 'HR',
+      isActive: true,
+    },
+  })
+
   // Ensure naveen is not admin (set to TEAM_LEADER if present)
   try {
     await prisma.user.updateMany({

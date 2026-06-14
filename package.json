@@ -17,6 +17,7 @@
     "db:clear": "prisma db execute --file backend/database/supabase/clear-crm-data.sql --schema prisma/schema.prisma",
     "db:seed-real-employees": "node backend/scripts/seed-real-employees.js",
     "admin:seed": "node backend/scripts/seed-admin.js",
+    "hr:seed": "node backend/scripts/seed-hr.js",
     "test:payment": "node --test backend/tests/cashfree-payment-workflow.test.js"
   },
   "prisma": {

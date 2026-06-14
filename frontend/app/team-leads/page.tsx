@@ -157,7 +157,12 @@ function AdminTeamLeaders() {
   async function loadLeaders() {
     try {
       setLoading(true)
-      const response = await fetch(apiUrl('/admin/team-leaders'))
+      const userId = getAuthUserId()
+      if (!userId) throw new Error('Admin login required.')
+
+      const response = await fetch(apiUrl('/admin/team-leaders'), {
+        headers: { 'X-User-Id': userId },
+      })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team leaders.')
 
@@ -198,9 +203,12 @@ function AdminTeamLeaders() {
     }
 
     try {
+      const userId = getAuthUserId()
+      if (!userId) throw new Error('Admin login required.')
+
       const response = await fetch(apiUrl('/admin/team-leaders'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
@@ -230,7 +238,13 @@ function AdminTeamLeaders() {
     if (!selectedLeader) return
 
     try {
-      const response = await fetch(apiUrl(`/admin/team-leaders/${selectedLeader.id}`), { method: 'DELETE' })
+      const userId = getAuthUserId()
+      if (!userId) throw new Error('Admin login required.')
+
+      const response = await fetch(apiUrl(`/admin/team-leaders/${selectedLeader.id}`), {
+        method: 'DELETE',
+        headers: { 'X-User-Id': userId },
+      })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team leader.')
 

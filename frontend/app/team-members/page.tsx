@@ -10,8 +10,26 @@ import { Modal } from '@/components/ui/modal'
 import { formatCurrency } from '@/lib/utils'
 import { apiUrl } from '@/lib/api-base'
 
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, getAuthUserId } from '@/lib/auth'
 import { TLTeamMembers } from '@/components/tl'
+
+type EmployeeApiItem = {
+  id: string
+  name: string
+  role: string
+  employeeId?: string | null
+  designation?: string | null
+  specialization?: string | null
+  joiningDate?: string | null
+  email: string
+  mobile?: string | null
+  teamName?: string | null
+  teamLeaderName?: string | null
+  isActive: boolean
+  revenue?: number | string | null
+  salesCount?: number | string | null
+  conversionRate?: number | string | null
+}
 
 type Employee = {
   id: string
@@ -68,12 +86,17 @@ export default function TeamMembersPage() {
     async function loadEmployees() {
       try {
         setLoading(true)
-        const response = await fetch(apiUrl('/admin/employees'))
+        const userId = getAuthUserId()
+        if (!userId) throw new Error('Admin login required.')
+
+        const response = await fetch(apiUrl('/admin/employees'), {
+          headers: { 'X-User-Id': userId },
+        })
         const data = await response.json()
         if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
 
         if (!alive) return
-        setEmployees((data.employees || []).map((employee: any) => ({
+        setEmployees((data.employees || []).map((employee: EmployeeApiItem) => ({
           id: employee.id,
           name: employee.name,
           role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Sales Member',
