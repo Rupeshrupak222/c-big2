@@ -46,13 +46,24 @@ const teamLeadMenuItems = [
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
+const teamMemberMenuItems = [
+  { icon: LayoutDashboard, label: 'My Dashboard', href: '/employee-dashboard' },
+  { icon: GraduationCap, label: 'My Students', href: '/students' },
+  { icon: BookOpen, label: 'Courses', href: '/courses' },
+  { icon: TrendingUp, label: 'My Sales', href: '/sales' },
+  { icon: CreditCard, label: 'Payments', href: '/payments' },
+  { icon: Settings, label: 'Settings', href: '/settings' },
+]
+
 export function Sidebar({ className, onCollapsedChange, isMobile = false, onClose, onNavigate }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [teamListOpen, setTeamListOpen] = useState(false)
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const isTeamLead = getAuthRole() === 'teamlead'
-  const menuItems = isTeamLead ? teamLeadMenuItems : adminMenuItems
+  const role = getAuthRole()
+  const isTeamLead = role === 'teamlead'
+  const isTeamMember = role === 'teammember'
+  const menuItems = isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : adminMenuItems
   const selectedTeam = searchParams.get('team') ?? 'marvel'
 
   const toggleSidebar = () => {
@@ -107,7 +118,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                 <div className="min-w-0">
                   <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                   <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                    {isTeamLead ? 'Team Marvel' : 'Adyapan Hub'}
+                    {isTeamMember ? 'Sales Member' : isTeamLead ? 'Team Marvel' : 'Adyapan Hub'}
                   </p>
                 </div>
               </motion.div>

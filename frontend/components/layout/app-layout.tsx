@@ -13,11 +13,16 @@ interface AppLayoutProps {
 const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
   '/team-leads', '/team-members', '/leads', '/reports',
-  '/notifications', '/settings', '/hr',
+  '/notifications', '/settings', '/hr', '/employee-dashboard',
 ]
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
+  '/sales', '/payments', '/settings',
+]
+
+const TEAM_MEMBER_ALLOWED = [
+  '/employee-dashboard', '/students', '/courses',
   '/sales', '/payments', '/settings',
 ]
 
@@ -37,7 +42,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     async function checkAuth() {
       const authed = await isAuthenticated()
       const role = getAuthRole()
-      const homePath = role === 'teamlead' ? '/team-leads' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
+      const homePath = role === 'teamlead' ? '/team-leads' : role === 'teammember' ? '/employee-dashboard' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
 
       if (!active) return
 
@@ -51,8 +56,18 @@ export function AppLayout({ children }: AppLayoutProps) {
         return
       }
 
+      if (pathname === '/dashboard' && role === 'teammember') {
+        router.replace('/employee-dashboard')
+        return
+      }
+
       if (isProtected && role === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
         router.replace('/team-leads')
+        return
+      }
+
+      if (isProtected && role === 'teammember' && !TEAM_MEMBER_ALLOWED.some(p => pathname.startsWith(p))) {
+        router.replace('/employee-dashboard')
         return
       }
 
