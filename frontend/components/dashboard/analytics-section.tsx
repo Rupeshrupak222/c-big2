@@ -500,6 +500,7 @@ export function AnalyticsSection() {
             { label: stats.label2, value: isCurrency() ? formatCurrency(stats.monthly) : stats.monthly.toLocaleString('en-IN') },
             { label: 'Growth Rate', value: `${stats.growth > 0 ? '+' : ''}${stats.growth.toFixed(1)}%`, isGrowth: true },
           ].map((s, i) => (
+            
             <div key={i} className={`text-center py-4 ${i < 2 ? 'border-r border-gray-100 dark:border-gray-700' : ''}`}>
               <div className={`text-xl font-bold tracking-tight ${
                 'isGrowth' in s ? (stats.growth > 0 ? 'text-emerald-600' : 'text-red-500') : 'text-gray-900 dark:text-white'
