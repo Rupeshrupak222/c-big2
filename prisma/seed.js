@@ -27,16 +27,17 @@ async function ensureTeam(name, teamLeaderId) {
 async function main() {
   // Ensure a dedicated admin user exists
   await prisma.user.upsert({
-    where: { email: 'rupeshrupak609@gmail.com' },
+    where: { email: 'admin@adyapan.com' },
     update: {
       name: 'Admin User',
+      mobile: 'admin',
       role: 'ADMIN',
       isActive: true,
     },
     create: {
       name: 'Admin User',
-      email: 'rupeshrupak609@gmail.com',
-      mobile: '',
+      email: 'admin@adyapan.com',
+      mobile: 'admin',
       role: 'ADMIN',
       isActive: true,
     },
