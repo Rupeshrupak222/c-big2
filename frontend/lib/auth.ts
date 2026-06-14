@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/client'
+import { saveProfile } from '@/lib/profile-store'
+import { apiUrl } from '@/lib/api-base'
 
 export type LoginRole = 'admin' | 'teamlead'
 
@@ -6,7 +8,6 @@ const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
 const DEMO_SESSION_KEY = 'crm_demo_session'
 export const AUTH_STATE_CHANGED = 'auth-state-changed'
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
   admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
   teamlead: { email: 'teambaaz@adyapan.com', password: '12345678' },
@@ -56,32 +57,64 @@ function clearAuthRole(): void {
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
 }
 
+function saveDbUserProfile(data: any, fallbackEmail = ''): void {
+  if (!data?.user?.id) return
+  localStorage.setItem(USER_ID_KEY, data.user.id)
+  saveProfile({
+    name: data.user.name || '',
+    email: data.user.email || fallbackEmail,
+    phone: data.user.mobile || '',
+    company: data.user.teamName || 'Assigned Team',
+    employeeId: data.user.employeeId || '',
+    designation: data.user.designation || data.user.specialization || '',
+  })
+}
+
 async function rememberDbUser(email: string): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE}/users/by-email?email=${encodeURIComponent(email)}`)
+    const response = await fetch(apiUrl(`/users/by-email?email=${encodeURIComponent(email)}`))
     const data = await response.json()
     if (response.ok && data.success && data.user?.id) {
-      localStorage.setItem(USER_ID_KEY, data.user.id)
+      saveDbUserProfile(data, email)
     }
   } catch {
     localStorage.removeItem(USER_ID_KEY)
   }
 }
 
+export async function syncCurrentUserProfile(): Promise<void> {
+  if (typeof window === 'undefined') return
+
+  const userId = getAuthUserId()
+  if (userId) {
+    try {
+      const response = await fetch(apiUrl(`/users/by-id?userId=${encodeURIComponent(userId)}`))
+      const data = await response.json()
+      if (response.ok && data.success) {
+        saveDbUserProfile(data)
+        return
+      }
+    } catch {
+      // Fall back to session email below.
+    }
+  }
+
+  if (!hasSupabaseConfig()) return
+
+  try {
+    const supabase = createClient()
+    const { data } = await supabase.auth.getSession()
+    const email = data.session?.user?.email
+    if (email) await rememberDbUser(email)
+  } catch {
+    // Keep the current local profile if session lookup fails.
+  }
+}
+
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
   if (!hasSupabaseConfig()) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Supabase is not configured.')
-    }
-
-    const demo = DEMO_CREDENTIALS[role]
-    if (email === demo.email && password === demo.password) {
-      setAuthRole(role)
-      localStorage.setItem(DEMO_SESSION_KEY, 'true')
-      return
-    }
-
-    throw new Error('Invalid demo email or password.')
+    // Demo mode disabled — require proper Supabase configuration.
+    throw new Error('Supabase is not configured. Demo login has been disabled. Please configure Supabase Auth.')
   }
 
   const supabase = createClient()
@@ -90,9 +123,41 @@ export async function signInWithPassword(email: string, password: string, role: 
   if (error) {
     throw new Error(error.message)
   }
+  // Verify the database role because older Auth users do not have app_metadata.role.
+  try {
+    const response = await fetch(apiUrl(`/users/by-email?email=${encodeURIComponent(email)}`))
+    const profile = await response.json()
+    if (!response.ok || !profile.success || !profile.user) {
+      await supabase.auth.signOut()
+      throw new Error(profile.message || 'User profile not found')
+    }
 
-  await rememberDbUser(email)
-  setAuthRole(role)
+    const actualRole = String(profile.user.role || '').toUpperCase()
+    const normalized: LoginRole | null =
+      actualRole === 'ADMIN'
+        ? 'admin'
+        : actualRole === 'TEAM_LEADER'
+          ? 'teamlead'
+          : null
+
+    if (!normalized) {
+      await supabase.auth.signOut()
+      throw new Error('This account is not allowed to use this login.')
+    }
+
+    if (normalized !== role) {
+      await supabase.auth.signOut()
+      const readableActual = normalized === 'admin' ? 'Admin' : 'Team Leader'
+      const readableRequested = role === 'admin' ? 'Admin' : 'Team Leader'
+      throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
+    }
+
+    saveDbUserProfile(profile, email)
+    setAuthRole(role)
+  } catch (err) {
+    try { await supabase.auth.signOut() } catch {}
+    throw err
+  }
 }
 
 export async function logout(): Promise<void> {

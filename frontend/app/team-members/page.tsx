@@ -1,11 +1,14 @@
 "use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Search, Target, TrendingUp, UserCheck, Users, Wallet } from 'lucide-react'
+import { Eye, Search, Target, TrendingUp, UserCheck, Users, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { formatCurrency } from '@/lib/utils'
+import { apiUrl } from '@/lib/api-base'
 
 import { getAuthRole } from '@/lib/auth'
 import { TLTeamMembers } from '@/components/tl'
@@ -27,8 +30,6 @@ type Employee = {
   salesCount: number
   conversionRate: number
 }
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 function statusVariant(status: Employee['status']) {
   if (status === 'Active') return 'success'
@@ -59,6 +60,7 @@ export default function TeamMembersPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -66,7 +68,7 @@ export default function TeamMembersPage() {
     async function loadEmployees() {
       try {
         setLoading(true)
-        const response = await fetch(`${API_BASE}/admin/employees`)
+        const response = await fetch(apiUrl('/admin/employees'))
         const data = await response.json()
         if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
 
@@ -119,7 +121,7 @@ export default function TeamMembersPage() {
         employee.teamLeader,
       ].some(value => value.toLowerCase().includes(search))
     )
-  }, [searchQuery])
+  }, [employees, searchQuery])
 
   const totalRevenue = employees.reduce((sum, employee) => sum + employee.revenue, 0)
   const totalSales = employees.reduce((sum, employee) => sum + employee.salesCount, 0)
@@ -175,6 +177,7 @@ export default function TeamMembersPage() {
                     <th className="px-5 py-3 font-semibold">Contact</th>
                     <th className="px-5 py-3 font-semibold">Revenue</th>
                     <th className="px-5 py-3 font-semibold">Status</th>
+                    <th className="px-5 py-3 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -197,6 +200,17 @@ export default function TeamMembersPage() {
                       <td className="px-5 py-4">
                         <Badge variant={statusVariant(employee.status)}>{employee.status}</Badge>
                       </td>
+                      <td className="px-5 py-4 text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5"
+                          onClick={() => setSelectedEmployee(employee)}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          View
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -218,6 +232,45 @@ export default function TeamMembersPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Modal
+        open={Boolean(selectedEmployee)}
+        onClose={() => setSelectedEmployee(null)}
+        title="Employee Details"
+      >
+        {selectedEmployee && (
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-lg font-bold text-gray-950">{selectedEmployee.name}</h3>
+              <p className="text-sm text-gray-500">{selectedEmployee.employeeId || 'No ID'} - {selectedEmployee.role}</p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                ['Team Name', selectedEmployee.teamName || '-'],
+                ['Team Leader', selectedEmployee.teamLeader || '-'],
+                ['Designation', selectedEmployee.designation || '-'],
+                ['Specialization', selectedEmployee.specialization || '-'],
+                ['Phone', selectedEmployee.phone || '-'],
+                ['Email', selectedEmployee.email || '-'],
+                ['Revenue', formatCurrency(selectedEmployee.revenue)],
+                ['Sales Count', selectedEmployee.salesCount.toString()],
+                ['Conversion', `${selectedEmployee.conversionRate.toFixed(1)}%`],
+                ['Joining Date', selectedEmployee.joiningDate ? selectedEmployee.joiningDate.toLocaleDateString('en-IN') : '-'],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</p>
+                  <p className="mt-1 break-words text-sm font-semibold text-gray-800">{value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="outline" onClick={() => setSelectedEmployee(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

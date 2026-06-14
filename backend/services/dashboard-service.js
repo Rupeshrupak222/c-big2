@@ -174,7 +174,19 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
 
   return {
     success: true,
-    team: { id: team.id, name: team.name, teamLeader: team.teamLeader.name },
+    team: {
+      id: team.id,
+      name: team.name,
+      teamLeader: {
+        id: team.teamLeader.id,
+        name: team.teamLeader.name,
+        email: team.teamLeader.email,
+        mobile: team.teamLeader.mobile,
+        employeeId: team.teamLeader.employeeId,
+        designation: team.teamLeader.designation,
+        specialization: team.teamLeader.specialization,
+      },
+    },
     summary: {
       teamRevenue: sumDecimal(enrollments, 'paidAmount'),
       teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),

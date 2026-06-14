@@ -14,13 +14,12 @@ import { Search, Plus, Edit, Trash2, Eye, Users, DollarSign, Target, UserCheck }
 import { TL_MEMBERS } from '@/data/team-lead-data'
 import { getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
+import { apiUrl } from '@/lib/api-base'
 
 type MemberStatus = 'active' | 'inactive'
 interface Member { id: string; name: string; email: string; phone: string; avatar: string; role: string; status: MemberStatus; joinedAt: Date; targetSales: number; performance: { revenue: number; salesCount: number; conversionRate: number; leadsAssigned: number; leadsConverted: number; studentsAdded: number } }
 
 const emptyForm = { name: '', email: '', phone: '', password: '', role: 'Sales Executive', targetSales: '10', status: 'active' as MemberStatus }
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
-
 export function TLTeamMembers() {
   const [members, setMembers] = useState<Member[]>(TL_MEMBERS)
   const [search, setSearch] = useState('')
@@ -41,7 +40,7 @@ export function TLTeamMembers() {
     if (!userId) return
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
@@ -79,13 +78,14 @@ export function TLTeamMembers() {
     if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
           mobile: form.phone.trim(),
+          password: form.password.trim() || undefined,
           designation: form.role,
           specialization: form.role,
           isActive: form.status === 'active',
@@ -117,7 +117,7 @@ export function TLTeamMembers() {
     if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members/${selected.id}`, {
+      const response = await fetch(apiUrl(`/team-leader/team-members/${selected.id}`), {
         method: 'DELETE',
         headers: { 'X-User-Id': userId },
       })

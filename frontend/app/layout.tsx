@@ -9,6 +9,11 @@ const inter = Inter({ subsets: ['latin'] })
 export const metadata: Metadata = {
   title: 'Adyapan CRM - EdTech Customer Relationship Management',
   description: 'Modern EdTech CRM for managing students, courses, sales, and team members',
+  icons: {
+    icon: '/adyapan-crm-mark.svg',
+    shortcut: '/adyapan-crm-mark.svg',
+    apple: '/adyapan-crm-mark.svg',
+  },
 }
 
 export default function RootLayout({

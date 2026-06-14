@@ -1,15 +1,276 @@
 "use client"
-import React, { useState } from 'react'
+
+import React, { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Search } from 'lucide-react'
+import { Copy, CreditCard, Link2, RefreshCw, Search, Send } from 'lucide-react'
 import { TL_PAYMENTS } from '@/data/team-lead-data'
+import { getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import { apiUrl } from '@/lib/api-base'
+
+type CourseOption = {
+  id: string
+  name: string
+  category: string
+  price: number
+  durationDays: number
+}
+
+type TeamMemberOption = {
+  id: string
+  name: string
+  mobile?: string
+  email?: string
+  isActive?: boolean
+}
+
+function registrationFeeFor(price: number) {
+  if (price === 3000) return 1000
+  if ([3500, 5000, 50000].includes(price)) return 1500
+  return 2000
+}
+
+function defaultPriceFor(duration: string, deliveryType: string) {
+  if (!duration) return 0
+  switch (duration) {
+    case '1':
+      return 3000
+    case '45':
+      return 3500
+    case '3':
+      return deliveryType === 'offline' ? 15000 : 5000
+    case '4':
+      return deliveryType === 'offline' ? 15000 : 5000
+    case '6':
+      return deliveryType === 'offline' ? 15000 : 5000
+    default:
+      return 0
+  }
+}
+
+function whatsappPhone(value: string) {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  return digits
+}
+
+function formatStudentName(value: string) {
+  return value
+    .replace(/[^a-zA-Z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ')
+}
+
+function formatStudentNameInput(value: string) {
+  const hasTrailingSpace = /\s$/.test(value)
+  const formatted = formatStudentName(value)
+  return hasTrailingSpace && formatted ? `${formatted} ` : formatted
+}
+
+function isValidName(value: string) {
+  return /^[A-Z][a-z]*(?: [A-Z][a-z]*)*$/.test(value.trim())
+}
+
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
+}
 
 export function TLPayments() {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [courses, setCourses] = useState<CourseOption[]>([])
+  const [members, setMembers] = useState<TeamMemberOption[]>([])
+  const [studentName, setStudentName] = useState('')
+  const [studentEmail, setStudentEmail] = useState('')
+  const [studentMobile, setStudentMobile] = useState('')
+  const [courseId, setCourseId] = useState('')
+  const [salespersonId, setSalespersonId] = useState('')
+  const [deliveryType, setDeliveryType] = useState('online')
+  const [duration, setDuration] = useState('1')
+  const [customPrice, setCustomPrice] = useState('')
+  const [generatedLink, setGeneratedLink] = useState('')
+  const [generatedAmount, setGeneratedAmount] = useState(0)
+  const [loadingOptions, setLoadingOptions] = useState(false)
+  const [creatingLink, setCreatingLink] = useState(false)
+  const { toasts, addToast, removeToast } = useToast()
+
+  const selectedCourse = useMemo(
+    () => courses.find(course => course.id === courseId) || null,
+    [courses, courseId],
+  )
+
+  // when duration or delivery type changes, set default price
+  React.useEffect(() => {
+    const p = defaultPriceFor(duration, deliveryType)
+    if (p > 0) setCustomPrice(String(p))
+  }, [duration, deliveryType])
+
+  useEffect(() => {
+    loadOptions()
+  }, [])
+
+  async function loadOptions() {
+    setLoadingOptions(true)
+    try {
+      await syncCurrentUserProfile()
+      const userId = getAuthUserId()
+      const coursesResponse = await fetch(apiUrl('/courses'))
+      const coursesData = await coursesResponse.json()
+
+      if (!coursesResponse.ok) throw new Error(coursesData.message || 'Unable to load courses')
+
+      const activeCourses = (coursesData.courses || []) as CourseOption[]
+      setCourses(activeCourses)
+      setCourseId(current => current || activeCourses[0]?.id || '')
+
+      if (!userId) {
+        setMembers([])
+        addToast({ title: 'Profile Sync Needed', description: 'Refresh once or login again as team leader.', type: 'error' })
+        return
+      }
+
+      const membersResponse = await fetch(apiUrl('/team-leader/team-members'), { headers: { 'X-User-Id': userId } })
+      const membersData = await membersResponse.json()
+      const teamMembers = membersResponse.ok
+        ? ((membersData.teamMembers || []) as TeamMemberOption[]).filter(member => member.isActive !== false)
+        : []
+      const activeMembers = [{ id: userId, name: 'Me (Team Leader)' }, ...teamMembers]
+
+      setMembers(activeMembers)
+      setSalespersonId(current => current || userId)
+
+      if (!membersResponse.ok) {
+        addToast({
+          title: 'Team Members Not Loaded',
+          description: 'You can still create the sale as team leader.',
+          type: 'info',
+        })
+      }
+    } catch (error) {
+      addToast({
+        title: 'Load Failed',
+        description: error instanceof Error ? error.message : 'Unable to load payment form.',
+        type: 'error',
+      })
+    } finally {
+      setLoadingOptions(false)
+    }
+  }
+
+  async function handleRefresh() {
+    setStudentName('')
+    setStudentEmail('')
+    setStudentMobile('')
+    setGeneratedLink('')
+    setGeneratedAmount(0)
+      setDeliveryType('online')
+      setDuration('1')
+      setCustomPrice('')
+    await loadOptions()
+  }
+
+  async function handleGenerateLink() {
+    await syncCurrentUserProfile()
+    const userId = getAuthUserId()
+    if (!userId) {
+      addToast({ title: 'Login Required', description: 'Please login again as team leader.', type: 'error' })
+      return
+    }
+
+    const finalSalespersonId = salespersonId || userId
+
+   if (!studentName.trim() || !studentMobile.trim() || !studentEmail.trim() || !courseId || !finalSalespersonId || !customPrice.trim()) {
+     addToast({ title: 'Missing Details', description: 'Name, mobile, email, course, price, and seller are required.', type: 'error' })
+      return
+    }
+
+    if (!isValidName(studentName)) {
+      addToast({ title: 'Invalid Name', description: 'Use letters only. First letter should be capital.', type: 'error' })
+      return
+    }
+
+    if (studentMobile.length !== 10) {
+      addToast({ title: 'Invalid Mobile', description: 'Mobile number must be exactly 10 digits after +91.', type: 'error' })
+      return
+    }
+
+    if (!isValidEmail(studentEmail)) {
+      addToast({ title: 'Invalid Email', description: 'Enter a valid email address only.', type: 'error' })
+         }
+
+         const priceNum = parseInt(customPrice, 10)
+         if (isNaN(priceNum) || priceNum <= 0) {
+           addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
+      return
+    }
+         const regFee = registrationFeeFor(priceNum)
+
+    setCreatingLink(true)
+    setGeneratedLink('')
+    try {
+      const returnUrl = window.location.protocol === 'https:'
+        ? `${window.location.origin}/pay/register/success`
+        : undefined
+      const response = await fetch(apiUrl('/team-leader/registration-payment-link'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-User-Id': userId,
+        },
+        body: JSON.stringify({
+          studentName: studentName.trim(),
+          email: studentEmail.trim().toLowerCase(),
+          mobile: studentMobile,
+          courseId,
+          salespersonId: finalSalespersonId,
+          paymentBaseUrl: window.location.origin,
+          returnUrl,
+         price: priceNum,
+         deliveryType,
+         duration: parseInt(duration, 10),
+         registrationFee: regFee,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.message || 'Unable to create payment link')
+
+      setGeneratedLink(data.paymentLink)
+      setGeneratedAmount(Number(data.amount || data.order?.order_amount || 0))
+      addToast({ title: 'Payment Link Ready', description: 'Registration link created successfully.', type: 'success' })
+    } catch (error) {
+      addToast({
+        title: 'Link Failed',
+        description: error instanceof Error ? error.message : 'Unable to create payment link.',
+        type: 'error',
+      })
+    } finally {
+      setCreatingLink(false)
+    }
+  }
+
+  async function handleCopyLink() {
+    if (!generatedLink) return
+    await navigator.clipboard.writeText(generatedLink)
+    addToast({ title: 'Copied', description: 'Payment link copied.', type: 'success' })
+  }
+
+  function handleWhatsappShare() {
+    if (!generatedLink) return
+    const courseText = selectedCourse ? selectedCourse.name : 'your selected course'
+    const message = [
+      `Hi ${studentName.trim() || 'Student'},`,
+      `Adyapan registration payment link for ${courseText}:`,
+      generatedLink,
+    ].join('\n')
+    window.open(`https://wa.me/${whatsappPhone(studentMobile)}?text=${encodeURIComponent(message)}`, '_blank')
+  }
 
   const filtered = TL_PAYMENTS.filter(p => {
     const mf = filter === 'all' || p.status === filter
@@ -22,17 +283,183 @@ export function TLPayments() {
 
   return (
     <div className="p-6 space-y-6 min-h-screen bg-gray-50">
-      <div><h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1><p className="text-sm text-gray-500 mt-0.5">Team-related payment tracking.</p></div>
-      <div className="grid grid-cols-3 gap-4">
-        <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Collected</p><p className="text-xl font-bold text-emerald-600 mt-1">{formatCurrency(collected)}</p></CardContent></Card>
-        <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Pending</p><p className="text-xl font-bold text-yellow-600 mt-1">{formatCurrency(pending)}</p></CardContent></Card>
-        <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Total</p><p className="text-xl font-bold text-gray-900 mt-1">{formatCurrency(collected + pending)}</p></CardContent></Card>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Team-related payment tracking.</p>
+        </div>
+        <Button variant="outline" onClick={handleRefresh} disabled={loadingOptions}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loadingOptions ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)] gap-5">
+        <Card className="border border-gray-100 shadow-sm bg-white">
+          <CardContent className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="h-9 w-9 rounded-lg bg-orange-50 flex items-center justify-center">
+                  <Link2 className="h-4 w-4 text-orange-500" />
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-900">Registration Payment Link</p>
+                  <p className="text-xs text-gray-500">Only team leader login can create this link.</p>
+                </div>
+              </div>
+              <div>
+                <Badge className="bg-orange-50 text-orange-700 border-0">
+                  Reg. {formatCurrency(registrationFeeFor(parseInt(customPrice || '0', 10) || 0))}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Input
+                placeholder="Student Name"
+                value={studentName}
+                onChange={event => setStudentName(formatStudentNameInput(event.target.value))}
+                onBlur={() => setStudentName(formatStudentName(studentName))}
+              />
+              <div className="flex h-10 overflow-hidden rounded-md border border-input bg-background">
+                <span className="flex items-center border-r border-input bg-gray-50 px-3 text-sm font-semibold text-gray-600">+91</span>
+                <Input
+                  className="h-full rounded-none border-0 focus-visible:ring-0"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="10 digit mobile"
+                  value={studentMobile}
+                  onChange={event => setStudentMobile(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                />
+              </div>
+              <Input
+                type="email"
+                placeholder="Email address"
+                value={studentEmail}
+                onChange={event => setStudentEmail(event.target.value.trim().toLowerCase())}
+              />
+              <select
+                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={salespersonId}
+                onChange={event => setSalespersonId(event.target.value)}
+              >
+                <option value="">Select team member</option>
+                {members.map(member => (
+                  <option key={member.id} value={member.id}>{member.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={courseId}
+              onChange={event => setCourseId(event.target.value)}
+            >
+              <option value="">Select course</option>
+              {courses.map(course => (
+                <option key={course.id} value={course.id}>
+                  {course.name} - {course.category}
+                </option>
+              ))}
+            </select>
+
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+             <select
+               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               value={deliveryType}
+               onChange={event => setDeliveryType(event.target.value)}
+             >
+               <option value="">Select delivery type</option>
+               <option value="online">Online</option>
+               <option value="offline">Offline</option>
+             </select>
+             <select
+               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               value={duration}
+               onChange={event => setDuration(event.target.value)}
+             >
+               <option value="">Select duration</option>
+               <option value="1">1 Month</option>
+               <option value="45">45 Days</option>
+               <option value="3">3 Months</option>
+               <option value="4">4 Months</option>
+               <option value="6">6 Months</option>
+             </select>
+             <Input
+               type="number"
+               placeholder="Price amount"
+               value={customPrice}
+               onChange={event => setCustomPrice(event.target.value)}
+               min="0"
+             />
+           </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleGenerateLink} disabled={creatingLink || loadingOptions}>
+                <CreditCard className="h-4 w-4 mr-2" />
+                {creatingLink ? 'Generating...' : 'Generate Registration Link'}
+              </Button>
+              <Button variant="outline" onClick={handleCopyLink} disabled={!generatedLink}>
+                <Copy className="h-4 w-4 mr-2" />
+                Copy
+              </Button>
+              <Button variant="outline" onClick={handleWhatsappShare} disabled={!generatedLink}>
+                <Send className="h-4 w-4 mr-2" />
+                WhatsApp
+              </Button>
+            </div>
+
+            {generatedLink && (
+              <div className="rounded-lg border border-orange-100 bg-orange-50 p-3">
+                <p className="text-xs font-semibold text-orange-700 mb-1">Amount: {formatCurrency(generatedAmount)}</p>
+                <p className="break-all text-sm text-gray-700">{generatedLink}</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-4">
+          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Collected</p><p className="text-xl font-bold text-emerald-600 mt-1">{formatCurrency(collected)}</p></CardContent></Card>
+          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Pending</p><p className="text-xl font-bold text-yellow-600 mt-1">{formatCurrency(pending)}</p></CardContent></Card>
+          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Total</p><p className="text-xl font-bold text-gray-900 mt-1">{formatCurrency(collected + pending)}</p></CardContent></Card>
+        </div>
+      </div>
+
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-        <div className="flex gap-2">{['all','paid','pending','partial'].map(s => (<Badge key={s} variant={filter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setFilter(s)}>{s}</Badge>))}</div>
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+        </div>
+        <div className="flex gap-2">
+          {['all','paid','pending','partial'].map(s => (
+            <Badge key={s} variant={filter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setFilter(s)}>{s}</Badge>
+          ))}
+        </div>
       </div>
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full"><thead className="bg-gray-50"><tr>{['Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">{filtered.map(p => (<tr key={p.id} className="hover:bg-gray-50/50"><td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td><td className="py-3 px-4 text-sm text-gray-600">{p.course}</td><td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td><td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : p.status === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>{p.status}</Badge></td><td className="py-3 px-4 text-xs text-gray-400">{p.date.toLocaleDateString()}</td><td className="py-3 px-4 text-sm text-gray-600">{p.member}</td></tr>))}</tbody></table></div>{filtered.length === 0 && <div className="text-center py-12 text-gray-400">No payments found</div>}</CardContent></Card>
+      <Card className="border border-gray-100 shadow-sm bg-white">
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>{['Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.map(p => (
+                  <tr key={p.id} className="hover:bg-gray-50/50">
+                    <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>
+                    <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
+                    <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>
+                    <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : p.status === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>{p.status}</Badge></td>
+                    <td className="py-3 px-4 text-xs text-gray-400">{p.date.toLocaleDateString()}</td>
+                    <td className="py-3 px-4 text-sm text-gray-600">{p.member}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {filtered.length === 0 && <div className="text-center py-12 text-gray-400">No payments found</div>}
+        </CardContent>
+      </Card>
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
 }

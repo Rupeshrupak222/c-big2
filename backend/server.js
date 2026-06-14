@@ -1,8 +1,12 @@
+const path = require('path')
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
+
 const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
 const {
   createCashfreeOrderWithEnrollment,
+  createTeamLeaderRegistrationPaymentLink,
   handleCashfreeWebhook,
   verifyAndRecordCashfreePayment,
 } = require('./services/cashfree-payment-workflow')
@@ -27,6 +31,7 @@ const {
   deleteTeamLeader,
   deleteTeamMember,
   findUserByEmail,
+  findUserById,
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
@@ -101,6 +106,28 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Enforce admin-only access for all /api/admin routes using DB role check
+  if (path.startsWith('/api/admin')) {
+    try {
+      const actorId = getActorId(req, url)
+      if (!actorId) {
+        const error = new Error('Admin access requires X-User-Id header')
+        error.statusCode = 401
+        throw error
+      }
+
+      const user = await prisma.user.findUnique({ where: { id: String(actorId) } })
+      if (!user || user.role !== 'ADMIN') {
+        const error = new Error('Forbidden: admin role required')
+        error.statusCode = 403
+        throw error
+      }
+    } catch (err) {
+      sendError(res, err)
+      return
+    }
+  }
+
   if (req.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {
     sendJson(res, 200, {
       status: 'ok',
@@ -122,6 +149,14 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/cashfree/create-order') {
     const body = await readJsonBody(req)
     const result = await createCashfreeOrderWithEnrollment(prisma, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
+    const userId = requireActorId(req, url, 'team leader userId')
+    const body = await readJsonBody(req)
+    const result = await createTeamLeaderRegistrationPaymentLink(prisma, userId, body)
     sendJson(res, 201, result)
     return
   }
@@ -174,6 +209,32 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/users/by-email') {
     sendJson(res, 200, await findUserByEmail(prisma, url.searchParams.get('email')))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/users/by-id') {
+    sendJson(res, 200, await findUserById(prisma, url.searchParams.get('userId')))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/courses') {
+    const courses = await prisma.course.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+    })
+    sendJson(res, 200, {
+      success: true,
+      courses: courses.map(course => ({
+        id: course.id,
+        name: course.name,
+        category: course.category,
+        price: Number(course.price),
+        durationDays: course.durationDays,
+        instructorName: course.instructorName,
+        description: course.description,
+        isActive: course.isActive,
+      })),
+    })
     return
   }
 

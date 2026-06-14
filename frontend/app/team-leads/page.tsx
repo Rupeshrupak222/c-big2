@@ -28,8 +28,11 @@ import {
   Users,
 } from 'lucide-react'
 import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
+import { useProfile } from '@/lib/use-profile'
 import { getAuthRole, getAuthUserId } from '@/lib/auth'
+import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency } from '@/lib/utils'
+import { apiUrl } from '@/lib/api-base'
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -68,12 +71,11 @@ type TeamLeader = {
   joinedAt: Date
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
-
 const emptyMemberForm = {
   name: '',
   email: '',
   phone: '',
+  password: '',
   role: 'Sales Executive',
   targetSales: '10',
   status: 'active' as MemberStatus,
@@ -84,6 +86,7 @@ const emptyLeaderForm = {
   email: '',
   phone: '',
   employeeId: '',
+  password: '',
   designation: 'Sales',
   specialization: 'Sales',
   joiningDate: '',
@@ -154,7 +157,7 @@ function AdminTeamLeaders() {
   async function loadLeaders() {
     try {
       setLoading(true)
-      const response = await fetch(`${API_BASE}/admin/team-leaders`)
+      const response = await fetch(apiUrl('/admin/team-leaders'))
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team leaders.')
 
@@ -195,13 +198,14 @@ function AdminTeamLeaders() {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/admin/team-leaders`, {
+      const response = await fetch(apiUrl('/admin/team-leaders'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
           mobile: form.phone.trim(),
+          password: form.password.trim() || undefined,
           employeeId: form.employeeId.trim() || null,
           designation: form.designation.trim() || 'Sales',
           specialization: form.specialization.trim() || 'Sales',
@@ -226,7 +230,7 @@ function AdminTeamLeaders() {
     if (!selectedLeader) return
 
     try {
-      const response = await fetch(`${API_BASE}/admin/team-leaders/${selectedLeader.id}`, { method: 'DELETE' })
+      const response = await fetch(apiUrl(`/admin/team-leaders/${selectedLeader.id}`), { method: 'DELETE' })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team leader.')
 
@@ -368,6 +372,7 @@ function AdminTeamLeaders() {
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
           <FormField label="Employee ID" value={form.employeeId} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
+          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
           <FormField label="Team Name" value={form.teamName} onChange={value => setForm(prev => ({ ...prev, teamName: value }))} />
           <FormField label="Designation" value={form.designation} onChange={value => setForm(prev => ({ ...prev, designation: value }))} />
           <FormField label="Specialization" value={form.specialization} onChange={value => setForm(prev => ({ ...prev, specialization: value }))} />
@@ -413,15 +418,43 @@ function TeamLeadDashboard() {
   const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
 
   useEffect(() => {
+    loadLeaderDashboard()
     loadMembers()
   }, [])
+
+  async function loadLeaderDashboard() {
+    const userId = getAuthUserId()
+    if (!userId) return
+
+    try {
+      const response = await fetch(apiUrl('/team-leader/dashboard'), {
+        headers: { 'X-User-Id': userId },
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team dashboard.')
+
+      const leader = data.team?.teamLeader
+      const leaderName = typeof leader === 'string' ? leader : leader?.name
+
+      saveProfile({
+        name: leaderName || profile.name || TL_PROFILE.name,
+        email: typeof leader === 'string' ? profile.email : leader?.email || profile.email,
+        phone: typeof leader === 'string' ? profile.phone : leader?.mobile || profile.phone,
+        company: data.team?.name || profile.company,
+        employeeId: typeof leader === 'string' ? profile.employeeId : leader?.employeeId || profile.employeeId,
+        designation: typeof leader === 'string' ? profile.designation : leader?.designation || leader?.specialization || profile.designation,
+      })
+    } catch {
+      // Keep the locally saved profile when the backend is unavailable.
+    }
+  }
 
   async function loadMembers() {
     const userId = getAuthUserId()
     if (!userId) return
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
@@ -476,13 +509,14 @@ function TeamLeadDashboard() {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
           mobile: form.phone.trim(),
+          password: form.password.trim() || undefined,
           designation: form.role,
           specialization: form.role,
           isActive: form.status === 'active',
@@ -500,12 +534,14 @@ function TeamLeadDashboard() {
     }
   }
 
+  const profile = useProfile()
+
   return (
     <div className="min-h-screen space-y-6 bg-gray-50 p-6">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">Team Dashboard</h1>
-          <p className="mt-0.5 text-sm text-gray-500">Welcome back, {TL_PROFILE.name}! Here's your team performance.</p>
+          <p className="mt-0.5 text-sm text-gray-500">Welcome back, {profile.name || TL_PROFILE.name}! Here's your team performance.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
           <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyMemberForm); setAddOpen(true) }}>
@@ -515,6 +551,7 @@ function TeamLeadDashboard() {
           <div className="text-right">
             <p className="text-xs text-gray-400">Revenue Target</p>
             <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {formatCurrency(TL_PROFILE.target)}</p>
+            <p className="text-xs text-gray-500">{profile.company}</p>
           </div>
           <div className="w-24"><Progress value={targetPct} className="h-2" /></div>
           <Badge className={targetPct >= 80 ? 'border-0 bg-emerald-50 text-emerald-700' : 'border-0 bg-orange-50 text-orange-700'}>{targetPct}%</Badge>
@@ -616,6 +653,7 @@ function TeamLeadDashboard() {
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
           <FormField label="Target Sales" type="number" value={form.targetSales} onChange={value => setForm(prev => ({ ...prev, targetSales: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Role</label>

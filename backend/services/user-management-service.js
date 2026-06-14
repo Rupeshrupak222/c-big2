@@ -1,3 +1,9 @@
+const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
+
+const credentialsPath = path.resolve(__dirname, '..', 'data', 'employee-login-credentials.credentials.local.csv')
+
 function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
     const error = new Error(`${field} is required`)
@@ -5,6 +11,113 @@ function requireString(value, field) {
     throw error
   }
   return value.trim()
+}
+
+function normalizeEmail(value) {
+  return requireString(value, 'email').toLowerCase()
+}
+
+function normalizePhone(value) {
+  return requireString(value, 'mobile').replace(/\D/g, '')
+}
+
+function parseCsvLine(line) {
+  const cells = []
+  let cell = ''
+  let inQuotes = false
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index]
+    const next = line[index + 1]
+    if (char === '"' && next === '"') {
+      cell += '"'
+      index += 1
+    } else if (char === '"') {
+      inQuotes = !inQuotes
+    } else if (char === ',' && !inQuotes) {
+      cells.push(cell)
+      cell = ''
+    } else {
+      cell += char
+    }
+  }
+
+  cells.push(cell)
+  return cells
+}
+
+function csvCell(value) {
+  return `"${String(value || '').replace(/"/g, '""')}"`
+}
+
+function readExistingCredentials() {
+  if (!fs.existsSync(credentialsPath)) return new Map()
+  const lines = fs.readFileSync(credentialsPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(1)
+  return new Map(lines.map(line => {
+    const [email, password] = parseCsvLine(line)
+    return [email, password]
+  }))
+}
+
+function makePassword(inputPassword, existingPassword) {
+  if (existingPassword) return existingPassword
+  if (typeof inputPassword === 'string' && inputPassword.trim()) return inputPassword.trim()
+  return `Ady@${crypto.randomBytes(5).toString('hex')}!`
+}
+
+function saveLoginCredential({ email, password, role, employeeId, name, teamName }) {
+  const existingCredentials = readExistingCredentials()
+  const finalPassword = makePassword(password, existingCredentials.get(email))
+  if (existingCredentials.has(email)) return { password: finalPassword, saved: false }
+
+  fs.mkdirSync(path.dirname(credentialsPath), { recursive: true })
+  const line = [email, finalPassword, role, employeeId || '', name, teamName || ''].map(csvCell).join(',')
+  if (!fs.existsSync(credentialsPath) || fs.readFileSync(credentialsPath, 'utf8').trim() === '') {
+    fs.writeFileSync(credentialsPath, '"email","password","role","employeeId","name","teamName"\n')
+  }
+  const current = fs.readFileSync(credentialsPath, 'utf8')
+  fs.appendFileSync(credentialsPath, `${current.endsWith('\n') ? '' : '\n'}${line}\n`)
+  return { password: finalPassword, saved: true }
+}
+
+async function createSupabaseAuthUser({ email, password, name, role }) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!supabaseUrl || !serviceRoleKey) return { skipped: true }
+
+  const response = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
+    method: 'POST',
+    headers: {
+      apikey: serviceRoleKey,
+      Authorization: `Bearer ${serviceRoleKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { name },
+      app_metadata: { role },
+    }),
+  })
+
+  if (response.ok) return { created: true }
+  const payload = await response.json().catch(() => ({}))
+  const message = payload.msg || payload.message || ''
+  if (response.status === 422 || message.toLowerCase().includes('already')) return { exists: true }
+  return { error: message || `HTTP ${response.status}` }
+}
+
+async function provisionLogin({ email, password, role, employeeId, name, teamName }) {
+  const credential = saveLoginCredential({ email, password, role, employeeId, name, teamName })
+  const authRole = role === 'TEAM_LEADER' ? 'teamlead' : 'sales_member'
+  const auth = await createSupabaseAuthUser({ email, password: credential.password, name, role: authRole })
+  return {
+    credentialsSaved: credential.saved,
+    authUserCreated: Boolean(auth.created || auth.exists),
+    authSkipped: Boolean(auth.skipped),
+    authError: auth.error || null,
+  }
 }
 
 async function listTeamLeaders(prisma) {
@@ -36,11 +149,11 @@ async function listTeamLeaders(prisma) {
 
 async function createTeamLeader(prisma, input) {
   const name = requireString(input.name, 'name')
-  const email = requireString(input.email, 'email')
-  const mobile = requireString(input.mobile || input.phone, 'mobile')
+  const email = normalizeEmail(input.email)
+  const mobile = normalizePhone(input.mobile || input.phone)
   const teamName = requireString(input.teamName, 'teamName')
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const leader = await tx.user.create({
       data: {
         name,
@@ -87,6 +200,17 @@ async function createTeamLeader(prisma, input) {
       },
     }
   })
+
+  const login = await provisionLogin({
+    email: created.teamLeader.email,
+    password: input.password,
+    role: 'TEAM_LEADER',
+    employeeId: created.teamLeader.employeeId,
+    name: created.teamLeader.name,
+    teamName: created.teamLeader.teamName,
+  })
+
+  return { ...created, login }
 }
 
 async function deleteTeamLeader(prisma, teamLeaderId) {
@@ -136,8 +260,8 @@ async function deleteTeamLeader(prisma, teamLeaderId) {
 async function createTeamMember(prisma, teamLeaderId, input) {
   const leaderId = requireString(teamLeaderId, 'teamLeaderId')
   const name = requireString(input.name, 'name')
-  const email = requireString(input.email, 'email')
-  const mobile = requireString(input.mobile || input.phone, 'mobile')
+  const email = normalizeEmail(input.email)
+  const mobile = normalizePhone(input.mobile || input.phone)
 
   const team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
   if (!team) {
@@ -161,7 +285,7 @@ async function createTeamMember(prisma, teamLeaderId, input) {
     },
   })
 
-  return {
+  const result = {
     success: true,
     teamMember: {
       id: member.id,
@@ -179,6 +303,17 @@ async function createTeamMember(prisma, teamLeaderId, input) {
       createdAt: member.createdAt,
     },
   }
+
+  const login = await provisionLogin({
+    email: member.email,
+    password: input.password,
+    role: 'SALES_MEMBER',
+    employeeId: member.employeeId,
+    name: member.name,
+    teamName: team.name,
+  })
+
+  return { ...result, login }
 }
 
 async function deleteTeamMember(prisma, teamLeaderId, memberId) {
@@ -279,6 +414,39 @@ async function findUserByEmail(prisma, emailInput) {
       email: user.email,
       mobile: user.mobile,
       employeeId: user.employeeId,
+      designation: user.designation,
+      specialization: user.specialization,
+      role: user.role,
+      teamId: user.leadingTeam?.id || user.teamId,
+      teamName: user.leadingTeam?.name || user.team?.name || '',
+      isActive: user.isActive,
+    },
+  }
+}
+
+async function findUserById(prisma, userIdInput) {
+  const id = requireString(userIdInput, 'userId')
+  const user = await prisma.user.findUnique({
+    where: { id },
+    include: { team: true, leadingTeam: true },
+  })
+
+  if (!user) {
+    const error = new Error('User not found')
+    error.statusCode = 404
+    throw error
+  }
+
+  return {
+    success: true,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      mobile: user.mobile,
+      employeeId: user.employeeId,
+      designation: user.designation,
+      specialization: user.specialization,
       role: user.role,
       teamId: user.leadingTeam?.id || user.teamId,
       teamName: user.leadingTeam?.name || user.team?.name || '',
@@ -342,6 +510,7 @@ module.exports = {
   deleteTeamLeader,
   deleteTeamMember,
   findUserByEmail,
+  findUserById,
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
