@@ -72,7 +72,7 @@ export default function LoginPage() {
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
       if (mode === 'teamlead') router.push('/team-leads')
-      else if (mode === 'teammember') router.push('/team-members')
+      else if (mode === 'teammember') router.push('/employee-dashboard')
       else router.push('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')

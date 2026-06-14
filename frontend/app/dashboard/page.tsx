@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { useRouter } from 'next/navigation'
 import { DashboardStats } from '@/components/dashboard/dashboard-stats'
 import { AnalyticsSection } from '@/components/dashboard/analytics-section'
 import { RecentTransactions } from '@/components/dashboard/recent-transactions'
@@ -12,6 +13,17 @@ import { getAuthRole } from '@/lib/auth'
 
 export default function DashboardPage() {
   const role = getAuthRole()
+  const router = useRouter()
+
+  // Redirect team members to their own dashboard
+  React.useEffect(() => {
+    if (role === 'teammember') {
+      router.replace('/employee-dashboard')
+    }
+  }, [role, router])
+
+  if (role === 'teammember') return null
+
   const greeting = role === 'admin' ? 'Admin' : 'Team Leader'
 
   return (
