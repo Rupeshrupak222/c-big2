@@ -7,12 +7,12 @@ import { AppLayout } from '@/components/layout/app-layout'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Adyapan CRM - EdTech Customer Relationship Management',
-  description: 'Modern EdTech CRM for managing students, courses, sales, and team members',
+  title: 'Adyapan Hub',
+  description: 'Modern EdTech Hub for managing students, courses, sales, and team members',
   icons: {
-    icon: '/adyapan-crm-mark.svg',
-    shortcut: '/adyapan-crm-mark.svg',
-    apple: '/adyapan-crm-mark.svg',
+    icon: '/newlogo.png',
+    shortcut: '/newlogo.png',
+    apple: '/newlogo.png',
   },
 }
 

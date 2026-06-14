@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'teamlead'
+export type LoginRole = 'admin' | 'teamlead' | 'teammember' | 'hr'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -134,7 +134,11 @@ export async function signInWithPassword(email: string, password: string, role: 
         ? 'admin'
         : actualRole === 'TEAM_LEADER'
           ? 'teamlead'
-          : null
+          : actualRole === 'SALES_MEMBER' || actualRole === 'TEAM_MEMBER'
+            ? 'teammember'
+            : actualRole === 'HR'
+              ? 'hr'
+              : null
 
     if (!normalized) {
       await supabase.auth.signOut()
@@ -143,8 +147,8 @@ export async function signInWithPassword(email: string, password: string, role: 
 
     if (normalized !== role) {
       await supabase.auth.signOut()
-      const readableActual = normalized === 'admin' ? 'Admin' : 'Team Leader'
-      const readableRequested = role === 'admin' ? 'Admin' : 'Team Leader'
+      const readableActual = normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : 'Team Member'
+      const readableRequested = role === 'admin' ? 'Admin' : role === 'teamlead' ? 'Team Leader' : role === 'hr' ? 'HR' : 'Team Member'
       throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
     }
 
