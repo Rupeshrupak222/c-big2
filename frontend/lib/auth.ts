@@ -8,10 +8,6 @@ const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
 const DEMO_SESSION_KEY = 'crm_demo_session'
 export const AUTH_STATE_CHANGED = 'auth-state-changed'
-const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
-  admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
-  teamlead: { email: 'teambaaz@adyapan.com', password: '12345678' },
-}
 
 function hasSupabaseConfig(): boolean {
   return Boolean(
