@@ -92,16 +92,27 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               transition={{ duration: 0.2 }}
               className="flex items-center gap-3 min-w-0"
             >
-              <div className="relative flex-shrink-0 w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shadow-lg">
-                <Logo size={20} />
+              <div className="relative flex-shrink-0 w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-lg">
+                <Logo size={34} priority />
                 <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-gray-900 rounded-full" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
+                <h1 className="text-white font-bold text-base leading-none tracking-tight">ADYAPAN CRM</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
                   {teamLabel}
                 </p>
               </div>
+            </motion.div>
+          )}
+          {isCollapsed && !isMobile && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.2 }}
+              className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-white shadow-lg"
+            >
+              <Logo size={26} priority />
             </motion.div>
           )}
         </AnimatePresence>

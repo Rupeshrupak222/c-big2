@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { CreditCard } from 'lucide-react'
 import { openCashfreeCheckout } from '@/src/services/cashfree-checkout'
+import { Logo } from '@/components/ui/logo'
 
 function RegisterPaymentContent() {
   const searchParams = useSearchParams()
@@ -34,10 +35,10 @@ function RegisterPaymentContent() {
       <Card className="w-full max-w-md border border-gray-100 shadow-sm bg-white">
         <CardContent className="p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-lg bg-orange-50 flex items-center justify-center">
-              <CreditCard className="h-5 w-5 text-orange-500" />
+            <div className="h-14 w-14 rounded-xl border border-orange-100 bg-white flex items-center justify-center shadow-sm">
+              <Logo size={46} priority />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-xl font-bold text-gray-900">Adyapan Registration</h1>
               <p className="text-sm text-gray-500">Complete your registration payment.</p>
             </div>

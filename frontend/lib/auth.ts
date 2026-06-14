@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
+import { apiUrl } from '@/lib/api-base'
 
 export type LoginRole = 'admin' | 'teamlead'
 
@@ -7,7 +8,6 @@ const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
 const DEMO_SESSION_KEY = 'crm_demo_session'
 export const AUTH_STATE_CHANGED = 'auth-state-changed'
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 const DEMO_CREDENTIALS: Record<LoginRole, { email: string; password: string }> = {
   admin: { email: 'admin@adyapan.com', password: 'Admin@12345' },
   teamlead: { email: 'teambaaz@adyapan.com', password: '12345678' },
@@ -72,7 +72,7 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
 
 async function rememberDbUser(email: string): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE}/users/by-email?email=${encodeURIComponent(email)}`)
+    const response = await fetch(apiUrl(`/users/by-email?email=${encodeURIComponent(email)}`))
     const data = await response.json()
     if (response.ok && data.success && data.user?.id) {
       saveDbUserProfile(data, email)
@@ -88,7 +88,7 @@ export async function syncCurrentUserProfile(): Promise<void> {
   const userId = getAuthUserId()
   if (userId) {
     try {
-      const response = await fetch(`${API_BASE}/users/by-id?userId=${encodeURIComponent(userId)}`)
+      const response = await fetch(apiUrl(`/users/by-id?userId=${encodeURIComponent(userId)}`))
       const data = await response.json()
       if (response.ok && data.success) {
         saveDbUserProfile(data)
@@ -113,19 +113,8 @@ export async function syncCurrentUserProfile(): Promise<void> {
 
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
   if (!hasSupabaseConfig()) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Supabase is not configured.')
-    }
-
-    const demo = DEMO_CREDENTIALS[role]
-    if (email === demo.email && password === demo.password) {
-      setAuthRole(role)
-      localStorage.setItem(DEMO_SESSION_KEY, 'true')
-      await rememberDbUser(email)
-      return
-    }
-
-    throw new Error('Invalid demo email or password.')
+    // Demo mode disabled — require proper Supabase configuration.
+    throw new Error('Supabase is not configured. Demo login has been disabled. Please configure Supabase Auth.')
   }
 
   const supabase = createClient()
@@ -134,9 +123,41 @@ export async function signInWithPassword(email: string, password: string, role: 
   if (error) {
     throw new Error(error.message)
   }
+  // Verify the database role because older Auth users do not have app_metadata.role.
+  try {
+    const response = await fetch(apiUrl(`/users/by-email?email=${encodeURIComponent(email)}`))
+    const profile = await response.json()
+    if (!response.ok || !profile.success || !profile.user) {
+      await supabase.auth.signOut()
+      throw new Error(profile.message || 'User profile not found')
+    }
 
-  setAuthRole(role)
-  await rememberDbUser(email)
+    const actualRole = String(profile.user.role || '').toUpperCase()
+    const normalized: LoginRole | null =
+      actualRole === 'ADMIN'
+        ? 'admin'
+        : actualRole === 'TEAM_LEADER'
+          ? 'teamlead'
+          : null
+
+    if (!normalized) {
+      await supabase.auth.signOut()
+      throw new Error('This account is not allowed to use this login.')
+    }
+
+    if (normalized !== role) {
+      await supabase.auth.signOut()
+      const readableActual = normalized === 'admin' ? 'Admin' : 'Team Leader'
+      const readableRequested = role === 'admin' ? 'Admin' : 'Team Leader'
+      throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
+    }
+
+    saveDbUserProfile(profile, email)
+    setAuthRole(role)
+  } catch (err) {
+    try { await supabase.auth.signOut() } catch {}
+    throw err
+  }
 }
 
 export async function logout(): Promise<void> {

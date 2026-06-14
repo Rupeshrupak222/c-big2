@@ -1,3 +1,6 @@
+const path = require('path')
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
+
 const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
@@ -101,6 +104,28 @@ async function routeRequest(req, res) {
     })
     res.end()
     return
+  }
+
+  // Enforce admin-only access for all /api/admin routes using DB role check
+  if (path.startsWith('/api/admin')) {
+    try {
+      const actorId = getActorId(req, url)
+      if (!actorId) {
+        const error = new Error('Admin access requires X-User-Id header')
+        error.statusCode = 401
+        throw error
+      }
+
+      const user = await prisma.user.findUnique({ where: { id: String(actorId) } })
+      if (!user || user.role !== 'ADMIN') {
+        const error = new Error('Forbidden: admin role required')
+        error.statusCode = 403
+        throw error
+      }
+    } catch (err) {
+      sendError(res, err)
+      return
+    }
   }
 
   if (req.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {

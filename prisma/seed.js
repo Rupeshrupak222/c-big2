@@ -25,6 +25,33 @@ async function ensureTeam(name, teamLeaderId) {
 }
 
 async function main() {
+  // Ensure a dedicated admin user exists
+  await prisma.user.upsert({
+    where: { email: 'rupeshrupak609@gmail.com' },
+    update: {
+      name: 'Admin User',
+      role: 'ADMIN',
+      isActive: true,
+    },
+    create: {
+      name: 'Admin User',
+      email: 'rupeshrupak609@gmail.com',
+      mobile: '',
+      role: 'ADMIN',
+      isActive: true,
+    },
+  })
+
+  // Ensure naveen is not admin (set to TEAM_LEADER if present)
+  try {
+    await prisma.user.updateMany({
+      where: { email: 'naveen@adyapan.com' },
+      data: { role: 'TEAM_LEADER' },
+    })
+  } catch (e) {
+    // ignore
+  }
+
   const teamLeaders = []
 
   for (let index = 1; index <= 10; index += 1) {

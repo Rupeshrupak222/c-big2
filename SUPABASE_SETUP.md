@@ -14,10 +14,10 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key_here
 Set the server-side Prisma connection string in the root `.env` file:
 
 ```env
-DATABASE_URL="postgresql://postgres:[PASSWORD]@db.jcmzfwweoinfpjfumlda.supabase.co:5432/postgres?schema=public"
+DATABASE_URL="postgresql://postgres.jcmzfwweoinfpjfumlda:[PASSWORD]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?schema=public"
 ```
 
-If the database password contains special characters like `/`, `#`, `@`, or `:`, URL-encode them before placing the password in `DATABASE_URL`.
+This session-pooler URL works on IPv4-only networks. If the database password contains special characters like `/`, `#`, `@`, or `:`, URL-encode them before placing the password in `DATABASE_URL`.
 
 Do not expose Supabase secret/service-role keys in frontend code. Only `NEXT_PUBLIC_SUPABASE_*` publishable values belong in the browser.
 

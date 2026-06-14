@@ -22,7 +22,7 @@ export interface ProfileData {
 
 export const DEFAULT_ADMIN_PROFILE: ProfileData = {
   name: 'Admin User',
-  email: 'admin@adyapan.com',
+  email: 'rupeshrupak609@gmail.com',
   phone: '+91 9876500000',
   company: 'Adyapan EdTech',
   avatarUrl: '',

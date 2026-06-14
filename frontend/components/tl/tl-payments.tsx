@@ -10,8 +10,7 @@ import { TL_PAYMENTS } from '@/data/team-lead-data'
 import { getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
+import { apiUrl } from '@/lib/api-base'
 
 type CourseOption = {
   id: string
@@ -33,6 +32,24 @@ function registrationFeeFor(price: number) {
   if (price === 3000) return 1000
   if ([3500, 5000, 50000].includes(price)) return 1500
   return 2000
+}
+
+function defaultPriceFor(duration: string, deliveryType: string) {
+  if (!duration) return 0
+  switch (duration) {
+    case '1':
+      return 3000
+    case '45':
+      return 3500
+    case '3':
+      return deliveryType === 'offline' ? 15000 : 5000
+    case '4':
+      return deliveryType === 'offline' ? 15000 : 5000
+    case '6':
+      return deliveryType === 'offline' ? 15000 : 5000
+    default:
+      return 0
+  }
 }
 
 function whatsappPhone(value: string) {
@@ -75,6 +92,9 @@ export function TLPayments() {
   const [studentMobile, setStudentMobile] = useState('')
   const [courseId, setCourseId] = useState('')
   const [salespersonId, setSalespersonId] = useState('')
+  const [deliveryType, setDeliveryType] = useState('online')
+  const [duration, setDuration] = useState('1')
+  const [customPrice, setCustomPrice] = useState('')
   const [generatedLink, setGeneratedLink] = useState('')
   const [generatedAmount, setGeneratedAmount] = useState(0)
   const [loadingOptions, setLoadingOptions] = useState(false)
@@ -86,6 +106,12 @@ export function TLPayments() {
     [courses, courseId],
   )
 
+  // when duration or delivery type changes, set default price
+  React.useEffect(() => {
+    const p = defaultPriceFor(duration, deliveryType)
+    if (p > 0) setCustomPrice(String(p))
+  }, [duration, deliveryType])
+
   useEffect(() => {
     loadOptions()
   }, [])
@@ -95,7 +121,7 @@ export function TLPayments() {
     try {
       await syncCurrentUserProfile()
       const userId = getAuthUserId()
-      const coursesResponse = await fetch(`${API_BASE}/courses`)
+      const coursesResponse = await fetch(apiUrl('/courses'))
       const coursesData = await coursesResponse.json()
 
       if (!coursesResponse.ok) throw new Error(coursesData.message || 'Unable to load courses')
@@ -110,7 +136,7 @@ export function TLPayments() {
         return
       }
 
-      const membersResponse = await fetch(`${API_BASE}/team-leader/team-members`, { headers: { 'X-User-Id': userId } })
+      const membersResponse = await fetch(apiUrl('/team-leader/team-members'), { headers: { 'X-User-Id': userId } })
       const membersData = await membersResponse.json()
       const teamMembers = membersResponse.ok
         ? ((membersData.teamMembers || []) as TeamMemberOption[]).filter(member => member.isActive !== false)
@@ -138,6 +164,18 @@ export function TLPayments() {
     }
   }
 
+  async function handleRefresh() {
+    setStudentName('')
+    setStudentEmail('')
+    setStudentMobile('')
+    setGeneratedLink('')
+    setGeneratedAmount(0)
+      setDeliveryType('online')
+      setDuration('1')
+      setCustomPrice('')
+    await loadOptions()
+  }
+
   async function handleGenerateLink() {
     await syncCurrentUserProfile()
     const userId = getAuthUserId()
@@ -148,8 +186,8 @@ export function TLPayments() {
 
     const finalSalespersonId = salespersonId || userId
 
-    if (!studentName.trim() || !studentMobile.trim() || !studentEmail.trim() || !courseId || !finalSalespersonId) {
-      addToast({ title: 'Missing Details', description: 'Name, mobile, email, course, and seller are required.', type: 'error' })
+   if (!studentName.trim() || !studentMobile.trim() || !studentEmail.trim() || !courseId || !finalSalespersonId || !customPrice.trim()) {
+     addToast({ title: 'Missing Details', description: 'Name, mobile, email, course, price, and seller are required.', type: 'error' })
       return
     }
 
@@ -165,8 +203,14 @@ export function TLPayments() {
 
     if (!isValidEmail(studentEmail)) {
       addToast({ title: 'Invalid Email', description: 'Enter a valid email address only.', type: 'error' })
+         }
+
+         const priceNum = parseInt(customPrice, 10)
+         if (isNaN(priceNum) || priceNum <= 0) {
+           addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
       return
     }
+         const regFee = registrationFeeFor(priceNum)
 
     setCreatingLink(true)
     setGeneratedLink('')
@@ -174,7 +218,7 @@ export function TLPayments() {
       const returnUrl = window.location.protocol === 'https:'
         ? `${window.location.origin}/pay/register/success`
         : undefined
-      const response = await fetch(`${API_BASE}/team-leader/registration-payment-link`, {
+      const response = await fetch(apiUrl('/team-leader/registration-payment-link'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -188,6 +232,10 @@ export function TLPayments() {
           salespersonId: finalSalespersonId,
           paymentBaseUrl: window.location.origin,
           returnUrl,
+         price: priceNum,
+         deliveryType,
+         duration: parseInt(duration, 10),
+         registrationFee: regFee,
         }),
       })
       const data = await response.json()
@@ -215,7 +263,7 @@ export function TLPayments() {
 
   function handleWhatsappShare() {
     if (!generatedLink) return
-    const courseText = selectedCourse ? `${selectedCourse.name} (${formatCurrency(selectedCourse.price)})` : 'your selected course'
+    const courseText = selectedCourse ? selectedCourse.name : 'your selected course'
     const message = [
       `Hi ${studentName.trim() || 'Student'},`,
       `Adyapan registration payment link for ${courseText}:`,
@@ -232,7 +280,6 @@ export function TLPayments() {
 
   const collected = TL_PAYMENTS.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
   const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
-  const estimatedRegistrationFee = selectedCourse ? registrationFeeFor(selectedCourse.price) : 0
 
   return (
     <div className="p-6 space-y-6 min-h-screen bg-gray-50">
@@ -241,7 +288,7 @@ export function TLPayments() {
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Team-related payment tracking.</p>
         </div>
-        <Button variant="outline" onClick={loadOptions} disabled={loadingOptions}>
+        <Button variant="outline" onClick={handleRefresh} disabled={loadingOptions}>
           <RefreshCw className={`h-4 w-4 mr-2 ${loadingOptions ? 'animate-spin' : ''}`} />
           Refresh
         </Button>
@@ -260,11 +307,11 @@ export function TLPayments() {
                   <p className="text-xs text-gray-500">Only team leader login can create this link.</p>
                 </div>
               </div>
-              {estimatedRegistrationFee > 0 && (
+              <div>
                 <Badge className="bg-orange-50 text-orange-700 border-0">
-                  Reg. {formatCurrency(estimatedRegistrationFee)}
+                  Reg. {formatCurrency(registrationFeeFor(parseInt(customPrice || '0', 10) || 0))}
                 </Badge>
-              )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -311,11 +358,41 @@ export function TLPayments() {
               <option value="">Select course</option>
               {courses.map(course => (
                 <option key={course.id} value={course.id}>
-                  {course.name} - {course.category} - {formatCurrency(course.price)}
+                  {course.name} - {course.category}
                 </option>
               ))}
             </select>
 
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+             <select
+               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               value={deliveryType}
+               onChange={event => setDeliveryType(event.target.value)}
+             >
+               <option value="">Select delivery type</option>
+               <option value="online">Online</option>
+               <option value="offline">Offline</option>
+             </select>
+             <select
+               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               value={duration}
+               onChange={event => setDuration(event.target.value)}
+             >
+               <option value="">Select duration</option>
+               <option value="1">1 Month</option>
+               <option value="45">45 Days</option>
+               <option value="3">3 Months</option>
+               <option value="4">4 Months</option>
+               <option value="6">6 Months</option>
+             </select>
+             <Input
+               type="number"
+               placeholder="Price amount"
+               value={customPrice}
+               onChange={event => setCustomPrice(event.target.value)}
+               min="0"
+             />
+           </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleGenerateLink} disabled={creatingLink || loadingOptions}>
                 <CreditCard className="h-4 w-4 mr-2" />

@@ -32,6 +32,7 @@ import { useProfile } from '@/lib/use-profile'
 import { getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency } from '@/lib/utils'
+import { apiUrl } from '@/lib/api-base'
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -69,8 +70,6 @@ type TeamLeader = {
   status: TeamLeaderStatus
   joinedAt: Date
 }
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 const emptyMemberForm = {
   name: '',
@@ -158,7 +157,7 @@ function AdminTeamLeaders() {
   async function loadLeaders() {
     try {
       setLoading(true)
-      const response = await fetch(`${API_BASE}/admin/team-leaders`)
+      const response = await fetch(apiUrl('/admin/team-leaders'))
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team leaders.')
 
@@ -199,7 +198,7 @@ function AdminTeamLeaders() {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/admin/team-leaders`, {
+      const response = await fetch(apiUrl('/admin/team-leaders'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -231,7 +230,7 @@ function AdminTeamLeaders() {
     if (!selectedLeader) return
 
     try {
-      const response = await fetch(`${API_BASE}/admin/team-leaders/${selectedLeader.id}`, { method: 'DELETE' })
+      const response = await fetch(apiUrl(`/admin/team-leaders/${selectedLeader.id}`), { method: 'DELETE' })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team leader.')
 
@@ -428,7 +427,7 @@ function TeamLeadDashboard() {
     if (!userId) return
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/dashboard`, {
+      const response = await fetch(apiUrl('/team-leader/dashboard'), {
         headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
@@ -455,7 +454,7 @@ function TeamLeadDashboard() {
     if (!userId) return
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         headers: { 'X-User-Id': userId },
       })
       const data = await response.json()
@@ -510,7 +509,7 @@ function TeamLeadDashboard() {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/team-leader/team-members`, {
+      const response = await fetch(apiUrl('/team-leader/team-members'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify({

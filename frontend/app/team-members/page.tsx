@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency } from '@/lib/utils'
+import { apiUrl } from '@/lib/api-base'
 
 import { getAuthRole } from '@/lib/auth'
 import { TLTeamMembers } from '@/components/tl'
@@ -29,8 +30,6 @@ type Employee = {
   salesCount: number
   conversionRate: number
 }
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 
 function statusVariant(status: Employee['status']) {
   if (status === 'Active') return 'success'
@@ -69,7 +68,7 @@ export default function TeamMembersPage() {
     async function loadEmployees() {
       try {
         setLoading(true)
-        const response = await fetch(`${API_BASE}/admin/employees`)
+        const response = await fetch(apiUrl('/admin/employees'))
         const data = await response.json()
         if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
 

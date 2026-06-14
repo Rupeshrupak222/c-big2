@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { Shield, Users, Eye, EyeOff, ArrowLeft } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword } from '@/lib/auth'
+import { Logo } from '@/components/ui/logo'
 
 type Mode = null | 'admin' | 'teamlead'
 
@@ -84,20 +85,12 @@ export default function LoginPage() {
       <div className="relative z-10 w-[44%] flex flex-col items-center justify-center text-center px-12">
         <p className="text-white text-xl font-semibold mb-5 drop-shadow">Welcome to</p>
 
-        {/* Gold coin */}
-        <div
-          className="w-40 h-40 rounded-full flex flex-col items-center justify-center mb-5 select-none"
-          style={{
-            background: 'radial-gradient(circle at 38% 32%, #ffe566 0%, #f5a820 42%, #c97800 100%)',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.4), inset 0 2px 10px rgba(255,255,255,0.35)',
-          }}
-        >
-          <span className="text-3xl font-black" style={{ color: '#5c2e00', letterSpacing: '-1px' }}>ady.</span>
-          <span className="text-[10px] font-bold tracking-[4px] mt-0.5" style={{ color: '#7a4000' }}>ADYAPAN</span>
+        <div className="mb-6 rounded-3xl bg-white/90 p-5 shadow-2xl backdrop-blur-sm">
+          <Logo variant="full" width={260} height={260} priority />
         </div>
 
-        <h1 className="text-white text-3xl font-black mb-4 drop-shadow-lg" style={{ letterSpacing: '9px' }}>
-          ADYAPAN
+        <h1 className="text-white text-3xl font-black mb-4 drop-shadow-lg" style={{ letterSpacing: '6px' }}>
+          ADYAPAN CRM
         </h1>
         <p className="text-white/90 text-sm font-medium leading-relaxed max-w-xs drop-shadow">
           CRM for Smarter Connections,<br />

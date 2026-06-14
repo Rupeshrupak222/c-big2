@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix frontend run dev",
+    "dev": "node scripts/dev.js",
     "frontend": "npm --prefix frontend run dev",
     "backend": "npm --prefix backend run start",
     "build": "npm --prefix frontend run build",

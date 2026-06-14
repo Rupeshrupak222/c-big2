@@ -3,12 +3,16 @@
 import React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { CheckCircle2 } from 'lucide-react'
+import { Logo } from '@/components/ui/logo'
 
 export default function RegisterPaymentSuccessPage() {
   return (
     <main className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <Card className="w-full max-w-md border border-gray-100 shadow-sm bg-white">
         <CardContent className="p-6 text-center space-y-3">
+          <div className="mx-auto h-16 w-16 rounded-xl border border-orange-100 bg-white flex items-center justify-center shadow-sm">
+            <Logo size={52} priority />
+          </div>
           <div className="mx-auto h-12 w-12 rounded-full bg-emerald-50 flex items-center justify-center">
             <CheckCircle2 className="h-6 w-6 text-emerald-600" />
           </div>
