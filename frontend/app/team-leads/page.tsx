@@ -422,6 +422,265 @@ function FormField({
   )
 }
 
+// ─── Team Members View (full page, shown when a leader card is clicked) ───────
+function TeamMembersView({
+  leader,
+  onBack,
+}: {
+  leader: { id: string; name: string; teamName: string }
+  onBack: () => void
+}) {
+  const [members, setMembers] = useState<TeamMember[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selected, setSelected] = useState<TeamMember | null>(null)
+  const [search, setSearch] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const res = await authFetch(`/admin/team-leaders/${leader.id}/members`)
+        const data = await res.json()
+        if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load members')
+        if (!cancelled) {
+          setMembers((data.teamMembers as TeamMemberRaw[]).map(m => ({
+            id: m.id,
+            name: m.name,
+            email: m.email,
+            phone: m.mobile || '',
+            avatar: '',
+            role: m.designation || 'Sales Executive',
+            status: m.isActive ? 'active' : 'inactive',
+            joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
+            targetSales: 10,
+            employeeId: m.employeeId || '',
+            designation: m.designation || '',
+            specialization: m.specialization || '',
+            performance: {
+              revenue: Number(m.revenue || 0),
+              pendingAmount: Number(m.pendingAmount || 0),
+              salesCount: Number(m.salesCount || 0),
+              conversionRate: Number(m.conversionRate || 0),
+              leadsTotal: Number(m.leadsTotal || 0),
+              leadsConverted: Number(m.leadsConverted || 0),
+              studentsAdded: Number(m.studentsAdded || 0),
+            },
+          })))
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [leader.id])
+
+  const filtered = members.filter(m =>
+    m.name.toLowerCase().includes(search.toLowerCase()) ||
+    m.email.toLowerCase().includes(search.toLowerCase())
+  )
+
+  // Show member detail view
+  if (selected) {
+    return (
+      <div className="space-y-6">
+        {/* Back to members */}
+        <button onClick={() => setSelected(null)} className="flex items-center gap-2 text-sm text-gray-500 hover:text-orange-500 transition-colors">
+          <ArrowLeft className="w-4 h-4" />
+          Back to {leader.name}'s Team
+        </button>
+
+        {/* Member Detail Card */}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-orange-500 to-orange-600 px-8 py-8 text-white">
+            <div className="flex items-center gap-5">
+              <div className="w-20 h-20 rounded-2xl bg-white/20 flex items-center justify-center text-3xl font-bold border-2 border-white/30">
+                {selected.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold">{selected.name}</h2>
+                <p className="text-orange-100 mt-1">{selected.designation || selected.role || 'Sales Executive'}</p>
+                {selected.employeeId && <p className="text-orange-200 text-sm mt-0.5">Employee ID: {selected.employeeId}</p>}
+                <Badge className={cn('mt-2 border-0 text-xs', selected.status === 'active' ? 'bg-emerald-400/30 text-white' : 'bg-red-400/30 text-white')}>
+                  {selected.status === 'active' ? 'Active' : 'Inactive'}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-8 space-y-6">
+            {/* Contact Info */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-xl p-4">
+                <Mail className="w-5 h-5 text-gray-400" />
+                <div>
+                  <p className="text-xs text-gray-400">Email</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{selected.email}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-xl p-4">
+                <Phone className="w-5 h-5 text-gray-400" />
+                <div>
+                  <p className="text-xs text-gray-400">Phone</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{selected.phone || '—'}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-xl p-4">
+                <Calendar className="w-5 h-5 text-gray-400" />
+                <div>
+                  <p className="text-xs text-gray-400">Joined</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{selected.joinedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Performance Stats */}
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">Performance</h3>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                {[
+                  { label: 'Revenue', value: formatCurrency(selected.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
+                  { label: 'Pending', value: formatCurrency(selected.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
+                  { label: 'Sales', value: selected.performance.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+                  { label: 'Students', value: selected.performance.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
+                  { label: 'Leads', value: selected.performance.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
+                  { label: 'Converted', value: selected.performance.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
+                ].map(s => (
+                  <div key={s.label} className={cn('rounded-xl p-4 text-center', s.bg)}>
+                    <s.icon className={cn('w-5 h-5 mx-auto mb-2', s.color)} />
+                    <p className="text-lg font-bold text-gray-900">{s.value}</p>
+                    <p className="text-xs text-gray-500 mt-1">{s.label}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Conversion Rate */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Conversion Rate</h3>
+                <span className="text-2xl font-bold text-gray-900 dark:text-white">{selected.performance.conversionRate}%</span>
+              </div>
+              <Progress value={selected.performance.conversionRate} className="h-2.5" />
+              <p className="text-xs text-gray-500 mt-2">{selected.performance.leadsConverted} converted out of {selected.performance.leadsTotal} leads</p>
+            </div>
+
+            {/* Specialization */}
+            {selected.specialization && (
+              <div className="bg-blue-50 dark:bg-blue-950/30 rounded-xl p-5">
+                <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3>
+                <p className="text-sm font-semibold text-blue-700 dark:text-blue-400">{selected.specialization}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Back to leaders */}
+      <button onClick={onBack} className="flex items-center gap-2 text-sm text-gray-500 hover:text-orange-500 transition-colors">
+        <ArrowLeft className="w-4 h-4" />
+        Back to Team Leaders
+      </button>
+
+      {/* Team header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{leader.name}'s Team</h1>
+          <p className="mt-1 text-sm text-gray-500">{leader.teamName} · {members.length} members</p>
+        </div>
+        <div className="relative w-64">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members..." className="pl-10" />
+        </div>
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <div className="flex items-center justify-center py-20">
+          <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      )}
+
+      {/* Error */}
+      {!loading && error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-600">{error}</div>
+      )}
+
+      {/* Empty */}
+      {!loading && !error && filtered.length === 0 && (
+        <div className="flex flex-col items-center py-20 text-gray-400">
+          <Users className="w-12 h-12 mb-3 opacity-40" />
+          <p className="text-lg font-medium">No members found</p>
+        </div>
+      )}
+
+      {/* Member Cards */}
+      {!loading && !error && filtered.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {filtered.map(member => {
+            const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+            return (
+              <div
+                key={member.id}
+                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 transition-all duration-200 hover:shadow-md hover:border-orange-200"
+              >
+                {/* Avatar & Status */}
+                <div className="flex items-start justify-between mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-sm font-bold shadow-md shadow-orange-500/20">
+                    {initials}
+                  </div>
+                  <Badge variant={member.status === 'active' ? 'success' : 'secondary'} className="text-[10px]">
+                    {member.status}
+                  </Badge>
+                </div>
+
+                {/* Name & Role */}
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">{member.name}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{member.designation || member.role}</p>
+
+                {/* Mini Stats */}
+                <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                    <p className="text-xs font-bold text-gray-900 dark:text-white">{formatCurrency(member.performance.revenue)}</p>
+                    <p className="text-[10px] text-gray-400">Revenue</p>
+                  </div>
+                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                    <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.salesCount}</p>
+                    <p className="text-[10px] text-gray-400">Sales</p>
+                  </div>
+                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                    <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.conversionRate}%</p>
+                    <p className="text-[10px] text-gray-400">Conv.</p>
+                  </div>
+                </div>
+
+                {/* View Details Button */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full mt-4 text-orange-600 border-orange-200 hover:bg-orange-50 hover:border-orange-300"
+                  onClick={() => setSelected(member)}
+                >
+                  View Details
+                  <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AdminTeamLeaders() {
   const [leaders, setLeaders] = useState<TeamLeader[]>([])
   const [search, setSearch] = useState('')
@@ -537,138 +796,130 @@ function AdminTeamLeaders() {
     }
   }
 
+  // If viewing a team leader's members
+  if (viewTeamLeader) {
+    return (
+      <div className="min-h-screen p-6 text-gray-900">
+        <TeamMembersView
+          leader={viewTeamLeader}
+          onBack={() => setViewTeamLeader(null)}
+        />
+        <ToastContainer toasts={toasts} onClose={removeToast} />
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen p-6 text-gray-900">
       <div className="space-y-6">
+        {/* Header */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Team Leaders</h1>
-            <p className="mt-1 text-sm text-gray-500">Manually add, search, and delete team leaders.</p>
+            <p className="mt-1 text-sm text-gray-500">{leaders.length} team leaders · {activeLeaders} active</p>
           </div>
-          <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Team Leader
-          </Button>
+          <div className="flex items-center gap-3">
+            <div className="relative w-64">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search leaders..." className="pl-10" />
+            </div>
+            <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Team Leader
+            </Button>
+          </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-            <CardContent className="flex items-center gap-4 p-5">
-              <div className="rounded-lg bg-orange-50 p-3 text-orange-600"><Users className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Total Team Leaders</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{leaders.length}</p></div>
-            </CardContent>
-          </Card>
-          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-            <CardContent className="flex items-center gap-4 p-5">
-              <div className="rounded-lg bg-emerald-50 p-3 text-emerald-600"><UserCheck className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Active</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{activeLeaders}</p></div>
-            </CardContent>
-          </Card>
-          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-            <CardContent className="flex items-center gap-4 p-5">
-              <div className="rounded-lg bg-blue-50 p-3 text-blue-600"><Target className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Teams Assigned</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{leaders.filter(leader => leader.teamName).length}</p></div>
-            </CardContent>
-          </Card>
-        </div>
+        {/* Error */}
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-medium text-red-600">
+            {error}
+          </div>
+        )}
 
-        <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-          <CardHeader className="border-b border-gray-100">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <CardTitle className="text-xl">Team Leader List</CardTitle>
-              <div className="relative w-full lg:w-96">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search leader, email, team..." className="pl-10" />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {error && (
-              <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm font-medium text-red-600">
-                {error}
-              </div>
-            )}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-left">
-                <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-                  <tr>
-                    <th className="px-5 py-3 font-semibold">Team Leader</th>
-                    <th className="px-5 py-3 font-semibold">Team Name</th>
-                    <th className="px-5 py-3 font-semibold">Contact</th>
-                    <th className="px-5 py-3 font-semibold">Joined</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 text-right font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {filteredLeaders.map(leader => (
-                    <tr key={leader.id} className="hover:bg-gray-50">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-9 w-9">
-                            <AvatarFallback className="bg-orange-50 text-sm font-bold text-orange-700">
-                              {leader.name.split(' ').map(name => name[0]).join('')}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div><p className="font-semibold text-gray-950">{leader.name}</p><p className="text-xs text-gray-500">{leader.employeeId || leader.id}</p></div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-4">
-                        <p className="font-medium text-gray-800">{leader.teamName || 'Not assigned'}</p>
-                        <p className="text-xs text-gray-500">{leader.specialization || leader.designation || '-'}</p>
-                      </td>
-                      <td className="px-5 py-4">
-                        <p className="flex items-center gap-2 text-sm font-medium text-gray-800"><Mail className="h-3.5 w-3.5 text-gray-400" />{leader.email}</p>
-                        <p className="mt-1 flex items-center gap-2 text-xs text-gray-500"><Phone className="h-3.5 w-3.5 text-gray-400" />{leader.phone || 'No phone'}</p>
-                      </td>
-                      <td className="px-5 py-4 text-sm text-gray-600">
-                        <span className="inline-flex items-center gap-2"><Calendar className="h-3.5 w-3.5 text-gray-400" />{leader.joinedAt.toLocaleDateString('en-IN')}</span>
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'}>{leader.status}</Badge>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-orange-600 border-orange-200 hover:bg-orange-50"
-                            onClick={() => setViewTeamLeader({ id: leader.id, name: leader.name, teamName: leader.teamName })}
-                          >
-                            <Users className="mr-1 h-3.5 w-3.5" />
-                            View Team
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-red-500 hover:bg-red-50"
-                            onClick={() => { setSelectedLeader(leader); setDeleteOpen(true) }}
-                          >
-                            <Trash2 className="mr-1 h-3.5 w-3.5" />
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        {/* Loading */}
+        {loading && (
+          <div className="flex items-center justify-center py-20">
+            <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+          </div>
+        )}
 
-            {loading && (
-              <div className="py-12 text-center">
-                <p className="text-sm font-medium text-gray-500">Loading team leaders...</p>
-              </div>
-            )}
+        {/* Team Leader Cards Grid */}
+        {!loading && filteredLeaders.length === 0 && (
+          <div className="flex flex-col items-center py-20 text-gray-400">
+            <Users className="w-12 h-12 mb-3 opacity-40" />
+            <p className="text-lg font-medium">No team leaders found</p>
+          </div>
+        )}
 
-            {!loading && filteredLeaders.length === 0 && (
-              <div className="py-12 text-center">
-                <UserCheck className="mx-auto h-10 w-10 text-gray-300" />
-                <p className="mt-3 text-sm font-medium text-gray-500">No team leader found.</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {!loading && filteredLeaders.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {filteredLeaders.map(leader => {
+              const initials = leader.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+              return (
+                <div
+                  key={leader.id}
+                  onClick={() => setViewTeamLeader({ id: leader.id, name: leader.name, teamName: leader.teamName })}
+                  className="group relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:shadow-lg hover:shadow-orange-500/10 hover:border-orange-300 hover:-translate-y-1"
+                >
+                  {/* Status dot */}
+                  <span className={cn(
+                    "absolute top-4 right-4 w-2.5 h-2.5 rounded-full",
+                    leader.status === 'Active' ? 'bg-emerald-400' : 'bg-gray-300'
+                  )} />
+
+                  {/* Avatar */}
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-lg font-bold mb-4 shadow-md shadow-orange-500/20">
+                    {initials}
+                  </div>
+
+                  {/* Info */}
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white group-hover:text-orange-600 transition-colors">
+                    {leader.name}
+                  </h3>
+                  <p className="text-sm text-gray-500 mt-0.5">{leader.teamName || 'No team assigned'}</p>
+
+                  {/* Meta */}
+                  <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs text-gray-500">
+                      <Mail className="w-3.5 h-3.5 text-gray-400" />
+                      <span className="truncate">{leader.email}</span>
+                    </div>
+                    {leader.phone && (
+                      <div className="flex items-center gap-2 text-xs text-gray-500">
+                        <Phone className="w-3.5 h-3.5 text-gray-400" />
+                        <span>{leader.phone}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 text-xs text-gray-500">
+                      <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                      <span>Joined {leader.joinedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                    </div>
+                  </div>
+
+                  {/* Footer action hint */}
+                  <div className="mt-4 flex items-center justify-between">
+                    <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'} className="text-[10px]">
+                      {leader.status}
+                    </Badge>
+                    <span className="text-xs font-medium text-orange-500 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                      View Team <ChevronRight className="w-3 h-3" />
+                    </span>
+                  </div>
+
+                  {/* Delete button (stop propagation) */}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setSelectedLeader(leader); setDeleteOpen(true) }}
+                    className="absolute top-4 left-4 p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all"
+                    title="Delete team leader"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Leader">
@@ -708,15 +959,6 @@ function AdminTeamLeaders() {
       </Modal>
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
-
-      <AnimatePresence>
-        {viewTeamLeader && (
-          <TeamMembersPanel
-            leader={viewTeamLeader}
-            onClose={() => setViewTeamLeader(null)}
-          />
-        )}
-      </AnimatePresence>
     </div>
   )
 }
