@@ -112,12 +112,12 @@ export function Header({ onMenuClick }: HeaderProps) {
 
   async function handleLogout() {
     await logout()
-    router.replace('/login')
+    window.location.replace('/login')
   }
 
   return (
     <>
-      <header className="flex h-16 w-full items-center border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+      <header className="h-full">
         <div className="relative flex h-full w-full min-w-0 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4 lg:px-6">
           <Button
             variant="ghost"

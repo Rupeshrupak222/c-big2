@@ -217,6 +217,24 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Public endpoint — returns minimal user list (name + email only) for login form population
+  // No sensitive data exposed. Role must be one of: TEAM_LEADER, SALES_MEMBER, HR, ADMIN
+  if (req.method === 'GET' && path === '/api/public/users-by-role') {
+    const roleParam = String(url.searchParams.get('role') || '').toUpperCase()
+    const allowedRoles = ['TEAM_LEADER', 'SALES_MEMBER', 'HR', 'ADMIN']
+    if (!allowedRoles.includes(roleParam)) {
+      sendJson(res, 400, { success: false, message: 'Invalid role parameter' })
+      return
+    }
+    const users = await prisma.user.findMany({
+      where: { role: roleParam, isActive: true },
+      select: { name: true, email: true },
+      orderBy: { name: 'asc' },
+    })
+    sendJson(res, 200, { success: true, users })
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/health/db') {
     await prisma.$queryRaw`SELECT 1`
     sendJson(res, 200, {
@@ -281,6 +299,12 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/team-leaders') {
     sendJson(res, 200, await listTeamLeaders(prisma))
+    return
+  }
+
+  const adminTeamLeaderMembersMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members$/)
+  if (req.method === 'GET' && adminTeamLeaderMembersMatch) {
+    sendJson(res, 200, await listTeamMembersForLeader(prisma, adminTeamLeaderMembersMatch[1]))
     return
   }
 

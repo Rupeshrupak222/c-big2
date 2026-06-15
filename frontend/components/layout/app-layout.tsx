@@ -1,10 +1,10 @@
-"use client"
+﻿"use client"
 
 import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
-import { getAuthRole, isAuthenticated } from '@/lib/auth'
+import { getVerifiedAuth } from '@/lib/auth'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -13,7 +13,7 @@ interface AppLayoutProps {
 const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
   '/team-leads', '/team-members', '/leads', '/reports',
-  '/notifications', '/settings', '/employee-dashboard',
+  '/notifications', '/settings', '/hr', '/employee-dashboard',
 ]
 
 const TEAM_LEAD_ALLOWED = [
@@ -40,9 +40,10 @@ export function AppLayout({ children }: AppLayoutProps) {
     let active = true
 
     async function checkAuth() {
-      const authed = await isAuthenticated()
-      const role = getAuthRole()
-      const homePath = role === 'teamlead' ? '/team-leads' : role === 'teammember' ? '/employee-dashboard' : '/dashboard'
+      const verified = await getVerifiedAuth()
+      const authed = Boolean(verified)
+      const role = verified?.role || null
+      const homePath = role === 'teamlead' ? '/team-leads' : role === 'teammember' ? '/employee-dashboard' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
 
       if (!active) return
 
@@ -71,6 +72,16 @@ export function AppLayout({ children }: AppLayoutProps) {
         return
       }
 
+      if (isProtected && role === 'hr' && !pathname.startsWith('/hr')) {
+        router.replace('/hr/dashboard')
+        return
+      }
+
+      if (isProtected && role === 'admin' && pathname.startsWith('/hr')) {
+        router.replace('/dashboard')
+        return
+      }
+
       if (isProtected && !authed) {
         router.replace('/login')
         setAuthState('redirect')
@@ -91,9 +102,17 @@ export function AppLayout({ children }: AppLayoutProps) {
     return <>{children}</>
   }
 
+  // HR routes have their own layout with sidebar
+  if (pathname.startsWith('/hr')) {
+    if (authState !== 'ok') {
+      return <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
+    }
+    return <>{children}</>
+  }
+
   if (authState !== 'ok') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
       </div>
     )
@@ -103,7 +122,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const shellStyle = { '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950" style={shellStyle}>
+    <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950" style={shellStyle}>
       <div className="fixed left-0 top-0 z-30 hidden h-dvh lg:block">
         <Sidebar onCollapsedChange={setSidebarCollapsed} />
       </div>
@@ -131,7 +150,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           <Header onMenuClick={() => setMobileSidebarOpen(true)} />
         </div>
 
-        <main className="app-main min-h-screen overflow-x-hidden overflow-y-auto bg-gray-50 pt-16 dark:bg-gray-950">
+        <main className="app-main min-h-screen overflow-x-hidden overflow-y-auto bg-[#f8f9fb] pt-16 dark:bg-gray-950">
           {children}
         </main>
       </div>

@@ -106,3 +106,16 @@ test('accepts only the matching live database role', async () => {
   assert.equal(actor.id, 'leader-id')
   assert.equal(actor.role, 'TEAM_LEADER')
 })
+
+test('accepts legacy team leader auth metadata variants', async () => {
+  authResponse({ email: 'leader@adyapan.com', role: 'team_leader' })
+  const actor = await requireAuthenticatedActor(prismaFor({
+    id: 'leader-id',
+    email: 'leader@adyapan.com',
+    role: 'TEAM_LEADER',
+    isActive: true,
+  }), request('valid'), ['TEAM_LEADER'])
+
+  assert.equal(actor.id, 'leader-id')
+  assert.equal(actor.role, 'TEAM_LEADER')
+})

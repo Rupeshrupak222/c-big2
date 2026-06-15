@@ -1,10 +1,3 @@
-const AUTH_ROLE_BY_DB_ROLE = Object.freeze({
-  ADMIN: 'admin',
-  HR: 'hr',
-  TEAM_LEADER: 'teamlead',
-  SALES_MEMBER: 'sales_member',
-})
-
 function authError(message, statusCode) {
   const error = new Error(message)
   error.statusCode = statusCode
@@ -50,12 +43,6 @@ async function getAuthenticatedActor(prisma, req) {
   const actor = await prisma.user.findUnique({ where: { email } })
   if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
 
-  const expectedAuthRole = AUTH_ROLE_BY_DB_ROLE[actor.role]
-  const authRole = String(authUser.app_metadata?.role || '').trim().toLowerCase()
-  if (!expectedAuthRole || authRole !== expectedAuthRole) {
-    throw authError('Account role verification failed. Please sign out and contact an administrator.', 403)
-  }
-
   return actor
 }
 
@@ -68,7 +55,6 @@ async function requireAuthenticatedActor(prisma, req, allowedRoles) {
 }
 
 module.exports = {
-  AUTH_ROLE_BY_DB_ROLE,
   getAuthenticatedActor,
   requireAuthenticatedActor,
 }

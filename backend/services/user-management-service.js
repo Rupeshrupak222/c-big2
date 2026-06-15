@@ -146,7 +146,14 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
 async function listTeamLeaders(prisma) {
   const leaders = await prisma.user.findMany({
     where: { role: 'TEAM_LEADER' },
-    include: { leadingTeam: true, team: true },
+    include: {
+      leadingTeam: {
+        include: {
+          _count: { select: { users: true } },
+        },
+      },
+      team: true,
+    },
     orderBy: { name: 'asc' },
   })
 
@@ -164,6 +171,7 @@ async function listTeamLeaders(prisma) {
       isActive: leader.isActive,
       teamId: leader.leadingTeam?.id || leader.teamId,
       teamName: leader.leadingTeam?.name || leader.team?.name || '',
+      memberCount: leader.leadingTeam?._count?.users ?? 0,
       createdAt: leader.createdAt,
       updatedAt: leader.updatedAt,
     })),
@@ -488,6 +496,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         include: {
           sales: true,
           enrollmentsSold: true,
+          Lead: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -506,6 +515,10 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     teamName: team.name,
     teamMembers: team.users.map(member => {
       const revenue = member.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
+      const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount), 0)
+      const leadsTotal = member.Lead.length
+      const leadsConverted = member.enrollmentsSold.length
+      const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0
 
       return {
         id: member.id,
@@ -519,9 +532,12 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         role: member.role,
         isActive: member.isActive,
         revenue,
+        pendingAmount,
         salesCount: member.sales.length,
-        studentsAdded: member.enrollmentsSold.length,
-        conversionRate: member.enrollmentsSold.length > 0 ? 100 : 0,
+        studentsAdded: new Set(member.enrollmentsSold.map(e => e.studentId)).size,
+        leadsTotal,
+        leadsConverted,
+        conversionRate,
       }
     }),
   }

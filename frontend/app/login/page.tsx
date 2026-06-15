@@ -3,41 +3,37 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
-import { Shield, Users, UserCheck, Briefcase, Eye, EyeOff, ArrowLeft, Lock, Mail, Sparkles } from 'lucide-react'
+import {
+  Shield, Users, UserCheck, Briefcase,
+  Eye, EyeOff, ArrowLeft, Lock,
+} from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword } from '@/lib/auth'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr'
 
-const LOGIN_HINTS: Record<string, string> = {
-  admin: 'admin@adyapan.com',
-  teamlead: 'teambaaz@adyapan.com',
-  teammember: 'member@adyapan.com',
-  hr: 'hr@adyapan.com',
-}
-
 const MODE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  teamlead: 'Team Leader',
+  admin:      'Admin',
+  teamlead:   'Team Leader',
   teammember: 'Employee',
-  hr: 'HR',
+  hr:         'HR',
 }
 
 const ROLE_CARDS = [
-  { key: 'admin' as const, label: 'Admin', icon: Shield },
-  { key: 'teamlead' as const, label: 'Team Leader', icon: Users },
-  { key: 'teammember' as const, label: 'Employee', icon: UserCheck },
-  { key: 'hr' as const, label: 'HR', icon: Briefcase },
+  { key: 'admin'      as const, label: 'Admin',       icon: Shield    },
+  { key: 'teamlead'   as const, label: 'Team Leader', icon: Users     },
+  { key: 'teammember' as const, label: 'Employee',    icon: UserCheck },
+  { key: 'hr'         as const, label: 'HR',          icon: Briefcase },
 ]
 
 export default function LoginPage() {
   const router = useRouter()
-  const [mode, setMode] = useState<Mode>(null)
-  const [email, setEmail] = useState('')
+  const [mode, setMode]         = useState<Mode>(null)
+  const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
-  const [showPw, setShowPw] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [showPw, setShowPw]     = useState(false)
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState('')
 
   function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr') {
     setMode(m)
@@ -61,7 +57,7 @@ export default function LoginPage() {
     setError('')
 
     const trimEmail = email.trim().toLowerCase()
-    const trimPass = password.trim()
+    const trimPass  = password.trim()
 
     if (!trimEmail || !trimPass) {
       setError('Please fill in both fields.')
@@ -71,9 +67,10 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
-      if (mode === 'teamlead') router.push('/team-leads')
+      if (mode === 'teamlead')   router.push('/team-leads')
       else if (mode === 'teammember') router.push('/employee-dashboard')
-      else router.push('/dashboard')
+      else if (mode === 'hr')    router.push('/hr/dashboard')
+      else                       router.push('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
     } finally {
@@ -88,14 +85,21 @@ export default function LoginPage() {
 
       {/* LEFT — Branding */}
       <div className="relative z-10 w-[40%] flex flex-col items-center justify-center text-center px-10">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} className="flex flex-col items-center">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="flex flex-col items-center"
+        >
           <p className="text-white/90 text-lg font-medium mb-6 tracking-wide">Welcome to</p>
           <div className="relative mb-6">
             <Image src="/newlogo.png" alt="Adyapan Logo" width={130} height={130} className="rounded-full" />
           </div>
           <h1 className="text-white text-4xl font-black mb-3" style={{ letterSpacing: '8px', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>ADYAPAN</h1>
           <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-orange-400 to-transparent mb-4" />
-          <p className="text-white/80 text-sm font-medium leading-relaxed max-w-xs">Hub for Smarter Connections,<br />Stronger Relationships, Better Results.</p>
+          <p className="text-white/80 text-sm font-medium leading-relaxed max-w-xs">
+            Hub for Smarter Connections,<br />Stronger Relationships, Better Results.
+          </p>
         </motion.div>
       </div>
 
@@ -103,12 +107,12 @@ export default function LoginPage() {
       <div className="relative z-10 flex-1 flex items-center justify-center px-8">
         <AnimatePresence mode="wait">
 
-          {/* STEP 1: Select role */}
+          {/* STEP 1 — Select role */}
           {mode === null && (
             <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-md">
               <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-black/10 border border-white/50">
                 <div className="flex items-center gap-2 mb-2">
-                  <Sparkles className="w-5 h-5 text-orange-500" />
+                  <Shield className="w-5 h-5 text-orange-500" />
                   <h2 className="text-2xl font-bold text-gray-900">Log in</h2>
                 </div>
                 <p className="text-gray-500 text-sm mb-8">Select your role to continue.</p>
@@ -138,7 +142,7 @@ export default function LoginPage() {
             </motion.div>
           )}
 
-          {/* STEP 2: Login form */}
+          {/* STEP 2 — Login form */}
           {mode !== null && (
             <motion.div key="form" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-md">
               <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-black/10 border border-white/50">
@@ -147,12 +151,13 @@ export default function LoginPage() {
                   Back
                 </button>
 
+                {/* Role header */}
                 <div className="flex items-center gap-3 mb-6">
                   <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-100 to-orange-50 border-2 border-orange-200 flex items-center justify-center">
-                    {mode === 'admin' && <Shield className="w-5 h-5 text-orange-500" />}
-                    {mode === 'teamlead' && <Users className="w-5 h-5 text-orange-500" />}
+                    {mode === 'admin'      && <Shield    className="w-5 h-5 text-orange-500" />}
+                    {mode === 'teamlead'   && <Users     className="w-5 h-5 text-orange-500" />}
                     {mode === 'teammember' && <UserCheck className="w-5 h-5 text-orange-500" />}
-                    {mode === 'hr' && <Briefcase className="w-5 h-5 text-orange-500" />}
+                    {mode === 'hr'         && <Briefcase className="w-5 h-5 text-orange-500" />}
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">{MODE_LABELS[mode]} Login</h2>
@@ -161,25 +166,40 @@ export default function LoginPage() {
                 </div>
 
                 <form onSubmit={handleLogin} noValidate className="space-y-4">
+
+                  {/* Email */}
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">Email</label>
-                    <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-                      <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder={LOGIN_HINTS[mode]} autoComplete="email" autoFocus className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-4 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400" />
-                    </div>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      placeholder="Enter your email"
+                      autoComplete="email"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400"
+                    />
                   </div>
 
+                  {/* Password */}
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
                     <div className="relative">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-                      <input type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" autoComplete="current-password" className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-11 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400" />
+                      <input
+                        type={showPw ? 'text' : 'password'}
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-11 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400"
+                      />
                       <button type="button" tabIndex={-1} onClick={() => setShowPw(v => !v)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-300 hover:text-gray-500 transition-colors">
                         {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
+                  {/* Error */}
                   <AnimatePresence>
                     {error && (
                       <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="bg-red-50 border border-red-200 text-red-600 text-xs rounded-xl px-4 py-3 flex items-center gap-2">
@@ -189,7 +209,12 @@ export default function LoginPage() {
                     )}
                   </AnimatePresence>
 
-                  <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl text-sm transition-all shadow-lg shadow-orange-500/25 hover:shadow-orange-500/40 flex items-center justify-center gap-2">
+                  {/* Submit */}
+                  <button
+                    type="submit"
+                    disabled={loading || !email || !password}
+                    className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl text-sm transition-all shadow-lg shadow-orange-500/25 hover:shadow-orange-500/40 flex items-center justify-center gap-2"
+                  >
                     {loading ? (
                       <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Signing in…</>
                     ) : (

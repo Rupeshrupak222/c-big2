@@ -167,14 +167,16 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  if (!hasSupabaseConfig()) {
-    clearAuthRole()
-    localStorage.removeItem(DEMO_SESSION_KEY)
-    return
-  }
-
-  const supabase = createClient()
-  await supabase.auth.signOut()
+  // Clear local state immediately so UI reflects logout right away
   clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
+
+  if (hasSupabaseConfig()) {
+    try {
+      const supabase = createClient()
+      await supabase.auth.signOut()
+    } catch {
+      // ignore signOut errors — local state already cleared
+    }
+  }
 }

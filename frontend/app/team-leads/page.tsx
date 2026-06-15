@@ -1,37 +1,26 @@
 ﻿"use client"
 
-import React, { useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
+import React, { useEffect, useMemo, useState, useCallback } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Progress } from '@/components/ui/progress'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import {
-  Calendar,
-  CreditCard,
-  DollarSign,
-  Mail,
-  Phone,
-  Plus,
-  Search,
-  ShoppingCart,
-  Target,
-  Trash2,
-  TrendingDown,
-  TrendingUp,
-  Trophy,
-  UserCheck,
-  Users,
+  ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Phone, Plus,
+  Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
+  Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
+  BookOpen, Activity, ChevronRight,
 } from 'lucide-react'
 import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
-import { formatCurrency } from '@/lib/utils'
+import { formatCurrency, cn } from '@/lib/utils'
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -45,14 +34,309 @@ type TeamMember = {
   status: MemberStatus
   joinedAt: Date
   targetSales: number
+  employeeId: string
+  designation: string
+  specialization: string
   performance: {
     revenue: number
+    pendingAmount: number
     salesCount: number
     conversionRate: number
-    leadsAssigned: number
+    leadsTotal: number
     leadsConverted: number
     studentsAdded: number
   }
+}
+
+type TeamMemberRaw = {
+  id: string
+  name: string
+  email: string
+  mobile: string
+  employeeId?: string
+  designation?: string
+  specialization?: string
+  joiningDate?: string
+  isActive: boolean
+  revenue?: number
+  pendingAmount?: number
+  salesCount?: number
+  studentsAdded?: number
+  leadsTotal?: number
+  leadsConverted?: number
+  conversionRate?: number
+}
+
+// ─── 360° Member Profile Panel ──────────────────────────────────────────────
+function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: () => void }) {
+  const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+  const stats = [
+    { label: 'Revenue', value: formatCurrency(member.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
+    { label: 'Pending', value: formatCurrency(member.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
+    { label: 'Sales', value: member.performance.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: 'Students', value: member.performance.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
+    { label: 'Leads', value: member.performance.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
+    { label: 'Converted', value: member.performance.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
+  ]
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: 40 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={{ duration: 0.22 }}
+      className="fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-white shadow-2xl flex flex-col overflow-hidden border-l border-gray-200"
+    >
+      {/* Header */}
+      <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-6 text-white">
+        <div className="flex items-start justify-between mb-4">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+          <Badge className={cn('border-0 text-xs', member.status === 'active' ? 'bg-emerald-400/30 text-white' : 'bg-red-400/30 text-white')}>
+            {member.status === 'active' ? 'Active' : 'Inactive'}
+          </Badge>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-2xl font-bold text-white border-2 border-white/30">
+            {initials}
+          </div>
+          <div>
+            <h2 className="text-xl font-bold">{member.name}</h2>
+            <p className="text-orange-100 text-sm">{member.designation || member.role || 'Sales Executive'}</p>
+            {member.employeeId && <p className="text-orange-200 text-xs mt-0.5">ID: {member.employeeId}</p>}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        {/* Contact Info */}
+        <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Contact</h3>
+          <div className="flex items-center gap-3 text-sm text-gray-700">
+            <Mail className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <span className="truncate">{member.email}</span>
+          </div>
+          <div className="flex items-center gap-3 text-sm text-gray-700">
+            <Phone className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <span>{member.phone || '—'}</span>
+          </div>
+          <div className="flex items-center gap-3 text-sm text-gray-700">
+            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <span>Joined {member.joinedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          </div>
+        </div>
+
+        {/* Performance Stats Grid */}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Performance</h3>
+          <div className="grid grid-cols-3 gap-3">
+            {stats.map(s => (
+              <div key={s.label} className={cn('rounded-xl p-3 text-center', s.bg)}>
+                <div className={cn('w-8 h-8 rounded-lg flex items-center justify-center mx-auto mb-1.5', s.bg)}>
+                  <s.icon className={cn('w-4 h-4', s.color)} />
+                </div>
+                <p className="text-lg font-bold text-gray-900 leading-none">{s.value}</p>
+                <p className="text-[10px] text-gray-500 mt-0.5 font-medium">{s.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Conversion Rate */}
+        <div className="bg-gray-50 rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400">Conversion Rate</h3>
+            <span className="text-lg font-bold text-gray-900">{member.performance.conversionRate}%</span>
+          </div>
+          <Progress value={member.performance.conversionRate} className="h-2" />
+          <p className="text-xs text-gray-500 mt-1.5">{member.performance.leadsConverted} converted out of {member.performance.leadsTotal} leads</p>
+        </div>
+
+        {/* Specialization */}
+        {member.specialization && (
+          <div className="bg-blue-50 rounded-2xl p-4">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3>
+            <p className="text-sm font-semibold text-blue-700">{member.specialization}</p>
+          </div>
+        )}
+      </div>
+    </motion.div>
+  )
+}
+
+// ─── Team Members Slide-in Panel ─────────────────────────────────────────────
+function TeamMembersPanel({
+  leader,
+  onClose,
+}: {
+  leader: { id: string; name: string; teamName: string }
+  onClose: () => void
+}) {
+  const [members, setMembers] = useState<TeamMember[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selected, setSelected] = useState<TeamMember | null>(null)
+  const [search, setSearch] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const res = await authFetch(`/admin/team-leaders/${leader.id}/members`)
+        const data = await res.json()
+        if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load members')
+        if (!cancelled) {
+          setMembers((data.teamMembers as TeamMemberRaw[]).map(m => ({
+            id: m.id,
+            name: m.name,
+            email: m.email,
+            phone: m.mobile || '',
+            avatar: '',
+            role: m.designation || 'Sales Executive',
+            status: m.isActive ? 'active' : 'inactive',
+            joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
+            targetSales: 10,
+            employeeId: m.employeeId || '',
+            designation: m.designation || '',
+            specialization: m.specialization || '',
+            performance: {
+              revenue: Number(m.revenue || 0),
+              pendingAmount: Number(m.pendingAmount || 0),
+              salesCount: Number(m.salesCount || 0),
+              conversionRate: Number(m.conversionRate || 0),
+              leadsTotal: Number(m.leadsTotal || 0),
+              leadsConverted: Number(m.leadsConverted || 0),
+              studentsAdded: Number(m.studentsAdded || 0),
+            },
+          })))
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [leader.id])
+
+  const filtered = members.filter(m =>
+    m.name.toLowerCase().includes(search.toLowerCase()) ||
+    m.email.toLowerCase().includes(search.toLowerCase())
+  )
+
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <motion.div
+        initial={{ opacity: 0, x: 60 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: 60 }}
+        transition={{ duration: 0.25 }}
+        className="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-white shadow-2xl flex flex-col border-l border-gray-200"
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">{leader.name}</h2>
+            <p className="text-xs text-gray-500">{leader.teamName} · {members.length} members</p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100 transition-colors text-gray-500">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Search */}
+        <div className="px-5 py-3 border-b border-gray-100">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search members..."
+              className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50"
+            />
+          </div>
+        </div>
+
+        {/* Members List */}
+        <div className="flex-1 overflow-y-auto">
+          {loading && (
+            <div className="flex items-center justify-center py-16">
+              <div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
+            </div>
+          )}
+          {!loading && error && (
+            <div className="px-5 py-4 text-sm text-red-500">{error}</div>
+          )}
+          {!loading && !error && filtered.length === 0 && (
+            <div className="flex flex-col items-center py-16 text-gray-400">
+              <Users className="w-10 h-10 mb-3 opacity-40" />
+              <p className="text-sm font-medium">No members found</p>
+            </div>
+          )}
+          {!loading && !error && filtered.map((member, idx) => {
+            const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+            return (
+              <motion.div
+                key={member.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.04 }}
+                className="px-5 py-4 border-b border-gray-50 hover:bg-orange-50/40 cursor-pointer transition-colors"
+                onClick={() => setSelected(member)}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-sm font-bold text-orange-700 flex-shrink-0">
+                    {initials}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-sm text-gray-900 truncate">{member.name}</p>
+                      <Badge variant={member.status === 'active' ? 'success' : 'secondary'} className="text-[10px] ml-2 flex-shrink-0">
+                        {member.status}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-gray-500 truncate">{member.email}</p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                </div>
+                {/* Mini stats */}
+                <div className="mt-2 ml-13 grid grid-cols-3 gap-2 pl-[52px]">
+                  <div className="text-center">
+                    <p className="text-xs font-bold text-gray-900">{formatCurrency(member.performance.revenue)}</p>
+                    <p className="text-[10px] text-gray-400">Revenue</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs font-bold text-gray-900">{member.performance.salesCount}</p>
+                    <p className="text-[10px] text-gray-400">Sales</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs font-bold text-gray-900">{member.performance.conversionRate}%</p>
+                    <p className="text-[10px] text-gray-400">Conv.</p>
+                  </div>
+                </div>
+              </motion.div>
+            )
+          })}
+        </div>
+      </motion.div>
+
+      {/* 360° Profile Drawer */}
+      <AnimatePresence>
+        {selected && (
+          <MemberProfile360 member={selected} onClose={() => setSelected(null)} />
+        )}
+      </AnimatePresence>
+    </>
+  )
 }
 
 type TeamLeaderStatus = 'Active' | 'Inactive'
@@ -146,6 +430,7 @@ function AdminTeamLeaders() {
   const [addOpen, setAddOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedLeader, setSelectedLeader] = useState<TeamLeader | null>(null)
+  const [viewTeamLeader, setViewTeamLeader] = useState<{ id: string; name: string; teamName: string } | null>(null)
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -343,15 +628,26 @@ function AdminTeamLeaders() {
                         <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'}>{leader.status}</Badge>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-500 hover:bg-red-50"
-                          onClick={() => { setSelectedLeader(leader); setDeleteOpen(true) }}
-                        >
-                          <Trash2 className="mr-1 h-3.5 w-3.5" />
-                          Delete
-                        </Button>
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-orange-600 border-orange-200 hover:bg-orange-50"
+                            onClick={() => setViewTeamLeader({ id: leader.id, name: leader.name, teamName: leader.teamName })}
+                          >
+                            <Users className="mr-1 h-3.5 w-3.5" />
+                            View Team
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-red-500 hover:bg-red-50"
+                            onClick={() => { setSelectedLeader(leader); setDeleteOpen(true) }}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -412,6 +708,15 @@ function AdminTeamLeaders() {
       </Modal>
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
+
+      <AnimatePresence>
+        {viewTeamLeader && (
+          <TeamMembersPanel
+            leader={viewTeamLeader}
+            onClose={() => setViewTeamLeader(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
