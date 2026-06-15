@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
-import { getVerifiedAuth } from '@/lib/auth'
+import { getAuthRole, getVerifiedAuth } from '@/lib/auth'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -31,56 +31,74 @@ export function AppLayout({ children }: AppLayoutProps) {
   const router = useRouter()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const [authState, setAuthState] = useState<null | 'ok' | 'redirect'>(null)
+  // Initialize authState based on cached role — avoids spinner on navigation
+  const [authState, setAuthState] = useState<null | 'ok' | 'redirect'>(() => {
+    if (typeof window === 'undefined') return null
+    return getAuthRole() ? 'ok' : null
+  })
 
   const isProtected = PROTECTED.some(p => pathname.startsWith(p))
   const isLoginPage = pathname === '/login' || pathname === '/'
+
+  // Track if we've done at least one full verification this session
+  const hasVerifiedRef = React.useRef(false)
 
   useEffect(() => {
     let active = true
 
     async function checkAuth() {
+      // Fast path: use cached role from localStorage for instant rendering
+      const cachedRole = getAuthRole()
+      if (isProtected && cachedRole) {
+        // Trust the local cache — render immediately
+        setAuthState('ok')
+      }
+
+      // Don't auto-redirect from login page
+      if (isLoginPage) {
+        setAuthState('ok')
+        return
+      }
+
+      // If we already have a cached role, do role-based checks immediately
+      // without waiting for the network call
+      if (cachedRole && isProtected) {
+        if (pathname === '/dashboard' && cachedRole === 'teamlead') {
+          router.replace('/team-leads')
+          return
+        }
+        if (pathname === '/dashboard' && cachedRole === 'teammember') {
+          router.replace('/employee-dashboard')
+          return
+        }
+        if (cachedRole === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
+          router.replace('/team-leads')
+          return
+        }
+        if (cachedRole === 'teammember' && !TEAM_MEMBER_ALLOWED.some(p => pathname.startsWith(p))) {
+          router.replace('/employee-dashboard')
+          return
+        }
+        if (cachedRole === 'hr' && !pathname.startsWith('/hr')) {
+          router.replace('/hr/dashboard')
+          return
+        }
+        if (cachedRole === 'admin' && pathname.startsWith('/hr')) {
+          router.replace('/dashboard')
+          return
+        }
+      }
+
+      // Skip background verification on subsequent navigations if already verified once
+      if (hasVerifiedRef.current && cachedRole) {
+        return
+      }
+
+      // Background verification — won't block rendering if cachedRole exists
       const verified = await getVerifiedAuth()
       const authed = Boolean(verified)
-      const role = verified?.role || null
-      const homePath = role === 'teamlead' ? '/team-leads' : role === 'teammember' ? '/employee-dashboard' : role === 'hr' ? '/hr/dashboard' : '/dashboard'
 
       if (!active) return
-
-      if (isLoginPage && authed) {
-        router.replace(homePath)
-        return
-      }
-
-      if (pathname === '/dashboard' && role === 'teamlead') {
-        router.replace('/team-leads')
-        return
-      }
-
-      if (pathname === '/dashboard' && role === 'teammember') {
-        router.replace('/employee-dashboard')
-        return
-      }
-
-      if (isProtected && role === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
-        router.replace('/team-leads')
-        return
-      }
-
-      if (isProtected && role === 'teammember' && !TEAM_MEMBER_ALLOWED.some(p => pathname.startsWith(p))) {
-        router.replace('/employee-dashboard')
-        return
-      }
-
-      if (isProtected && role === 'hr' && !pathname.startsWith('/hr')) {
-        router.replace('/hr/dashboard')
-        return
-      }
-
-      if (isProtected && role === 'admin' && pathname.startsWith('/hr')) {
-        router.replace('/dashboard')
-        return
-      }
 
       if (isProtected && !authed) {
         router.replace('/login')
@@ -88,6 +106,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         return
       }
 
+      hasVerifiedRef.current = true
       setAuthState('ok')
     }
 
@@ -146,7 +165,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       )}
 
       <div className="flex min-w-0 flex-col transition-[margin-left] duration-300 ease-in-out lg:ml-[var(--sidebar-width)]">
-        <div className="fixed left-0 right-0 top-0 z-20 transition-[left] duration-300 ease-in-out lg:left-[var(--sidebar-width)]">
+        <div className="fixed left-0 right-0 top-0 z-20 h-16 transition-[left] duration-300 ease-in-out lg:left-[var(--sidebar-width)]">
           <Header onMenuClick={() => setMobileSidebarOpen(true)} />
         </div>
 

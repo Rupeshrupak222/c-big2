@@ -14,6 +14,13 @@ type VerifiedAuth = {
   user: any
 }
 
+// Cache verified auth for 10 minutes to avoid repeated network calls on page navigation
+let _authCache: { data: VerifiedAuth; expiry: number } | null = null
+const AUTH_CACHE_TTL = 10 * 60_000 // 10 minutes
+
+// Deduplication: if a verification is already in-flight, reuse it
+let _pendingVerification: Promise<VerifiedAuth | null> | null = null
+
 function hasSupabaseConfig(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -50,6 +57,15 @@ function clearAuthRole(): void {
   localStorage.removeItem(ROLE_KEY)
   localStorage.removeItem(USER_ID_KEY)
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
+}
+
+/** Instantly clear all local auth state without any network calls */
+export function clearLocalSession(): void {
+  if (typeof window === 'undefined') return
+  localStorage.removeItem(ROLE_KEY)
+  localStorage.removeItem(USER_ID_KEY)
+  localStorage.removeItem(DEMO_SESSION_KEY)
+  _authCache = null
 }
 
 function saveDbUserProfile(data: any, fallbackEmail = ''): void {
@@ -92,23 +108,42 @@ async function fetchCurrentProfile(token: string): Promise<VerifiedAuth> {
 export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
   if (typeof window === 'undefined' || !hasSupabaseConfig()) return null
 
-  try {
-    const supabase = createClient()
-    const { data, error } = await supabase.auth.getSession()
-    const token = data.session?.access_token
-    if (error || !token) {
-      clearAuthRole()
-      return null
-    }
-
-    const verified = await fetchCurrentProfile(token)
-    saveDbUserProfile({ user: verified.user }, data.session?.user?.email || '')
-    setAuthRole(verified.role)
-    return verified
-  } catch {
-    clearAuthRole()
-    return null
+  // Return cached result if still valid
+  if (_authCache && Date.now() < _authCache.expiry) {
+    return _authCache.data
   }
+
+  // Deduplicate concurrent calls — reuse in-flight request
+  if (_pendingVerification) return _pendingVerification
+
+  _pendingVerification = (async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (error || !token) {
+        clearAuthRole()
+        _authCache = null
+        return null
+      }
+
+      const verified = await fetchCurrentProfile(token)
+      saveDbUserProfile({ user: verified.user }, data.session?.user?.email || '')
+      setAuthRole(verified.role)
+
+      // Cache the result
+      _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+      return verified
+    } catch {
+      clearAuthRole()
+      _authCache = null
+      return null
+    } finally {
+      _pendingVerification = null
+    }
+  })()
+
+  return _pendingVerification
 }
 
 export async function syncCurrentUserProfile(): Promise<void> {
@@ -158,6 +193,9 @@ export async function signInWithPassword(email: string, password: string, role: 
 
     saveDbUserProfile({ user: verified.user }, email)
     setAuthRole(verified.role)
+
+    // Cache immediately so post-login redirect doesn't re-fetch
+    _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
   } catch (err) {
     try { await supabase.auth.signOut() } catch {}
     throw err
@@ -170,13 +208,15 @@ export async function logout(): Promise<void> {
   // Clear local state immediately so UI reflects logout right away
   clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
+  _authCache = null
 
   if (hasSupabaseConfig()) {
+    // Fire-and-forget: don't block the redirect waiting for Supabase network call
     try {
       const supabase = createClient()
-      await supabase.auth.signOut()
+      supabase.auth.signOut().catch(() => {})
     } catch {
-      // ignore signOut errors — local state already cleared
+      // ignore — local state already cleared
     }
   }
 }

@@ -576,37 +576,38 @@ html, body {
   transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
-/* Cards glow */
-.dark .border,
-.dark [class*="border-gray"] {
+/* Cards glow — scoped to app area only */
+.dark .app-main .border,
+.dark .app-main [class*="border-gray"] {
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-/* Stat cards & main cards */
-.dark [class*="shadow-md"],
-.dark [class*="shadow-sm"] {
+/* Stat cards & main cards — scoped to app area */
+.dark .app-main [class*="shadow-md"],
+.dark .app-main [class*="shadow-sm"] {
   box-shadow: 
     0 0 1px rgba(249, 115, 22, 0.2),
     0 0 12px rgba(249, 115, 22, 0.05),
     0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
-.dark [class*="shadow-md"]:hover,
-.dark [class*="shadow-sm"]:hover {
+.dark .app-main [class*="shadow-md"]:hover,
+.dark .app-main [class*="shadow-sm"]:hover {
   box-shadow: 
     0 0 2px rgba(249, 115, 22, 0.4),
     0 0 20px rgba(249, 115, 22, 0.1),
     0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
-/* Sidebar glow line */
-.dark .border-r {
+/* Sidebar glow line — scoped */
+.dark .app-main ~ .border-r,
+.dark nav .border-r {
   border-color: rgba(249, 115, 22, 0.15);
   box-shadow: 1px 0 12px rgba(249, 115, 22, 0.08);
 }
 
-/* Header bottom border glow */
-.dark .border-b {
+/* Header bottom border glow — scoped */
+.dark header.border-b {
   border-color: rgba(249, 115, 22, 0.12);
   box-shadow: 0 1px 10px rgba(249, 115, 22, 0.06);
 }
@@ -641,8 +642,8 @@ html, body {
     0 6px 16px rgba(249, 115, 22, 0.3);
 }
 
-/* Filter bar glow */
-.dark [class*="rounded-2xl"][class*="bg-white"] {
+/* Filter bar glow — scoped to app-main only */
+.dark .app-main [class*="rounded-2xl"][class*="bg-white"] {
   background: rgb(31, 41, 55) !important;
   border-color: rgba(249, 115, 22, 0.12);
   box-shadow: 0 0 10px rgba(249, 115, 22, 0.05);
@@ -764,6 +765,67 @@ input[type="email"],
 input[type="password"],
 input[type="text"] {
   color: #111827; /* gray-900 — always dark text in inputs */
+}
+
+/* Login page protection — prevent dark mode from affecting the login card */
+.dark [data-theme="light"] {
+  color-scheme: light;
+}
+
+.dark [data-theme="light"] .bg-white,
+.dark [data-theme="light"] .bg-white\/95 {
+  background-color: rgba(255, 255, 255, 0.95) !important;
+}
+
+.dark [data-theme="light"] .text-gray-900 {
+  color: rgb(17, 24, 39) !important;
+}
+
+.dark [data-theme="light"] .text-gray-800 {
+  color: rgb(31, 41, 55) !important;
+}
+
+.dark [data-theme="light"] .text-gray-700 {
+  color: rgb(55, 65, 81) !important;
+}
+
+.dark [data-theme="light"] .text-gray-600 {
+  color: rgb(75, 85, 99) !important;
+}
+
+.dark [data-theme="light"] .text-gray-500 {
+  color: rgb(107, 114, 128) !important;
+}
+
+.dark [data-theme="light"] .text-gray-400 {
+  color: rgb(156, 163, 175) !important;
+}
+
+.dark [data-theme="light"] .border-gray-100 {
+  border-color: rgb(243, 244, 246) !important;
+}
+
+.dark [data-theme="light"] .border-gray-200 {
+  border-color: rgb(229, 231, 235) !important;
+}
+
+.dark [data-theme="light"] .bg-gray-50 {
+  background-color: rgb(249, 250, 251) !important;
+}
+
+.dark [data-theme="light"] input {
+  color: rgb(17, 24, 39) !important;
+  background-color: rgb(249, 250, 251) !important;
+}
+
+.dark [data-theme="light"] input:focus {
+  background-color: rgb(255, 255, 255) !important;
+  border-color: rgb(251, 146, 60) !important;
+  box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.15) !important;
+}
+
+.dark [data-theme="light"] input::placeholder {
+  color: rgb(156, 163, 175) !important;
 }
 
 /* But in dark mode inside app-main, inputs should have light text */

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
@@ -8,7 +8,7 @@ import {
   Eye, EyeOff, ArrowLeft, Lock,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword } from '@/lib/auth'
+import { signInWithPassword, clearLocalSession } from '@/lib/auth'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr'
 
@@ -34,6 +34,11 @@ export default function LoginPage() {
   const [showPw, setShowPw]     = useState(false)
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
+
+  // Clear local session state instantly (no network call)
+  useEffect(() => {
+    clearLocalSession()
+  }, [])
 
   function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr') {
     setMode(m)
@@ -67,10 +72,10 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
-      if (mode === 'teamlead')   router.push('/team-leads')
-      else if (mode === 'teammember') router.push('/employee-dashboard')
-      else if (mode === 'hr')    router.push('/hr/dashboard')
-      else                       router.push('/dashboard')
+      if (mode === 'teamlead')   router.replace('/team-leads')
+      else if (mode === 'teammember') router.replace('/employee-dashboard')
+      else if (mode === 'hr')    router.replace('/hr/dashboard')
+      else                       router.replace('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
     } finally {
@@ -79,7 +84,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden flex">
+    <div className="relative min-h-screen w-full overflow-hidden flex" data-theme="light">
       <Image src="/login_background.png" alt="" fill className="object-cover object-center" priority />
       <div className="absolute inset-0 bg-gradient-to-r from-black/10 via-transparent to-white/70" />
 

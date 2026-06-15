@@ -111,13 +111,13 @@ export function Header({ onMenuClick }: HeaderProps) {
   }
 
   async function handleLogout() {
-    await logout()
-    window.location.replace('/login')
+    logout()
+    router.replace('/login')
   }
 
   return (
     <>
-      <header className="h-full">
+      <header className="h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-sm">
         <div className="relative flex h-full w-full min-w-0 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4 lg:px-6">
           <Button
             variant="ghost"
@@ -159,68 +159,86 @@ export function Header({ onMenuClick }: HeaderProps) {
           </div>
 
           {/* Actions */}
-          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
-            <Button
-              size="sm"
-              className="h-9 px-3 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
-              onClick={() => setQuickAddOpen(true)}
-            >
-              <Plus className="h-4 w-4 sm:mr-1.5" />
-              <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
-            </Button>
+          <div className="ml-auto flex min-w-0 items-center gap-0">
+            {/* Quick Action Section */}
+            <div className="flex items-center px-2">
+              <Button
+                size="sm"
+                className="h-9 px-3 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
+                onClick={() => setQuickAddOpen(true)}
+              >
+                <Plus className="h-4 w-4 sm:mr-1.5" />
+                <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
+              </Button>
+            </div>
 
-            <Button
-              variant="ghost" size="icon"
-              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-              className="w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
-            >
-              <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-            </Button>
+            {/* Separator */}
+            <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
 
-            {/* Notifications */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
-                  <Bell className="h-4 w-4" />
-                  {unreadCount > 0 && (
-                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }}
-                      className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                      {unreadCount}
-                    </motion.span>
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
-                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
-                  <span className="font-semibold text-gray-900 dark:text-gray-100">Notifications</span>
-                  {unreadCount > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadCount} new</Badge>}
-                </div>
-                {notifications.length === 0 && (
-                  <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                    No notifications
+            {/* Theme Section */}
+            <div className="flex items-center px-1">
+              <Button
+                variant="ghost" size="icon"
+                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+                className="w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+                <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              </Button>
+            </div>
+
+            {/* Separator */}
+            <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+
+            {/* Notifications Section */}
+            <div className="flex items-center px-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
+                    <Bell className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }}
+                        className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                        {unreadCount}
+                      </motion.span>
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                    <span className="font-semibold text-gray-900 dark:text-gray-100">Notifications</span>
+                    {unreadCount > 0 && <Badge className="bg-orange-100 text-orange-700 text-xs font-semibold border-0">{unreadCount} new</Badge>}
                   </div>
-                )}
-                {notifications.slice(0, 5).map((n) => (
-                  <DropdownMenuItem key={n.id}
-                    className="flex flex-col items-start gap-1 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-b-0 cursor-pointer"
-                    onClick={() => router.push('/notifications')}>
-                    <div className="flex w-full items-start justify-between gap-2">
-                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{n.title}</p>
-                      {!n.isRead && <span className="w-1.5 h-1.5 mt-1 rounded-full bg-orange-500 flex-shrink-0" />}
+                  {notifications.length === 0 && (
+                    <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                      No notifications
                     </div>
-                    <p className="text-xs text-gray-500">{n.message}</p>
-                    <p className="text-[10px] text-gray-400">{n.createdAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
+                  )}
+                  {notifications.slice(0, 5).map((n) => (
+                    <DropdownMenuItem key={n.id}
+                      className="flex flex-col items-start gap-1 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-b-0 cursor-pointer"
+                      onClick={() => router.push('/notifications')}>
+                      <div className="flex w-full items-start justify-between gap-2">
+                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{n.title}</p>
+                        {!n.isRead && <span className="w-1.5 h-1.5 mt-1 rounded-full bg-orange-500 flex-shrink-0" />}
+                      </div>
+                      <p className="text-xs text-gray-500">{n.message}</p>
+                      <p className="text-[10px] text-gray-400">{n.createdAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem className="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer" onClick={() => router.push('/notifications')}>
+                    <span className="w-full text-center text-sm font-semibold text-orange-600">View all notifications</span>
                   </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem className="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer" onClick={() => router.push('/notifications')}>
-                  <span className="w-full text-center text-sm font-semibold text-orange-600">View all notifications</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
 
-            {/* User */}
-            <DropdownMenu>
+            {/* Separator */}
+            <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+
+            {/* User Profile Section */}
+            <div className="flex items-center pl-2">
+              <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="relative h-9 w-9 rounded-lg p-0 hover:bg-gray-100 dark:hover:bg-gray-800 overflow-hidden transition-all">
                   <Avatar className="h-8 w-8 rounded-lg">
@@ -286,6 +304,7 @@ export function Header({ onMenuClick }: HeaderProps) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           </div>
         </div>
       </header>

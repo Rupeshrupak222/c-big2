@@ -1,6 +1,10 @@
 import { createBrowserClient } from '@supabase/ssr'
 
+let _client: ReturnType<typeof createBrowserClient> | null = null
+
 export function createClient() {
+  if (_client) return _client
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
@@ -8,5 +12,6 @@ export function createClient() {
     throw new Error('Missing Supabase browser env vars')
   }
 
-  return createBrowserClient(supabaseUrl, supabaseKey)
+  _client = createBrowserClient(supabaseUrl, supabaseKey)
+  return _client
 }
