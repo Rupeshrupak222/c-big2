@@ -12,7 +12,8 @@ import {
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
-import { authFetch, getAuthRole, getAuthUserId, logout } from '@/lib/auth'
+import { getAuthRole, logout } from '@/lib/auth'
+import { teamList } from '@/lib/team-data'
 
 interface SidebarProps {
   className?: string
@@ -20,18 +21,6 @@ interface SidebarProps {
   isMobile?: boolean
   onClose?: () => void
   onNavigate?: () => void
-}
-
-type SidebarTeamLeader = {
-  id: string
-  name: string
-  teamName: string
-}
-
-type TeamLeaderApiItem = {
-  id: string
-  name: string
-  teamName?: string
 }
 
 const adminMenuItems = [
@@ -69,16 +58,13 @@ const teamMemberMenuItems = [
 export function Sidebar({ className, onCollapsedChange, isMobile = false, onClose, onNavigate }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [teamListOpen, setTeamListOpen] = useState(false)
-  const [teamLeaders, setTeamLeaders] = useState<SidebarTeamLeader[]>([])
-  const [teamLeadersLoading, setTeamLeadersLoading] = useState(false)
-  const [teamLeadersError, setTeamLeadersError] = useState('')
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const role = getAuthRole()
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
   const menuItems = isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : adminMenuItems
-  const selectedLeader = searchParams.get('leader')
+  const selectedTeam = searchParams.get('team') ?? 'marvel'
 
   const toggleSidebar = () => {
     if (isMobile) {
@@ -101,50 +87,6 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       setTeamListOpen(true)
     }
   }, [pathname])
-
-  useEffect(() => {
-    if (isTeamLead || isTeamMember) return
-
-    const userId = getAuthUserId()
-    if (!userId) {
-      setTeamLeadersError('Admin login required')
-      return
-    }
-    const adminUserId = userId
-
-    let cancelled = false
-
-    async function loadTeamLeaders() {
-      try {
-        setTeamLeadersLoading(true)
-        const response = await authFetch('/admin/team-leaders')
-        const data = await response.json()
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || 'Unable to load team leaders')
-        }
-
-        if (!cancelled) {
-          setTeamLeaders((data.teamLeaders || []).map((leader: TeamLeaderApiItem) => ({
-            id: leader.id,
-            name: leader.name,
-            teamName: leader.teamName || 'Unassigned team',
-          })))
-          setTeamLeadersError('')
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setTeamLeadersError(error instanceof Error ? error.message : 'Unable to load team leaders')
-        }
-      } finally {
-        if (!cancelled) setTeamLeadersLoading(false)
-      }
-    }
-
-    loadTeamLeaders()
-    return () => {
-      cancelled = true
-    }
-  }, [isTeamLead, isTeamMember])
 
   return (
     <motion.div
@@ -209,8 +151,6 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                 <button
                   type="button"
                   onClick={() => setTeamListOpen(open => !open)}
-                  aria-expanded={teamListOpen}
-                  aria-controls="admin-team-leader-list"
                   className={cn(
                     "group relative flex w-full items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-150",
                     isActive
@@ -260,7 +200,6 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                 <AnimatePresence initial={false}>
                   {teamListOpen && (!isCollapsed || isMobile) && (
                     <motion.div
-                      id="admin-team-leader-list"
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
@@ -268,20 +207,11 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                       className="overflow-hidden"
                     >
                       <div className="ml-11 mt-1 space-y-0.5 border-l border-gray-200 dark:border-gray-800 pl-3">
-                        {teamLeadersLoading && (
-                          <p className="px-3 py-2 text-xs text-gray-400">Loading team leaders...</p>
-                        )}
-                        {!teamLeadersLoading && teamLeadersError && (
-                          <p className="px-3 py-2 text-xs text-red-500">{teamLeadersError}</p>
-                        )}
-                        {!teamLeadersLoading && !teamLeadersError && teamLeaders.length === 0 && (
-                          <p className="px-3 py-2 text-xs text-gray-400">No team leaders found.</p>
-                        )}
-                        {teamLeaders.map(leader => {
-                          const teamActive = pathname === '/team-leads' && selectedLeader === leader.id
+                        {teamList.map(team => {
+                          const teamActive = pathname === '/team-leads' && selectedTeam === team.slug
 
                           return (
-                            <Link key={leader.id} href={`/team-leads?leader=${leader.id}`} onClick={onNavigate}>
+                            <Link key={team.slug} href={`/team-leads?team=${team.slug}`} onClick={onNavigate}>
                               <div
                                 className={cn(
                                   "rounded-md px-3 py-2 text-xs font-medium transition-colors",
@@ -290,8 +220,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
                                     : "text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
                                 )}
                               >
-                                <span className="block truncate">{leader.name}</span>
-                                <span className="block truncate text-[10px] font-normal opacity-70">{leader.teamName}</span>
+                                {team.name}
                               </div>
                             </Link>
                           )
@@ -307,11 +236,13 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
           return (
             <Link key={item.href} href={item.href} onClick={onNavigate}>
               <motion.div
+                whileHover={{ y: -3, scale: 1.02 }}
+                whileTap={{ scale: 0.96, y: 0 }}
                 className={cn(
                   "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200",
                   isActive
-                    ? "bg-orange-500/15 text-orange-500 shadow-sm shadow-orange-500/10"
-                    : "text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400"
+                    ? "bg-orange-500/15 text-orange-500 shadow-md shadow-orange-500/10"
+                    : "text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400 hover:shadow-md hover:shadow-orange-500/10"
                 )}
               >
                 {isActive && (
