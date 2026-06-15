@@ -18,12 +18,12 @@ const PROTECTED = [
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
-  '/sales', '/payments', '/settings',
+  '/sales', '/payments', '/leads', '/settings',
 ]
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
-  '/sales', '/payments', '/settings',
+  '/sales', '/payments', '/leads', '/settings',
 ]
 
 export function AppLayout({ children }: AppLayoutProps) {
@@ -31,17 +31,21 @@ export function AppLayout({ children }: AppLayoutProps) {
   const router = useRouter()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  // Initialize authState based on cached role — avoids spinner on navigation
-  const [authState, setAuthState] = useState<null | 'ok' | 'redirect'>(() => {
-    if (typeof window === 'undefined') return null
-    return getAuthRole() ? 'ok' : null
-  })
+  // Start null on both server and client to avoid hydration mismatch
+  const [authState, setAuthState] = useState<null | 'ok' | 'redirect'>(null)
 
   const isProtected = PROTECTED.some(p => pathname.startsWith(p))
   const isLoginPage = pathname === '/login' || pathname === '/'
 
   // Track if we've done at least one full verification this session
   const hasVerifiedRef = React.useRef(false)
+
+  // Set auth state immediately on client mount from localStorage (avoids long spinner)
+  useEffect(() => {
+    if (isProtected && getAuthRole()) {
+      setAuthState('ok')
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let active = true

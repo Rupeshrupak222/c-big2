@@ -595,6 +595,138 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ═══════════════ LEAD MANAGEMENT ═══════════════
+  // Admin: Get all leads
+  if (req.method === 'GET' && path === '/api/admin/leads') {
+    const leads = await prisma.lead.findMany({
+      include: { assignedTo: true, courseInterested: true, team: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    sendJson(res, 200, { success: true, leads })
+    return
+  }
+
+  // Admin: Create lead(s) — supports single or bulk
+  if (req.method === 'POST' && path === '/api/admin/leads') {
+    const body = await readJsonBody(req)
+    const leadsData = Array.isArray(body.leads) ? body.leads : [body]
+    const created = []
+    for (const ld of leadsData) {
+      const lead = await prisma.lead.create({
+        data: {
+          name: ld.name || 'Unknown',
+          email: ld.email || null,
+          mobile: ld.mobile || ld.phone || '',
+          source: ld.source || 'manual',
+          status: 'NEW',
+          courseInterestedId: ld.courseInterestedId || null,
+          assignedToId: ld.assignedToId || null,
+          teamId: ld.teamId || null,
+        },
+      })
+      created.push(lead)
+    }
+    sendJson(res, 201, { success: true, leads: created, count: created.length })
+    return
+  }
+
+  // Admin: Assign leads to a team leader (bulk)
+  if (req.method === 'POST' && path === '/api/admin/leads/assign') {
+    const body = await readJsonBody(req)
+    const { leadIds, teamLeaderId } = body
+    if (!leadIds || !teamLeaderId) {
+      sendJson(res, 400, { success: false, message: 'leadIds and teamLeaderId are required' })
+      return
+    }
+    // Find the team leader's team
+    const team = await prisma.team.findFirst({ where: { teamLeaderId } })
+    const updated = await prisma.lead.updateMany({
+      where: { id: { in: leadIds } },
+      data: { assignedToId: teamLeaderId, teamId: team?.id || null },
+    })
+    sendJson(res, 200, { success: true, updatedCount: updated.count })
+    return
+  }
+
+  // Admin: Delete lead
+  const adminLeadDeleteMatch = path.match(/^\/api\/admin\/leads\/([^/]+)$/)
+  if (req.method === 'DELETE' && adminLeadDeleteMatch) {
+    await prisma.lead.delete({ where: { id: adminLeadDeleteMatch[1] } })
+    sendJson(res, 200, { success: true })
+    return
+  }
+
+  // Team Leader: Get leads assigned to them or their team
+  if (req.method === 'GET' && path === '/api/team-leader/leads') {
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const leads = await prisma.lead.findMany({
+      where: {
+        OR: [
+          { assignedToId: actor.id },
+          { teamId: team?.id || undefined },
+        ],
+      },
+      include: { assignedTo: true, courseInterested: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    sendJson(res, 200, { success: true, leads })
+    return
+  }
+
+  // Team Leader: Assign leads to team members
+  if (req.method === 'POST' && path === '/api/team-leader/leads/assign') {
+    const body = await readJsonBody(req)
+    const { leadIds, memberId } = body
+    if (!leadIds || !memberId) {
+      sendJson(res, 400, { success: false, message: 'leadIds and memberId are required' })
+      return
+    }
+    // Verify member belongs to the team leader
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    if (!team) {
+      sendJson(res, 403, { success: false, message: 'No team found for this leader' })
+      return
+    }
+    const member = await prisma.user.findFirst({
+      where: { id: memberId, teamId: team.id, role: 'SALES_MEMBER', isActive: true },
+    })
+    if (!member) {
+      sendJson(res, 403, { success: false, message: 'Member not found in your team' })
+      return
+    }
+    const updated = await prisma.lead.updateMany({
+      where: { id: { in: leadIds } },
+      data: { assignedToId: memberId },
+    })
+    sendJson(res, 200, { success: true, updatedCount: updated.count })
+    return
+  }
+
+  // Team Leader: Create leads (bulk upload)
+  if (req.method === 'POST' && path === '/api/team-leader/leads') {
+    const body = await readJsonBody(req)
+    const leadsData = Array.isArray(body.leads) ? body.leads : [body]
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const created = []
+    for (const ld of leadsData) {
+      const lead = await prisma.lead.create({
+        data: {
+          name: ld.name || 'Unknown',
+          email: ld.email || null,
+          mobile: ld.mobile || ld.phone || '',
+          source: ld.source || 'manual',
+          status: 'NEW',
+          courseInterestedId: ld.courseInterestedId || null,
+          assignedToId: ld.assignedToId || actor.id,
+          teamId: team?.id || null,
+        },
+      })
+      created.push(lead)
+    }
+    sendJson(res, 201, { success: true, leads: created, count: created.length })
+    return
+  }
+
   sendJson(res, 404, {
     success: false,
     message: 'Route not found',

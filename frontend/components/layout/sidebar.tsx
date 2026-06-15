@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
-  ChevronLeft, ChevronRight, X, LogOut,
+  ChevronLeft, ChevronRight, X, LogOut, Target,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,7 @@ interface SidebarProps {
 
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
+  { icon: Target, label: 'Leads', href: '/leads' },
   { icon: GraduationCap, label: 'Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
@@ -35,6 +36,7 @@ const adminMenuItems = [
 
 const teamLeadMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/team-leads' },
+  { icon: Target, label: 'Leads', href: '/leads' },
   { icon: GraduationCap, label: 'Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
@@ -45,6 +47,7 @@ const teamLeadMenuItems = [
 
 const teamMemberMenuItems = [
   { icon: LayoutDashboard, label: 'My Dashboard', href: '/employee-dashboard' },
+  { icon: Target, label: 'My Leads', href: '/leads' },
   { icon: GraduationCap, label: 'My Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },

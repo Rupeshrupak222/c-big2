@@ -1,354 +1,620 @@
 "use client"
 
-import React, { useState } from 'react'
-import { motion } from 'framer-motion'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { 
-  Search, 
-  Plus, 
-  Filter,
-  Target,
-  Users,
-  TrendingUp,
-  DollarSign,
-  Phone,
-  Mail,
-  Calendar,
-  MoreHorizontal,
-  Eye,
-  Edit,
-  Trash2,
-  MessageSquare
+import {
+  Search, Plus, Target, Users, Phone, Mail,
+  MoreHorizontal, Eye, Edit, Trash2, Upload, FileSpreadsheet,
+  FileText, Image as ImageIcon, Send, UserPlus, CheckCircle2,
+  XCircle, Clock, X, Download,
 } from 'lucide-react'
-import { mockLeads } from '@/data/mock-data'
-import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { getAuthRole, authFetch } from '@/lib/auth'
 
-const leadStatuses = [
-  { key: 'new', label: 'New Leads', color: 'from-blue-500 to-indigo-600', count: 0 },
-  { key: 'contacted', label: 'Contacted', color: 'from-yellow-500 to-orange-600', count: 0 },
-  { key: 'interested', label: 'Interested', color: 'from-purple-500 to-pink-600', count: 0 },
-  { key: 'demo_scheduled', label: 'Demo Scheduled', color: 'from-cyan-500 to-blue-600', count: 0 },
-  { key: 'negotiation', label: 'Negotiation', color: 'from-orange-500 to-red-600', count: 0 },
-  { key: 'converted', label: 'Converted', color: 'from-green-500 to-teal-600', count: 0 },
-  { key: 'lost', label: 'Lost', color: 'from-gray-500 to-gray-600', count: 0 }
-]
+interface LeadData {
+  id: string
+  name: string
+  email: string | null
+  mobile: string
+  source: string
+  status: string
+  assignedTo?: { id: string; name: string } | null
+  courseInterested?: { name: string } | null
+  createdAt: string
+}
 
-// Calculate counts
-leadStatuses.forEach(status => {
-  status.count = mockLeads.filter(lead => lead.status === status.key).length
-})
+interface TeamMember {
+  id: string
+  name: string
+  email: string
+  role: string
+}
 
-const statusColors = {
-  new: 'default',
-  contacted: 'warning',
-  interested: 'secondary',
-  demo_scheduled: 'default',
-  negotiation: 'warning',
-  converted: 'success',
-  lost: 'destructive'
-} as const
+const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
+  NEW: { label: 'New', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' },
+  CONTACTED: { label: 'Contacted', color: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' },
+  INTERESTED: { label: 'Interested', color: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' },
+  DEMO_SCHEDULED: { label: 'Demo', color: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400' },
+  CONVERTED: { label: 'Converted', color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' },
+  LOST: { label: 'Lost', color: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400' },
+}
 
 export default function LeadsPage() {
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedStatus, setSelectedStatus] = useState<string>('all')
+  const role = getAuthRole()
+  const isAdmin = role === 'admin'
+  const isTeamLead = role === 'teamlead'
+  const isTeamMember = role === 'teammember'
 
-  const filteredLeads = mockLeads.filter(lead => {
-    const matchesSearch = lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         lead.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         lead.course.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesStatus = selectedStatus === 'all' || lead.status === selectedStatus
-    return matchesSearch && matchesStatus
-  })
+  const [leads, setLeads] = useState<LeadData[]>([])
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+
+  // Upload to self (admin portal / team lead portal)
+  const [showUploadSelf, setShowUploadSelf] = useState(false)
+  const [uploadingSelf, setUploadingSelf] = useState(false)
+  const selfFileRef = useRef<HTMLInputElement>(null)
+  const [selfFileName, setSelfFileName] = useState('')
+  const [selfFileData, setSelfFileData] = useState<File | null>(null)
+
+  // Send directly to team lead / team member
+  const [showSendDirect, setShowSendDirect] = useState(false)
+  const [sendingDirect, setSendingDirect] = useState(false)
+  const directFileRef = useRef<HTMLInputElement>(null)
+  const [directFileName, setDirectFileName] = useState('')
+  const [directFileData, setDirectFileData] = useState<File | null>(null)
+  const [directTarget, setDirectTarget] = useState('')
+
+  // Distribute from existing leads
+  const [showDistribute, setShowDistribute] = useState(false)
+  const [distributeCount, setDistributeCount] = useState('')
+  const [distributeTarget, setDistributeTarget] = useState('')
+  const [distributing, setDistributing] = useState(false)
+
+  // Fetch leads
+  useEffect(() => {
+    async function fetchLeads() {
+      try {
+        const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
+        const res = await authFetch(endpoint)
+        const data = await res.json()
+        if (data.success) setLeads(data.leads || [])
+        else if (Array.isArray(data)) setLeads(data)
+      } catch (err) {
+        console.error('Failed to fetch leads:', err)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchLeads()
+  }, [isAdmin, isTeamMember])
+
+  // Fetch assignable people
+  useEffect(() => {
+    async function fetchMembers() {
+      try {
+        if (isAdmin) {
+          const res = await authFetch('/admin/team-leaders')
+          const data = await res.json()
+          if (Array.isArray(data)) setTeamMembers(data.map((tl: any) => ({ id: tl.id, name: tl.name, email: tl.email, role: 'TEAM_LEADER' })))
+          else if (data.success && data.teamLeaders) setTeamMembers(data.teamLeaders.map((tl: any) => ({ id: tl.id, name: tl.name, email: tl.email, role: 'TEAM_LEADER' })))
+        } else if (isTeamLead) {
+          const res = await authFetch('/team-leader/team-members')
+          const data = await res.json()
+          const members = data.success ? (data.members || data.teamMembers || []) : (Array.isArray(data) ? data : [])
+          setTeamMembers(members.map((m: any) => ({ id: m.id, name: m.name, email: m.email, role: 'SALES_MEMBER' })))
+        }
+      } catch (err) {
+        console.error('Failed to fetch team members:', err)
+      }
+    }
+    fetchMembers()
+  }, [isAdmin, isTeamLead])
+
+  const filteredLeads = useMemo(() => {
+    return leads.filter(lead => {
+      const matchesSearch = searchQuery === '' ||
+        lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (lead.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        lead.mobile.includes(searchQuery)
+      const matchesStatus = statusFilter === 'all' || lead.status === statusFilter
+      return matchesSearch && matchesStatus
+    })
+  }, [leads, searchQuery, statusFilter])
+
+  // Parse file to lead data
+  function parseFileContent(text: string) {
+    const lines = text.split(/\r?\n/).filter(l => l.trim())
+    if (lines.length === 0) return []
+    const firstLine = lines[0].toLowerCase()
+    const isCSV = firstLine.includes(',') && (firstLine.includes('name') || firstLine.includes('mobile') || firstLine.includes('phone'))
+    const isTSV = firstLine.includes('\t') && (firstLine.includes('name') || firstLine.includes('mobile') || firstLine.includes('phone'))
+
+    if (isCSV || isTSV) {
+      const sep = isTSV ? '\t' : ','
+      const headers = lines[0].split(sep).map(h => h.trim().toLowerCase())
+      const nameIdx = headers.findIndex(h => h.includes('name'))
+      const mobileIdx = headers.findIndex(h => h.includes('mobile') || h.includes('phone') || h.includes('contact'))
+      const emailIdx = headers.findIndex(h => h.includes('email') || h.includes('mail'))
+      const sourceIdx = headers.findIndex(h => h.includes('source'))
+      return lines.slice(1).map(line => {
+        const cols = line.split(sep).map(c => c.trim().replace(/^["']|["']$/g, ''))
+        return { name: cols[nameIdx] || 'Unknown', mobile: cols[mobileIdx] || '', email: cols[emailIdx] || undefined, source: cols[sourceIdx] || 'upload' }
+      }).filter(l => l.mobile || l.name !== 'Unknown')
+    }
+
+    return lines.map(line => {
+      const parts = line.split(/[,\-\t|]/).map(p => p.trim())
+      const mobile = parts.find(p => /^\+?\d[\d\s\-]{7,}$/.test(p)) || ''
+      const email = parts.find(p => /\S+@\S+\.\S+/.test(p)) || undefined
+      const name = parts.find(p => p !== mobile && p !== email && p.length > 1) || 'Unknown'
+      return { name, mobile, email, source: 'upload' }
+    }).filter(l => l.mobile || l.name !== 'Unknown')
+  }
+
+  // Feature 1: Upload leads to own portal (Admin keeps leads, Team Lead keeps leads)
+  async function handleUploadToSelf() {
+    if (!selfFileData) return
+    setUploadingSelf(true)
+    try {
+      const text = await selfFileData.text()
+      const parsed = parseFileContent(text)
+      if (parsed.length === 0) { alert('No valid leads found in file'); setUploadingSelf(false); return }
+      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
+      const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
+      const data = await res.json()
+      if (data.success) {
+        setLeads(prev => [...(data.leads || []), ...prev])
+        setShowUploadSelf(false)
+        setSelfFileData(null)
+        setSelfFileName('')
+      }
+    } catch (err) { console.error('Upload failed:', err) }
+    finally { setUploadingSelf(false) }
+  }
+
+  // Feature 2: Upload file and send directly to a Team Lead / Team Member
+  async function handleSendDirect() {
+    if (!directFileData || !directTarget) return
+    setSendingDirect(true)
+    try {
+      const text = await directFileData.text()
+      const parsed = parseFileContent(text)
+      if (parsed.length === 0) { alert('No valid leads found in file'); setSendingDirect(false); return }
+      // Create leads
+      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
+      const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
+      const data = await res.json()
+      if (data.success && data.leads?.length > 0) {
+        // Assign them immediately
+        const leadIds = data.leads.map((l: any) => l.id)
+        const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
+        const assignBody = isAdmin ? { leadIds, teamLeaderId: directTarget } : { leadIds, memberId: directTarget }
+        await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
+        const member = teamMembers.find(m => m.id === directTarget)
+        const withAssignee = data.leads.map((l: any) => ({ ...l, assignedTo: member ? { id: member.id, name: member.name } : null }))
+        setLeads(prev => [...withAssignee, ...prev])
+        setShowSendDirect(false)
+        setDirectFileData(null)
+        setDirectFileName('')
+        setDirectTarget('')
+      }
+    } catch (err) { console.error('Send failed:', err) }
+    finally { setSendingDirect(false) }
+  }
+
+  // Feature 3: Distribute N leads from existing pool to a Team Lead / Team Member
+  async function handleDistribute() {
+    const count = parseInt(distributeCount)
+    if (!count || count <= 0 || !distributeTarget) return
+    setDistributing(true)
+    try {
+      // Pick first N unassigned leads (or all if not enough)
+      const unassigned = leads.filter(l => !l.assignedTo || l.assignedTo.id !== distributeTarget)
+      const toAssign = unassigned.slice(0, count)
+      if (toAssign.length === 0) { alert('No available leads to distribute'); setDistributing(false); return }
+      const leadIds = toAssign.map(l => l.id)
+      const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
+      const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
+      const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
+      const data = await res.json()
+      if (data.success) {
+        const member = teamMembers.find(m => m.id === distributeTarget)
+        setLeads(prev => prev.map(l =>
+          leadIds.includes(l.id) ? { ...l, assignedTo: member ? { id: member.id, name: member.name } : l.assignedTo } : l
+        ))
+        setShowDistribute(false)
+        setDistributeCount('')
+        setDistributeTarget('')
+      }
+    } catch (err) { console.error('Distribute failed:', err) }
+    finally { setDistributing(false) }
+  }
+
+  async function handleDeleteLead(id: string) {
+    if (!isAdmin) return
+    try {
+      await authFetch(`/admin/leads/${id}`, { method: 'DELETE' })
+      setLeads(prev => prev.filter(l => l.id !== id))
+    } catch (err) { console.error('Delete failed:', err) }
+  }
 
   const stats = [
-    { 
-      title: 'Total Leads', 
-      value: mockLeads.length.toString(),
-      change: '0',
-      icon: Target,
-      color: 'from-blue-500 to-indigo-600'
-    },
-    { 
-      title: 'Hot Leads', 
-      value: mockLeads.filter(l => ['demo_scheduled', 'negotiation'].includes(l.status)).length.toString(),
-      change: '0',
-      icon: TrendingUp,
-      color: 'from-orange-500 to-red-600'
-    },
-    { 
-      title: 'Conversion Rate', 
-      value: '0%',
-      change: '0%',
-      icon: Users,
-      color: 'from-green-500 to-teal-600'
-    },
-    { 
-      title: 'Pipeline Value', 
-      value: formatCurrency(mockLeads.reduce((sum, l) => sum + l.value, 0)),
-      change: formatCurrency(0),
-      icon: DollarSign,
-      color: 'from-purple-500 to-pink-600'
-    }
+    { label: 'Total Leads', value: leads.length, icon: Target, color: 'text-blue-600 bg-blue-100 dark:bg-blue-900/40' },
+    { label: 'Unassigned', value: leads.filter(l => !l.assignedTo).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
+    { label: 'Assigned', value: leads.filter(l => l.assignedTo).length, icon: UserPlus, color: 'text-purple-600 bg-purple-100 dark:bg-purple-900/40' },
+    { label: 'Converted', value: leads.filter(l => l.status === 'CONVERTED').length, icon: CheckCircle2, color: 'text-green-600 bg-green-100 dark:bg-green-900/40' },
   ]
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Page Header */}
-      <div className="flex items-center justify-between">
+    <div className="p-5 sm:p-8 space-y-6 min-h-screen max-w-[1400px] mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-gray-300 bg-clip-text text-transparent">
-            Leads Management
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-1">
-            Track and manage your sales pipeline with our Kanban board.
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Lead Management</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            {isAdmin ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
           </p>
-        </div>
-        <div className="flex items-center space-x-3">
-          <Button variant="outline">
-            <Filter className="h-4 w-4 mr-2" />
-            Filter
-          </Button>
-          <Button>
-            <Plus className="h-4 w-4 mr-2" />
-            Add Lead
-          </Button>
         </div>
       </div>
 
-      {/* Stats Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.title}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.1 }}
-          >
-            <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm hover:shadow-xl transition-all duration-300">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
-                      {stat.title}
-                    </p>
-                    <p className="text-2xl font-bold text-gray-900 dark:text-white mt-2">
-                      {stat.value}
-                    </p>
-                    <Badge variant="success" className="mt-2 text-xs">
-                      {stat.change} this month
-                    </Badge>
-                  </div>
-                  <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}>
-                    <stat.icon className="h-6 w-6 text-white" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+      {/* Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {stats.map((stat) => (
+          <div key={stat.label} className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl px-5 py-4 shadow-sm">
+            <div className={cn("w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0", stat.color)}>
+              <stat.icon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">{stat.label}</p>
+              <p className="text-xl font-bold text-gray-900 dark:text-white mt-0.5">{stat.value}</p>
+            </div>
+          </div>
         ))}
       </div>
 
-      {/* Search and Filter */}
-      <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm">
-        <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <Input
-                placeholder="Search leads by name, email, or course..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10"
-              />
+      {/* Action Cards — Two main features (Admin & Team Lead only) */}
+      {!isTeamMember && (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* Card 1: Upload leads to own portal */}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm flex flex-col">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0 shadow-md shadow-blue-500/20">
+              <Download className="w-6 h-6 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">Upload Leads to Portal</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Import leads into your dashboard for later distribution</p>
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Kanban Board */}
-      <div className="overflow-x-auto pb-2">
-        <div className="grid min-w-[1120px] grid-cols-7 gap-4 xl:gap-6">
-          {leadStatuses.map((status, columnIndex) => (
-            <motion.div
-              key={status.key}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: columnIndex * 0.1 }}
-              className="flex flex-col"
+          <div className="flex flex-wrap items-center gap-2 mt-4 pl-16">
+            <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-0 text-[10px] px-2 py-0.5"><FileSpreadsheet className="h-3 w-3 mr-1" />Excel / CSV</Badge>
+            <Badge className="bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-0 text-[10px] px-2 py-0.5"><FileText className="h-3 w-3 mr-1" />Text / PDF</Badge>
+            <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 border-0 text-[10px] px-2 py-0.5"><ImageIcon className="h-3 w-3 mr-1" />Images</Badge>
+          </div>
+          <div className="mt-auto pt-5">
+            <Button
+              className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white gap-2 rounded-xl font-semibold shadow-sm"
+              onClick={() => setShowUploadSelf(true)}
             >
-            <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm mb-4">
-              <CardHeader className="pb-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <div className={`w-3 h-3 rounded-full bg-gradient-to-r ${status.color}`} />
-                    <CardTitle className="text-sm font-semibold">
-                      {status.label}
-                    </CardTitle>
-                  </div>
-                  <Badge variant="outline" className="text-xs">
-                    {status.count}
-                  </Badge>
-                </div>
-              </CardHeader>
-            </Card>
+              <Upload className="h-4 w-4" />
+              Upload File to My Portal
+            </Button>
+          </div>
+        </div>
 
-            {/* Lead Cards */}
-            <div className="space-y-3 flex-1">
-              {mockLeads
-                .filter(lead => lead.status === status.key)
-                .map((lead, cardIndex) => (
-                  <motion.div
-                    key={lead.id}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: (columnIndex * 0.1) + (cardIndex * 0.05) }}
-                  >
-                    <Card className="group border-0 shadow-md hover:shadow-lg bg-white dark:bg-gray-800 transition-all duration-300 cursor-pointer">
-                      <CardContent className="p-4">
-                        <div className="space-y-3">
-                          {/* Lead Header */}
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center space-x-3">
-                              <Avatar className="h-8 w-8">
-                                <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">
-                                  {getInitials(lead.name)}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div>
-                                <p className="font-semibold text-sm text-gray-900 dark:text-gray-100">
-                                  {lead.name}
-                                </p>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                  {lead.source}
-                                </p>
-                              </div>
-                            </div>
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="sm" className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <MoreHorizontal className="h-3 w-3" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem>
-                                  <Eye className="mr-2 h-3 w-3" />
-                                  View
-                                </DropdownMenuItem>
-                                <DropdownMenuItem>
-                                  <Edit className="mr-2 h-3 w-3" />
-                                  Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem>
-                                  <MessageSquare className="mr-2 h-3 w-3" />
-                                  Message
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="text-red-600">
-                                  <Trash2 className="mr-2 h-3 w-3" />
-                                  Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-
-                          {/* Course Interest */}
-                          <div>
-                            <Badge variant="outline" className="text-xs">
-                              {lead.course}
-                            </Badge>
-                          </div>
-
-                          {/* Lead Value */}
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs text-gray-600 dark:text-gray-400">
-                              Value:
-                            </span>
-                            <span className="font-semibold text-primary">
-                              {formatCurrency(lead.value)}
-                            </span>
-                          </div>
-
-                          {/* Contact Info */}
-                          <div className="space-y-1">
-                            <div className="flex items-center space-x-2 text-xs text-gray-600 dark:text-gray-400">
-                              <Mail className="h-3 w-3" />
-                              <span className="truncate">{lead.email}</span>
-                            </div>
-                            <div className="flex items-center space-x-2 text-xs text-gray-600 dark:text-gray-400">
-                              <Phone className="h-3 w-3" />
-                              <span>{lead.phone}</span>
-                            </div>
-                          </div>
-
-                          {/* Notes */}
-                          {lead.notes && (
-                            <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-2">
-                              <p className="text-xs text-gray-600 dark:text-gray-400">
-                                {lead.notes}
-                              </p>
-                            </div>
-                          )}
-
-                          {/* Footer */}
-                          <div className="flex items-center justify-between pt-2 border-t border-gray-200 dark:border-gray-700">
-                            <div className="flex items-center space-x-2 text-xs text-gray-500 dark:text-gray-400">
-                              <Calendar className="h-3 w-3" />
-                              <span>{formatDate(lead.createdAt)}</span>
-                            </div>
-                            
-                            {lead.lastContact && (
-                              <div className="text-xs text-green-600 dark:text-green-400">
-                                Last: {formatDate(lead.lastContact)}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Quick Actions */}
-                          <div className="flex space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Button size="sm" variant="outline" className="flex-1 h-7 text-xs">
-                              <Phone className="h-3 w-3 mr-1" />
-                              Call
-                            </Button>
-                            <Button size="sm" variant="outline" className="flex-1 h-7 text-xs">
-                              <Mail className="h-3 w-3 mr-1" />
-                              Email
-                            </Button>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                ))}
-              
-              {/* Add New Lead in Column */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: columnIndex * 0.1 + 0.3 }}
-              >
-                <Card className="border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-primary transition-colors cursor-pointer">
-                  <CardContent className="p-4 text-center">
-                    <Plus className="h-6 w-6 mx-auto text-gray-400 mb-2" />
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Add lead to {status.label}
-                    </p>
-                  </CardContent>
-                </Card>
-              </motion.div>
+        {/* Card 2: Send file directly to team lead/member */}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm flex flex-col">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center flex-shrink-0 shadow-md shadow-orange-500/20">
+              <Send className="w-6 h-6 text-white" />
             </div>
-            </motion.div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Upload a file → select who to send → done</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 mt-4 pl-16">
+            <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-0 text-[10px] px-2 py-0.5"><FileSpreadsheet className="h-3 w-3 mr-1" />Excel / CSV</Badge>
+            <Badge className="bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-0 text-[10px] px-2 py-0.5"><FileText className="h-3 w-3 mr-1" />Text / PDF</Badge>
+            <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 border-0 text-[10px] px-2 py-0.5"><ImageIcon className="h-3 w-3 mr-1" />Images</Badge>
+          </div>
+          <div className="mt-auto pt-5">
+            <Button
+              className="w-full h-11 bg-orange-500 hover:bg-orange-600 text-white gap-2 rounded-xl font-semibold shadow-sm"
+              onClick={() => setShowSendDirect(true)}
+            >
+              <Upload className="h-4 w-4" />
+              Upload & Send to {isAdmin ? 'Team Leader' : 'Team Member'}
+            </Button>
+          </div>
+        </div>
+      </div>
+      )}
+
+      {/* Distribute section — send N leads from existing pool (Admin & Team Lead only) */}
+      {!isTeamMember && leads.length > 0 && (
+        <div className="bg-gradient-to-r from-purple-50 to-indigo-50 dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-6 shadow-sm">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-5">
+            <div className="flex items-center gap-4 flex-1">
+              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center flex-shrink-0 shadow-md shadow-purple-500/20">
+                <Users className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute Existing Leads</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Send a specific number of leads from your portal to a {isAdmin ? 'Team Leader' : 'Team Member'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap pl-16 lg:pl-0">
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">Count</label>
+                <Input
+                  type="number"
+                  placeholder="e.g. 50"
+                  value={distributeCount}
+                  onChange={(e) => setDistributeCount(e.target.value)}
+                  className="w-24 h-10 text-sm font-medium"
+                  min={1}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  {isAdmin ? 'Team Leader' : 'Team Member'}
+                </label>
+                <select
+                  value={distributeTarget}
+                  onChange={(e) => setDistributeTarget(e.target.value)}
+                  className="h-10 px-3 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white min-w-[180px]"
+                >
+                  <option value="">— Select —</option>
+                  {teamMembers.map(m => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] text-transparent">.</label>
+                <Button
+                  className="bg-purple-600 hover:bg-purple-700 text-white gap-2 h-10 px-5 rounded-xl font-semibold shadow-sm"
+                  onClick={handleDistribute}
+                  disabled={distributing || !distributeCount || !distributeTarget}
+                >
+                  {distributing ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="h-4 w-4" />}
+                  Send Leads
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search + Filters */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm space-y-4">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input
+            placeholder="Search by name, email, or phone..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-11 h-11 bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl text-sm"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {['all', 'NEW', 'CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (
+            <button
+              key={s}
+              onClick={() => setStatusFilter(s)}
+              className={cn(
+                "px-4 py-2 rounded-lg text-xs font-semibold transition-all",
+                statusFilter === s
+                  ? "bg-orange-500 text-white shadow-sm shadow-orange-500/20"
+                  : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"
+              )}
+            >
+              {s === 'all' ? 'All' : (STATUS_CONFIG[s]?.label || s)}
+            </button>
           ))}
         </div>
       </div>
+
+      {/* Leads table */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden shadow-sm">
+        {loading ? (
+          <div className="p-16 text-center">
+            <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <p className="text-sm text-gray-500">Loading leads...</p>
+          </div>
+        ) : filteredLeads.length === 0 ? (
+          <div className="p-16 text-center">
+            <div className="w-16 h-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4">
+              <Target className="h-8 w-8 text-gray-400" />
+            </div>
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">
+              {isTeamMember ? 'No leads assigned yet' : 'No leads yet'}
+            </h3>
+            <p className="text-sm text-gray-500 max-w-xs mx-auto">
+              {isTeamMember ? 'Your Team Leader will assign leads to you. Check back later.' : 'Use the upload buttons above to import lead data into your portal'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Name</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Contact</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Source</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned To</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredLeads.map(lead => {
+                  const st = STATUS_CONFIG[lead.status] || STATUS_CONFIG.NEW
+                  return (
+                    <tr key={lead.id} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{lead.name}</td>
+                      <td className="px-4 py-3">
+                        <div className="text-xs text-gray-600 dark:text-gray-400">
+                          {lead.mobile && <div className="flex items-center gap-1"><Phone className="h-3 w-3" />{lead.mobile}</div>}
+                          {lead.email && <div className="flex items-center gap-1 mt-0.5"><Mail className="h-3 w-3" />{lead.email}</div>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500">{lead.source}</td>
+                      <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
+                      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">{lead.assignedTo?.name || <span className="text-gray-400 italic">Unassigned</span>}</td>
+                      <td className="px-4 py-3 text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800">
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-36">
+                            <DropdownMenuItem><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            <DropdownMenuItem><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
+                            {isAdmin && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modal: Upload to own portal */}
+      {showUploadSelf && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowUploadSelf(false)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Upload Leads to Portal</h3>
+              <button onClick={() => setShowUploadSelf(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-sm text-gray-500 mb-4">Select a file (Excel, CSV, Text, Image, PDF) containing lead data.</p>
+
+            <input ref={selfFileRef} type="file" className="hidden" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) { setSelfFileData(f); setSelfFileName(f.name) } }}
+            />
+
+            <div
+              onClick={() => selfFileRef.current?.click()}
+              className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-8 text-center cursor-pointer hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
+            >
+              {selfFileName ? (
+                <div className="flex items-center justify-center gap-2">
+                  <FileSpreadsheet className="h-6 w-6 text-blue-500" />
+                  <span className="text-sm font-medium text-gray-900 dark:text-white">{selfFileName}</span>
+                </div>
+              ) : (
+                <>
+                  <Upload className="h-8 w-8 text-gray-400 mx-auto mb-2" />
+                  <p className="text-sm text-gray-500">Click to select file</p>
+                  <p className="text-[10px] text-gray-400 mt-1">Excel, CSV, Text, PDF, Images</p>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 mt-5">
+              <Button variant="outline" onClick={() => { setShowUploadSelf(false); setSelfFileData(null); setSelfFileName('') }}>Cancel</Button>
+              <Button
+                className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                onClick={handleUploadToSelf}
+                disabled={uploadingSelf || !selfFileData}
+              >
+                {uploadingSelf ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Upload className="h-4 w-4" />}
+                {uploadingSelf ? 'Uploading...' : 'Upload to Portal'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Send file directly to team lead / team member */}
+      {showSendDirect && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowSendDirect(false)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
+              </h3>
+              <button onClick={() => setShowSendDirect(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Step 1: Select file */}
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Step 1: Select File</p>
+            <input ref={directFileRef} type="file" className="hidden" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) { setDirectFileData(f); setDirectFileName(f.name) } }}
+            />
+            <div
+              onClick={() => directFileRef.current?.click()}
+              className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-6 text-center cursor-pointer hover:border-orange-400 dark:hover:border-orange-600 transition-colors mb-4"
+            >
+              {directFileName ? (
+                <div className="flex items-center justify-center gap-2">
+                  <FileSpreadsheet className="h-5 w-5 text-orange-500" />
+                  <span className="text-sm font-medium text-gray-900 dark:text-white">{directFileName}</span>
+                </div>
+              ) : (
+                <>
+                  <Upload className="h-6 w-6 text-gray-400 mx-auto mb-1" />
+                  <p className="text-sm text-gray-500">Click to select file</p>
+                </>
+              )}
+            </div>
+
+            {/* Step 2: Select who to send */}
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+              Step 2: Select {isAdmin ? 'Team Leader' : 'Team Member'}
+            </p>
+            <select
+              value={directTarget}
+              onChange={(e) => setDirectTarget(e.target.value)}
+              className="w-full h-10 px-3 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white mb-5"
+            >
+              <option value="">— {isAdmin ? 'Choose Team Leader' : 'Choose Team Member'} —</option>
+              {teamMembers.map(m => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </select>
+
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => { setShowSendDirect(false); setDirectFileData(null); setDirectFileName(''); setDirectTarget('') }}>Cancel</Button>
+              <Button
+                className="bg-orange-500 hover:bg-orange-600 text-white gap-2"
+                onClick={handleSendDirect}
+                disabled={sendingDirect || !directFileData || !directTarget}
+              >
+                {sendingDirect ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="h-4 w-4" />}
+                {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || (isAdmin ? 'Team Leader' : 'Team Member')}`}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
