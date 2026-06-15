@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState } from 'react'
 import { motion } from 'framer-motion'
@@ -92,7 +92,7 @@ export default function PaymentsPage() {
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
@@ -107,7 +107,7 @@ export default function PaymentsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {stats.map((stat, i) => (
           <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
-            <Card className="border-0 shadow-lg bg-white/50 hover:shadow-xl transition-all">
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -123,7 +123,7 @@ export default function PaymentsPage() {
         ))}
       </div>
 
-      <Card className="border-0 shadow-lg bg-white/50">
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardHeader className="border-b border-gray-200">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2">Payment Records <Badge variant="outline">{filtered.length}</Badge></CardTitle>

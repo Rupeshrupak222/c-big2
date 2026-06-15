@@ -142,11 +142,11 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (!ready) {
-    return <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950"><div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" /></div>
+    return <div className="flex min-h-screen items-center justify-center bg-[#f8f9fb] dark:bg-gray-950"><div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" /></div>
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
       <div className="fixed inset-y-0 left-0 z-30 hidden border-r border-gray-800 lg:block">
         <motion.aside
           animate={{ width: collapsed ? 80 : 256 }}
@@ -196,7 +196,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
         <div className="sticky top-0 z-20">
           <Header onMenuClick={() => setMobileOpen(true)} />
         </div>
-        <main className="app-main min-h-[calc(100vh-4rem)] overflow-x-hidden bg-gray-50 dark:bg-gray-950">
+        <main className="app-main min-h-[calc(100vh-4rem)] overflow-x-hidden bg-[#f8f9fb] dark:bg-gray-950">
           {children}
         </main>
       </div>

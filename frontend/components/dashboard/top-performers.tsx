@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React from 'react'
 import { motion } from 'framer-motion'
@@ -19,7 +19,7 @@ export function TopPerformers() {
     .slice(0, 5)
 
   return (
-    <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm">
+    <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-800/50 backdrop-blur-sm">
       <CardHeader className="border-b border-gray-200 dark:border-gray-700">
         <CardTitle className="text-xl font-semibold flex items-center space-x-2">
           <div className="p-2 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 shadow-lg">

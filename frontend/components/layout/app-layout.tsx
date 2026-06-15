@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
@@ -105,14 +105,14 @@ export function AppLayout({ children }: AppLayoutProps) {
   // HR routes have their own layout with sidebar
   if (pathname.startsWith('/hr')) {
     if (authState !== 'ok') {
-      return <div className="min-h-screen bg-gray-50 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
+      return <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
     }
     return <>{children}</>
   }
 
   if (authState !== 'ok') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
       </div>
     )
@@ -122,7 +122,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const shellStyle = { '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950" style={shellStyle}>
+    <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950" style={shellStyle}>
       <div className="fixed left-0 top-0 z-30 hidden h-dvh lg:block">
         <Sidebar onCollapsedChange={setSidebarCollapsed} />
       </div>
@@ -150,7 +150,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           <Header onMenuClick={() => setMobileSidebarOpen(true)} />
         </div>
 
-        <main className="app-main min-h-screen overflow-x-hidden overflow-y-auto bg-gray-50 pt-16 dark:bg-gray-950">
+        <main className="app-main min-h-screen overflow-x-hidden overflow-y-auto bg-[#f8f9fb] pt-16 dark:bg-gray-950">
           {children}
         </main>
       </div>

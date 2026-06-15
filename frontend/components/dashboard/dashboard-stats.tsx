@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
@@ -346,7 +346,7 @@ export function DashboardStats() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.06, duration: 0.35, ease: 'easeOut' }}
           >
-            <Card className="border-0 shadow-md hover:shadow-xl transition-all duration-300 bg-white dark:bg-gray-800 overflow-hidden group relative">
+            <Card className="border-0 border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow overflow-hidden group relative">
               {/* Subtle top accent border */}
               <div className="absolute top-0 left-0 right-0 h-1 rounded-t-xl" style={{ background: `linear-gradient(to right, ${stat.gradientFrom}, ${stat.gradientTo})` }} />
               <CardContent className="p-5 pb-3">

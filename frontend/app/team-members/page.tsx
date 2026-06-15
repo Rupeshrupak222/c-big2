@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Eye, Search, Target, TrendingUp, UserCheck, Users, Wallet } from 'lucide-react'
@@ -150,7 +150,7 @@ export default function TeamMembersPage() {
       : 0
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6 text-gray-900">
+    <div className="min-h-screen p-6 text-gray-900">
       <div className="space-y-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>

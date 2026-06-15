@@ -676,7 +676,7 @@ html, body {
 }
 
 .dark .app-main .bg-gray-50 {
-  background-color: rgb(17, 24, 39); /* gray-900 */
+  background-color: rgb(17, 24, 39); /* gray-900 — matches dark main bg */
 }
 
 .dark .app-main .bg-gray-100 {

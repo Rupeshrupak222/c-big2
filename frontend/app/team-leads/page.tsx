@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
@@ -253,11 +253,11 @@ function AdminTeamLeaders() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6 text-gray-900">
+    <div className="min-h-screen p-6 text-gray-900">
       <div className="space-y-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-950">Team Leaders</h1>
+            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Team Leaders</h1>
             <p className="mt-1 text-sm text-gray-500">Manually add, search, and delete team leaders.</p>
           </div>
           <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }}>
@@ -267,27 +267,27 @@ function AdminTeamLeaders() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
-          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-orange-50 p-3 text-orange-600"><Users className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Total Team Leaders</p><p className="mt-1 text-2xl font-bold text-gray-950">{leaders.length}</p></div>
+              <div><p className="text-sm font-medium text-gray-500">Total Team Leaders</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{leaders.length}</p></div>
             </CardContent>
           </Card>
-          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-emerald-50 p-3 text-emerald-600"><UserCheck className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Active</p><p className="mt-1 text-2xl font-bold text-gray-950">{activeLeaders}</p></div>
+              <div><p className="text-sm font-medium text-gray-500">Active</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{activeLeaders}</p></div>
             </CardContent>
           </Card>
-          <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+          <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-blue-50 p-3 text-blue-600"><Target className="h-5 w-5" /></div>
-              <div><p className="text-sm font-medium text-gray-500">Teams Assigned</p><p className="mt-1 text-2xl font-bold text-gray-950">{leaders.filter(leader => leader.teamName).length}</p></div>
+              <div><p className="text-sm font-medium text-gray-500">Teams Assigned</p><p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{leaders.filter(leader => leader.teamName).length}</p></div>
             </CardContent>
           </Card>
         </div>
 
-        <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
+        <Card className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
           <CardHeader className="border-b border-gray-100">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <CardTitle className="text-xl">Team Leader List</CardTitle>

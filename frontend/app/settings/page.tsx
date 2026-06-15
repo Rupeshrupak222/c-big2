@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState, useRef, useCallback } from 'react'
 import { motion } from 'framer-motion'
@@ -130,7 +130,7 @@ export default function SettingsPage() {
     .slice(0, 2)
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

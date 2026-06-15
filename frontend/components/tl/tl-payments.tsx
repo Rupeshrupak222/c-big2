@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -278,7 +278,7 @@ export function TLPayments() {
   const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
@@ -291,7 +291,7 @@ export function TLPayments() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)] gap-5">
-        <Card className="border border-gray-100 shadow-sm bg-white">
+        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
           <CardContent className="p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -414,9 +414,9 @@ export function TLPayments() {
         </Card>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-4">
-          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Collected</p><p className="text-xl font-bold text-emerald-600 mt-1">{formatCurrency(collected)}</p></CardContent></Card>
-          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Pending</p><p className="text-xl font-bold text-yellow-600 mt-1">{formatCurrency(pending)}</p></CardContent></Card>
-          <Card className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Total</p><p className="text-xl font-bold text-gray-900 mt-1">{formatCurrency(collected + pending)}</p></CardContent></Card>
+          <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Collected</p><p className="text-xl font-bold text-emerald-600 mt-1">{formatCurrency(collected)}</p></CardContent></Card>
+          <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Pending</p><p className="text-xl font-bold text-yellow-600 mt-1">{formatCurrency(pending)}</p></CardContent></Card>
+          <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardContent className="p-4"><p className="text-xs text-gray-400 uppercase font-semibold">Total</p><p className="text-xl font-bold text-gray-900 mt-1">{formatCurrency(collected + pending)}</p></CardContent></Card>
         </div>
       </div>
 
@@ -431,7 +431,7 @@ export function TLPayments() {
           ))}
         </div>
       </div>
-      <Card className="border border-gray-100 shadow-sm bg-white">
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full">

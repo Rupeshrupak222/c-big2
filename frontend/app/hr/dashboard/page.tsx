@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import React from 'react'
 import Link from 'next/link'
@@ -79,7 +79,7 @@ export default function HRDashboard() {
           {stats.map(stat => {
             const Icon = stat.icon
             return (
-              <Card key={stat.title} className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+              <Card key={stat.title} className="border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
                 <CardContent className="flex items-start justify-between p-5">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{stat.title}</p>
@@ -94,7 +94,7 @@ export default function HRDashboard() {
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <Card className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+          <Card className="border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
             <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
               <CardTitle className="flex items-center gap-2 text-base"><Award className="h-4 w-4 text-amber-500" />Top Performers</CardTitle>
               <Link href="/hr/performance" className="text-xs font-semibold text-orange-600 hover:text-orange-700">View reviews</Link>
@@ -116,7 +116,7 @@ export default function HRDashboard() {
             </CardContent>
           </Card>
 
-          <Card className="border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+          <Card className="border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
             <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
               <CardTitle className="flex items-center gap-2 text-base"><Clock className="h-4 w-4 text-orange-500" />Pending Leave Requests</CardTitle>
               <Link href="/hr/leaves" className="text-xs font-semibold text-orange-600 hover:text-orange-700">View all</Link>
@@ -140,7 +140,7 @@ export default function HRDashboard() {
           </Card>
         </div>
 
-        <Card className="mt-6 border-gray-100 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+        <Card className="mt-6 border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
           <CardHeader className="flex-row items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
             <CardTitle className="text-base">Recent Employees</CardTitle>
             <Link href="/hr/employees" className="text-xs font-semibold text-orange-600 hover:text-orange-700">Manage employees</Link>

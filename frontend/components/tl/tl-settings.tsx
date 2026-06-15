@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 import React, { useState, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -39,13 +39,13 @@ export function TLSettings() {
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       <div className="flex items-center justify-between">
         <div><h1 className="text-2xl font-bold text-gray-900 tracking-tight">Settings</h1><p className="text-sm text-gray-500 mt-0.5">Update your profile and preferences.</p></div>
         <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving}><Save className="h-4 w-4 mr-2" />{saving ? 'Saving...' : 'Save'}</Button>
       </div>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Profile</CardTitle></CardHeader><CardContent>
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardHeader><CardTitle>Profile</CardTitle></CardHeader><CardContent>
         <div className="flex items-start gap-8">
           <div className="flex flex-col items-center gap-3">
             <div className="relative cursor-pointer group" onClick={() => fileRef.current?.click()}>
@@ -65,7 +65,7 @@ export function TLSettings() {
         <p className="text-xs text-gray-400 mt-4 italic">Role and permissions cannot be changed.</p>
       </CardContent></Card>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Change Password</CardTitle></CardHeader><CardContent>
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardHeader><CardTitle>Change Password</CardTitle></CardHeader><CardContent>
         <div className="grid grid-cols-3 gap-4">
           {[['Current','current'],['New','newPass'],['Confirm','confirm']].map(([l, f]) => (
             <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><div className="relative"><Input type={showPw ? 'text' : 'password'} value={(password as any)[f]} onChange={e => setPassword(p => ({ ...p, [f]: e.target.value }))} />{f === 'current' && <button onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">{showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}</div></div>
@@ -74,7 +74,7 @@ export function TLSettings() {
         <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePw}><Shield className="h-4 w-4 mr-2" />Update Password</Button>
       </CardContent></Card>
 
-      <Card className="border border-gray-100 shadow-sm bg-white"><CardHeader><CardTitle>Notifications</CardTitle></CardHeader><CardContent>
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardHeader><CardTitle>Notifications</CardTitle></CardHeader><CardContent>
         <div className="space-y-3">{['New lead assigned', 'Sale completed', 'Payment received', 'Team member update'].map(item => (<label key={item} className="flex items-center gap-3 cursor-pointer"><input type="checkbox" defaultChecked className="w-4 h-4 accent-orange-500 rounded" /><span className="text-sm text-gray-700">{item}</span></label>))}</div>
       </CardContent></Card>
 

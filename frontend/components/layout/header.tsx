@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState } from 'react'
 import { Search, Bell, Plus, Moon, Sun, Menu, X } from 'lucide-react'
@@ -117,7 +117,7 @@ export function Header({ onMenuClick }: HeaderProps) {
 
   return (
     <>
-      <header className="flex h-16 w-full items-center border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      <header className="flex h-16 w-full items-center border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <div className="relative flex h-full w-full min-w-0 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4 lg:px-6">
           <Button
             variant="ghost"

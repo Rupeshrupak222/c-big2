@@ -307,13 +307,11 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
           return (
             <Link key={item.href} href={item.href} onClick={onNavigate}>
               <motion.div
-                whileHover={{ y: -3, scale: 1.02 }}
-                whileTap={{ scale: 0.96, y: 0 }}
                 className={cn(
                   "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200",
                   isActive
-                    ? "bg-orange-500/15 text-orange-500 shadow-md shadow-orange-500/10"
-                    : "text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400 hover:shadow-md hover:shadow-orange-500/10"
+                    ? "bg-orange-500/15 text-orange-500 shadow-sm shadow-orange-500/10"
+                    : "text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400"
                 )}
               >
                 {isActive && (

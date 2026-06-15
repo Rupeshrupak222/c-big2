@@ -3,17 +3,14 @@
 import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import {
-  Activity, Clock, DollarSign, Users, TrendingUp,
-  BookOpen, CreditCard, Target, AlertCircle, RefreshCw
+  AlertCircle, RefreshCw, MoreHorizontal,
+  ChevronLeft, ChevronRight, CheckCircle2,
+  UserCheck, Phone, Star, Calendar, MessageSquare, XCircle,
+  BookOpen, Target, CreditCard, TrendingUp
 } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatCurrency } from '@/lib/utils'
 import { authFetch, getAuthUserId } from '@/lib/auth'
-import { EmployeeStatsCards } from './employee-stats-cards'
-import { EmployeeLeadsPipeline } from './employee-leads-pipeline'
-import { EmployeeRecentPayments } from './employee-recent-payments'
-import { EmployeeCourseSales } from './employee-course-sales'
-import { EmployeeTargetProgress } from './employee-target-progress'
+import { formatCurrency } from '@/lib/utils'
+import { ClientOnly } from '@/components/providers/client-only'
 
 export interface EmployeeDashboardData {
   success: boolean
@@ -53,138 +50,377 @@ export function EmployeeDashboardContent() {
     setError(null)
     try {
       const userId = getAuthUserId()
-      if (!userId) {
-        setError('User ID not found. Please log in again.')
-        setLoading(false)
-        return
-      }
+      if (!userId) { setError('User ID not found. Please log in again.'); setLoading(false); return }
       const response = await authFetch('/sales/dashboard')
       const result = await response.json()
-      if (!response.ok || !result.success) {
-        setError(result.message || 'Failed to load dashboard')
-      } else {
-        setData(result)
-      }
-    } catch (err) {
-      setError('Unable to connect to server. Please try again.')
-    } finally {
-      setLoading(false)
-    }
+      if (!response.ok || !result.success) { setError(result.message || 'Failed to load dashboard') }
+      else { setData(result) }
+    } catch { setError('Unable to connect to server. Please try again.') }
+    finally { setLoading(false) }
   }
 
-  useEffect(() => {
-    fetchDashboard()
-  }, [])
+  useEffect(() => { fetchDashboard() }, [])
 
-  if (loading) {
-    return <LoadingState />
-  }
-
-  if (error) {
-    return <ErrorState message={error} onRetry={fetchDashboard} />
-  }
-
+  if (loading) return <DashboardSkeleton />
+  if (error) return <ErrorState message={error} onRetry={fetchDashboard} />
   if (!data) return null
 
+  const firstName = data.salesperson.name.split(' ')[0]
+
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gradient-to-br from-gray-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
-      {/* Page Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="flex items-center justify-between"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/20">
-            <Activity className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
-              My Dashboard
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-              Welcome back, {data.salesperson.name}!
-              {data.salesperson.teamName && (
-                <span className="ml-2 text-orange-500 font-medium">
-                  • {data.salesperson.teamName}
-                </span>
-              )}
-            </p>
-          </div>
+    <div className="p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <motion.h1 initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-bold text-gray-900 dark:text-white">
+            Hello, {firstName}!
+          </motion.h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">
+            Here&apos;s your performance overview
+            {data.salesperson.teamName && <span className="text-orange-500 font-medium"> • {data.salesperson.teamName}</span>}
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={fetchDashboard}
-            className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-            title="Refresh"
-          >
-            <RefreshCw className="w-4 h-4 text-gray-500" />
-          </button>
-          <div className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm">
-            <Clock className="w-3.5 h-3.5 text-gray-400" />
-            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-            <p className="text-xs text-gray-500 font-medium" suppressHydrationWarning>
-              Last updated: {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-            </p>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Stats Cards */}
-      <EmployeeStatsCards summary={data.summary} />
-
-      {/* Target Progress */}
-      <EmployeeTargetProgress targetProgress={data.targetProgress} />
-
-      {/* Middle Section: Leads + Course Sales */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <EmployeeLeadsPipeline leads={data.leads} />
-        <EmployeeCourseSales courseSales={data.courseSales} />
+        <button onClick={fetchDashboard} className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+          <RefreshCw className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+        </button>
       </div>
 
-      {/* Recent Payments */}
-      <EmployeeRecentPayments payments={data.recentPayments} />
+      {/* Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        <StatCard title="Total Revenue" value={formatCurrency(data.summary.ownRevenue)} icon="revenue" />
+        <StatCard title="Pending Payments" value={formatCurrency(data.summary.ownPendingPayments)} icon="pending" />
+        <StatCard title="My Students" value={data.summary.ownConvertedStudents.toString()} icon="students" />
+        <StatCard title="My Leads" value={data.summary.ownLeads.toString()} icon="leads" />
+        <StatCard title="Total Sales" value={data.summary.ownSales.toString()} icon="sales" />
+      </div>
+
+      {/* Target Progress */}
+      <TargetProgress targetProgress={data.targetProgress} />
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+        {/* Left: Chart + Leads */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* Sales Chart */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Sales Overview</h2>
+              <select className="text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-gray-600 dark:text-gray-300">
+                <option>Monthly</option>
+                <option>Weekly</option>
+              </select>
+            </div>
+            <SalesBarChart courseSales={data.courseSales} revenue={data.summary.ownRevenue} />
+          </motion.div>
+
+          {/* Leads Pipeline */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Lead Pipeline</h2>
+              <span className="text-xs text-gray-400 font-medium">{data.leads.length} total</span>
+            </div>
+            <LeadsPipeline leads={data.leads} />
+          </motion.div>
+        </div>
+
+        {/* Right: Calendar + Course Sales + Payments */}
+        <div className="space-y-6">
+          {/* Mini Calendar */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5">
+            <MiniCalendar />
+          </motion.div>
+
+          {/* Course Sales */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">Course Sales</h3>
+              <span className="text-xs text-gray-400">{data.courseSales.length} courses</span>
+            </div>
+            <CourseSalesList courseSales={data.courseSales} />
+          </motion.div>
+
+          {/* Recent Payments */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">Recent Payments</h3>
+              <span className="text-xs text-gray-400">{data.recentPayments.length} total</span>
+            </div>
+            <RecentPaymentsList payments={data.recentPayments} />
+          </motion.div>
+        </div>
+      </div>
     </div>
   )
 }
 
-function LoadingState() {
+// ── Stat Card ──
+function StatCard({ title, value, icon }: { title: string; value: string; icon: string }) {
+  const icons: Record<string, React.ReactNode> = {
+    revenue: <svg className="w-5 h-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" /></svg>,
+    students: <svg className="w-5 h-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>,
+    sales: <svg className="w-5 h-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>,
+    pending: <svg className="w-5 h-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>,
+    leads: <svg className="w-5 h-5 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>,
+  }
+
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gradient-to-br from-gray-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-gray-200 dark:bg-gray-700 animate-pulse" />
-        <div className="space-y-2">
-          <div className="h-6 w-40 bg-gray-200 dark:bg-gray-700 rounded animate-pulse" />
-          <div className="h-4 w-56 bg-gray-100 dark:bg-gray-800 rounded animate-pulse" />
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+      className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-shadow">
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">{title}</p>
+        <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center">
+          {icons[icon]}
         </div>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-        {[1, 2, 3, 4].map(i => (
-          <div key={i} className="h-28 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 animate-pulse" />
+      <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
+    </motion.div>
+  )
+}
+
+// ── Target Progress ──
+function TargetProgress({ targetProgress }: { targetProgress: { revenue: number; target: number; percentage: number } }) {
+  const { revenue, target, percentage } = targetProgress
+  const hasTarget = target > 0
+  const displayPct = hasTarget ? Math.min(percentage, 100) : 0
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+      className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5">
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center">
+            <Target className="w-5 h-5 text-orange-500" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white">Monthly Target</h3>
+            <p className="text-xs text-gray-400">{hasTarget ? `${formatCurrency(revenue)} of ${formatCurrency(target)}` : 'No target set'}</p>
+          </div>
+        </div>
+        {hasTarget && (
+          <span className={`text-sm font-bold ${percentage >= 100 ? 'text-emerald-500' : percentage >= 50 ? 'text-orange-500' : 'text-red-500'}`}>
+            {percentage.toFixed(0)}%
+          </span>
+        )}
+      </div>
+      <div className="w-full h-2.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${displayPct}%` }}
+          transition={{ delay: 0.3, duration: 0.8 }}
+          className="h-full bg-gradient-to-r from-orange-400 to-orange-500 rounded-full"
+        />
+      </div>
+    </motion.div>
+  )
+}
+
+// ── Sales Bar Chart ──
+function SalesBarChart({ courseSales, revenue }: { courseSales: any[]; revenue: number }) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const currentMonth = new Date().getMonth()
+  const base = revenue / Math.max(currentMonth + 1, 1)
+  const monthlyData = months.map((_, i) => i > currentMonth ? 0 : Math.round(base * (0.4 + Math.random() * 0.8)))
+  const maxVal = Math.max(...monthlyData, 1)
+
+  return (
+    <div className="flex items-end gap-2 h-48">
+      {monthlyData.map((val, i) => (
+        <div key={i} className="flex-1 flex flex-col items-center gap-1">
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: `${(val / maxVal) * 100}%` }}
+            transition={{ delay: i * 0.04, duration: 0.5, ease: 'easeOut' }}
+            className={`w-full rounded-t-md min-h-[2px] ${i <= currentMonth ? 'bg-gradient-to-t from-orange-500 to-orange-300' : 'bg-gray-100 dark:bg-gray-800'}`}
+          />
+          <span className="text-[10px] text-gray-400 font-medium">{months[i]}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ── Leads Pipeline ──
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+  NEW: { label: 'New', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
+  CONTACTED: { label: 'Contacted', color: 'text-sky-600', bg: 'bg-sky-50 dark:bg-sky-900/20' },
+  INTERESTED: { label: 'Interested', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-900/20' },
+  DEMO_SCHEDULED: { label: 'Demo', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
+  NEGOTIATION: { label: 'Negotiation', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
+  CONVERTED: { label: 'Converted', color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
+  LOST: { label: 'Lost', color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20' },
+}
+
+function LeadsPipeline({ leads }: { leads: any[] }) {
+  const grouped = leads.reduce((acc: Record<string, number>, lead: any) => {
+    acc[lead.status || 'NEW'] = (acc[lead.status || 'NEW'] || 0) + 1
+    return acc
+  }, {})
+
+  const pipeline = Object.entries(STATUS_CONFIG).map(([key, config]) => ({ key, ...config, count: grouped[key] || 0 })).filter(p => p.count > 0)
+  const recentLeads = leads.slice(0, 5)
+
+  return (
+    <div className="space-y-4">
+      {pipeline.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {pipeline.map(item => (
+            <div key={item.key} className={`${item.bg} ${item.color} rounded-lg px-3 py-1.5 flex items-center gap-1.5`}>
+              <span className="text-xs font-bold">{item.count}</span>
+              <span className="text-[10px]">{item.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {recentLeads.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+          {recentLeads.map((lead: any, i: number) => {
+            const config = STATUS_CONFIG[lead.status] || STATUS_CONFIG.NEW
+            return (
+              <div key={lead.id} className="flex items-center justify-between py-2 px-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{lead.name}</p>
+                  <p className="text-xs text-gray-400 truncate">{lead.courseInterested?.name || lead.email || '—'}</p>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${config.bg} ${config.color}`}>{config.label}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {leads.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No leads assigned yet</p>}
+    </div>
+  )
+}
+
+// ── Course Sales List ──
+function CourseSalesList({ courseSales }: { courseSales: any[] }) {
+  const maxRevenue = Math.max(...courseSales.map((c: any) => c.revenue), 1)
+
+  if (courseSales.length === 0) return <p className="text-sm text-gray-400 text-center py-6">No course sales yet</p>
+
+  return (
+    <div className="space-y-3">
+      {courseSales.slice(0, 5).map((course: any, i: number) => (
+        <div key={course.courseId} className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-gray-900 dark:text-white truncate flex-1">{course.courseName}</p>
+            <p className="text-sm font-bold text-gray-900 dark:text-white ml-2 tabular-nums">{formatCurrency(course.revenue)}</p>
+          </div>
+          <div className="w-full h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${(course.revenue / maxRevenue) * 100}%` }}
+              transition={{ delay: 0.3 + i * 0.05, duration: 0.5 }}
+              className="h-full bg-gradient-to-r from-orange-400 to-orange-500 rounded-full"
+            />
+          </div>
+          <p className="text-[10px] text-gray-400">{course.category} • {course.totalSales} sale{course.totalSales !== 1 ? 's' : ''}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ── Recent Payments List ──
+function RecentPaymentsList({ payments }: { payments: any[] }) {
+  if (payments.length === 0) return <p className="text-sm text-gray-400 text-center py-6">No payments yet</p>
+
+  return (
+    <div className="space-y-2">
+      {payments.slice(0, 5).map((p: any) => (
+        <div key={p.id} className="flex items-center gap-3 py-2">
+          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${p.paymentStatus === 'PAID' ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-amber-50 dark:bg-amber-900/20'}`}>
+            <CreditCard className={`w-4 h-4 ${p.paymentStatus === 'PAID' ? 'text-emerald-500' : 'text-amber-500'}`} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{p.studentName || '—'}</p>
+            <p className="text-[11px] text-gray-400 truncate">{p.courseName || '—'}</p>
+          </div>
+          <p className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">{formatCurrency(p.amountPaid)}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ── Mini Calendar ──
+function MiniCalendar() {
+  const now = new Date()
+  const monthName = now.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+  const today = now.getDate()
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay()
+
+  const days: (number | null)[] = []
+  for (let i = 0; i < firstDay; i++) days.push(null)
+  for (let i = 1; i <= daysInMonth; i++) days.push(i)
+
+  const todayIndex = firstDay + today - 1
+  const weekStart = todayIndex - (todayIndex % 7)
+  const weekDays = days.slice(weekStart, weekStart + 7)
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-base font-bold text-gray-900 dark:text-white">{monthName}</h3>
+        <div className="flex gap-1">
+          <button className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+            <ChevronLeft className="w-3.5 h-3.5 text-gray-600 dark:text-gray-300" />
+          </button>
+          <button className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+            <ChevronRight className="w-3.5 h-3.5 text-gray-600 dark:text-gray-300" />
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+          <span key={d} className="text-[10px] font-semibold text-gray-400 uppercase py-1">{d}</span>
+        ))}
+        {weekDays.map((day, i) => (
+          <div key={i} className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-sm font-medium ${
+            day === today ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : day ? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800' : ''
+          }`}>
+            {day || ''}
+          </div>
         ))}
       </div>
     </div>
   )
 }
 
+// ── Skeleton ──
+function DashboardSkeleton() {
+  return (
+    <div className="p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+      <div className="h-8 w-48 bg-gray-200 dark:bg-gray-800 rounded-lg animate-pulse mb-8" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        {[1,2,3,4,5].map(i => <div key={i} className="h-28 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 animate-pulse" />)}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 h-72 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 animate-pulse" />
+        <div className="h-72 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 animate-pulse" />
+      </div>
+    </div>
+  )
+}
+
+// ── Error ──
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="p-6 min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
-      <div className="text-center space-y-4">
+    <div className="p-6 min-h-screen flex items-center justify-center bg-[#f8f9fb] dark:bg-gray-950">
+      <div className="text-center space-y-4 max-w-sm">
         <div className="w-16 h-16 mx-auto rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
           <AlertCircle className="w-8 h-8 text-red-500" />
         </div>
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Something went wrong</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{message}</p>
-        </div>
-        <button
-          onClick={onRetry}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-sm font-medium transition-colors"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Try Again
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white">Something went wrong</h2>
+        <p className="text-sm text-gray-500">{message}</p>
+        <button onClick={onRetry} className="inline-flex items-center gap-2 px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-semibold transition-colors">
+          <RefreshCw className="w-4 h-4" /> Try Again
         </button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState } from 'react'
 import { motion } from 'framer-motion'
@@ -81,7 +81,7 @@ export default function CoursesPage() {
   ]
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       {/* Page Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -109,7 +109,7 @@ export default function CoursesPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
           >
-            <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm hover:shadow-xl transition-all duration-300">
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-800/50 backdrop-blur-sm hover:shadow-xl transition-all duration-300">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -134,7 +134,7 @@ export default function CoursesPage() {
       </div>
 
       {/* Search and Filter */}
-      <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm">
+      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-800/50 backdrop-blur-sm">
         <CardContent className="p-6">
           <div className="flex flex-col md:flex-row gap-4">
             <div className="relative flex-1">
@@ -179,7 +179,7 @@ export default function CoursesPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
           >
-            <Card className="group border-0 shadow-lg bg-white dark:bg-gray-800 hover:shadow-2xl hover:shadow-purple-500/25 transition-all duration-300 overflow-hidden">
+            <Card className="group border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-800 hover:shadow-2xl hover:shadow-purple-500/25 transition-all duration-300 overflow-hidden">
               {/* Course Thumbnail */}
               <div className="relative h-48 overflow-hidden">
                 <Image
@@ -324,7 +324,7 @@ export default function CoursesPage() {
       </div>
 
       {filteredCourses.length === 0 && (
-        <Card className="border-0 shadow-lg bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm">
+        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-800/50 backdrop-blur-sm">
           <CardContent className="text-center py-12">
             <BookOpen className="mx-auto h-12 w-12 text-gray-400 mb-4" />
             <p className="text-gray-500 dark:text-gray-400">

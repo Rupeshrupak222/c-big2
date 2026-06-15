@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
@@ -130,7 +130,7 @@ export function TLTeamMembers() {
   const totalRev = members.reduce((s, m) => s + m.performance.revenue, 0)
 
   return (
-    <div className="p-6 space-y-6 min-h-screen bg-gray-50">
+    <div className="p-6 space-y-6 min-h-screen">
       <div className="flex items-center justify-between">
         <div><h1 className="text-2xl font-bold text-gray-900 tracking-tight">Team Members</h1><p className="text-sm text-gray-500 mt-0.5">Manage your team members and track performance.</p></div>
         <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => { setForm(emptyForm); setAddOpen(true) }}><Plus className="h-4 w-4 mr-2" />Add Team Member</Button>
@@ -139,7 +139,7 @@ export function TLTeamMembers() {
       {/* Mini stats */}
       <div className="grid grid-cols-4 gap-4">
         {[{ l: 'Active', v: activeCount, i: Users, c: 'bg-blue-50 text-blue-500' }, { l: 'Revenue', v: formatCurrency(totalRev), i: DollarSign, c: 'bg-emerald-50 text-emerald-500' }, { l: 'Total Sales', v: members.reduce((s, m) => s + m.performance.salesCount, 0), i: Target, c: 'bg-orange-50 text-orange-500' }, { l: 'Total', v: members.length, i: UserCheck, c: 'bg-violet-50 text-violet-500' }].map((s, i) => (
-          <Card key={i} className="border border-gray-100 shadow-sm bg-white"><CardContent className="p-4 flex items-center gap-3"><div className={`${s.c} p-2 rounded-lg`}><s.i className="h-4 w-4" /></div><div><p className="text-lg font-bold text-gray-900">{s.v}</p><p className="text-xs text-gray-400">{s.l}</p></div></CardContent></Card>
+          <Card key={i} className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardContent className="p-4 flex items-center gap-3"><div className={`${s.c} p-2 rounded-lg`}><s.i className="h-4 w-4" /></div><div><p className="text-lg font-bold text-gray-900">{s.v}</p><p className="text-xs text-gray-400">{s.l}</p></div></CardContent></Card>
         ))}
       </div>
 
@@ -149,7 +149,7 @@ export function TLTeamMembers() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map((m, i) => (
           <motion.div key={m.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
-            <Card className="border border-gray-100 shadow-sm bg-white hover:shadow-md transition-shadow">
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
               <CardContent className="p-5">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3">
