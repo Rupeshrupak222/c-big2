@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole, authFetch } from '@/lib/auth'
+import * as XLSX from 'xlsx'
 
 interface LeadData {
   id: string
@@ -131,8 +132,8 @@ export default function LeadsPage() {
     })
   }, [leads, searchQuery, statusFilter])
 
-  // Parse file to lead data
-  function parseFileContent(text: string) {
+  // Parse text content (CSV/TSV/TXT) to lead data
+  function parseTextContent(text: string) {
     const lines = text.split(/\r?\n/).filter(l => l.trim())
     if (lines.length === 0) return []
     const firstLine = lines[0].toLowerCase()
@@ -148,7 +149,7 @@ export default function LeadsPage() {
       const sourceIdx = headers.findIndex(h => h.includes('source'))
       return lines.slice(1).map(line => {
         const cols = line.split(sep).map(c => c.trim().replace(/^["']|["']$/g, ''))
-        return { name: cols[nameIdx] || 'Unknown', mobile: cols[mobileIdx] || '', email: cols[emailIdx] || undefined, source: cols[sourceIdx] || 'upload' }
+        return { name: cols[nameIdx] || 'Unknown', mobile: String(cols[mobileIdx] || ''), email: cols[emailIdx] || undefined, source: cols[sourceIdx] || 'upload' }
       }).filter(l => l.mobile || l.name !== 'Unknown')
     }
 
@@ -161,14 +162,49 @@ export default function LeadsPage() {
     }).filter(l => l.mobile || l.name !== 'Unknown')
   }
 
-  // Feature 1: Upload leads to own portal (Admin keeps leads, Team Lead keeps leads)
+  // Parse Excel file (xlsx/xls) using XLSX library
+  function parseExcelFile(buffer: ArrayBuffer) {
+    const workbook = XLSX.read(buffer, { type: 'array' })
+    const sheetName = workbook.SheetNames[0]
+    const sheet = workbook.Sheets[sheetName]
+    const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '' })
+    if (rows.length === 0) return []
+
+    return rows.map(row => {
+      // Try to find columns by common header names (case-insensitive)
+      const keys = Object.keys(row)
+      const nameKey = keys.find(k => /name/i.test(k)) || keys[0]
+      const mobileKey = keys.find(k => /mobile|phone|contact|number/i.test(k)) || keys[1]
+      const emailKey = keys.find(k => /email|mail/i.test(k))
+      const sourceKey = keys.find(k => /source|platform|channel/i.test(k))
+
+      return {
+        name: String(row[nameKey] || 'Unknown').trim(),
+        mobile: String(row[mobileKey] || '').trim(),
+        email: emailKey ? String(row[emailKey] || '').trim() || undefined : undefined,
+        source: sourceKey ? String(row[sourceKey] || 'excel').trim() : 'excel',
+      }
+    }).filter(l => l.mobile || l.name !== 'Unknown')
+  }
+
+  // Parse any file to lead data
+  async function parseFile(file: File) {
+    const ext = file.name.split('.').pop()?.toLowerCase()
+    if (ext === 'xlsx' || ext === 'xls') {
+      const buffer = await file.arrayBuffer()
+      return parseExcelFile(buffer)
+    }
+    const text = await file.text()
+    return parseTextContent(text)
+  }
+
+  // Feature 1: Upload leads to own portal
   async function handleUploadToSelf() {
     if (!selfFileData) return
     setUploadingSelf(true)
     try {
-      const text = await selfFileData.text()
-      const parsed = parseFileContent(text)
-      if (parsed.length === 0) { alert('No valid leads found in file'); setUploadingSelf(false); return }
+      const parsed = await parseFile(selfFileData)
+      if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setUploadingSelf(false); return }
       const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
       const data = await res.json()
@@ -177,8 +213,10 @@ export default function LeadsPage() {
         setShowUploadSelf(false)
         setSelfFileData(null)
         setSelfFileName('')
+      } else {
+        alert(data.message || 'Upload failed. Please try again.')
       }
-    } catch (err) { console.error('Upload failed:', err) }
+    } catch (err) { console.error('Upload failed:', err); alert('Upload failed. Check your connection.') }
     finally { setUploadingSelf(false) }
   }
 
@@ -187,9 +225,8 @@ export default function LeadsPage() {
     if (!directFileData || !directTarget) return
     setSendingDirect(true)
     try {
-      const text = await directFileData.text()
-      const parsed = parseFileContent(text)
-      if (parsed.length === 0) { alert('No valid leads found in file'); setSendingDirect(false); return }
+      const parsed = await parseFile(directFileData)
+      if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setSendingDirect(false); return }
       // Create leads
       const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
