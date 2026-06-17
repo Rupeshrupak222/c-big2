@@ -54,53 +54,74 @@ function HRSidebar({
   onLogout: () => void
 }) {
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-gray-950 text-white">
-      <div className="flex h-16 flex-shrink-0 items-center justify-between border-b border-gray-800 px-4">
+    <div className="flex h-full flex-col overflow-hidden bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800">
+      {/* Logo */}
+      <div className="flex items-center justify-between px-4 py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
         {!collapsed && (
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500 text-sm font-black shadow-lg shadow-orange-950/30">A</div>
-            <div>
-              <p className="text-sm font-black tracking-wide">ADYAPAN</p>
-              <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-gray-500">HR Portal</p>
+          <Link href="/hr/dashboard">
+            <div className="flex items-center gap-3 min-w-0 cursor-pointer">
+              <div className="relative flex-shrink-0 w-9 h-9">
+                <img src="/newlogo.png" alt="Adyapan" className="w-9 h-9 rounded-full object-cover" />
+                <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 border-2 border-white dark:border-gray-900 rounded-full" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
+                <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">HR Portal</p>
+              </div>
             </div>
-          </div>
+          </Link>
         )}
         {mobile ? (
-          <Button variant="ghost" size="icon" onClick={onClose} className="ml-auto text-gray-400 hover:bg-gray-800 hover:text-white" aria-label="Close navigation">
-            <X className="h-5 w-5" />
+          <Button variant="ghost" size="icon" onClick={onClose} className="ml-auto w-8 h-8 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100" aria-label="Close navigation">
+            <X className="h-4 w-4" />
           </Button>
         ) : (
-          <Button variant="ghost" size="icon" onClick={onCollapse} className={cn('text-gray-400 hover:bg-gray-800 hover:text-white', collapsed && 'mx-auto')} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
+          <Button variant="ghost" size="icon" onClick={onCollapse} className={cn('w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-all', collapsed && 'mx-auto')} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
             {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
           </Button>
         )}
       </div>
 
-      <nav className="scrollbar-hide flex-1 space-y-1 overflow-y-auto px-2 py-3">
+      {/* Nav */}
+      <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
         {hrMenuItems.map(item => {
           const Icon = item.icon
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
           return (
             <Link key={item.href} href={item.href} onClick={onClose} title={collapsed ? item.label : undefined}>
               <div className={cn(
-                'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors',
-                active ? 'bg-orange-500/15 text-orange-400' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100',
-                collapsed && 'justify-center px-2',
+                'group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors duration-150',
+                active
+                  ? 'bg-orange-500/15 text-orange-500 shadow-sm shadow-orange-500/10'
+                  : 'text-gray-600 dark:text-gray-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400',
+                collapsed && 'justify-center',
               )}>
-                {active && <span className="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r bg-orange-500" />}
-                <span className={cn('flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg', active ? 'bg-orange-500/20' : 'group-hover:bg-gray-700')}>
-                  <Icon className="h-4 w-4" />
-                </span>
-                {!collapsed && <span className="truncate text-sm font-medium">{item.label}</span>}
+                {active && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-orange-500 rounded-r-full shadow-sm shadow-orange-500/50" />}
+                <div className={cn(
+                  'flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-colors',
+                  active ? 'bg-orange-500/20' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-700'
+                )}>
+                  <Icon className={cn('w-4 h-4', active ? 'text-orange-400' : 'text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-gray-200')} strokeWidth={2} />
+                </div>
+                {!collapsed && <span className={cn('text-sm font-medium truncate', active ? 'text-orange-400' : '')}>{item.label}</span>}
+
+                {/* Collapsed tooltip */}
+                {collapsed && !mobile && (
+                  <div className="absolute left-14 bg-gray-800 text-gray-100 text-xs font-medium rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-xl border border-gray-700">
+                    {item.label}
+                    <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1 w-2 h-2 bg-gray-800 rotate-45 border-l border-b border-gray-700" />
+                  </div>
+                )}
               </div>
             </Link>
           )
         })}
       </nav>
 
-      <div className="border-t border-gray-800 p-3">
-        <button onClick={onLogout} className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-gray-400 transition hover:bg-red-500/10 hover:text-red-400', collapsed && 'justify-center')}>
-          <LogOut className="h-4 w-4 flex-shrink-0" />
+      {/* Logout */}
+      <div className="flex-shrink-0 px-3 py-3 border-t border-gray-200 dark:border-gray-800">
+        <button onClick={onLogout} className={cn('w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all', collapsed && 'justify-center')}>
+          <LogOut className="w-4 h-4 flex-shrink-0" />
           {!collapsed && <span className="text-sm font-medium">Logout</span>}
         </button>
       </div>
@@ -147,9 +168,9 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
-      <div className="fixed inset-y-0 left-0 z-30 hidden border-r border-gray-800 lg:block">
+      <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
         <motion.aside
-          animate={{ width: collapsed ? 80 : 256 }}
+          animate={{ width: collapsed ? 64 : 256 }}
           transition={{ duration: 0.2 }}
           className="h-full"
         >
@@ -170,7 +191,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/55"
+              className="absolute inset-0 bg-gray-950/60 backdrop-blur-[2px]"
               onClick={() => setMobileOpen(false)}
             />
             <motion.aside
@@ -178,7 +199,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
               animate={{ x: 0 }}
               exit={{ x: -280 }}
               transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-              className="relative h-full w-[min(280px,88vw)] border-r border-gray-800 shadow-2xl"
+              className="relative h-full w-[min(280px,88vw)] shadow-2xl"
             >
               <HRSidebar
                 collapsed={false}
@@ -192,7 +213,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      <div className={cn('min-h-screen transition-[padding] duration-200', collapsed ? 'lg:pl-20' : 'lg:pl-64')}>
+      <div className={cn('min-h-screen transition-[padding] duration-200', collapsed ? 'lg:pl-16' : 'lg:pl-64')}>
         <div className="sticky top-0 z-20">
           <Header onMenuClick={() => setMobileOpen(true)} />
         </div>
