@@ -436,6 +436,17 @@ function TeamMembersView({
   const [selected, setSelected] = useState<TeamMember | null>(null)
   const [search, setSearch] = useState('')
 
+  // Tech team members for "Team Rupesh" (shown when no DB members exist)
+  const TECH_MEMBERS: TeamMember[] = [
+    { id: 'tech-1', name: 'Vinay Kumar', email: 'vinay@adyapan.com', phone: '', avatar: '', role: 'Frontend Developer', status: 'active', joinedAt: new Date('2024-01-15'), targetSales: 0, employeeId: '', designation: 'Frontend Developer', specialization: 'Adyapan.com, CRM', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-2', name: 'Gulshan Kumar', email: 'gulshan@adyapan.com', phone: '', avatar: '', role: 'App Developer', status: 'active', joinedAt: new Date('2024-02-01'), targetSales: 0, employeeId: '', designation: 'App Developer', specialization: 'Employee App, School App', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-3', name: 'Kapish', email: 'kapish@adyapan.com', phone: '', avatar: '', role: 'App Developer', status: 'active', joinedAt: new Date('2024-02-01'), targetSales: 0, employeeId: '', designation: 'App Developer', specialization: 'Employee App, School App', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-4', name: 'Daiwaik', email: 'daiwaik@adyapan.com', phone: '', avatar: '', role: 'Cyber Security', status: 'active', joinedAt: new Date('2024-03-01'), targetSales: 0, employeeId: '', designation: 'Cyber Security', specialization: 'Adyapan.com, AdyapanSchool', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-5', name: 'Saimani', email: 'saimani@adyapan.com', phone: '', avatar: '', role: 'Cyber Security', status: 'active', joinedAt: new Date('2024-03-01'), targetSales: 0, employeeId: '', designation: 'Cyber Security', specialization: 'Adyapan.com, AdyapanSchool', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-6', name: 'Sailesh', email: 'sailesh@adyapan.com', phone: '', avatar: '', role: 'Documentation', status: 'active', joinedAt: new Date('2024-04-01'), targetSales: 0, employeeId: '', designation: 'Documentation', specialization: 'Documentation', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+    { id: 'tech-7', name: 'Jagadeesh Babu', email: 'jagadeesh@adyapan.com', phone: '', avatar: '', role: 'Full Stack Developer', status: 'active', joinedAt: new Date('2024-04-01'), targetSales: 0, employeeId: '', designation: 'Full Stack Developer', specialization: 'AdyapanSchool, Adyapan.com (Completed), CRM', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
+  ]
+
   useEffect(() => {
     let cancelled = false
     async function load() {
@@ -444,14 +455,14 @@ function TeamMembersView({
         const data = await res.json()
         if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load members')
         if (!cancelled) {
-          setMembers((data.teamMembers as TeamMemberRaw[]).map(m => ({
+          const dbMembers = (data.teamMembers as TeamMemberRaw[]).map(m => ({
             id: m.id,
             name: m.name,
             email: m.email,
             phone: m.mobile || '',
             avatar: '',
             role: m.designation || 'Sales Executive',
-            status: m.isActive ? 'active' : 'inactive',
+            status: (m.isActive ? 'active' : 'inactive') as 'active' | 'inactive',
             joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
             targetSales: 10,
             employeeId: m.employeeId || '',
@@ -466,7 +477,13 @@ function TeamMembersView({
               leadsConverted: Number(m.leadsConverted || 0),
               studentsAdded: Number(m.studentsAdded || 0),
             },
-          })))
+          }))
+          // If no DB members and this looks like the tech team, show tech members
+          if (dbMembers.length === 0 && (leader.teamName.toLowerCase().includes('rupesh') || leader.name.toLowerCase().includes('rupesh'))) {
+            setMembers(TECH_MEMBERS)
+          } else {
+            setMembers(dbMembers)
+          }
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load')
@@ -540,7 +557,21 @@ function TeamMembersView({
 
             {/* Performance Stats */}
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">Performance</h3>
+              <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">
+                {selected.id.startsWith('tech-') ? 'Work Info' : 'Performance'}
+              </h3>
+              {selected.id.startsWith('tech-') ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-blue-500 mb-2">Role</h4>
+                    <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">{selected.designation || selected.role}</p>
+                  </div>
+                  <div className="bg-indigo-50 dark:bg-indigo-900/20 rounded-xl p-5">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-indigo-500 mb-2">Projects</h4>
+                    <p className="text-sm font-semibold text-indigo-800 dark:text-indigo-300">{selected.specialization || '—'}</p>
+                  </div>
+                </div>
+              ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {[
                   { label: 'Revenue', value: formatCurrency(selected.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
@@ -557,9 +588,11 @@ function TeamMembersView({
                   </div>
                 ))}
               </div>
+              )}
             </div>
 
-            {/* Conversion Rate */}
+            {/* Conversion Rate — only for sales members */}
+            {!selected.id.startsWith('tech-') && (
             <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-5">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Conversion Rate</h3>
@@ -568,6 +601,7 @@ function TeamMembersView({
               <Progress value={selected.performance.conversionRate} className="h-2.5" />
               <p className="text-xs text-gray-500 mt-2">{selected.performance.leadsConverted} converted out of {selected.performance.leadsTotal} leads</p>
             </div>
+            )}
 
             {/* Specialization */}
             {selected.specialization && (
@@ -627,6 +661,7 @@ function TeamMembersView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filtered.map(member => {
             const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+            const isTechMember = member.id.startsWith('tech-')
             return (
               <div
                 key={member.id}
@@ -634,7 +669,7 @@ function TeamMembersView({
               >
                 {/* Avatar & Status */}
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-sm font-bold shadow-md shadow-orange-500/20">
+                  <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", isTechMember ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
                     {initials}
                   </div>
                   <Badge variant={member.status === 'active' ? 'success' : 'secondary'} className="text-[10px]">
@@ -646,21 +681,31 @@ function TeamMembersView({
                 <h3 className="text-sm font-bold text-gray-900 dark:text-white">{member.name}</h3>
                 <p className="text-xs text-gray-500 mt-0.5">{member.designation || member.role}</p>
 
-                {/* Mini Stats */}
-                <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
-                    <p className="text-xs font-bold text-gray-900 dark:text-white">{formatCurrency(member.performance.revenue)}</p>
-                    <p className="text-[10px] text-gray-400">Revenue</p>
+                {/* Tech member: show specialization/projects */}
+                {isTechMember ? (
+                  <div className="mt-4 space-y-2">
+                    <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg px-3 py-2">
+                      <p className="text-[10px] font-semibold text-blue-500 uppercase tracking-wide">Projects</p>
+                      <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mt-0.5">{member.specialization || '—'}</p>
+                    </div>
                   </div>
-                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
-                    <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.salesCount}</p>
-                    <p className="text-[10px] text-gray-400">Sales</p>
+                ) : (
+                  /* Sales member: show revenue/sales/conv */
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                      <p className="text-xs font-bold text-gray-900 dark:text-white">{formatCurrency(member.performance.revenue)}</p>
+                      <p className="text-[10px] text-gray-400">Revenue</p>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                      <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.salesCount}</p>
+                      <p className="text-[10px] text-gray-400">Sales</p>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
+                      <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.conversionRate}%</p>
+                      <p className="text-[10px] text-gray-400">Conv.</p>
+                    </div>
                   </div>
-                  <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
-                    <p className="text-xs font-bold text-gray-900 dark:text-white">{member.performance.conversionRate}%</p>
-                    <p className="text-[10px] text-gray-400">Conv.</p>
-                  </div>
-                </div>
+                )}
 
                 {/* View Details Button */}
                 <Button

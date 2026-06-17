@@ -101,7 +101,7 @@ const TECH_TEAM: TechMember[] = [
     role: 'Full Stack Developer',
     email: '',
     phone: '',
-    skills: ['AdyapanSchool (Completed)', 'CRM (Working)'],
+    skills: ['AdyapanSchool (Completed)', 'Adyapan.com (Completed)', 'CRM (Working)'],
     status: 'active',
     joinedAt: '2024-04-01',
   },
