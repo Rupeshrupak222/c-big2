@@ -13,15 +13,21 @@ function getBearerToken(req) {
 
 function getSupabaseAuthConfig() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const publishableKey =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  // Supabase /auth/v1/user requires a JWT as apikey (anon or service role key).
+  // The publishable key (sb_publishable_...) is NOT a JWT and will be rejected.
+  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ''
+  const publishableKey_isJwt = publishableKey.startsWith('eyJ')
+  const publishableKey_toUse = publishableKey_isJwt ? publishableKey : null
+
+  const apiKey =
+    publishableKey_toUse ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY
 
-  if (!supabaseUrl || !publishableKey) {
+  if (!supabaseUrl || !apiKey) {
     throw authError('Supabase Auth is not configured on the backend', 500)
   }
-  return { supabaseUrl, publishableKey }
+  return { supabaseUrl, publishableKey: apiKey }
 }
 
 async function getAuthenticatedActor(prisma, req) {
