@@ -201,8 +201,10 @@ async function createTeamLeader(prisma, input) {
 
     const team = await tx.team.create({
       data: {
+        id: crypto.randomUUID(),
         name: teamName,
         teamLeaderId: leader.id,
+        updatedAt: new Date(),
       },
     })
 

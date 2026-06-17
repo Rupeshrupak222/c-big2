@@ -1,6 +1,6 @@
 ﻿"use client"
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,6 @@ import {
   Eye, Edit, MessageSquare, Phone, Mail, Calendar,
   Users, TrendingUp, X
 } from 'lucide-react'
-import { mockStudents } from '@/data/mock-data'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Student } from '@/types'
 
@@ -28,20 +27,57 @@ const statusColors = { active: 'success', inactive: 'secondary', pending: 'warni
 
 const emptyStudent = { name: '', email: '', phone: '', status: 'active' as 'active' | 'inactive' | 'pending' }
 
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLStudents } from '@/components/tl'
 
 export default function StudentsPage() {
   if (getAuthRole() === 'teamlead') return <TLStudents />
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [students, setStudents] = useState(mockStudents)
+  const [students, setStudents] = useState<Student[]>([])
   const [addOpen, setAddOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [viewOpen, setViewOpen] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
   const [form, setForm] = useState(emptyStudent)
   const { toasts, addToast, removeToast } = useToast()
+
+  // Fetch real students from backend
+  useEffect(() => {
+    async function fetchStudents() {
+      try {
+        const res = await authFetch('/admin/enrollments')
+        const data = await res.json()
+        if (data.success && data.enrollments) {
+          // Map enrollments to student-like objects
+          const studentMap = new Map<string, Student>()
+          for (const e of data.enrollments) {
+            const sid = e.student?.id || e.studentId
+            if (!studentMap.has(sid)) {
+              studentMap.set(sid, {
+                id: sid,
+                name: e.student?.name || e.studentName || 'Unknown',
+                email: e.student?.email || '',
+                phone: e.student?.mobile || '',
+                coursesEnrolled: [],
+                totalPaid: 0,
+                pendingAmount: 0,
+                status: 'active',
+                joinedAt: new Date(e.createdAt || Date.now()),
+                lastActivity: new Date(e.createdAt || Date.now()),
+              })
+            }
+            const s = studentMap.get(sid)!
+            if (e.course?.name) s.coursesEnrolled.push(e.course.name)
+            s.totalPaid += Number(e.amountPaid || 0)
+            s.pendingAmount += Number(e.balanceDue || 0)
+          }
+          setStudents(Array.from(studentMap.values()))
+        }
+      } catch (err) { console.error('Failed to load students:', err) }
+    }
+    fetchStudents()
+  }, [])
 
   const filtered = students.filter(s => {
     const matchSearch = s.name.toLowerCase().includes(searchQuery.toLowerCase()) || s.email.toLowerCase().includes(searchQuery.toLowerCase())

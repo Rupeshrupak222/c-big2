@@ -693,6 +693,15 @@ function AdminTeamLeaders() {
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
 
+  // Always show list view when this page mounts or sidebar link is clicked
+  // This handles: sidebar click on "Team Leaders" while already viewing a member
+  useEffect(() => {
+    // Custom event dispatched by sidebar Link click
+    function handleNavClick() { setViewTeamLeader(null) }
+    window.addEventListener('sidebar-nav', handleNavClick)
+    return () => window.removeEventListener('sidebar-nav', handleNavClick)
+  }, [])
+
   useEffect(() => {
     loadLeaders()
   }, [])

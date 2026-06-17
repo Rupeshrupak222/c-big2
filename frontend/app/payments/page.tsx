@@ -1,6 +1,6 @@
 ﻿"use client"
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -16,24 +16,48 @@ import {
   Search, Filter, Download, CreditCard, Clock, AlertTriangle, CheckCircle,
   MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp
 } from 'lucide-react'
-import { mockPayments } from '@/data/mock-data'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Payment } from '@/types'
 
 const statusColors = { paid: 'success', pending: 'warning', overdue: 'error', failed: 'destructive' } as const
 const statusIcons = { paid: CheckCircle, pending: Clock, overdue: AlertTriangle, failed: AlertTriangle }
 
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLPayments } from '@/components/tl'
 
 export default function PaymentsPage() {
   if (getAuthRole() === 'teamlead') return <TLPayments />
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [payments, setPayments] = useState(mockPayments)
+  const [payments, setPayments] = useState<Payment[]>([])
   const [viewOpen, setViewOpen] = useState(false)
   const [selected, setSelected] = useState<Payment | null>(null)
   const { toasts, addToast, removeToast } = useToast()
+
+  // Fetch real payments from backend
+  useEffect(() => {
+    async function fetchPayments() {
+      try {
+        const res = await authFetch('/admin/payments')
+        const data = await res.json()
+        if (data.success && data.payments) {
+          setPayments(data.payments.map((p: any) => ({
+            id: p.id,
+            transactionId: p.transactionId || p.id?.slice(0, 8) || '',
+            student: { id: p.student?.id || '', name: p.student?.name || 'Unknown', email: p.student?.email || '' },
+            course: { id: p.course?.id || '', title: p.course?.name || 'Unknown' },
+            amount: Number(p.amount || 0),
+            status: (p.status || 'pending').toLowerCase(),
+            dueDate: p.dueDate ? new Date(p.dueDate) : new Date(),
+            paidDate: p.paidDate ? new Date(p.paidDate) : null,
+            paymentMethod: p.paymentMethod || p.method || '',
+            salesPerson: p.salesperson?.name || '',
+          })))
+        }
+      } catch (err) { console.error('Failed to load payments:', err) }
+    }
+    fetchPayments()
+  }, [])
 
   const filtered = payments.filter(p => {
     const matchSearch = p.student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

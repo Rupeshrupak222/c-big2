@@ -1,4 +1,5 @@
 const { provisionLogin } = require('./user-management-service')
+const crypto = require('crypto')
 
 const EMPLOYEE_ROLES = ['TEAM_LEADER', 'SALES_MEMBER']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
@@ -180,8 +181,10 @@ async function createEmployee(prisma, input) {
     if (role === 'TEAM_LEADER') {
       const team = await tx.team.create({
         data: {
+          id: crypto.randomUUID(),
           name: required(input.teamName, 'teamName'),
           teamLeaderId: user.id,
+          updatedAt: new Date(),
         },
       })
       user = await tx.user.update({

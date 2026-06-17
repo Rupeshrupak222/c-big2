@@ -24,15 +24,100 @@ interface TechMember {
 }
 
 // Static tech team data (can be connected to DB later)
-const TECH_TEAM: TechMember[] = []
+const TECH_TEAM: TechMember[] = [
+  {
+    id: 'tl-1',
+    name: 'Rupesh Kumar Rupak',
+    role: 'Software Developer (Team Leader)',
+    email: 'rupesh@adyapan.com',
+    phone: '8292244709',
+    skills: ['Adyapan.com', 'AdyapanSchool', 'Employee App', 'School App', 'CRM'],
+    status: 'active',
+    joinedAt: '2024-01-01',
+  },
+  {
+    id: 'tm-1',
+    name: 'Vinay Kumar',
+    role: 'Frontend Developer',
+    email: '',
+    phone: '',
+    skills: ['Adyapan.com (Completed)', 'CRM (Working)'],
+    status: 'active',
+    joinedAt: '2024-01-15',
+  },
+  {
+    id: 'tm-2',
+    name: 'Gulshan Kumar',
+    role: 'App Developer',
+    email: '',
+    phone: '',
+    skills: ['Employee App (Completed)', 'School App (Working)'],
+    status: 'active',
+    joinedAt: '2024-02-01',
+  },
+  {
+    id: 'tm-3',
+    name: 'Kapish',
+    role: 'App Developer',
+    email: '',
+    phone: '',
+    skills: ['Employee App (Completed)', 'School App (Working)'],
+    status: 'active',
+    joinedAt: '2024-02-01',
+  },
+  {
+    id: 'tm-4',
+    name: 'Daiwaik',
+    role: 'Cyber Security',
+    email: '',
+    phone: '',
+    skills: ['Adyapan.com (Completed)', 'AdyapanSchool (Working)'],
+    status: 'active',
+    joinedAt: '2024-03-01',
+  },
+  {
+    id: 'tm-5',
+    name: 'Saimani',
+    role: 'Cyber Security',
+    email: '',
+    phone: '',
+    skills: ['Adyapan.com (Completed)', 'AdyapanSchool (Working)'],
+    status: 'active',
+    joinedAt: '2024-03-01',
+  },
+  {
+    id: 'tm-6',
+    name: 'Sailesh',
+    role: 'Documentation',
+    email: '',
+    phone: '',
+    skills: ['Documentation'],
+    status: 'active',
+    joinedAt: '2024-04-01',
+  },
+  {
+    id: 'tm-7',
+    name: 'Jagadeesh Babu',
+    role: 'Full Stack Developer',
+    email: '',
+    phone: '',
+    skills: ['AdyapanSchool (Completed)', 'CRM (Working)'],
+    status: 'active',
+    joinedAt: '2024-04-01',
+  },
+]
 
 const ROLE_ICONS: Record<string, React.ElementType> = {
+  'Software Developer (Team Leader)': Shield,
   'Full Stack Developer': Code,
   'Backend Developer': Server,
   'Frontend Developer': Monitor,
+  'App Developer': Globe,
   'UI/UX Designer': Palette,
   'DevOps Engineer': Shield,
   'Database Admin': Database,
+  'Cyber Security': Shield,
+  'Documentation': Code,
 }
 
 export default function TechTeamPage() {
@@ -132,12 +217,25 @@ export default function TechTeamPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredMembers.map((member) => {
           const RoleIcon = ROLE_ICONS[member.role] || Code
+          const isLeader = member.role.includes('Team Leader')
           return (
-            <div key={member.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm hover:shadow-md hover:border-orange-200 dark:hover:border-orange-800 transition-all">
+            <div key={member.id} className={cn(
+              "bg-white dark:bg-gray-900 border rounded-2xl p-6 shadow-sm hover:shadow-md transition-all",
+              isLeader ? "border-orange-300 dark:border-orange-700 ring-1 ring-orange-200 dark:ring-orange-800" : "border-gray-200 dark:border-gray-800 hover:border-orange-200 dark:hover:border-orange-800"
+            )}>
+              {/* Leader badge */}
+              {isLeader && (
+                <div className="mb-3">
+                  <Badge className="bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-0 text-[10px] font-bold uppercase tracking-wide">★ Team Leader</Badge>
+                </div>
+              )}
               {/* Header */}
               <div className="flex items-start gap-4 mb-4">
-                <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0 shadow-md shadow-blue-500/20">
-                  <span className="text-white text-lg font-bold">{member.name.split(' ').map(n => n[0]).join('')}</span>
+                <div className={cn(
+                  "w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 shadow-md",
+                  isLeader ? "bg-gradient-to-br from-orange-500 to-red-500 shadow-orange-500/20" : "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20"
+                )}>
+                  <span className="text-white text-lg font-bold">{member.name.split(' ').map(n => n[0]).join('').slice(0, 2)}</span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-base font-bold text-gray-900 dark:text-white truncate">{member.name}</h3>
