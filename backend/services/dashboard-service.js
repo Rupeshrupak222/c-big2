@@ -271,7 +271,7 @@ async function getSalesDashboard(prisma, salespersonId) {
 async function getSalesLeads(prisma, salespersonId) {
   const leads = await prisma.lead.findMany({
     where: { assignedToId: salespersonId },
-    include: { courseInterested: true, team: true },
+    include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
     orderBy: { createdAt: 'desc' },
   })
   return { success: true, leads }

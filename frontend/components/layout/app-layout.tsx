@@ -13,7 +13,7 @@ interface AppLayoutProps {
 const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
   '/team-leads', '/team-members', '/leads', '/reports',
-  '/notifications', '/settings', '/hr', '/employee-dashboard',
+  '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
 ]
 
 const TEAM_LEAD_ALLOWED = [

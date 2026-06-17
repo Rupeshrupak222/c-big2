@@ -599,7 +599,7 @@ async function routeRequest(req, res) {
   // Admin: Get all leads
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const leads = await prisma.lead.findMany({
-      include: { assignedTo: true, courseInterested: true, team: true },
+      include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
       orderBy: { createdAt: 'desc' },
     })
     sendJson(res, 200, { success: true, leads })
@@ -653,6 +653,24 @@ async function routeRequest(req, res) {
   if (req.method === 'DELETE' && adminLeadDeleteMatch) {
     await prisma.lead.delete({ where: { id: adminLeadDeleteMatch[1] } })
     sendJson(res, 200, { success: true })
+    return
+  }
+
+  // Admin: Update lead (PATCH)
+  if (req.method === 'PATCH' && adminLeadDeleteMatch) {
+    const body = await readJsonBody(req)
+    const lead = await prisma.lead.update({
+      where: { id: adminLeadDeleteMatch[1] },
+      data: {
+        ...(body.name && { name: body.name }),
+        ...(body.mobile && { mobile: body.mobile }),
+        ...(body.email !== undefined && { email: body.email || null }),
+        ...(body.status && { status: body.status }),
+        ...(body.source && { source: body.source }),
+      },
+      include: { assignedTo: true, courseInterested: true },
+    })
+    sendJson(res, 200, { success: true, lead })
     return
   }
 
@@ -724,6 +742,54 @@ async function routeRequest(req, res) {
       created.push(lead)
     }
     sendJson(res, 201, { success: true, leads: created, count: created.length })
+    return
+  }
+
+  // Team Leader: Update a lead (PATCH)
+  const teamLeaderLeadMatch = path.match(/^\/api\/team-leader\/leads\/([^/]+)$/)
+  if (req.method === 'PATCH' && teamLeaderLeadMatch) {
+    const body = await readJsonBody(req)
+    // Verify lead belongs to this team leader's team
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const lead = await prisma.lead.findFirst({
+      where: { id: teamLeaderLeadMatch[1], OR: [{ assignedToId: actor.id }, { teamId: team?.id }] },
+    })
+    if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found in your team' }); return }
+    const updated = await prisma.lead.update({
+      where: { id: teamLeaderLeadMatch[1] },
+      data: {
+        ...(body.name && { name: body.name }),
+        ...(body.mobile && { mobile: body.mobile }),
+        ...(body.email !== undefined && { email: body.email || null }),
+        ...(body.status && { status: body.status }),
+        ...(body.source && { source: body.source }),
+      },
+      include: { assignedTo: true, courseInterested: true },
+    })
+    sendJson(res, 200, { success: true, lead: updated })
+    return
+  }
+
+  // Sales Member: Update lead status (PATCH)
+  const salesLeadMatch = path.match(/^\/api\/sales\/leads\/([^/]+)$/)
+  if (req.method === 'PATCH' && salesLeadMatch) {
+    const body = await readJsonBody(req)
+    // Only allow updating leads assigned to this member
+    const lead = await prisma.lead.findFirst({
+      where: { id: salesLeadMatch[1], assignedToId: actor.id },
+    })
+    if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
+    const updated = await prisma.lead.update({
+      where: { id: salesLeadMatch[1] },
+      data: {
+        ...(body.status && { status: body.status }),
+        ...(body.name && { name: body.name }),
+        ...(body.mobile && { mobile: body.mobile }),
+        ...(body.email !== undefined && { email: body.email || null }),
+      },
+      include: { assignedTo: true, courseInterested: true },
+    })
+    sendJson(res, 200, { success: true, lead: updated })
     return
   }
 

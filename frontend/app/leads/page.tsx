@@ -28,6 +28,7 @@ interface LeadData {
   source: string
   status: string
   assignedTo?: { id: string; name: string } | null
+  team?: { id: string; teamLeader?: { id: string; name: string } | null } | null
   courseInterested?: { name: string } | null
   createdAt: string
 }
@@ -81,6 +82,11 @@ export default function LeadsPage() {
   const [distributeTarget, setDistributeTarget] = useState('')
   const [distributing, setDistributing] = useState(false)
 
+  // View/Edit lead
+  const [viewLead, setViewLead] = useState<LeadData | null>(null)
+  const [editLead, setEditLead] = useState<LeadData | null>(null)
+  const [editForm, setEditForm] = useState({ name: '', mobile: '', email: '', status: '', source: '' })
+
   // Fetch leads
   useEffect(() => {
     async function fetchLeads() {
@@ -122,13 +128,19 @@ export default function LeadsPage() {
   }, [isAdmin, isTeamLead])
 
   const filteredLeads = useMemo(() => {
-    return leads.filter(lead => {
+    const filtered = leads.filter(lead => {
       const matchesSearch = searchQuery === '' ||
         lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         (lead.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         lead.mobile.includes(searchQuery)
       const matchesStatus = statusFilter === 'all' || lead.status === statusFilter
       return matchesSearch && matchesStatus
+    })
+    // Sort: unassigned leads first, assigned leads last
+    return filtered.sort((a, b) => {
+      const aAssigned = a.assignedTo ? 1 : 0
+      const bAssigned = b.assignedTo ? 1 : 0
+      return aAssigned - bAssigned
     })
   }, [leads, searchQuery, statusFilter])
 
@@ -255,10 +267,10 @@ export default function LeadsPage() {
     if (!count || count <= 0 || !distributeTarget) return
     setDistributing(true)
     try {
-      // Pick first N unassigned leads (or all if not enough)
-      const unassigned = leads.filter(l => !l.assignedTo || l.assignedTo.id !== distributeTarget)
+      // Only pick leads that are NOT already assigned to anyone
+      const unassigned = leads.filter(l => !l.assignedTo)
       const toAssign = unassigned.slice(0, count)
-      if (toAssign.length === 0) { alert('No available leads to distribute'); setDistributing(false); return }
+      if (toAssign.length === 0) { alert('No unassigned leads available to distribute. All leads are already assigned.'); setDistributing(false); return }
       const leadIds = toAssign.map(l => l.id)
       const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
       const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
@@ -269,7 +281,6 @@ export default function LeadsPage() {
         setLeads(prev => prev.map(l =>
           leadIds.includes(l.id) ? { ...l, assignedTo: member ? { id: member.id, name: member.name } : l.assignedTo } : l
         ))
-        setShowDistribute(false)
         setDistributeCount('')
         setDistributeTarget('')
       }
@@ -279,10 +290,38 @@ export default function LeadsPage() {
 
   async function handleDeleteLead(id: string) {
     if (!isAdmin) return
+    if (!confirm('Are you sure you want to delete this lead?')) return
     try {
       await authFetch(`/admin/leads/${id}`, { method: 'DELETE' })
       setLeads(prev => prev.filter(l => l.id !== id))
     } catch (err) { console.error('Delete failed:', err) }
+  }
+
+  function openEdit(lead: LeadData) {
+    setEditLead(lead)
+    setEditForm({ name: lead.name, mobile: lead.mobile, email: lead.email || '', status: lead.status, source: lead.source })
+  }
+
+  async function handleSaveEdit() {
+    if (!editLead) return
+    try {
+      let endpoint = ''
+      if (isAdmin) endpoint = `/admin/leads/${editLead.id}`
+      else if (isTeamLead) endpoint = `/team-leader/leads/${editLead.id}`
+      else endpoint = `/sales/leads/${editLead.id}`
+
+      const res = await authFetch(endpoint, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: editForm.name, mobile: editForm.mobile, email: editForm.email || null, status: editForm.status, source: editForm.source }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setLeads(prev => prev.map(l => l.id === editLead.id ? { ...l, ...data.lead, name: editForm.name, mobile: editForm.mobile, email: editForm.email || null, status: editForm.status, source: editForm.source } : l))
+        setEditLead(null)
+      } else {
+        alert(data.message || 'Failed to update lead')
+      }
+    } catch (err) { console.error('Edit failed:', err); alert('Failed to update. Check connection.') }
   }
 
   const stats = [
@@ -496,6 +535,8 @@ export default function LeadsPage() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Source</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned To</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned By</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Date</th>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Actions</th>
                 </tr>
               </thead>
@@ -513,7 +554,29 @@ export default function LeadsPage() {
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-500">{lead.source}</td>
                       <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
-                      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">{lead.assignedTo?.name || <span className="text-gray-400 italic">Unassigned</span>}</td>
+                      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
+                        {lead.assignedTo ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 font-medium">
+                            <UserPlus className="h-3 w-3" />{lead.assignedTo.name}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400 italic">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
+                        {lead.team?.teamLeader ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 font-medium">
+                            <Users className="h-3 w-3" />{lead.team.teamLeader.name}
+                          </span>
+                        ) : lead.assignedTo ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-900/20 text-orange-700 dark:text-orange-400 font-medium">
+                            <Users className="h-3 w-3" />Admin
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-400">{lead.createdAt ? new Date(lead.createdAt).toLocaleDateString() : '—'}</td>
                       <td className="px-4 py-3 text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -522,8 +585,8 @@ export default function LeadsPage() {
                             </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-36">
-                            <DropdownMenuItem><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
-                            <DropdownMenuItem><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            {!isTeamMember && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
                             {isAdmin && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -648,6 +711,111 @@ export default function LeadsPage() {
                 {sendingDirect ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="h-4 w-4" />}
                 {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || (isAdmin ? 'Team Leader' : 'Team Member')}`}
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View Lead Modal */}
+      {viewLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setViewLead(null)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Lead Details</h3>
+              <button onClick={() => setViewLead(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Name</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white mt-0.5">{viewLead.name}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Status</p>
+                  <Badge className={cn("text-[10px] border-0 mt-0.5", (STATUS_CONFIG[viewLead.status] || STATUS_CONFIG.NEW).color)}>
+                    {(STATUS_CONFIG[viewLead.status] || STATUS_CONFIG.NEW).label}
+                  </Badge>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Mobile</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.mobile || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Email</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.email || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Source</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.source}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Course Interested</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.courseInterested?.name || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Assigned To</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.assignedTo?.name || 'Unassigned'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Assigned By (Team)</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.team?.teamLeader?.name || (viewLead.assignedTo ? 'Admin' : '—')}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Created</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.createdAt ? new Date(viewLead.createdAt).toLocaleDateString() : '—'}</p>
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end mt-5">
+              <Button variant="outline" onClick={() => setViewLead(null)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Lead Modal */}
+      {editLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setEditLead(null)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Edit Lead</h3>
+              <button onClick={() => setEditLead(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Name</label>
+                <input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Mobile</label>
+                <input value={editForm.mobile} onChange={e => setEditForm(f => ({ ...f, mobile: e.target.value }))} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Email</label>
+                <input value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Status</label>
+                <select value={editForm.status} onChange={e => setEditForm(f => ({ ...f, status: e.target.value }))} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white">
+                  {Object.entries(STATUS_CONFIG).map(([key, val]) => (
+                    <option key={key} value={key}>{val.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Source</label>
+                <input value={editForm.source} onChange={e => setEditForm(f => ({ ...f, source: e.target.value }))} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <Button variant="outline" onClick={() => setEditLead(null)}>Cancel</Button>
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSaveEdit}>Save Changes</Button>
             </div>
           </div>
         </div>

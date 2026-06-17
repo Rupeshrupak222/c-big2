@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
-  ChevronLeft, ChevronRight, X, LogOut, Target,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,7 @@ const adminMenuItems = [
   { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: Users, label: 'Team Leaders', href: '/team-leads' },
   { icon: UserCheck, label: 'Employees', href: '/team-members' },
+  { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
   { icon: BarChart3, label: 'Reports', href: '/reports' },
   { icon: Bell, label: 'Notifications', href: '/notifications' },
   { icon: Settings, label: 'Settings', href: '/settings' },
