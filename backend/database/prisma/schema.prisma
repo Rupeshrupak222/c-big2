@@ -252,6 +252,8 @@ model AttendanceRecord {
   status      AttendanceStatus @default(PRESENT)
   workMinutes Int              @default(0)
   notes       String?
+  checkInSelfie  String?
+  checkOutSelfie String?
   createdAt   DateTime         @default(now())
   updatedAt   DateTime
   User        User             @relation(fields: [userId], references: [id], onDelete: Cascade)

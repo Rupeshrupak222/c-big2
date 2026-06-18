@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -53,6 +53,11 @@ function toTime(value: string | null) {
   return `${hour}:${minute}`
 }
 
+function selfieSrc(value: string | null) {
+  if (!value) return ''
+  return value.startsWith('data:') ? value : `data:image/jpeg;base64,${value}`
+}
+
 export default function AttendancePage() {
   const [date, setDate] = useState(today)
   const { data, loading, error, reload } = useHrData<AttendancePayload>(`/attendance?date=${date}`, { success: true, attendance: [] })
@@ -61,6 +66,7 @@ export default function AttendancePage() {
   const [form, setForm] = useState(blankForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [preview, setPreview] = useState<{ title: string; src: string } | null>(null)
 
   const activeEmployees = useMemo(() => employeesData.data.employees.filter(employee => employee.isActive), [employeesData.data.employees])
   const totals = useMemo(() => data.attendance.reduce<Record<string, number>>((result, row) => {
@@ -142,7 +148,32 @@ export default function AttendancePage() {
                 <HRTd>{formatTime(row.checkOut)}</HRTd>
                 <HRTd>{row.workMinutes ? `${Math.floor(row.workMinutes / 60)}h ${row.workMinutes % 60}m` : '-'}</HRTd>
                 <HRTd><HRStatus value={row.status} /></HRTd>
-                <HRTd className="max-w-48 truncate">{row.notes || '-'}</HRTd>
+                <HRTd>
+                  <div className="flex min-w-36 flex-wrap items-center gap-2">
+                    {row.checkInSelfie && (
+                      <button
+                        type="button"
+                        onClick={() => setPreview({ title: `${row.employeeName} login selfie`, src: selfieSrc(row.checkInSelfie) })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        Login
+                      </button>
+                    )}
+                    {row.checkOutSelfie && (
+                      <button
+                        type="button"
+                        onClick={() => setPreview({ title: `${row.employeeName} logout selfie`, src: selfieSrc(row.checkOutSelfie) })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        Logout
+                      </button>
+                    )}
+                    {row.notes && <span className="max-w-44 truncate text-xs text-gray-500">{row.notes}</span>}
+                    {!row.checkInSelfie && !row.checkOutSelfie && !row.notes && '-'}
+                  </div>
+                </HRTd>
                 <HRTd><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Edit attendance for ${row.employeeName}`} onClick={() => openEdit(row)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete attendance for ${row.employeeName}`} className="text-red-500" onClick={() => void remove(row)}><Trash2 className="h-4 w-4" /></Button></div></HRTd>
               </tr>
             ))}
@@ -163,6 +194,14 @@ export default function AttendancePage() {
           {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving...' : 'Save Attendance'}</Button></div>
         </form>
+      </Modal>
+
+      <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.title || 'Attendance photo'} size="md">
+        {preview && (
+          <div className="flex justify-center rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
+            <img src={preview.src} alt={preview.title} className="max-h-[70vh] max-w-full rounded-lg object-contain" />
+          </div>
+        )}
       </Modal>
     </div>
   )
