@@ -44,6 +44,8 @@ export type Attendance = {
   status: string
   workMinutes: number
   notes: string | null
+  checkInSelfie: string | null
+  checkOutSelfie: string | null
 }
 
 export type LeaveRequest = {

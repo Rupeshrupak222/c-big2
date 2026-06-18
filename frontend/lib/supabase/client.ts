@@ -6,7 +6,10 @@ export function createClient() {
   if (_client) return _client
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ''
+  const supabaseKey = publishableKey.startsWith('eyJ')
+    ? publishableKey
+    : (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || publishableKey)
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error('Missing Supabase browser env vars')
