@@ -2,12 +2,19 @@ generator client {
   provider = "prisma-client-js"
 }
 
+generator backend {
+  provider = "prisma-client-js"
+  output   = "../backend/node_modules/.prisma/client"
+}
+
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 enum UserRole {
+  SUPER_ADMIN
   ADMIN
   HR
   TEAM_LEADER
@@ -129,36 +136,37 @@ model Team {
 }
 
 model User {
-  id                 String              @id @default(cuid())
-  name               String
-  email              String              @unique
-  mobile             String              @unique
-  employeeId         String?             @unique
-  designation        String?
-  specialization     String?
-  joiningDate        DateTime?
-  firebaseUid        String?             @unique
-  role               UserRole
-  teamId             String?
-  team               Team?               @relation("TeamUsers", fields: [teamId], references: [id], onDelete: SetNull)
-  leadingTeam        Team?               @relation("TeamLeader")
-  isActive           Boolean             @default(true)
-  assignedLeads      Lead[]              @relation("LeadAssignee")
-  enrollmentsSold    Enrollment[]        @relation("EnrollmentSalesperson")
-  paymentsCollected  Payment[]           @relation("PaymentSalesperson")
-  sales              Sale[]              @relation("SaleSalesperson")
-  employeeProfile    EmployeeProfile?
-  attendanceRecords  AttendanceRecord[]
-  leaveRequests      LeaveRequest[]      @relation("LeaveEmployee")
-  reviewedLeaves     LeaveRequest[]      @relation("LeaveReviewer")
-  payrollRecords     PayrollRecord[]
-  employeeDocuments  EmployeeDocument[]
-  performanceReviews PerformanceReview[] @relation("PerformanceEmployee")
-  authoredReviews    PerformanceReview[] @relation("PerformanceReviewer")
-  jobOpeningsCreated JobOpening[]
-  announcements      Announcement[]
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  id                   String                @id @default(cuid())
+  name                 String
+  email                String                @unique
+  mobile               String                @unique
+  employeeId           String?               @unique
+  designation          String?
+  specialization       String?
+  joiningDate          DateTime?
+  firebaseUid          String?               @unique
+  role                 UserRole
+  teamId               String?
+  team                 Team?                 @relation("TeamUsers", fields: [teamId], references: [id], onDelete: SetNull)
+  leadingTeam          Team?                 @relation("TeamLeader")
+  isActive             Boolean               @default(true)
+  assignedLeads        Lead[]                @relation("LeadAssignee")
+  enrollmentsSold      Enrollment[]          @relation("EnrollmentSalesperson")
+  paymentsCollected    Payment[]             @relation("PaymentSalesperson")
+  sales                Sale[]                @relation("SaleSalesperson")
+  employeeProfile      EmployeeProfile?
+  attendanceRecords    AttendanceRecord[]
+  leaveRequests        LeaveRequest[]        @relation("LeaveEmployee")
+  reviewedLeaves       LeaveRequest[]        @relation("LeaveReviewer")
+  payrollRecords       PayrollRecord[]
+  employeeDocuments    EmployeeDocument[]
+  performanceReviews   PerformanceReview[]   @relation("PerformanceEmployee")
+  authoredReviews      PerformanceReview[]   @relation("PerformanceReviewer")
+  jobOpeningsCreated   JobOpening[]
+  announcements        Announcement[]
+  certificateAuditLogs CertificateAuditLog[]
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   @@index([teamId])
   @@index([role])
@@ -313,6 +321,58 @@ model EmployeeDocument {
   @@index([userId])
   @@index([documentType])
   @@index([status])
+}
+
+model Template {
+  id              String   @id @default(cuid())
+  templateName    String
+  certificateType String
+  filePath        String
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@index([certificateType])
+  @@index([active])
+  @@index([createdAt])
+}
+
+model StudentCertificate {
+  id              String                @id @default(cuid())
+  certificateId   String                @unique
+  studentName     String
+  email           String
+  courseName      String
+  duration        String
+  startDate       DateTime
+  endDate         DateTime
+  issueDate       DateTime
+  certificateType String
+  pdfPath         String
+  status          String
+  createdAt       DateTime              @default(now())
+  auditLogs       CertificateAuditLog[]
+
+  @@index([email])
+  @@index([courseName])
+  @@index([certificateType])
+  @@index([status])
+  @@index([issueDate])
+  @@index([createdAt])
+}
+
+model CertificateAuditLog {
+  id            String             @id @default(cuid())
+  action        String
+  userId        String
+  user          User               @relation(fields: [userId], references: [id])
+  certificateId String
+  certificate   StudentCertificate @relation(fields: [certificateId], references: [certificateId])
+  createdAt     DateTime           @default(now())
+
+  @@index([action])
+  @@index([userId])
+  @@index([certificateId])
+  @@index([createdAt])
 }
 
 model PerformanceReview {

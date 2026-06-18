@@ -33,3 +33,9 @@ Thumbs.db
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local development files and logs
+.*-process-id
+.*-output.log
+.*-error.log
+test-template.pdf

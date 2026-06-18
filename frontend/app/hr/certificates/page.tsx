@@ -1,0 +1,581 @@
+'use client'
+
+import React, { useEffect, useMemo, useState } from 'react'
+import { Award, CheckCircle2, Download, Eye, FileText, Search, UserCheck } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
+import {
+  HRDataState,
+  HRField,
+  HRPageHeader,
+  HRStatus,
+  HRTd,
+  HRTable,
+  HRTh,
+  formatDate,
+  hrInputClass,
+} from '@/components/hr/hr-ui'
+import { authFetch, getVerifiedAuth } from '@/lib/auth'
+import { apiUrl } from '@/lib/api-base'
+
+const CERTIFICATE_TYPES = [
+  'Internship Completion',
+  'Course Completion',
+  'Project Completion',
+  'Best Performer',
+]
+
+type AuditLog = {
+  id: string
+  action: string
+  userId: string
+  userName: string
+  userEmail: string
+  createdAt: string
+}
+
+type Certificate = {
+  id: string
+  certificateId: string
+  studentName: string
+  email: string
+  courseName: string
+  duration: string
+  startDate: string
+  endDate: string
+  issueDate: string
+  certificateType: string
+  pdfPath: string
+  status: string
+  createdAt: string
+  auditLogs?: AuditLog[]
+}
+
+type CertificatesPayload = {
+  success: boolean
+  certificates: Certificate[]
+  pagination?: {
+    page: number
+    limit: number
+    total: number
+  }
+}
+
+type Template = {
+  id: string
+  templateName: string
+  certificateType: string
+  filePath: string
+  active: boolean
+  createdAt: string
+}
+
+const emptyPayload: CertificatesPayload = { success: true, certificates: [] }
+
+export default function IssuedCertificatesPage() {
+  const [authorized, setAuthorized] = useState(false)
+  const [authChecked, setAuthChecked] = useState(false)
+  const [data, setData] = useState(emptyPayload)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  
+  // Issuance modal state
+  const [open, setOpen] = useState(false)
+  const [studentName, setStudentName] = useState('')
+  const [email, setEmail] = useState('')
+  const [courseName, setCourseName] = useState('')
+  const [duration, setDuration] = useState('3 Months')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0])
+  const [certificateType, setCertificateType] = useState(CERTIFICATE_TYPES[0])
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  // View details modal state
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [selectedCertificate, setSelectedCertificate] = useState<Certificate | null>(null)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  
+  // Active templates cache to validate issuance
+  const [activeTemplates, setActiveTemplates] = useState<Template[]>([])
+
+  async function reload() {
+    setLoading(true)
+    setError('')
+    try {
+      const url = new URL('/certificates', window.location.origin)
+      if (query.trim()) url.searchParams.set('q', query.trim())
+      if (typeFilter !== 'ALL') url.searchParams.set('type', typeFilter)
+      if (statusFilter !== 'ALL') url.searchParams.set('status', statusFilter)
+
+      const response = await authFetch(url.pathname + url.search)
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.message || `Request failed with HTTP ${response.status}`)
+      setData(payload as CertificatesPayload)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load certificates')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadActiveTemplates() {
+    try {
+      const response = await authFetch('/certificates/templates?active=true')
+      const payload = await response.json().catch(() => ({}))
+      if (response.ok && payload.templates) {
+        setActiveTemplates(payload.templates)
+      }
+    } catch (err) {
+      console.error('Failed to load active templates:', err)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    async function checkAccess() {
+      const verified = await getVerifiedAuth()
+      if (!active) return
+      const isAuthorized = verified?.role === 'hr' || verified?.role === 'superadmin' || verified?.role === 'admin'
+      setAuthorized(isAuthorized)
+      setAuthChecked(true)
+      if (isAuthorized) {
+        void reload()
+        void loadActiveTemplates()
+      } else {
+        setLoading(false)
+      }
+    }
+    void checkAccess()
+    return () => {
+      active = false
+    }
+  }, [typeFilter, statusFilter]) // reload when dropdown filters change immediately
+
+  // Trigger search on debounce or manual search input
+  const handleSearchKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      void reload()
+    }
+  }
+
+  function openIssuance() {
+    setStudentName('')
+    setEmail('')
+    setCourseName('')
+    setDuration('3 Months')
+    setStartDate('')
+    setEndDate('')
+    setIssueDate(new Date().toISOString().split('T')[0])
+    setCertificateType(CERTIFICATE_TYPES[0])
+    setFormError('')
+    setOpen(true)
+    void loadActiveTemplates() // Refresh templates when opening modal
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setFormError('')
+
+    try {
+      // Find active template for this type
+      const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
+      if (!activeTemplate) {
+        throw new Error(`There is no active template for "${certificateType}". Please upload and activate a template first.`)
+      }
+
+      const payload = {
+        studentName,
+        email: email.trim().toLowerCase(),
+        courseName,
+        duration,
+        startDate: new Date(startDate).toISOString(),
+        endDate: new Date(endDate).toISOString(),
+        issueDate: new Date(issueDate).toISOString(),
+        certificateType,
+        pdfPath: activeTemplate.filePath,
+        status: 'ISSUED',
+      }
+
+      const response = await authFetch('/certificates/create', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.message || 'Unable to issue certificate')
+
+      setOpen(false)
+      void reload()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to issue certificate')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function viewDetails(certificateId: string) {
+    setDetailsLoading(true)
+    setDetailsOpen(true)
+    setSelectedCertificate(null)
+    try {
+      const response = await authFetch(`/certificates/${encodeURIComponent(certificateId)}`)
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.message || 'Unable to retrieve certificate details')
+      setSelectedCertificate(payload.certificate as Certificate)
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setDetailsLoading(false)
+    }
+  }
+
+  async function handleDownload(certificateId: string) {
+    try {
+      window.open(apiUrl(`/certificates/download/${encodeURIComponent(certificateId)}`), '_blank')
+    } catch (err) {
+      console.error('Failed to trigger download:', err)
+    }
+  }
+
+  if (!authChecked || (loading && data.certificates.length === 0)) {
+    return (
+      <div className="space-y-6 p-4 sm:p-6">
+        <HRPageHeader title="Issued Certificates" description="Manage and issue student completion certificates." />
+        <HRDataState loading error="" empty={false}><div /></HRDataState>
+      </div>
+    )
+  }
+
+  if (!authorized) {
+    return (
+      <div className="space-y-6 p-4 sm:p-6">
+        <HRPageHeader title="Issued Certificates" description="Manage and issue student completion certificates." />
+        <HRDataState loading={false} error="Only authorized HR users can manage issued certificates." empty={false}><div /></HRDataState>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6">
+      <HRPageHeader
+        title="Issued Certificates"
+        description="Verify, issue, download, and audit student graduation credentials."
+        actionLabel="Issue Certificate"
+        onAction={openIssuance}
+        onRefresh={reload}
+      />
+
+      {/* Filters bar */}
+      <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[1fr_200px_200px_100px] dark:border-gray-800 dark:bg-gray-900">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={handleSearchKeyPress}
+            placeholder="Search by ID, name, email or course... (Press Enter)"
+            className={`${hrInputClass} pl-9`}
+          />
+        </div>
+        <select value={typeFilter} onChange={event => setTypeFilter(event.target.value)} className={hrInputClass}>
+          <option value="ALL">All certificate types</option>
+          {CERTIFICATE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+        </select>
+        <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className={hrInputClass}>
+          <option value="ALL">All statuses</option>
+          <option value="ISSUED">Issued</option>
+          <option value="REVOKED">Revoked</option>
+        </select>
+        <Button onClick={reload} className="bg-orange-500 hover:bg-orange-600 text-white w-full h-10 rounded-xl font-bold">
+          Search
+        </Button>
+      </div>
+
+      <HRDataState
+        loading={loading}
+        error={error}
+        empty={data.certificates.length === 0}
+        emptyLabel="No certificates matched your search criteria."
+        onRetry={reload}
+      >
+        <HRTable>
+          <thead>
+            <tr>
+              <HRTh>Certificate ID</HRTh>
+              <HRTh>Student</HRTh>
+              <HRTh>Course Name</HRTh>
+              <HRTh>Type</HRTh>
+              <HRTh>Status</HRTh>
+              <HRTh>Issue Date</HRTh>
+              <HRTh>Actions</HRTh>
+            </tr>
+          </thead>
+          <tbody>
+            {data.certificates.map(cert => (
+              <tr key={cert.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+                <HRTd className="font-mono text-xs font-semibold text-gray-900 dark:text-gray-100">
+                  {cert.certificateId}
+                </HRTd>
+                <HRTd>
+                  <div>
+                    <p className="font-semibold text-gray-900 dark:text-gray-100">{cert.studentName}</p>
+                    <p className="text-xs text-gray-400">{cert.email}</p>
+                  </div>
+                </HRTd>
+                <HRTd>
+                  <div>
+                    <p className="font-medium">{cert.courseName}</p>
+                    <p className="text-xs text-gray-400">{cert.duration}</p>
+                  </div>
+                </HRTd>
+                <HRTd>{cert.certificateType}</HRTd>
+                <HRTd><HRStatus value={cert.status} /></HRTd>
+                <HRTd>{formatDate(cert.issueDate)}</HRTd>
+                <HRTd>
+                  <div className="flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="View Details & Audit Logs"
+                      onClick={() => void viewDetails(cert.certificateId)}
+                    >
+                      <Eye className="h-4 w-4 text-gray-500" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Download PDF"
+                      onClick={() => void handleDownload(cert.certificateId)}
+                    >
+                      <Download className="h-4 w-4 text-orange-500" />
+                    </Button>
+                  </div>
+                </HRTd>
+              </tr>
+            ))}
+          </tbody>
+        </HRTable>
+      </HRDataState>
+
+      {/* Modal: Issue Certificate */}
+      <Modal open={open} onClose={() => setOpen(false)} title="Issue Student Certificate" size="lg">
+        <form onSubmit={save} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <HRField label="Student Full Name">
+              <input
+                required
+                value={studentName}
+                onChange={event => setStudentName(event.target.value)}
+                className={hrInputClass}
+                placeholder="Example: John Doe"
+              />
+            </HRField>
+            <HRField label="Student Email Address">
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={event => setEmail(event.target.value)}
+                className={hrInputClass}
+                placeholder="Example: john.doe@example.com"
+              />
+            </HRField>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <HRField label="Course Name">
+              <input
+                required
+                value={courseName}
+                onChange={event => setCourseName(event.target.value)}
+                className={hrInputClass}
+                placeholder="Example: Full Stack Web Development"
+              />
+            </HRField>
+            <HRField label="Course Duration">
+              <input
+                required
+                value={duration}
+                onChange={event => setDuration(event.target.value)}
+                className={hrInputClass}
+                placeholder="Example: 3 Months / 12 Weeks"
+              />
+            </HRField>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <HRField label="Start Date">
+              <input
+                required
+                type="date"
+                value={startDate}
+                onChange={event => setStartDate(event.target.value)}
+                className={hrInputClass}
+              />
+            </HRField>
+            <HRField label="End Date">
+              <input
+                required
+                type="date"
+                value={endDate}
+                onChange={event => setEndDate(event.target.value)}
+                className={hrInputClass}
+              />
+            </HRField>
+            <HRField label="Issue Date">
+              <input
+                required
+                type="date"
+                value={issueDate}
+                onChange={event => setIssueDate(event.target.value)}
+                className={hrInputClass}
+              />
+            </HRField>
+          </div>
+
+          <HRField label="Certificate Type">
+            <select
+              value={certificateType}
+              onChange={event => setCertificateType(event.target.value)}
+              className={hrInputClass}
+            >
+              {CERTIFICATE_TYPES.map(type => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+          </HRField>
+
+          {/* Active template validator notice */}
+          {(() => {
+            const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
+            if (activeTemplate) {
+              return (
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2 dark:border-emerald-950/40 dark:bg-emerald-950/20 dark:text-emerald-300">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                  <span>
+                    Active template found: <strong>{activeTemplate.templateName}</strong>. Ready to issue.
+                  </span>
+                </div>
+              )
+            } else {
+              return (
+                <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950/40 dark:bg-red-950/20 dark:text-red-300">
+                  <span>
+                    ⚠️ No active template uploaded for <strong>{certificateType}</strong>. Please upload one under <strong>Certificate Templates</strong> first before issuing.
+                  </span>
+                </div>
+              )
+            }
+          })()}
+
+          {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end border-t border-gray-100 pt-4 mt-6 dark:border-gray-800">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button
+              disabled={saving || !activeTemplates.some(t => t.certificateType === certificateType)}
+              className="bg-orange-500 text-white hover:bg-orange-600 font-bold"
+            >
+              {saving ? 'Issuing...' : 'Issue Certificate'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal: View Details & Audit Log */}
+      <Modal open={detailsOpen} onClose={() => setDetailsOpen(false)} title="Certificate Audit Log & Details" size="lg">
+        {detailsLoading && (
+          <div className="flex h-48 items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
+          </div>
+        )}
+
+        {!detailsLoading && selectedCertificate && (
+          <div className="space-y-6">
+            <div className="grid gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:grid-cols-2 dark:border-gray-800 dark:bg-gray-900/40">
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Credential ID</p>
+                <p className="font-mono text-sm text-gray-900 dark:text-gray-100 font-semibold">{selectedCertificate.certificateId}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</p>
+                <p className="mt-0.5"><HRStatus value={selectedCertificate.status} /></p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Student Name</p>
+                <p className="text-sm text-gray-900 dark:text-gray-100 font-medium">{selectedCertificate.studentName}</p>
+                <p className="text-xs text-gray-400">{selectedCertificate.email}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Course Info</p>
+                <p className="text-sm text-gray-900 dark:text-gray-100 font-medium">{selectedCertificate.courseName}</p>
+                <p className="text-xs text-gray-400">{selectedCertificate.duration}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Duration Period</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300">
+                  {formatDate(selectedCertificate.startDate)} — {formatDate(selectedCertificate.endDate)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Issued Date</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300">{formatDate(selectedCertificate.issueDate)}</p>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-orange-500" />
+                History & Audit Trail
+              </h3>
+              
+              <div className="relative border-l border-gray-200 dark:border-gray-800 ml-3 pl-5 space-y-4">
+                {selectedCertificate.auditLogs && selectedCertificate.auditLogs.length > 0 ? (
+                  selectedCertificate.auditLogs.map((log) => (
+                    <div key={log.id} className="relative">
+                      {/* Timeline Dot */}
+                      <span className="absolute -left-[27px] top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-orange-100 ring-4 ring-white dark:bg-orange-950 dark:ring-gray-950">
+                        <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-600 dark:bg-orange-950/40 dark:text-orange-400">
+                            {log.action}
+                          </span>
+                          <span className="text-xs text-gray-400">{formatDate(log.createdAt)}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+                          Performed by: <strong>{log.userName}</strong> ({log.userEmail})
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-gray-400 italic">No audit records found.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center border-t border-gray-100 pt-4 mt-6 dark:border-gray-800">
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-orange-500 hover:text-orange-600"
+                onClick={() => void handleDownload(selectedCertificate.certificateId)}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Download PDF File
+              </Button>
+              <Button type="button" onClick={() => setDetailsOpen(false)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}
