@@ -65,12 +65,12 @@ export default function HRDashboard() {
   const stats = dashboard.stats ?? emptyDashboard.stats
 
   const cards = [
-    { title: 'Total Employees', value: stats.totalEmployees, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300', note: 'Live employee records' },
-    { title: 'Active Employees', value: stats.activeEmployees, icon: UserPlus, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300', note: `${stats.newHiresThisMonth} joined this month` },
-    { title: 'Open Positions', value: stats.openPositions, icon: Briefcase, tone: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300', note: 'Currently accepting candidates' },
-    { title: 'Pending Leaves', value: stats.pendingLeaves, icon: Clock, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300', note: 'Awaiting HR review' },
-    { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, icon: Calendar, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300', note: 'Current month records' },
-    { title: 'Upcoming Birthdays', value: stats.upcomingBirthdays, icon: Cake, tone: 'bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300', note: 'Next seven days' },
+    { title: 'Total Employees', value: stats.totalEmployees, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300', note: 'Live employee records', href: '/hr/employees' },
+    { title: 'Active Employees', value: stats.activeEmployees, icon: UserPlus, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300', note: `${stats.newHiresThisMonth} joined this month`, href: '/hr/employees' },
+    { title: 'Open Positions', value: stats.openPositions, icon: Briefcase, tone: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300', note: 'Currently accepting candidates', href: '/hr/recruitment' },
+    { title: 'Pending Leaves', value: stats.pendingLeaves, icon: Clock, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300', note: 'Awaiting HR review', href: '/hr/leaves' },
+    { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, icon: Calendar, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300', note: 'Current month records', href: '/hr/attendance' },
+    { title: 'Upcoming Birthdays', value: stats.upcomingBirthdays, icon: Cake, tone: 'bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300', note: 'Next seven days', href: '/hr/employees' },
   ]
 
   return (
@@ -82,16 +82,18 @@ export default function HRDashboard() {
           {cards.map(stat => {
             const Icon = stat.icon
             return (
-              <Card key={stat.title} className="border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-                <CardContent className="flex items-start justify-between p-5">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{stat.title}</p>
-                    <p className="mt-1 text-2xl font-bold text-gray-900 dark:text-gray-100">{stat.value}</p>
-                    <p className="mt-1 text-xs text-gray-400">{stat.note}</p>
-                  </div>
-                  <div className={`rounded-xl p-2.5 ${stat.tone}`}><Icon className="h-5 w-5" /></div>
-                </CardContent>
-              </Card>
+              <Link key={stat.title} href={stat.href}>
+                <Card className="cursor-pointer border-gray-200 bg-white transition-all hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
+                  <CardContent className="flex items-start justify-between p-5">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{stat.title}</p>
+                      <p className="mt-1 text-2xl font-bold text-gray-900 dark:text-gray-100">{stat.value}</p>
+                      <p className="mt-1 text-xs text-gray-400">{stat.note}</p>
+                    </div>
+                    <div className={`rounded-xl p-2.5 ${stat.tone}`}><Icon className="h-5 w-5" /></div>
+                  </CardContent>
+                </Card>
+              </Link>
             )
           })}
         </div>

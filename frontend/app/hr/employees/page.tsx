@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { Pencil, Search, UserX } from 'lucide-react'
+import { Building2, Calendar, CreditCard, Eye, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -60,6 +60,7 @@ export default function EmployeesPage() {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('ALL')
   const [open, setOpen] = useState(false)
+  const [viewing, setViewing] = useState<Employee | null>(null)
   const [editing, setEditing] = useState<Employee | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
@@ -171,7 +172,11 @@ export default function EmployeesPage() {
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
             {filtered.map(employee => (
-              <tr key={employee.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+              <tr
+                key={employee.id}
+                className="cursor-pointer border-t border-gray-100 hover:bg-orange-50/40 dark:border-gray-800 dark:hover:bg-orange-950/10"
+                onClick={() => setViewing(employee)}
+              >
                 <HRTd>
                   <div className="flex items-center gap-3">
                     <Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">{initials(employee.name)}</AvatarFallback></Avatar>
@@ -187,7 +192,7 @@ export default function EmployeesPage() {
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
                 <HRTd><HRStatus value={employee.isActive ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
                 <HRTd>
-                  <div className="flex gap-1">
+                  <div className="flex gap-1" onClick={e => e.stopPropagation()}>
                     <Button variant="ghost" size="icon" onClick={() => openEdit(employee)} aria-label={`Edit ${employee.name}`}><Pencil className="h-4 w-4" /></Button>
                     {employee.isActive && <Button variant="ghost" size="icon" className="text-red-500 hover:bg-red-50 hover:text-red-600" onClick={() => void deactivate(employee)} aria-label={`Deactivate ${employee.name}`}><UserX className="h-4 w-4" /></Button>}
                   </div>
@@ -198,6 +203,94 @@ export default function EmployeesPage() {
         </HRTable>
       </HRDataState>
 
+      {/* ── Employee Detail Modal ── */}
+      <Modal open={Boolean(viewing)} onClose={() => setViewing(null)} title="Employee Profile" size="xl">
+        {viewing && (
+          <div className="space-y-6">
+            {/* Header */}
+            <div className="flex items-center gap-4 rounded-2xl bg-orange-50 p-4 dark:bg-orange-950/20">
+              <Avatar className="h-16 w-16">
+                <AvatarFallback className="bg-orange-100 text-2xl font-bold text-orange-700 dark:bg-orange-900 dark:text-orange-300">
+                  {initials(viewing.name)}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
+                <p className="text-sm text-gray-500">{viewing.designation || viewing.role.replace(/_/g, ' ')} · {viewing.employeeId || 'No ID'}</p>
+                <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
+                <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+              </Button>
+            </div>
+
+            {/* Sections */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* Contact */}
+              <Section title="Contact" icon={<Mail className="h-4 w-4 text-blue-500" />}>
+                <DetailRow label="Email" value={viewing.email} />
+                <DetailRow label="Mobile" value={viewing.mobile} />
+              </Section>
+
+              {/* Employment */}
+              <Section title="Employment" icon={<Building2 className="h-4 w-4 text-orange-500" />}>
+                <DetailRow label="Department" value={viewing.department} />
+                <DetailRow label="Specialization" value={viewing.specialization} />
+                <DetailRow label="Employment Type" value={viewing.employmentType.replace(/_/g, ' ')} />
+                <DetailRow label="Joining Date" value={formatDate(viewing.joiningDate)} />
+              </Section>
+
+              {/* Team */}
+              <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
+                <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
+                <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
+                <DetailRow label="Role" value={viewing.role.replace(/_/g, ' ')} />
+              </Section>
+
+              {/* Personal */}
+              <Section title="Personal" icon={<Calendar className="h-4 w-4 text-pink-500" />}>
+                <DetailRow label="Date of Birth" value={formatDate(viewing.dateOfBirth)} />
+                <DetailRow label="Gender" value={viewing.gender || '—'} />
+                <DetailRow label="Blood Group" value={viewing.notes?.match(/Blood Group: ([^\s|]+)/)?.[1] ?? '—'} />
+              </Section>
+
+              {/* Address */}
+              <Section title="Address" icon={<MapPin className="h-4 w-4 text-green-500" />} className="sm:col-span-2">
+                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">{viewing.address || '—'}</p>
+              </Section>
+
+              {/* Emergency */}
+              <Section title="Emergency Contact" icon={<Phone className="h-4 w-4 text-red-500" />}>
+                <DetailRow label="Name" value={viewing.emergencyContactName || '—'} />
+                <DetailRow label="Phone" value={viewing.emergencyContactPhone || '—'} />
+              </Section>
+
+              {/* Bank */}
+              <Section title="Bank Details" icon={<CreditCard className="h-4 w-4 text-emerald-500" />}>
+                <DetailRow label="Bank" value={viewing.bankName || '—'} />
+                <DetailRow label="Account" value={viewing.bankAccountNumber || '—'} />
+                <DetailRow label="IFSC" value={viewing.bankIfsc || '—'} />
+              </Section>
+
+              {/* Statutory */}
+              <Section title="Statutory" icon={<Shield className="h-4 w-4 text-violet-500" />}>
+                <DetailRow label="PAN" value={viewing.panNumber || '—'} />
+                <DetailRow label="UAN" value={viewing.uanNumber || '—'} />
+                <DetailRow label="Base Salary" value={formatCurrency(viewing.baseSalary)} />
+              </Section>
+
+              {/* Notes */}
+              {viewing.notes && (
+                <Section title="Notes" icon={<User className="h-4 w-4 text-gray-400" />} className="sm:col-span-2">
+                  <p className="text-sm text-gray-600 dark:text-gray-400 whitespace-pre-line">{viewing.notes}</p>
+                </Section>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── Add / Edit Modal ── */}
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Employee' : 'Add Live Employee'} size="xl">
         <form onSubmit={save} className="space-y-5">
           <section>
@@ -254,6 +347,39 @@ export default function EmployeesPage() {
           </div>
         </form>
       </Modal>
+    </div>
+  )
+}
+
+// ── Reusable card section ────────────────────────────────────────────────────
+
+function Section({
+  title,
+  icon,
+  children,
+  className = '',
+}: {
+  title: string
+  icon: React.ReactNode
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <div className={`rounded-2xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900/60 ${className}`}>
+      <div className="mb-3 flex items-center gap-2">
+        {icon}
+        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{title}</p>
+      </div>
+      <div className="space-y-2">{children}</div>
+    </div>
+  )
+}
+
+function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="shrink-0 text-xs text-gray-400">{label}</span>
+      <span className="text-right text-xs font-semibold text-gray-800 dark:text-gray-200">{value || '—'}</span>
     </div>
   )
 }
