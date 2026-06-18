@@ -28,25 +28,45 @@ type TeamMemberOption = {
   isActive?: boolean
 }
 
+// Offline course categories that determine pricing
+const OFFLINE_HIGH_PRICE_CATEGORIES = [
+  'data science', 'data analytics', 'gen ai', 'generative ai', 'full stack', 'cyber security', 'cybersecurity'
+]
+const OFFLINE_VLSI_CATEGORIES = ['vlsi']
+
+function offlinePriceFor(courseName: string, category: string): number {
+  const name = courseName.toLowerCase()
+  const cat = category.toLowerCase()
+  if (OFFLINE_VLSI_CATEGORIES.some(k => name.includes(k) || cat.includes(k))) return 80000
+  if (OFFLINE_HIGH_PRICE_CATEGORIES.some(k => name.includes(k) || cat.includes(k))) return 60000
+  return 45000
+}
+
 function registrationFeeFor(price: number) {
-  if (price === 3000) return 1000
-  if ([3500, 5000, 50000].includes(price)) return 1500
+  if (price === 3000) return 1500
+  if (price === 3500) return 1500
+  if (price === 5000) return 1500
+  if (price === 15000) return 2000
+  // offline prices
+  if (price === 45000 || price === 60000 || price === 80000) return 8000
   return 2000
 }
 
 function defaultPriceFor(duration: string, deliveryType: string) {
   if (!duration) return 0
+  if (deliveryType === 'offline') {
+    // offline always 6 months, price depends on course — return 0 so course-based logic sets it
+    return 0
+  }
   switch (duration) {
     case '1':
       return 3000
     case '45':
       return 3500
     case '3':
-      return deliveryType === 'offline' ? 15000 : 5000
-    case '4':
-      return deliveryType === 'offline' ? 15000 : 5000
+      return 5000
     case '6':
-      return deliveryType === 'offline' ? 15000 : 5000
+      return 15000
     default:
       return 0
   }
@@ -106,11 +126,25 @@ export function TLPayments() {
     [courses, courseId],
   )
 
-  // when duration or delivery type changes, set default price
+  // when delivery type changes, fix duration to '6' for offline
   React.useEffect(() => {
-    const p = defaultPriceFor(duration, deliveryType)
-    if (p > 0) setCustomPrice(String(p))
-  }, [duration, deliveryType])
+    if (deliveryType === 'offline') {
+      setDuration('6')
+    }
+  }, [deliveryType])
+
+  // when duration, delivery type, or course changes, set default price
+  React.useEffect(() => {
+    if (deliveryType === 'offline') {
+      if (selectedCourse) {
+        const p = offlinePriceFor(selectedCourse.name, selectedCourse.category)
+        setCustomPrice(String(p))
+      }
+    } else {
+      const p = defaultPriceFor(duration, deliveryType)
+      if (p > 0) setCustomPrice(String(p))
+    }
+  }, [duration, deliveryType, selectedCourse])
 
   useEffect(() => {
     loadOptions()
@@ -373,13 +407,19 @@ export function TLPayments() {
                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                value={duration}
                onChange={event => setDuration(event.target.value)}
+               disabled={deliveryType === 'offline'}
              >
                <option value="">Select duration</option>
-               <option value="1">1 Month</option>
-               <option value="45">45 Days</option>
-               <option value="3">3 Months</option>
-               <option value="4">4 Months</option>
-               <option value="6">6 Months</option>
+               {deliveryType === 'offline' ? (
+                 <option value="6">6 Months</option>
+               ) : (
+                 <>
+                   <option value="1">1 Month</option>
+                   <option value="45">45 Days</option>
+                   <option value="3">3 Months</option>
+                   <option value="6">6 Months</option>
+                 </>
+               )}
              </select>
              <Input
                type="number"
