@@ -7,10 +7,13 @@
     "start": "node server.js",
     "dev": "node server.js"
   },
+  "prisma": {
+    "schema": "../prisma/schema.prisma"
+  },
   "dependencies": {
-    "@prisma/client": "^5.22.0",
+    "@prisma/client": "^6.19.3",
     "dotenv": "^17.4.2",
     "firebase-admin": "^14.0.0",
-    "prisma": "^5.22.0"
+    "prisma": "^6.19.3"
   }
 }

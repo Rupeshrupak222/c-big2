@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'teamlead' | 'teammember' | 'hr'
+export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -83,6 +83,7 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
 
 function normalizeDbRole(value: unknown): LoginRole | null {
   const role = String(value || '').toUpperCase()
+  if (role === 'SUPER_ADMIN') return 'superadmin'
   if (role === 'ADMIN') return 'admin'
   if (role === 'TEAM_LEADER') return 'teamlead'
   if (role === 'SALES_MEMBER' || role === 'TEAM_MEMBER') return 'teammember'
@@ -158,7 +159,8 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
+  if (init.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
   return fetch(apiUrl(path), {
     ...init,
@@ -184,9 +186,9 @@ export async function signInWithPassword(email: string, password: string, role: 
     const verified = await fetchCurrentProfile(data.session.access_token)
     const normalized = verified.role
 
-    if (normalized !== role) {
+    if (normalized !== role && !(normalized === 'superadmin' && role === 'admin')) {
       await supabase.auth.signOut()
-      const readableActual = normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : 'Team Member'
+      const readableActual = normalized === 'superadmin' ? 'Super Admin' : normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : 'Team Member'
       const readableRequested = role === 'admin' ? 'Admin' : role === 'teamlead' ? 'Team Leader' : role === 'hr' ? 'HR' : 'Team Member'
       throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
     }

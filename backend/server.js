@@ -1,6 +1,7 @@
 const path = require('path')
 require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
 
+const fs = require('fs')
 const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
@@ -37,6 +38,21 @@ const {
 } = require('./services/user-management-service')
 const { requireAuthenticatedActor } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
+const {
+  createCertificate,
+  filterCertificates,
+  getCertificate,
+  listCertificates,
+  searchCertificates,
+} = require('./services/certificate-service')
+const {
+  activateTemplate,
+  createTemplate,
+  deleteTemplate,
+  listTemplates,
+} = require('./services/template-service')
+const { verifyCertificate } = require('./services/verification-service')
+const { getCertificateDownload } = require('./services/report-service')
 const {
   createAnnouncement,
   createApplication,
@@ -95,11 +111,29 @@ function sendError(res, error) {
   })
 }
 
+function sendPdfFile(res, filePath, fileName) {
+  res.writeHead(200, {
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="${fileName}"`,
+    'Access-Control-Allow-Origin': '*',
+  })
+  fs.createReadStream(filePath).pipe(res)
+}
+
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []
     req.on('data', chunk => chunks.push(chunk))
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function readRawBodyBuffer(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => resolve(Buffer.concat(chunks)))
     req.on('error', reject)
   })
 }
@@ -114,6 +148,56 @@ async function readJsonBody(req) {
     error.statusCode = 400
     throw error
   }
+}
+
+async function readMultipartForm(req) {
+  const contentType = String(req.headers['content-type'] || '')
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i)
+  if (!boundaryMatch) {
+    const error = new Error('Multipart boundary is missing')
+    error.statusCode = 400
+    throw error
+  }
+
+  const boundary = Buffer.from(`--${boundaryMatch[1] || boundaryMatch[2]}`)
+  const body = await readRawBodyBuffer(req)
+  const fields = {}
+  const files = {}
+  let offset = 0
+
+  while (offset < body.length) {
+    const boundaryStart = body.indexOf(boundary, offset)
+    if (boundaryStart === -1) break
+    const partStart = boundaryStart + boundary.length
+    if (body.slice(partStart, partStart + 2).toString() === '--') break
+
+    const headersStart = body.slice(partStart, partStart + 2).toString() === '\r\n' ? partStart + 2 : partStart
+    const headersEnd = body.indexOf(Buffer.from('\r\n\r\n'), headersStart)
+    if (headersEnd === -1) break
+
+    const nextBoundary = body.indexOf(boundary, headersEnd + 4)
+    if (nextBoundary === -1) break
+
+    const headers = body.slice(headersStart, headersEnd).toString('utf8')
+    let value = body.slice(headersEnd + 4, nextBoundary)
+    if (value.slice(-2).toString() === '\r\n') value = value.slice(0, -2)
+
+    const disposition = headers.match(/content-disposition:\s*form-data;([^\r\n]+)/i)?.[1] || ''
+    const name = disposition.match(/name="([^"]+)"/i)?.[1]
+    if (name) {
+      const filename = disposition.match(/filename="([^"]*)"/i)?.[1]
+      const contentTypeHeader = headers.match(/content-type:\s*([^\r\n]+)/i)?.[1]?.trim() || ''
+      if (filename) {
+        files[name] = { filename, contentType: contentTypeHeader, buffer: value }
+      } else {
+        fields[name] = value.toString('utf8')
+      }
+    }
+
+    offset = nextBoundary
+  }
+
+  return { fields, files }
 }
 
 function forbidden(message = 'Forbidden: this login cannot access the requested data') {
@@ -192,6 +276,8 @@ async function routeRequest(req, res) {
   let allowedRoles = null
   if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -311,6 +397,77 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/employees') {
     sendJson(res, 200, await listEmployees(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/certificates/templates') {
+    sendJson(res, 200, await listTemplates(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/certificates/templates') {
+    const form = await readMultipartForm(req)
+    sendJson(res, 201, await createTemplate(prisma, {
+      templateName: form.fields.templateName,
+      certificateType: form.fields.certificateType,
+      active: form.fields.active === undefined ? true : String(form.fields.active).toLowerCase() === 'true',
+      file: form.files.file || form.files.pdfFile || form.files.template,
+    }))
+    return
+  }
+
+  const certificateTemplateActivateMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)\/activate$/)
+  if ((req.method === 'PATCH' || req.method === 'PUT') && certificateTemplateActivateMatch) {
+    sendJson(res, 200, await activateTemplate(prisma, decodeURIComponent(certificateTemplateActivateMatch[1])))
+    return
+  }
+
+  const certificateTemplateMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)$/)
+  if (req.method === 'DELETE' && certificateTemplateMatch) {
+    sendJson(res, 200, await deleteTemplate(prisma, decodeURIComponent(certificateTemplateMatch[1])))
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/certificates/create') {
+    sendJson(res, 201, await createCertificate(prisma, await readJsonBody(req), actor.id))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/certificates') {
+    sendJson(res, 200, await listCertificates(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/certificates/search') {
+    sendJson(res, 200, await searchCertificates(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/certificates/filter') {
+    sendJson(res, 200, await filterCertificates(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+
+  const certificateVerifyMatch = path.match(/^\/api\/certificates\/verify\/([^/]+)$/)
+  if (req.method === 'GET' && certificateVerifyMatch) {
+    sendJson(res, 200, await verifyCertificate(prisma, decodeURIComponent(certificateVerifyMatch[1]), actor.id))
+    return
+  }
+
+  const certificateDownloadMatch = path.match(/^\/api\/certificates\/download\/([^/]+)$/)
+  if (req.method === 'GET' && certificateDownloadMatch) {
+    const download = await getCertificateDownload(prisma, decodeURIComponent(certificateDownloadMatch[1]), actor.id)
+    if (download.mode === 'file') {
+      sendPdfFile(res, download.filePath, download.fileName)
+    } else {
+      sendJson(res, 200, download)
+    }
+    return
+  }
+
+  const certificateDetailMatch = path.match(/^\/api\/certificates\/([^/]+)$/)
+  if (req.method === 'GET' && certificateDetailMatch) {
+    sendJson(res, 200, await getCertificate(prisma, decodeURIComponent(certificateDetailMatch[1])))
     return
   }
 
