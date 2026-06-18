@@ -17,6 +17,16 @@ function RegisterPaymentContent() {
 
   async function handlePayNow() {
     setError('')
+
+    if (!paymentSessionId) {
+      setError('Payment session is missing or expired. Please request a new payment link.')
+      return
+    }
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[Pay] Starting checkout', { paymentSessionId, orderId })
+    }
+
     setLoading(true)
     try {
       await openCashfreeCheckout({
@@ -24,11 +34,17 @@ function RegisterPaymentContent() {
         redirectTarget: '_self',
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to open payment checkout.')
+      const message = err instanceof Error ? err.message : 'Unable to open payment checkout.'
+      if (process.env.NODE_ENV === 'development') {
+        console.error('[Pay] Checkout error:', err)
+      }
+      setError(message)
     } finally {
       setLoading(false)
     }
   }
+
+  const sessionMissing = !paymentSessionId
 
   return (
     <main className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
@@ -57,17 +73,19 @@ function RegisterPaymentContent() {
             </div>
           )}
 
-          <Button
-            className="w-full bg-orange-500 hover:bg-orange-600 text-white"
-            onClick={handlePayNow}
-            disabled={!paymentSessionId || loading}
-          >
-            <CreditCard className="h-4 w-4 mr-2" />
-            {loading ? 'Opening Checkout...' : 'Pay Registration Fee'}
-          </Button>
-
-          {!paymentSessionId && (
-            <p className="text-sm text-red-600">Payment link is invalid or expired.</p>
+          {sessionMissing ? (
+            <p className="text-sm text-red-600 text-center">
+              Payment link is invalid or expired. Please request a new link.
+            </p>
+          ) : (
+            <Button
+              className="w-full bg-orange-500 hover:bg-orange-600 text-white"
+              onClick={handlePayNow}
+              disabled={loading}
+            >
+              <CreditCard className="h-4 w-4 mr-2" />
+              {loading ? 'Opening Checkout...' : 'Pay Registration Fee'}
+            </Button>
           )}
         </CardContent>
       </Card>

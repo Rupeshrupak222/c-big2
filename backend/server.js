@@ -36,6 +36,7 @@ const {
   listTeamMembersForLeader,
 } = require('./services/user-management-service')
 const { requireAuthenticatedActor } = require('./services/auth-service')
+const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
   createAnnouncement,
   createApplication,
@@ -790,6 +791,229 @@ async function routeRequest(req, res) {
       include: { assignedTo: true, courseInterested: true },
     })
     sendJson(res, 200, { success: true, lead: updated })
+    return
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // MOBILE API — Firebase token auth → Supabase PostgreSQL
+  // Flutter app sends: Authorization: Bearer <firebase-id-token>
+  // ═══════════════════════════════════════════════════════
+
+  if (path.startsWith('/api/mobile')) {
+    let mobileActor = null
+    try {
+      // HR routes — allow HR and ADMIN
+      if (path.startsWith('/api/mobile/hr')) {
+        mobileActor = await requireFirebaseActor(prisma, req, ['HR', 'ADMIN'])
+      } else if (path.startsWith('/api/mobile/admin')) {
+        mobileActor = await requireFirebaseActor(prisma, req, ['ADMIN'])
+      } else {
+        // Employee self-service — any active role
+        mobileActor = await requireFirebaseActor(prisma, req, null)
+      }
+    } catch (err) {
+      sendError(res, err)
+      return
+    }
+
+    // ── PROFILE ──────────────────────────────────────────
+    // GET /api/mobile/me — get own profile
+    if (req.method === 'GET' && path === '/api/mobile/me') {
+      const user = await prisma.user.findUnique({
+        where: { id: mobileActor.id },
+        include: {
+          EmployeeProfile: true,
+          leadingTeam: true,
+          team: { include: { teamLeader: true } },
+        },
+      })
+      sendJson(res, 200, { success: true, user })
+      return
+    }
+
+    // ── ANNOUNCEMENTS (visible to all employees) ──────────
+    // GET /api/mobile/announcements
+    if (req.method === 'GET' && path === '/api/mobile/announcements') {
+      const rows = await prisma.announcement.findMany({
+        where: { isPublished: true },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      })
+      sendJson(res, 200, { success: true, announcements: rows })
+      return
+    }
+
+    // ── ATTENDANCE (self-service) ─────────────────────────
+    // GET /api/mobile/attendance — own attendance records
+    if (req.method === 'GET' && path === '/api/mobile/attendance') {
+      const from = url.searchParams.get('from')
+      const to = url.searchParams.get('to')
+      const rows = await prisma.attendanceRecord.findMany({
+        where: {
+          userId: mobileActor.id,
+          ...(from || to ? {
+            date: {
+              ...(from ? { gte: new Date(from) } : {}),
+              ...(to ? { lte: new Date(to) } : {}),
+            },
+          } : {}),
+        },
+        orderBy: { date: 'desc' },
+        take: 60,
+      })
+      sendJson(res, 200, { success: true, attendance: rows })
+      return
+    }
+
+    // POST /api/mobile/attendance — employee checks in/out
+    if (req.method === 'POST' && path === '/api/mobile/attendance') {
+      const body = await readJsonBody(req)
+      // Employee can only mark their own attendance
+      const result = await saveAttendance(prisma, { ...body, userId: mobileActor.id })
+      sendJson(res, 200, result)
+      return
+    }
+
+    // ── LEAVES (self-service) ─────────────────────────────
+    // GET /api/mobile/leaves — own leave requests
+    if (req.method === 'GET' && path === '/api/mobile/leaves') {
+      const rows = await prisma.leaveRequest.findMany({
+        where: { userId: mobileActor.id },
+        include: { reviewer: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+      })
+      sendJson(res, 200, {
+        success: true,
+        leaves: rows.map(row => ({ ...row, totalDays: Number(row.totalDays) })),
+      })
+      return
+    }
+
+    // POST /api/mobile/leaves — apply for leave
+    if (req.method === 'POST' && path === '/api/mobile/leaves') {
+      const body = await readJsonBody(req)
+      const result = await createLeave(prisma, { ...body, userId: mobileActor.id })
+      sendJson(res, 201, result)
+      return
+    }
+
+    // DELETE /api/mobile/leaves/:id — cancel own leave
+    const mobileLeaveCancelMatch = path.match(/^\/api\/mobile\/leaves\/([^/]+)$/)
+    if (req.method === 'DELETE' && mobileLeaveCancelMatch) {
+      const leave = await prisma.leaveRequest.findFirst({
+        where: { id: mobileLeaveCancelMatch[1], userId: mobileActor.id },
+      })
+      if (!leave) { sendJson(res, 404, { success: false, message: 'Leave request not found' }); return }
+      if (leave.status !== 'PENDING') {
+        sendJson(res, 400, { success: false, message: 'Only pending leave requests can be cancelled' })
+        return
+      }
+      await prisma.leaveRequest.update({
+        where: { id: mobileLeaveCancelMatch[1] },
+        data: { status: 'CANCELLED' },
+      })
+      sendJson(res, 200, { success: true, message: 'Leave request cancelled' })
+      return
+    }
+
+    // ── HR ADMIN — full HR management via mobile ──────────
+    // GET /api/mobile/hr/dashboard
+    if (req.method === 'GET' && path === '/api/mobile/hr/dashboard') {
+      sendJson(res, 200, await getHrDashboard(prisma))
+      return
+    }
+
+    // GET /api/mobile/hr/employees
+    if (req.method === 'GET' && path === '/api/mobile/hr/employees') {
+      sendJson(res, 200, await getHrEmployees(prisma))
+      return
+    }
+
+    // POST /api/mobile/hr/employees
+    if (req.method === 'POST' && path === '/api/mobile/hr/employees') {
+      sendJson(res, 201, await createEmployee(prisma, await readJsonBody(req)))
+      return
+    }
+
+    const mobileHrEmployeeMatch = path.match(/^\/api\/mobile\/hr\/employees\/([^/]+)$/)
+    if (req.method === 'PUT' && mobileHrEmployeeMatch) {
+      sendJson(res, 200, await updateEmployee(prisma, mobileHrEmployeeMatch[1], await readJsonBody(req)))
+      return
+    }
+
+    // GET /api/mobile/hr/attendance
+    if (req.method === 'GET' && path === '/api/mobile/hr/attendance') {
+      sendJson(res, 200, await getAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
+      return
+    }
+
+    // POST /api/mobile/hr/attendance — HR marks attendance for any employee
+    if (req.method === 'POST' && path === '/api/mobile/hr/attendance') {
+      sendJson(res, 200, await saveAttendance(prisma, await readJsonBody(req)))
+      return
+    }
+
+    // GET /api/mobile/hr/leaves — all leave requests
+    if (req.method === 'GET' && path === '/api/mobile/hr/leaves') {
+      sendJson(res, 200, await getLeaves(prisma))
+      return
+    }
+
+    // PATCH /api/mobile/hr/leaves/:id — approve/reject leave
+    const mobileHrLeaveMatch = path.match(/^\/api\/mobile\/hr\/leaves\/([^/]+)$/)
+    if (req.method === 'PATCH' && mobileHrLeaveMatch) {
+      sendJson(res, 200, await updateLeave(prisma, mobileHrLeaveMatch[1], await readJsonBody(req), mobileActor.id))
+      return
+    }
+
+    // GET /api/mobile/hr/payroll
+    if (req.method === 'GET' && path === '/api/mobile/hr/payroll') {
+      sendJson(res, 200, await getPayroll(prisma, Object.fromEntries(url.searchParams.entries())))
+      return
+    }
+
+    // POST /api/mobile/hr/payroll
+    if (req.method === 'POST' && path === '/api/mobile/hr/payroll') {
+      sendJson(res, 200, await savePayroll(prisma, await readJsonBody(req)))
+      return
+    }
+
+    // GET /api/mobile/hr/announcements — all (HR sees unpublished too)
+    if (req.method === 'GET' && path === '/api/mobile/hr/announcements') {
+      sendJson(res, 200, await getAnnouncements(prisma))
+      return
+    }
+
+    // POST /api/mobile/hr/announcements
+    if (req.method === 'POST' && path === '/api/mobile/hr/announcements') {
+      sendJson(res, 201, await createAnnouncement(prisma, await readJsonBody(req), mobileActor.id))
+      return
+    }
+
+    // GET /api/mobile/hr/settings
+    if (req.method === 'GET' && path === '/api/mobile/hr/settings') {
+      sendJson(res, 200, await getSettings(prisma))
+      return
+    }
+
+    // PUT /api/mobile/hr/settings
+    if (req.method === 'PUT' && path === '/api/mobile/hr/settings') {
+      sendJson(res, 200, await updateSettings(prisma, await readJsonBody(req)))
+      return
+    }
+
+    // ── ADMIN mobile routes ───────────────────────────────
+    if (req.method === 'GET' && path === '/api/mobile/admin/dashboard') {
+      sendJson(res, 200, await getAdminDashboard(prisma))
+      return
+    }
+
+    if (req.method === 'GET' && path === '/api/mobile/admin/employees') {
+      sendJson(res, 200, await listEmployees(prisma))
+      return
+    }
+
+    sendJson(res, 404, { success: false, message: 'Mobile route not found' })
     return
   }
 

@@ -15,7 +15,7 @@ declare global {
 
 let cashfreeScriptPromise: Promise<void> | null = null
 
-function loadCashfreeScript() {
+function loadCashfreeScript(): Promise<void> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('Cashfree checkout can only run in the browser.'))
   }
@@ -27,8 +27,16 @@ function loadCashfreeScript() {
     const script = document.createElement('script')
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
     script.async = true
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Unable to load Cashfree checkout SDK.'))
+    script.onload = () => {
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[Cashfree] SDK loaded successfully')
+      }
+      resolve()
+    }
+    script.onerror = () => {
+      cashfreeScriptPromise = null // allow retry
+      reject(new Error('Unable to load Cashfree checkout SDK. Check your internet connection.'))
+    }
     document.head.appendChild(script)
   })
 
@@ -38,13 +46,29 @@ function loadCashfreeScript() {
 export async function openCashfreeCheckout({
   paymentSessionId,
   redirectTarget = '_self',
-}: CashfreeCheckoutOptions) {
-  if (!paymentSessionId) throw new Error('paymentSessionId is required')
+}: CashfreeCheckoutOptions): Promise<unknown> {
+  if (!paymentSessionId) {
+    throw new Error('paymentSessionId is missing. Cannot open checkout.')
+  }
+
+  const mode: CashfreeMode =
+    process.env.NEXT_PUBLIC_CASHFREE_ENV === 'production' ? 'production' : 'sandbox'
+
+  if (process.env.NODE_ENV === 'development') {
+    console.log('[Cashfree] Opening checkout', { mode, paymentSessionId, redirectTarget })
+  }
+
   await loadCashfreeScript()
 
-  const mode = process.env.NEXT_PUBLIC_CASHFREE_ENV === 'production' ? 'production' : 'sandbox'
-  const cashfree = window.Cashfree?.({ mode })
-  if (!cashfree) throw new Error('Cashfree checkout SDK is not available.')
+  if (!window.Cashfree) {
+    throw new Error('Cashfree SDK loaded but window.Cashfree is not available.')
+  }
+
+  const cashfree = window.Cashfree({ mode })
+
+  if (!cashfree?.checkout) {
+    throw new Error('Cashfree checkout method is not available.')
+  }
 
   return cashfree.checkout({ paymentSessionId, redirectTarget })
 }

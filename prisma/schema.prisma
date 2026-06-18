@@ -137,6 +137,7 @@ model User {
   designation        String?
   specialization     String?
   joiningDate        DateTime?
+  firebaseUid        String?             @unique
   role               UserRole
   teamId             String?
   team               Team?               @relation("TeamUsers", fields: [teamId], references: [id], onDelete: SetNull)
