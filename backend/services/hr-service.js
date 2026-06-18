@@ -159,6 +159,7 @@ async function createEmployee(prisma, input) {
         isActive: input.isActive !== false,
         EmployeeProfile: {
           create: {
+            id: crypto.randomUUID(),
             department: required(input.department || input.specialization || input.designation || 'General', 'department'),
             dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
             gender: optional(input.gender),
@@ -257,7 +258,7 @@ async function updateEmployee(prisma, id, input) {
       isActive: input.isActive !== false,
       EmployeeProfile: {
         upsert: {
-          create: profileData,
+          create: { id: crypto.randomUUID(), ...profileData },
           update: profileData,
         },
       },
@@ -827,7 +828,7 @@ async function deleteAnnouncement(prisma, id) {
 async function getSettings(prisma) {
   const settings = await prisma.hRSetting.upsert({
     where: { id: 'company' },
-    create: { id: 'company' },
+    create: { id: 'company', updatedAt: new Date() },
     update: {},
   })
   return { success: true, settings }
@@ -850,6 +851,7 @@ async function updateSettings(prisma, input) {
       payrollDay,
       lateGraceMinutes: integerValue(input.lateGraceMinutes, 'lateGraceMinutes', 15),
       attendanceTimezone: required(input.attendanceTimezone || 'Asia/Kolkata', 'attendanceTimezone'),
+      updatedAt: new Date(),
     },
     update: {
       companyName: required(input.companyName, 'companyName'),

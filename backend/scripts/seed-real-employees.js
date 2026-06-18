@@ -56,6 +56,30 @@ function normalizePhone(value) {
   return String(value || '').replace(/\D/g, '')
 }
 
+function normalizeHeader(value) {
+  return normalizeText(value).toLowerCase()
+}
+
+function findHeaderColumn(headerMap, ...headerNames) {
+  for (const headerName of headerNames) {
+    const normalized = normalizeHeader(headerName)
+    if (headerMap.has(normalized)) {
+      return headerMap.get(normalized)
+    }
+  }
+  return undefined
+}
+
+function findHeaderColumnWithKeyword(headerMap, ...keywords) {
+  const normalizedKeywords = keywords.map(normalizeHeader)
+  for (const [header, columnNumber] of headerMap.entries()) {
+    if (normalizedKeywords.every(keyword => header.includes(keyword))) {
+      return columnNumber
+    }
+  }
+  return undefined
+}
+
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value))
 }
@@ -190,6 +214,18 @@ function workbookCellValue(cell) {
   return normalizeText(cell.text)
 }
 
+function getPreferredEmergencyPhone(row) {
+  return normalizePhone(row.parentPhone || row.emergencyPhone || row.fatherPhone || row.motherPhone || row.mobile)
+}
+
+function formatEmergencyContactName(row) {
+  if (row.emergencyContactName) return row.emergencyContactName
+  const parts = []
+  if (row.fatherName) parts.push(row.fatherName)
+  if (row.motherName) parts.push(row.motherName)
+  return parts.join(' / ')
+}
+
 async function readEmployeeWorkbook(sourcePath) {
   if (!fs.existsSync(sourcePath)) {
     throw new Error(`Employee workbook not found: ${sourcePath}`)
@@ -202,9 +238,10 @@ async function readEmployeeWorkbook(sourcePath) {
 
   const headerMap = new Map()
   worksheet.getRow(1).eachCell((cell, columnNumber) => {
-    headerMap.set(normalizeText(cell.text), columnNumber)
+    headerMap.set(normalizeHeader(cell.text), columnNumber)
   })
-  const missingHeaders = requiredHeaders.filter(header => !headerMap.has(header))
+
+  const missingHeaders = requiredHeaders.filter(header => !headerMap.has(normalizeHeader(header)))
   if (missingHeaders.length) {
     throw new Error(`Employee workbook is missing columns: ${missingHeaders.join(', ')}`)
   }
@@ -212,10 +249,87 @@ async function readEmployeeWorkbook(sourcePath) {
   const rows = []
   worksheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return
-    const value = header => workbookCellValue(row.getCell(headerMap.get(header)))
+    const value = header => {
+      const columnNumber = headerMap.get(normalizeHeader(header))
+      return columnNumber ? workbookCellValue(row.getCell(columnNumber)) : ''
+    }
+    const columnValue = columnNumber => columnNumber ? workbookCellValue(row.getCell(columnNumber)) : ''
+
+    const fatherNameColumn = findHeaderColumn(headerMap, 'Father Name', "Father's Name", 'Father')
+    const motherNameColumn = findHeaderColumn(headerMap, 'Mother Name', "Mother's Name", 'Mother')
+    const emergencyPhoneColumn = findHeaderColumn(
+      headerMap,
+      'Emergency Phone',
+      'Emergency Contact Phone',
+      'Emergency Contact Number',
+      'Emergency Phone Number',
+      'Guardian Phone',
+      'Guardian Contact',
+    ) || findHeaderColumnWithKeyword(headerMap, 'emergency', 'phone')
+    const parentPhoneColumn = findHeaderColumn(
+      headerMap,
+      'Parent Phone',
+      'Parent Contact',
+      'Parent Number',
+      'Parent Mobile',
+      'Alternate Mobile',
+      'Alternate Mobile Number',
+      "Parent's Phone",
+      "Parent's Number",
+      'Parents Phone',
+      'Parents Number',
+      'Parent Phone Number',
+      'Parent Mobile Number',
+      'Parents Mobile',
+    ) || findHeaderColumnWithKeyword(headerMap, 'parent', 'phone')
+      || findHeaderColumnWithKeyword(headerMap, 'parent', 'mobile')
+      || findHeaderColumnWithKeyword(headerMap, 'alternate', 'mobile')
+    const fatherPhoneColumn = findHeaderColumn(
+      headerMap,
+      'Father Phone',
+      "Father's Phone",
+      'Father Contact',
+      "Father's Contact",
+      'Father Mobile',
+      'Father Phone Number',
+      'Father Number',
+      'Alternate Mobile Number',
+      'Alternate Mobile Number (Father Number)',
+      'Alternate Mobile Number (Father number)',
+    ) || findHeaderColumnWithKeyword(headerMap, 'father', 'phone')
+      || findHeaderColumnWithKeyword(headerMap, 'father', 'mobile')
+      || findHeaderColumnWithKeyword(headerMap, 'alternate', 'mobile')
+    const motherPhoneColumn = findHeaderColumn(
+      headerMap,
+      'Mother Phone',
+      "Mother's Phone",
+      'Mother Contact',
+      "Mother's Contact",
+      'Mother Mobile',
+      'Mother Phone Number',
+    ) || findHeaderColumnWithKeyword(headerMap, 'mother', 'phone')
+      || findHeaderColumnWithKeyword(headerMap, 'mother', 'mobile')
+    const emergencyContactNameColumn = findHeaderColumn(
+      headerMap,
+      'Emergency Contact Name',
+      'Guardian Name',
+      'Parent Name',
+      'Emergency Contact Person',
+      'Emergency Contact Person Name',
+      'Parent/Guardian Name',
+    ) || findHeaderColumnWithKeyword(headerMap, 'contact', 'name')
+
     const employeeName = normalizeText(value('Employee Name'))
     const email = normalizeEmail(value('Email ID'))
     if (!employeeName && !email) return
+
+    const fatherName = normalizeText(columnValue(fatherNameColumn))
+    const motherName = normalizeText(columnValue(motherNameColumn))
+    const emergencyPhone = normalizePhone(columnValue(emergencyPhoneColumn))
+    const parentPhone = normalizePhone(columnValue(parentPhoneColumn))
+    const fatherPhone = normalizePhone(columnValue(fatherPhoneColumn))
+    const motherPhone = normalizePhone(columnValue(motherPhoneColumn))
+    const emergencyContactName = normalizeText(columnValue(emergencyContactNameColumn))
 
     rows.push({
       sourceRow: rowNumber,
@@ -228,6 +342,13 @@ async function readEmployeeWorkbook(sourcePath) {
       workbookEmail: email,
       joiningDate: parseJoiningDate(value('Joining Date')),
       specialization: normalizeText(value('Specialization')) || normalizeText(value('Designation')) || 'General',
+      fatherName,
+      motherName,
+      emergencyPhone,
+      parentPhone,
+      fatherPhone,
+      motherPhone,
+      emergencyContactName,
     })
   })
 
@@ -345,13 +466,22 @@ async function upsertEmployee(tx, row, role, teamId, stats) {
     stats.created += 1
   }
 
+  const emergencyContactPhone = getPreferredEmergencyPhone(row)
+  const emergencyContactName = formatEmergencyContactName(row)
+
   await tx.employeeProfile.upsert({
     where: { userId: user.id },
-    update: { department: row.specialization || row.designation || 'General' },
+    update: {
+      department: row.specialization || row.designation || 'General',
+      emergencyContactName: emergencyContactName || undefined,
+      emergencyContactPhone: emergencyContactPhone || undefined,
+    },
     create: {
       userId: user.id,
       department: row.specialization || row.designation || 'General',
       employmentType: 'FULL_TIME',
+      emergencyContactName: emergencyContactName || null,
+      emergencyContactPhone: emergencyContactPhone || null,
     },
   })
 

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Building2, Calendar, CreditCard, Eye, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,9 @@ const emptyForm = {
 }
 
 export default function EmployeesPage() {
+  const searchParams = useSearchParams()
+  const birthdayFilter = searchParams.get('filter') === 'birthday'
+
   const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('ALL')
@@ -68,19 +72,37 @@ export default function EmployeesPage() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return data.employees.filter(employee => {
-      const matchesQuery = !needle || [
-        employee.name,
-        employee.email,
-        employee.employeeId || '',
-        employee.department,
-        employee.designation || '',
-        employee.teamName,
-      ].some(value => value.toLowerCase().includes(needle))
-      const matchesStatus = status === 'ALL' || (status === 'ACTIVE' ? employee.isActive : !employee.isActive)
-      return matchesQuery && matchesStatus
-    })
-  }, [data.employees, query, status])
+    const now = new Date()
+    const weekAhead = new Date(now.getTime() + 7 * 86400000)
+
+    return data.employees
+      .filter(employee => {
+        const matchesQuery = !needle || [
+          employee.name,
+          employee.email,
+          employee.employeeId || '',
+          employee.department,
+          employee.designation || '',
+          employee.teamName,
+        ].some(value => value.toLowerCase().includes(needle))
+        const matchesStatus = status === 'ALL' || (status === 'ACTIVE' ? employee.isActive : !employee.isActive)
+
+        // Birthday filter: upcoming in next 7 days
+        if (birthdayFilter && employee.dateOfBirth) {
+          const dob = new Date(employee.dateOfBirth)
+          let next = new Date(now.getFullYear(), dob.getMonth(), dob.getDate())
+          if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
+            next = new Date(now.getFullYear() + 1, dob.getMonth(), dob.getDate())
+          }
+          if (next > weekAhead) return false
+        } else if (birthdayFilter) {
+          return false
+        }
+
+        return matchesQuery && matchesStatus
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+  }, [data.employees, query, status, birthdayFilter])
 
   function update(name: string, value: string | boolean) {
     setForm(current => ({ ...current, [name]: value }))
@@ -167,6 +189,20 @@ export default function EmployeesPage() {
         </select>
       </div>
 
+      {/* Birthday filter banner */}
+      {birthdayFilter && (
+        <div className="flex items-center gap-3 rounded-2xl border border-pink-200 bg-pink-50 px-4 py-3 dark:border-pink-900/40 dark:bg-pink-950/20">
+          <span className="text-lg">🎂</span>
+          <p className="flex-1 text-sm font-medium text-pink-700 dark:text-pink-300">
+            Showing employees with birthdays in the next 7 days
+            {filtered.length > 0 ? ` — ${filtered.length} found` : ' — none this week'}
+          </p>
+          <a href="/hr/employees" className="text-xs font-semibold text-pink-600 hover:underline dark:text-pink-400">
+            Clear filter
+          </a>
+        </div>
+      )}
+
       <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'} onRetry={reload}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
@@ -186,7 +222,7 @@ export default function EmployeesPage() {
                     </div>
                   </div>
                 </HRTd>
-                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || employee.role.replace(/_/g, ' ')}</p></HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : 'Sales Member')}</p></HRTd>
                 <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : 'No manager')}</p></HRTd>
                 <HRTd>{formatDate(employee.joiningDate)}</HRTd>
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
@@ -216,7 +252,7 @@ export default function EmployeesPage() {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
-                <p className="text-sm text-gray-500">{viewing.designation || viewing.role.replace(/_/g, ' ')} · {viewing.employeeId || 'No ID'}</p>
+                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : 'Sales Member')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
               <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
@@ -244,7 +280,7 @@ export default function EmployeesPage() {
               <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
                 <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
                 <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
-                <DetailRow label="Role" value={viewing.role.replace(/_/g, ' ')} />
+                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.designation || 'Sales Member'} />
               </Section>
 
               {/* Personal */}

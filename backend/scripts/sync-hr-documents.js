@@ -491,7 +491,7 @@ const EMPLOYEE_DOCS = [
     docs: {
       '10th Certificate':        driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=18wVzX6BF2La2xJfH8OjuCjpHZZLxwI9T'),
       '12th Certificate':        driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=1Zzqidav-7BCYS9ItDRDjkeYgGP4Zj_Vt'),
-      'Last Semester Marksheet': driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=1ElhjCSDxQDd-X_lSG44rvuYw6BTcLM9x'),
+      'Last Semester Marksheet': driveUrl('https://drive.google.com/file/d/1-VzQ6uAc6IgvhDDBJYVRQgdDcivh4qLe/view?usp=sharing'),
       'Passport Photo':          driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=1wx9F1oRBUAYhCS0faMfk8SA3T_TVox6v'),
       'Aadhar Card':             driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=1b_BtR5ttrvSCNYLqyYuivOK4IsYy-a8A'),
       'Resume':                  driveUrl('https://drive.google.com/u/0/open?usp=forms_web&id=1t9kNYEb48L2L-CO17UNuBjkKZQfasaOs'),

@@ -76,7 +76,13 @@ export default function DocumentsPage() {
       }
       map.get(doc.userId)!.docs.push(doc)
     }
-    return Array.from(map.entries()).map(([userId, value]) => ({ userId, ...value }))
+    return Array.from(map.entries())
+      .map(([userId, value]) => ({
+        userId,
+        ...value,
+        docs: value.docs.sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .sort((a, b) => a.employeeName.localeCompare(b.employeeName))
   }, [data.documents, query])
 
   function toggleExpand(userId: string) {

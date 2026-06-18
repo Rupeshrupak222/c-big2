@@ -70,7 +70,7 @@ export default function HRDashboard() {
     { title: 'Open Positions', value: stats.openPositions, icon: Briefcase, tone: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300', note: 'Currently accepting candidates', href: '/hr/recruitment' },
     { title: 'Pending Leaves', value: stats.pendingLeaves, icon: Clock, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300', note: 'Awaiting HR review', href: '/hr/leaves' },
     { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, icon: Calendar, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300', note: 'Current month records', href: '/hr/attendance' },
-    { title: 'Upcoming Birthdays', value: stats.upcomingBirthdays, icon: Cake, tone: 'bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300', note: 'Next seven days', href: '/hr/employees' },
+    { title: 'Upcoming Birthdays', value: stats.upcomingBirthdays, icon: Cake, tone: 'bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300', note: 'Next seven days', href: '/hr/employees?filter=birthday' },
   ]
 
   return (

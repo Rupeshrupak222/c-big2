@@ -92,23 +92,25 @@ export default function TeamMembersPage() {
         if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load employees.')
 
         if (!alive) return
-        setEmployees((data.employees || []).map((employee: EmployeeApiItem) => ({
-          id: employee.id,
-          name: employee.name,
-          role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Sales Member',
-          employeeId: employee.employeeId || '',
-          designation: employee.designation || '',
-          specialization: employee.specialization || '',
-          joiningDate: employee.joiningDate ? new Date(employee.joiningDate) : null,
-          email: employee.email,
-          phone: employee.mobile || '',
-          teamName: employee.teamName || '',
-          teamLeader: employee.teamLeaderName || '',
-          status: employee.isActive ? 'Active' : 'Needs Review',
-          revenue: Number(employee.revenue || 0),
-          salesCount: Number(employee.salesCount || 0),
-          conversionRate: Number(employee.conversionRate || 0),
-        })))
+        setEmployees((data.employees || [])
+          .map((employee: EmployeeApiItem) => ({
+            id: employee.id,
+            name: employee.name,
+            role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Sales Member',
+            employeeId: employee.employeeId || '',
+            designation: employee.designation || '',
+            specialization: employee.specialization || '',
+            joiningDate: employee.joiningDate ? new Date(employee.joiningDate) : null,
+            email: employee.email,
+            phone: employee.mobile || '',
+            teamName: employee.teamName || '',
+            teamLeader: employee.teamLeaderName || '',
+            status: employee.isActive ? 'Active' : 'Needs Review',
+            revenue: Number(employee.revenue || 0),
+            salesCount: Number(employee.salesCount || 0),
+            conversionRate: Number(employee.conversionRate || 0),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name)))
         setError('')
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : 'Unable to load employees.')
