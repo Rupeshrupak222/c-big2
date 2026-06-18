@@ -338,6 +338,7 @@ async function createCashfreeOrderWithEnrollment(prisma, input) {
       courseEndDate,
       courseDurationDays: course.durationDays,
       accessValidTill: courseEndDate,
+      updatedAt: now,
     },
   })
 
