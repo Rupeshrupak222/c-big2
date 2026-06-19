@@ -490,6 +490,17 @@ async function routeRequest(req, res) {
     return
   }
 
+  const publicCertificateDownloadMatch = path.match(/^\/api\/public\/certificates\/download\/([^/]+)$/)
+  if (req.method === 'GET' && publicCertificateDownloadMatch) {
+    const download = await getCertificateDownload(prisma, decodeURIComponent(publicCertificateDownloadMatch[1]), null)
+    if (download.mode === 'file') {
+      sendPdfFile(res, download.filePath, download.fileName)
+    } else {
+      sendJson(res, 200, download)
+    }
+    return
+  }
+
   const certificateDownloadMatch = path.match(/^\/api\/certificates\/download\/([^/]+)$/)
   if (req.method === 'GET' && certificateDownloadMatch) {
     const download = await getCertificateDownload(prisma, decodeURIComponent(certificateDownloadMatch[1]), actor.id)

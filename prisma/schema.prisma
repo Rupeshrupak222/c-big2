@@ -341,6 +341,7 @@ model StudentCertificate {
   certificateId   String                @unique
   studentName     String
   email           String
+  contactNumber   String?
   courseName      String
   duration        String
   startDate       DateTime

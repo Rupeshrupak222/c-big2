@@ -39,6 +39,7 @@ type Certificate = {
   certificateId: string
   studentName: string
   email: string
+  contactNumber?: string
   courseName: string
   duration: string
   startDate: string
@@ -86,6 +87,7 @@ export default function IssuedCertificatesPage() {
   const [open, setOpen] = useState(false)
   const [studentName, setStudentName] = useState('')
   const [email, setEmail] = useState('')
+  const [contactNumber, setContactNumber] = useState('')
   const [courseName, setCourseName] = useState('')
   const [duration, setDuration] = useState('3 Months')
   const [startDate, setStartDate] = useState('')
@@ -167,6 +169,7 @@ export default function IssuedCertificatesPage() {
   function openIssuance() {
     setStudentName('')
     setEmail('')
+    setContactNumber('')
     setCourseName('')
     setDuration('3 Months')
     setStartDate('')
@@ -202,6 +205,7 @@ export default function IssuedCertificatesPage() {
           const payload = {
             studentName,
             email: email.trim().toLowerCase(),
+            contactNumber: contactNumber.trim() || undefined,
             courseName,
             duration,
             startDate: new Date(startDate).toISOString(),
@@ -243,6 +247,7 @@ export default function IssuedCertificatesPage() {
         const payload = {
           studentName,
           email: email.trim().toLowerCase(),
+          contactNumber: contactNumber.trim() || undefined,
           courseName,
           duration,
           startDate: new Date(startDate).toISOString(),
@@ -338,6 +343,15 @@ export default function IssuedCertificatesPage() {
     }
   }
 
+  const handleWhatsAppShare = (cert: Certificate) => {
+    const phone = cert.contactNumber ? cert.contactNumber.replace(/[^0-9]/g, '') : ''
+    const downloadUrl = apiUrl(`/public/certificates/download/${cert.certificateId}`)
+    const message = `Hello ${cert.studentName},\n\nHere is your certificate for the course *${cert.courseName}*:\n${downloadUrl}\n\nBest regards,\nAdyapan`
+    const encodedText = encodeURIComponent(message)
+    const whatsappUrl = `https://api.whatsapp.com/send?phone=${phone}&text=${encodedText}`
+    window.open(whatsappUrl, '_blank')
+  }
+
   if (!authChecked || (loading && data.certificates.length === 0)) {
     return (
       <div className="space-y-6 p-4 sm:p-6">
@@ -421,6 +435,9 @@ export default function IssuedCertificatesPage() {
                   <div>
                     <p className="font-semibold text-gray-900 dark:text-gray-100">{cert.studentName}</p>
                     <p className="text-xs text-gray-400">{cert.email}</p>
+                    {cert.contactNumber && (
+                      <p className="text-xs text-gray-400 font-mono">{cert.contactNumber}</p>
+                    )}
                   </div>
                 </HRTd>
                 <HRTd>
@@ -474,6 +491,20 @@ export default function IssuedCertificatesPage() {
                         </Button>
                       )
                     })()}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Share via WhatsApp"
+                      onClick={() => handleWhatsAppShare(cert)}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-4 w-4 text-emerald-600 fill-emerald-600"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.514 2.266 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.724-1.457L0 24zm6.59-4.846c1.6.95 3.188 1.449 4.825 1.451 5.436 0 9.86-4.37 9.864-9.799.002-2.63-1.023-5.101-2.885-6.965C16.528 1.977 14.07 .953 11.453.953 6.014.953 1.59 5.324 1.588 10.756c-.001 1.674.452 3.3 1.311 4.757L1.901 20.8l5.35-1.401c1.39.757 2.82 1.156 4.396 1.156zm12.39-7.234c-.308-.154-1.82-.9-2.1-.998-.28-.098-.485-.146-.689.155-.203.3-.787.998-.964 1.201-.177.203-.355.228-.663.074-1.282-.64-2.186-1.12-3.048-2.597-.226-.388.226-.361.649-1.202.07-.145.034-.27-.018-.374-.052-.104-.485-1.171-.664-1.602-.176-.424-.37-.366-.508-.373-.13-.007-.28-.008-.43-.008-.15 0-.393.056-.598.28-.205.224-.783.765-.783 1.866 0 1.1.8 2.167.912 2.316.113.15 1.574 2.41 3.817 3.38.533.23 1.01.383 1.353.493.535.17 1.022.146 1.406.089.429-.064 1.82-.744 2.078-1.46.257-.717.257-1.332.18-1.46-.078-.128-.283-.204-.59-.358z"/>
+                      </svg>
+                    </Button>
                   </div>
                 </HRTd>
               </tr>
@@ -485,7 +516,7 @@ export default function IssuedCertificatesPage() {
       {/* Modal: Create Certificate */}
       <Modal open={open} onClose={() => setOpen(false)} title="Create Student Certificate" size="lg">
         <form onSubmit={save} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <HRField label="Student Full Name">
               <input
                 required
@@ -503,6 +534,15 @@ export default function IssuedCertificatesPage() {
                 onChange={event => setEmail(event.target.value)}
                 className={hrInputClass}
                 placeholder="Example: john.doe@example.com"
+              />
+            </HRField>
+            <HRField label="Student Contact Number">
+              <input
+                type="text"
+                value={contactNumber}
+                onChange={event => setContactNumber(event.target.value)}
+                className={hrInputClass}
+                placeholder="Example: +919876543210"
               />
             </HRField>
           </div>
@@ -655,6 +695,9 @@ export default function IssuedCertificatesPage() {
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Student Name</p>
                 <p className="text-sm text-gray-900 dark:text-gray-100 font-medium">{selectedCertificate.studentName}</p>
                 <p className="text-xs text-gray-400">{selectedCertificate.email}</p>
+                {selectedCertificate.contactNumber && (
+                  <p className="text-xs text-gray-400 font-mono">Phone: {selectedCertificate.contactNumber}</p>
+                )}
               </div>
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Course Info</p>
