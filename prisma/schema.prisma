@@ -20,6 +20,8 @@ enum UserRole {
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
+  TECH
+  TECH_LEAD
 }
 
 enum LeadStatus {
