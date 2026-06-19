@@ -42,11 +42,18 @@ const {
 const { requireAuthenticatedActor } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
+  getFirebaseAttendanceSyncStatus,
+  startFirebaseAttendanceAutoSync,
+  syncFirebaseAttendance,
+  syncFirebaseAnnouncements,
+} = require('./services/firebase-sync-service')
+const {
   createCertificate,
   filterCertificates,
   getCertificate,
   listCertificates,
   searchCertificates,
+  writeAuditLog,
 } = require('./services/certificate-service')
 const {
   activateTemplate,
@@ -55,7 +62,8 @@ const {
   listTemplates,
 } = require('./services/template-service')
 const { verifyCertificate } = require('./services/verification-service')
-const { getCertificateDownload } = require('./services/report-service')
+const { getCertificateDownload, resolveLocalPdfPath } = require('./services/report-service')
+const { sendCertificateEmail } = require('./services/email-service')
 const {
   createAnnouncement,
   createApplication,
@@ -437,6 +445,19 @@ async function routeRequest(req, res) {
     return
   }
 
+  const certificateTemplateDownloadMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)\/download$/)
+  if (req.method === 'GET' && certificateTemplateDownloadMatch) {
+    const templateId = decodeURIComponent(certificateTemplateDownloadMatch[1])
+    const template = await prisma.template.findUnique({ where: { id: templateId } })
+    if (!template) notFound('Template not found')
+    const localPath = resolveLocalPdfPath(template.filePath)
+    if (!localPath || !fs.existsSync(localPath)) {
+      notFound('Template file not found')
+    }
+    sendPdfFile(res, localPath, `${template.templateName.replace(/\s+/g, '_')}.pdf`)
+    return
+  }
+
   const certificateTemplateMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)$/)
   if (req.method === 'DELETE' && certificateTemplateMatch) {
     sendJson(res, 200, await deleteTemplate(prisma, decodeURIComponent(certificateTemplateMatch[1])))
@@ -480,6 +501,50 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'POST' && path === '/api/certificates/send-email') {
+    const body = await readJsonBody(req)
+    const certificateId = String(body.certificateId || '').trim()
+    if (!certificateId) {
+      sendJson(res, 400, { success: false, message: 'certificateId is required' })
+      return
+    }
+
+    const download = await getCertificateDownload(prisma, certificateId, actor.id)
+    const row = await prisma.studentCertificate.findUnique({ where: { certificateId } })
+    if (!row) {
+      sendJson(res, 404, { success: false, message: 'Certificate details not found' })
+      return
+    }
+
+    let pdfBuffer
+    if (download.mode === 'redirect') {
+      const fetchRes = await fetch(download.downloadUrl)
+      if (!fetchRes.ok) {
+        sendJson(res, 500, { success: false, message: 'Failed to retrieve certificate PDF from remote storage' })
+        return
+      }
+      pdfBuffer = Buffer.from(await fetchRes.arrayBuffer())
+    } else {
+      pdfBuffer = fs.readFileSync(download.filePath)
+    }
+
+    const emailRes = await sendCertificateEmail(
+      row.email,
+      row.studentName,
+      row.courseName,
+      row.certificateType,
+      pdfBuffer,
+      download.fileName,
+      actor.name,
+      actor.email
+    )
+
+    await writeAuditLog(prisma, 'EMAIL_SENT', actor.id, row.certificateId)
+
+    sendJson(res, 200, { success: true, message: emailRes.message })
+    return
+  }
+
   const certificateDetailMatch = path.match(/^\/api\/certificates\/([^/]+)$/)
   if (req.method === 'GET' && certificateDetailMatch) {
     sendJson(res, 200, await getCertificate(prisma, decodeURIComponent(certificateDetailMatch[1])))
@@ -513,6 +578,14 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/hr/attendance') {
     sendJson(res, 200, await getAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/attendance/sync-firebase') {
+    sendJson(res, 200, await syncFirebaseAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+  if (req.method === 'GET' && path === '/api/hr/attendance/sync-firebase/status') {
+    sendJson(res, 200, getFirebaseAttendanceSyncStatus())
     return
   }
   if (req.method === 'POST' && path === '/api/hr/attendance') {
@@ -630,6 +703,9 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/hr/announcements') {
+    await syncFirebaseAnnouncements(prisma, { actorId: hrActor.id }).catch(error => {
+      console.warn('Firebase announcements sync failed:', error.message || error)
+    })
     sendJson(res, 200, await getAnnouncements(prisma))
     return
   }
@@ -1112,6 +1188,9 @@ async function routeRequest(req, res) {
     // ── ANNOUNCEMENTS (visible to all employees) ──────────
     // GET /api/mobile/announcements
     if (req.method === 'GET' && path === '/api/mobile/announcements') {
+      await syncFirebaseAnnouncements(prisma).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       const rows = await prisma.announcement.findMany({
         where: { isPublished: true },
         orderBy: { createdAt: 'desc' },
@@ -1258,6 +1337,9 @@ async function routeRequest(req, res) {
 
     // GET /api/mobile/hr/announcements — all (HR sees unpublished too)
     if (req.method === 'GET' && path === '/api/mobile/hr/announcements') {
+      await syncFirebaseAnnouncements(prisma, { actorId: mobileActor.id }).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       sendJson(res, 200, await getAnnouncements(prisma))
       return
     }
@@ -1489,6 +1571,9 @@ async function routeRequest(req, res) {
     // (GET /api/mobile/announcements already exists above for all employees)
     // GET /api/mobile/messages — alias for announcements (all published)
     if (req.method === 'GET' && path === '/api/mobile/messages') {
+      await syncFirebaseAnnouncements(prisma).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       const rows = await prisma.announcement.findMany({
         where: { isPublished: true },
         include: { createdBy: { select: { id: true, name: true } } },
@@ -1711,4 +1796,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
+  startFirebaseAttendanceAutoSync(prisma)
 })

@@ -173,7 +173,17 @@ function buildCertificateWhere(query = {}) {
   const to = optional(query.to || query.issueTo)
 
   return {
-    ...(status ? { status: status.toUpperCase() } : {}),
+    ...(status ? (status.toUpperCase() === 'ISSUED' ? {
+      status: { not: 'REVOKED' },
+      auditLogs: {
+        some: { action: 'EMAIL_SENT' }
+      }
+    } : status.toUpperCase() === 'NOT_ISSUED' ? {
+      status: { not: 'REVOKED' },
+      auditLogs: {
+        none: { action: 'EMAIL_SENT' }
+      }
+    } : { status: status.toUpperCase() }) : {}),
     ...(certificateType ? { certificateType } : {}),
     ...(courseName ? { courseName: { contains: courseName, mode: 'insensitive' } } : {}),
     ...(email ? { email: { contains: email.toLowerCase(), mode: 'insensitive' } } : {}),
@@ -209,6 +219,12 @@ async function listCertificates(prisma, query = {}) {
     prisma.studentCertificate.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }],
+      include: {
+        auditLogs: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
       take,
       skip,
     }),

@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, FileText, Search, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, Download, Eye, FileText, Search, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -99,6 +99,44 @@ export default function CertificateTemplatesPage() {
       return matchesType && matchesQuery
     })
   }, [data.templates, query, typeFilter])
+
+  async function handleView(template: Template) {
+    try {
+      const response = await authFetch(`/certificates/templates/${encodeURIComponent(template.id)}/download`)
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || `Failed to load template with status ${response.status}`)
+      }
+      const blob = await response.blob()
+      const fileURL = URL.createObjectURL(blob)
+      window.open(fileURL, '_blank')
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to view template')
+      console.error(err)
+    }
+  }
+
+  async function handleDownload(template: Template) {
+    try {
+      const response = await authFetch(`/certificates/templates/${encodeURIComponent(template.id)}/download`)
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || `Failed to download template with status ${response.status}`)
+      }
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', `${template.templateName.replace(/\s+/g, '_')}.pdf`)
+      document.body.appendChild(link)
+      link.click()
+      link.parentNode?.removeChild(link)
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to download template')
+      console.error(err)
+    }
+  }
 
   function openUpload() {
     setTemplateName('')
@@ -219,7 +257,6 @@ export default function CertificateTemplatesPage() {
               <HRTh>Template</HRTh>
               <HRTh>Certificate Type</HRTh>
               <HRTh>Status</HRTh>
-              <HRTh>File</HRTh>
               <HRTh>Created</HRTh>
               <HRTh>Actions</HRTh>
             </tr>
@@ -240,24 +277,39 @@ export default function CertificateTemplatesPage() {
                 </HRTd>
                 <HRTd>{template.certificateType}</HRTd>
                 <HRTd><HRStatus value={template.active ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
-                <HRTd><p className="max-w-72 truncate text-xs text-gray-500 dark:text-gray-400">{template.filePath}</p></HRTd>
                 <HRTd>{formatDate(template.createdAt)}</HRTd>
                 <HRTd>
                   <div className="flex gap-1">
                     <Button
                       variant="ghost"
                       size="icon"
+                      title="View PDF"
+                      onClick={() => void handleView(template)}
+                    >
+                      <Eye className="h-4 w-4 text-gray-500" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Download PDF"
+                      onClick={() => void handleDownload(template)}
+                    >
+                      <Download className="h-4 w-4 text-orange-500" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       disabled={template.active}
-                      aria-label={`Activate ${template.templateName}`}
+                      title={template.active ? "Active Template" : "Activate Template"}
                       onClick={() => void activate(template)}
                     >
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className={`h-4 w-4 ${template.active ? 'text-emerald-500' : ''}`} />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="text-red-500 hover:bg-red-50 hover:text-red-600"
-                      aria-label={`Delete ${template.templateName}`}
+                      title="Delete Template"
                       onClick={() => void remove(template)}
                     >
                       <Trash2 className="h-4 w-4" />

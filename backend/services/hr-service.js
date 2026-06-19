@@ -1,5 +1,6 @@
 ﻿const { provisionLogin } = require('./user-management-service')
 const crypto = require('crypto')
+const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 
 const EMPLOYEE_ROLES = ['TEAM_LEADER', 'SALES_MEMBER']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
@@ -793,6 +794,7 @@ async function createAnnouncement(prisma, input, actorId) {
   const isPublished = input.isPublished !== false
   const row = await prisma.announcement.create({
     data: {
+      id: crypto.randomUUID(),
       title: required(input.title, 'title'),
       content: required(input.content, 'content'),
       priority: enumValue(input.priority, PRIORITIES, 'priority', 'MEDIUM'),
@@ -800,7 +802,11 @@ async function createAnnouncement(prisma, input, actorId) {
       isPublished,
       publishedAt: isPublished ? new Date() : null,
       createdById: actorId,
+      updatedAt: new Date(),
     },
+  })
+  await publishAnnouncementToFirebase(row).catch(error => {
+    console.warn('Firebase announcement publish failed:', error.message || error)
   })
   return { success: true, announcement: row }
 }
@@ -818,13 +824,20 @@ async function updateAnnouncement(prisma, id, input) {
       audience: required(input.audience || current.audience, 'audience').toUpperCase(),
       isPublished,
       publishedAt: isPublished ? current.publishedAt || new Date() : null,
+      updatedAt: new Date(),
     },
+  })
+  await publishAnnouncementToFirebase(row).catch(error => {
+    console.warn('Firebase announcement update failed:', error.message || error)
   })
   return { success: true, announcement: row }
 }
 
 async function deleteAnnouncement(prisma, id) {
   await prisma.announcement.delete({ where: { id } }).catch(() => notFound('Announcement not found'))
+  await deleteFirebaseAnnouncement(id).catch(error => {
+    console.warn('Firebase announcement delete failed:', error.message || error)
+  })
   return { success: true, deletedId: id }
 }
 
