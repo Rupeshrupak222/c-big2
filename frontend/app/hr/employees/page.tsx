@@ -59,9 +59,10 @@ const emptyForm = {
 export default function EmployeesPage() {
   const searchParams = useSearchParams()
   const birthdayFilter = searchParams.get('filter') === 'birthday'
+  const initialSearch = searchParams.get('search') || ''
 
   const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialSearch)
   const [status, setStatus] = useState('ALL')
   const [open, setOpen] = useState(false)
   const [viewing, setViewing] = useState<Employee | null>(null)
