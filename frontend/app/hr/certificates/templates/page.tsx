@@ -271,7 +271,6 @@ export default function CertificateTemplatesPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="font-semibold text-gray-900 dark:text-gray-100">{template.templateName}</p>
-                      <p className="max-w-72 truncate text-xs text-gray-400">{template.id}</p>
                     </div>
                   </div>
                 </HRTd>
