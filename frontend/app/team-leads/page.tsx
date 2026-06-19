@@ -16,7 +16,7 @@ import {
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
   BookOpen, Activity, ChevronRight,
 } from 'lucide-react'
-import { TL_PROFILE, TL_MEMBERS, TL_ANALYTICS } from '@/data/team-lead-data'
+import { TL_PROFILE, TL_ANALYTICS } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
@@ -1018,7 +1018,7 @@ function AdminTeamLeaders() {
 }
 
 function TeamLeadDashboard() {
-  const [members, setMembers] = useState<TeamMember[]>(TL_MEMBERS)
+  const [members, setMembers] = useState<TeamMember[]>([])
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<'revenue' | 'salesCount' | 'conversionRate'>('revenue')
   const [addOpen, setAddOpen] = useState(false)

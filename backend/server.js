@@ -209,6 +209,18 @@ function forbidden(message = 'Forbidden: this login cannot access the requested 
   throw error
 }
 
+function normalizeCrmLeadStatus(value, fallback = 'NEW') {
+  const raw = String(value || '').trim().toUpperCase().replace(/[-\s]+/g, '_')
+  if (!raw) return fallback
+  if (raw === 'NEW' || raw === 'PENDING') return 'NEW'
+  if (raw === 'CONTACTED' || raw === 'CONNECTED' || raw === 'CALLED') return 'CONTACTED'
+  if (raw === 'INTERESTED' || raw === 'HOT') return 'INTERESTED'
+  if (raw === 'DEMO' || raw === 'DEMO_SCHEDULED') return 'DEMO_SCHEDULED'
+  if (raw === 'CONVERTED' || raw === 'SOLD' || raw === 'SALES_DONE' || raw === 'SALE_DONE') return 'CONVERTED'
+  if (raw === 'LOST' || raw === 'NOT_INTERESTED' || raw === 'NOT_CONNECTED' || raw === 'WRONG_NUMBER' || raw === 'BUSY') return 'LOST'
+  return fallback
+}
+
 async function requireSalespersonScope(actor, salespersonId) {
   if (actor.role === 'ADMIN') return
   if (actor.role === 'SALES_MEMBER') {
@@ -278,7 +290,7 @@ async function routeRequest(req, res) {
 
   let allowedRoles = null
   if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'SUPER_ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
@@ -291,7 +303,7 @@ async function routeRequest(req, res) {
   if (allowedRoles) {
     try {
       actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
-      if (actor.role === 'HR') hrActor = actor
+      if (['HR', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) hrActor = actor
     } catch (err) {
       sendError(res, err)
       return
@@ -1170,6 +1182,410 @@ async function routeRequest(req, res) {
 
     if (req.method === 'GET' && path === '/api/mobile/admin/employees') {
       sendJson(res, 200, await listEmployees(prisma))
+      return
+    }
+
+    // ── ADMIN mobile: leads (LeadDialer app sync) ─────────────────────────
+    // GET /api/mobile/admin/leads — view all leads (admin/HR only)
+    if (req.method === 'GET' && path === '/api/mobile/admin/leads') {
+      const requestedUserId = String(url.searchParams.get('userId') || url.searchParams.get('assignedToId') || '').trim()
+      const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit') || 200) || 200))
+      let assignedToId = requestedUserId
+      if (requestedUserId) {
+        const requestedUser = await prisma.user.findFirst({
+          where: { OR: [{ id: requestedUserId }, { firebaseUid: requestedUserId }] },
+          select: { id: true },
+        })
+        assignedToId = requestedUser?.id || requestedUserId
+      }
+      const leads = await prisma.lead.findMany({
+        where: requestedUserId ? { assignedToId } : {},
+        include: {
+          assignedTo: { select: { id: true, firebaseUid: true, name: true, role: true } },
+          courseInterested: true,
+          team: { include: { teamLeader: { select: { id: true, name: true } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      })
+      sendJson(res, 200, { success: true, leads, count: leads.length })
+      return
+    }
+
+    // POST /api/mobile/admin/leads — LeadDialer app pushes new leads to Supabase
+    if (req.method === 'POST' && path === '/api/mobile/admin/leads') {
+      const body = await readJsonBody(req)
+      const leadsData = Array.isArray(body.leads) ? body.leads : [body]
+      const created = []
+      for (const ld of leadsData) {
+        const lead = await prisma.lead.create({
+          data: {
+            name: ld.name || 'Unknown',
+            email: ld.email || null,
+            mobile: String(ld.mobile || ld.phone || ''),
+            source: ld.source || 'leaddialer',
+            status: normalizeCrmLeadStatus(ld.status, ld.salesDone ? 'CONVERTED' : 'NEW'),
+            courseInterestedId: ld.courseInterestedId || null,
+            assignedToId: ld.assignedToId || null,
+            teamId: ld.teamId || null,
+          },
+        })
+        created.push(lead)
+      }
+      sendJson(res, 201, { success: true, leads: created, count: created.length })
+      return
+    }
+
+    // PATCH /api/mobile/admin/leads/:id — LeadDialer updates a lead status
+    const mobileAdminLeadMatch = path.match(/^\/api\/mobile\/admin\/leads\/([^/]+)$/)
+    if (req.method === 'PATCH' && mobileAdminLeadMatch) {
+      const body = await readJsonBody(req)
+      const lead = await prisma.lead.update({
+        where: { id: mobileAdminLeadMatch[1] },
+        data: {
+          ...(body.status && { status: normalizeCrmLeadStatus(body.status) }),
+          ...(body.name && { name: body.name }),
+          ...(body.mobile && { mobile: body.mobile }),
+          ...(body.email !== undefined && { email: body.email || null }),
+          ...(body.source && { source: body.source }),
+          ...(body.assignedToId !== undefined && { assignedToId: body.assignedToId || null }),
+        },
+        include: {
+          assignedTo: { select: { id: true, name: true } },
+          courseInterested: true,
+        },
+      })
+      sendJson(res, 200, { success: true, lead })
+      return
+    }
+
+    // POST /api/mobile/admin/leads/assign — assign leads to a team leader
+    if (req.method === 'POST' && path === '/api/mobile/admin/leads/assign') {
+      const body = await readJsonBody(req)
+      const { leadIds, teamLeaderId } = body
+      if (!leadIds || !teamLeaderId) {
+        sendJson(res, 400, { success: false, message: 'leadIds and teamLeaderId are required' })
+        return
+      }
+      const team = await prisma.team.findFirst({ where: { teamLeaderId } })
+      const updated = await prisma.lead.updateMany({
+        where: { id: { in: leadIds } },
+        data: { assignedToId: teamLeaderId, teamId: team?.id || null },
+      })
+      sendJson(res, 200, { success: true, updatedCount: updated.count })
+      return
+    }
+
+    // GET /api/mobile/admin/stats — quick stats for LeadDialer app admin panel
+    if (req.method === 'GET' && path === '/api/mobile/admin/stats') {
+      const [totalLeads, newLeads, convertedLeads, assignedLeads] = await Promise.all([
+        prisma.lead.count(),
+        prisma.lead.count({ where: { status: 'NEW' } }),
+        prisma.lead.count({ where: { status: 'CONVERTED' } }),
+        prisma.lead.count({ where: { assignedToId: { not: null } } }),
+      ])
+      sendJson(res, 200, {
+        success: true,
+        stats: {
+          totalLeads,
+          newLeads,
+          convertedLeads,
+          assignedLeads,
+          unassignedLeads: totalLeads - assignedLeads,
+        },
+      })
+      return
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // MOBILE APP — MISSING SECTIONS (Sales, Messages/Announcements, Recruitment,
+    //              Documents, Performance) — all Firebase-auth protected
+    // ══════════════════════════════════════════════════════════════════════════
+
+    // ── SALES (employee self-service) ─────────────────────────────────────────
+    // GET /api/mobile/sales — own sales records
+    if (req.method === 'GET' && path === '/api/mobile/sales') {
+      const sales = await prisma.sale.findMany({
+        where: { salespersonId: mobileActor.id },
+        include: {
+          course: { select: { id: true, name: true, category: true } },
+          student: { select: { id: true, name: true, email: true, mobile: true } },
+          team: { select: { id: true, name: true } },
+          payment: { select: { id: true, amountPaid: true, paymentMode: true, paymentStatus: true, paidAt: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      })
+      const summary = {
+        totalSales: sales.length,
+        totalRevenue: sales.reduce((sum, s) => sum + Number(s.amount), 0),
+        convertedLeads: sales.filter(s => s.saleStatus === 'SUCCESS').length,
+      }
+      sendJson(res, 200, { success: true, sales: sales.map(s => ({ ...s, amount: Number(s.amount) })), summary })
+      return
+    }
+
+    // GET /api/mobile/sales/enrollments — own enrolled students
+    if (req.method === 'GET' && path === '/api/mobile/sales/enrollments') {
+      const enrollments = await prisma.enrollment.findMany({
+        where: { salespersonId: mobileActor.id },
+        include: {
+          course: { select: { id: true, name: true, category: true } },
+          student: { select: { id: true, name: true, email: true, mobile: true } },
+          team: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+      sendJson(res, 200, {
+        success: true,
+        enrollments: enrollments.map(e => ({
+          ...e,
+          totalCourseFee: Number(e.totalCourseFee),
+          paidAmount: Number(e.paidAmount),
+          pendingAmount: Number(e.pendingAmount),
+        })),
+      })
+      return
+    }
+
+    // GET /api/mobile/sales/leads — own assigned leads
+    if (req.method === 'GET' && path === '/api/mobile/sales/leads') {
+      const leads = await prisma.lead.findMany({
+        where: { assignedToId: mobileActor.id },
+        include: { courseInterested: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+      })
+      sendJson(res, 200, { success: true, leads, totalLeads: leads.length })
+      return
+    }
+
+    // PATCH /api/mobile/sales/leads/:id — update own lead status
+    const mobileSalesLeadMatch = path.match(/^\/api\/mobile\/sales\/leads\/([^/]+)$/)
+    if (req.method === 'PATCH' && mobileSalesLeadMatch) {
+      const body = await readJsonBody(req)
+      const lead = await prisma.lead.findFirst({
+        where: { id: mobileSalesLeadMatch[1], assignedToId: mobileActor.id },
+      })
+      if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found or not assigned to you' }); return }
+      const updated = await prisma.lead.update({
+        where: { id: mobileSalesLeadMatch[1] },
+        data: {
+          ...(body.status && { status: body.status }),
+          ...(body.notes !== undefined && { source: body.notes || lead.source }),
+        },
+        include: { courseInterested: { select: { id: true, name: true } } },
+      })
+      sendJson(res, 200, { success: true, lead: updated })
+      return
+    }
+
+    // ── MESSAGES = Announcements (employee reads, HR/admin creates) ───────────
+    // (GET /api/mobile/announcements already exists above for all employees)
+    // GET /api/mobile/messages — alias for announcements (all published)
+    if (req.method === 'GET' && path === '/api/mobile/messages') {
+      const rows = await prisma.announcement.findMany({
+        where: { isPublished: true },
+        include: { createdBy: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      })
+      sendJson(res, 200, {
+        success: true,
+        messages: rows.map(row => ({
+          id: row.id,
+          title: row.title,
+          content: row.content,
+          priority: row.priority,
+          audience: row.audience,
+          publishedAt: row.publishedAt,
+          createdAt: row.createdAt,
+          createdBy: row.createdBy?.name || 'Admin',
+        })),
+        total: rows.length,
+      })
+      return
+    }
+
+    // POST /api/mobile/messages — HR/admin creates announcement (alias)
+    if (req.method === 'POST' && path === '/api/mobile/messages') {
+      const body = await readJsonBody(req)
+      // Only HR and admin can create messages
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can send messages' })
+        return
+      }
+      const result = await createAnnouncement(prisma, body, mobileActor.id)
+      sendJson(res, 201, result)
+      return
+    }
+
+    // ── RECRUITMENT ───────────────────────────────────────────────────────────
+    // GET /api/mobile/recruitment — all job openings (any employee can view)
+    if (req.method === 'GET' && path === '/api/mobile/recruitment') {
+      sendJson(res, 200, await getRecruitment(prisma))
+      return
+    }
+
+    // POST /api/mobile/recruitment — HR/admin creates job opening
+    if (req.method === 'POST' && path === '/api/mobile/recruitment') {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can create job openings' })
+        return
+      }
+      sendJson(res, 201, await createJobOpening(prisma, await readJsonBody(req), mobileActor.id))
+      return
+    }
+
+    // PUT /api/mobile/recruitment/:id — HR/admin updates job opening
+    const mobileRecruitmentMatch = path.match(/^\/api\/mobile\/recruitment\/([^/]+)$/)
+    if (req.method === 'PUT' && mobileRecruitmentMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can update job openings' })
+        return
+      }
+      sendJson(res, 200, await updateJobOpening(prisma, mobileRecruitmentMatch[1], await readJsonBody(req)))
+      return
+    }
+
+    // DELETE /api/mobile/recruitment/:id — HR/admin deletes job opening
+    if (req.method === 'DELETE' && mobileRecruitmentMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can delete job openings' })
+        return
+      }
+      sendJson(res, 200, await deleteJobOpening(prisma, mobileRecruitmentMatch[1]))
+      return
+    }
+
+    // POST /api/mobile/recruitment/:id/applications — apply for a job
+    const mobileRecruitmentApplyMatch = path.match(/^\/api\/mobile\/recruitment\/([^/]+)\/applications$/)
+    if (req.method === 'POST' && mobileRecruitmentApplyMatch) {
+      sendJson(res, 201, await createApplication(prisma, mobileRecruitmentApplyMatch[1], await readJsonBody(req)))
+      return
+    }
+
+    // PATCH /api/mobile/applications/:id — HR/admin updates application stage
+    const mobileApplicationMatch = path.match(/^\/api\/mobile\/applications\/([^/]+)$/)
+    if (req.method === 'PATCH' && mobileApplicationMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can update applications' })
+        return
+      }
+      sendJson(res, 200, await updateApplication(prisma, mobileApplicationMatch[1], await readJsonBody(req)))
+      return
+    }
+
+    // ── DOCUMENTS ─────────────────────────────────────────────────────────────
+    // GET /api/mobile/documents — own documents (or all if HR/admin)
+    if (req.method === 'GET' && path === '/api/mobile/documents') {
+      if (['HR', 'ADMIN'].includes(mobileActor.role)) {
+        // HR/admin sees all documents
+        sendJson(res, 200, await getDocuments(prisma))
+      } else {
+        // Employee sees only their own
+        const rows = await prisma.employeeDocument.findMany({
+          where: { userId: mobileActor.id },
+          orderBy: { createdAt: 'desc' },
+        })
+        sendJson(res, 200, { success: true, documents: rows })
+      }
+      return
+    }
+
+    // POST /api/mobile/documents — HR/admin uploads a document
+    if (req.method === 'POST' && path === '/api/mobile/documents') {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can upload documents' })
+        return
+      }
+      sendJson(res, 201, await createDocument(prisma, await readJsonBody(req)))
+      return
+    }
+
+    // PUT /api/mobile/documents/:id — HR/admin updates document
+    const mobileDocumentMatch = path.match(/^\/api\/mobile\/documents\/([^/]+)$/)
+    if (req.method === 'PUT' && mobileDocumentMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can update documents' })
+        return
+      }
+      sendJson(res, 200, await updateDocument(prisma, mobileDocumentMatch[1], await readJsonBody(req)))
+      return
+    }
+
+    // DELETE /api/mobile/documents/:id — HR/admin deletes document
+    if (req.method === 'DELETE' && mobileDocumentMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can delete documents' })
+        return
+      }
+      sendJson(res, 200, await deleteDocument(prisma, mobileDocumentMatch[1]))
+      return
+    }
+
+    // ── PERFORMANCE ───────────────────────────────────────────────────────────
+    // GET /api/mobile/performance — own performance reviews (or all if HR/admin)
+    if (req.method === 'GET' && path === '/api/mobile/performance') {
+      if (['HR', 'ADMIN'].includes(mobileActor.role)) {
+        // HR/admin sees all performance reviews
+        sendJson(res, 200, await getPerformance(prisma))
+      } else {
+        // Employee sees only their own
+        const rows = await prisma.performanceReview.findMany({
+          where: { userId: mobileActor.id },
+          include: { reviewer: { select: { id: true, name: true } } },
+          orderBy: [{ reviewPeriod: 'desc' }],
+        })
+        sendJson(res, 200, {
+          success: true,
+          reviews: rows.map(row => ({
+            ...row,
+            managerRating: Number(row.managerRating),
+            reviewerName: row.reviewer?.name || '',
+          })),
+        })
+      }
+      return
+    }
+
+    // POST /api/mobile/performance — HR/admin saves performance review
+    if (req.method === 'POST' && path === '/api/mobile/performance') {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can save performance reviews' })
+        return
+      }
+      sendJson(res, 200, await savePerformance(prisma, await readJsonBody(req), mobileActor.id))
+      return
+    }
+
+    // DELETE /api/mobile/performance/:id — HR/admin deletes review
+    const mobilePerformanceMatch = path.match(/^\/api\/mobile\/performance\/([^/]+)$/)
+    if (req.method === 'DELETE' && mobilePerformanceMatch) {
+      if (!['HR', 'ADMIN'].includes(mobileActor.role)) {
+        sendJson(res, 403, { success: false, message: 'Only HR and Admin can delete performance reviews' })
+        return
+      }
+      sendJson(res, 200, await deletePerformance(prisma, mobilePerformanceMatch[1]))
+      return
+    }
+
+    // ── PROFILE UPDATE (employee updates own profile from app) ────────────────
+    // PATCH /api/mobile/me — update own profile info
+    if (req.method === 'PATCH' && path === '/api/mobile/me') {
+      const body = await readJsonBody(req)
+      const updated = await prisma.user.update({
+        where: { id: mobileActor.id },
+        data: {
+          ...(body.mobile && { mobile: String(body.mobile).replace(/\D/g, '') }),
+          ...(body.name && { name: body.name }),
+        },
+        include: {
+          EmployeeProfile: true,
+          leadingTeam: true,
+          team: { include: { teamLeader: true } },
+        },
+      })
+      sendJson(res, 200, { success: true, user: updated })
       return
     }
 

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
+  CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
   ChevronLeft, ChevronRight, X, LogOut, Target, Monitor,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -29,6 +30,12 @@ const adminMenuItems = [
   { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: Users, label: 'Team Leaders', href: '/team-leads' },
   { icon: UserCheck, label: 'Employees', href: '/team-members' },
+  { icon: CalendarCheck, label: 'Attendance', href: '/admin/attendance' },
+  { icon: Clock, label: 'Leaves', href: '/admin/leaves' },
+  { icon: MessageSquare, label: 'Messages', href: '/admin/messages' },
+  { icon: CreditCard, label: 'Payroll', href: '/admin/payroll' },
+  { icon: FileText, label: 'Documents', href: '/admin/documents' },
+  { icon: Megaphone, label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
   { icon: BarChart3, label: 'Reports', href: '/reports' },
   { icon: Bell, label: 'Notifications', href: '/notifications' },

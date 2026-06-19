@@ -1,0 +1,3 @@
+[submodule "mobile/LeadDialer"]
+	path = mobile/LeadDialer
+	url = https://github.com/GulshanKumar21/LeadDialer.git

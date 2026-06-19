@@ -144,22 +144,19 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
 }
 
 async function listTeamLeaders(prisma) {
-  const leaders = await prisma.user.findMany({
-    where: { role: 'TEAM_LEADER' },
+  const teams = await prisma.team.findMany({
     include: {
-      leadingTeam: {
-        include: {
-          _count: { select: { users: true } },
-        },
-      },
-      team: true,
+      teamLeader: true,
+      _count: { select: { users: true } },
     },
     orderBy: { name: 'asc' },
   })
 
   return {
     success: true,
-    teamLeaders: leaders.map(leader => ({
+    teamLeaders: teams.map(team => {
+      const leader = team.teamLeader
+      return {
       id: leader.id,
       name: leader.name,
       email: leader.email,
@@ -169,12 +166,13 @@ async function listTeamLeaders(prisma) {
       specialization: leader.specialization,
       joiningDate: leader.joiningDate,
       isActive: leader.isActive,
-      teamId: leader.leadingTeam?.id || leader.teamId,
-      teamName: leader.leadingTeam?.name || leader.team?.name || '',
-      memberCount: leader.leadingTeam?._count?.users ?? 0,
+      teamId: team.id,
+      teamName: team.name,
+      memberCount: team._count?.users ?? 0,
       createdAt: leader.createdAt,
       updatedAt: leader.updatedAt,
-    })),
+      }
+    }),
   }
 }
 
@@ -389,6 +387,7 @@ async function listEmployees(prisma) {
       leadingTeam: true,
       sales: true,
       enrollmentsSold: true,
+      Lead: true,
     },
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
   })
@@ -399,9 +398,15 @@ async function listEmployees(prisma) {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
       const revenue = user.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
+      const leadsTotal = user.Lead.length
+      const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
+      const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
+      const leadsConnected = user.Lead.filter(lead => ['CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
+      const leadsPending = user.Lead.filter(lead => lead.status === 'NEW').length
 
       return {
         id: user.id,
+        firebaseUid: user.firebaseUid,
         name: user.name,
         email: user.email,
         mobile: user.mobile,
@@ -419,6 +424,11 @@ async function listEmployees(prisma) {
         salesCount: user.sales.length,
         studentsAdded: user.enrollmentsSold.length,
         conversionRate: user.enrollmentsSold.length > 0 ? 100 : 0,
+        leadsTotal,
+        leadsConnected,
+        leadsInterested,
+        leadsPending,
+        leadsConverted,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       }

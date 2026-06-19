@@ -1,5 +1,11 @@
 const path = require('path')
-const { PrismaClient } = require(path.resolve(__dirname, '..', '..', 'node_modules', '@prisma', 'client'))
+
+let PrismaClient
+try {
+  PrismaClient = require('@prisma/client').PrismaClient
+} catch {
+  PrismaClient = require(path.resolve(__dirname, '..', 'node_modules', '@prisma', 'client')).PrismaClient
+}
 
 require('dotenv').config({ path: path.resolve(process.cwd(), '.env') })
 require('dotenv').config({ path: path.resolve(process.cwd(), '..', '.env') })

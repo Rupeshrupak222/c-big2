@@ -107,6 +107,7 @@ async function getAdminDashboard(prisma) {
       totalStudents: studentsCount,
       totalEnrollments: enrollments.length,
       totalSales: sales.length,
+      totalTeamLeaders: teams.length,
     },
     teamWiseRevenue,
     teamWisePendingAmount: teamWiseRevenue.map(team => ({

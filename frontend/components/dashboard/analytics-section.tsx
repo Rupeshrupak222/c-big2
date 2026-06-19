@@ -11,6 +11,7 @@ import {
 import { mockAnalyticsData } from '@/data/mock-data'
 import { formatCurrency } from '@/lib/utils'
 import { useToast, ToastContainer } from '@/components/ui/toast'
+import type { AdminDashboardData } from '@/lib/admin-api'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type TabKey     = 'revenue' | 'sales' | 'students' | 'payments'
@@ -261,8 +262,87 @@ function ExportDropdown({ onExport, exporting }: { onExport: (f: string) => void
   )
 }
 
+// ── Build chart data from real AdminDashboardData ────────────────────────────
+function buildChartDataFromDashboard(dashboard: AdminDashboardData | null | undefined) {
+  if (!dashboard) return null
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const now = new Date()
+
+  // Aggregate recent transactions by month for revenue/payments charts
+  const revenueByMonth: Record<string, number> = {}
+  const salesByMonth: Record<string, number> = {}
+  const pendingByMonth: Record<string, number> = {}
+
+  ;(dashboard.recentTransactions || []).forEach(t => {
+    const d = new Date(t.createdAt)
+    const key = months[d.getMonth()]
+    revenueByMonth[key] = (revenueByMonth[key] || 0) + t.amountPaid
+    if (t.paymentStatus === 'PAID') salesByMonth[key] = (salesByMonth[key] || 0) + 1
+    if (t.paymentStatus === 'PENDING') pendingByMonth[key] = (pendingByMonth[key] || 0) + t.dueAmount
+  })
+
+  // Build last 12 months array
+  const chartMonths = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1)
+    return months[d.getMonth()]
+  })
+
+  // Course-wise monthly sales from courseWiseSales (distribute evenly for chart shape)
+  const totalSalesVal = dashboard.summary.totalSales
+  const totalRevenueVal = dashboard.summary.totalRevenue
+  const monthCount = chartMonths.length
+
+  // Use team revenue distribution to approximate monthly trend
+  const teamRevs = (dashboard.teamWiseRevenue || []).map(t => t.revenue)
+  const avgTeamRev = teamRevs.length ? teamRevs.reduce((s, v) => s + v, 0) / teamRevs.length : 0
+
+  return {
+    revenue: {
+      total: dashboard.summary.totalRevenue,
+      monthly: Math.round(totalRevenueVal / Math.max(monthCount, 1)),
+      growth: 0,
+      chartData: chartMonths.map(month => ({
+        month,
+        revenue: revenueByMonth[month] || 0,
+        sales: salesByMonth[month] || 0,
+      })),
+    },
+    sales: {
+      total: dashboard.summary.totalSales,
+      monthly: Math.round(totalSalesVal / Math.max(monthCount, 1)),
+      growth: 0,
+      chartData: chartMonths.map(month => ({
+        month,
+        sales: salesByMonth[month] || 0,
+        revenue: revenueByMonth[month] || 0,
+      })),
+    },
+    students: {
+      total: dashboard.summary.totalStudents,
+      active: dashboard.summary.totalEnrollments,
+      growth: 0,
+      chartData: chartMonths.map(month => ({
+        month,
+        students: dashboard.summary.totalStudents,
+        active: dashboard.summary.totalEnrollments,
+      })),
+    },
+    payments: {
+      collected: dashboard.summary.paidAmount,
+      pending: dashboard.summary.pendingAmount,
+      overdue: dashboard.summary.overdueAmount,
+      chartData: chartMonths.map(month => ({
+        month,
+        collected: revenueByMonth[month] || 0,
+        pending: pendingByMonth[month] || 0,
+      })),
+    },
+  }
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
-export function AnalyticsSection() {
+export function AnalyticsSection({ dashboard, loading }: { dashboard?: AdminDashboardData | null; loading?: boolean }) {
   const [activeTab, setActiveTab]       = useState<TabKey>('revenue')
   const [timeRange,  setTimeRange]      = useState<TimeKey>('monthly')
   const [dateRange,  setDateRange]      = useState('last12months')
@@ -275,27 +355,29 @@ export function AnalyticsSection() {
   const tab     = TABS.find(t => t.key === activeTab)!
   const drLabel = DATE_OPTIONS.find(d => d.key === dateRange)?.label ?? 'Last 12 months'
 
+  // Use real data if available, otherwise fall back to mock (zeroed)
+  const realData = buildChartDataFromDashboard(dashboard)
+  const analyticsData = realData || mockAnalyticsData
+
   // ── Data helpers ──────────────────────────────────────────────────────────
   function getRawData(): ChartPoint[] {
     const raw = {
-      revenue:  mockAnalyticsData.revenue.chartData.map(d => ({ x: d.month, y: d.revenue, y2: d.sales * 50000 })),
-      sales:    mockAnalyticsData.sales.chartData.map(d => ({ x: d.month, y: d.sales })),
-      students: mockAnalyticsData.students.chartData.map(d => ({ x: d.month, y: d.students, y2: d.active })),
-      payments: mockAnalyticsData.payments.chartData.map(d => ({ x: d.month, y: d.collected, y2: d.pending })),
+      revenue:  analyticsData.revenue.chartData.map(d => ({ x: d.month, y: d.revenue, y2: d.sales * 50000 })),
+      sales:    analyticsData.sales.chartData.map(d => ({ x: d.month, y: d.sales })),
+      students: analyticsData.students.chartData.map(d => ({ x: d.month, y: d.students, y2: d.active })),
+      payments: analyticsData.payments.chartData.map(d => ({ x: d.month, y: d.collected, y2: d.pending })),
     }
     return raw[activeTab]
   }
 
   function getChartData(): ChartPoint[] {
     const raw = getRawData()
-    // Slice based on date range
     const slices: Record<string, number> = {
       last7days: 2, last30days: 4, last3months: 3,
       last6months: 6, last12months: 12, thisyear: 12, lastyear: 12,
     }
     const n = slices[dateRange] ?? 12
     const d = raw.slice(-n)
-    // Apply time range aggregation (simplified)
     if (timeRange === 'weekly') return d.map((r, i) => ({ ...r, x: `W${i + 1}` }))
     if (timeRange === 'yearly') return [{ x: '2024', y: d.reduce((s, r) => s + r.y, 0), y2: d.reduce((s, r) => s + (r.y2 ?? 0), 0) }]
     return d
@@ -303,10 +385,10 @@ export function AnalyticsSection() {
 
   function getStats() {
     const m: Record<TabKey, { total: number; monthly: number; growth: number; label: string; label2: string }> = {
-      revenue:  { total: mockAnalyticsData.revenue.total,      monthly: mockAnalyticsData.revenue.monthly,   growth: mockAnalyticsData.revenue.growth,   label: 'Total Revenue',    label2: 'This Month' },
-      sales:    { total: mockAnalyticsData.sales.total,        monthly: mockAnalyticsData.sales.monthly,     growth: mockAnalyticsData.sales.growth,     label: 'Total Sales',      label2: 'This Month' },
-      students: { total: mockAnalyticsData.students.total,     monthly: mockAnalyticsData.students.active,   growth: mockAnalyticsData.students.growth,  label: 'Total Students',   label2: 'Active' },
-      payments: { total: mockAnalyticsData.payments.collected, monthly: mockAnalyticsData.payments.pending,  growth: 0,                                  label: 'Total Collected',  label2: 'Pending' },
+      revenue:  { total: analyticsData.revenue.total,      monthly: analyticsData.revenue.monthly,   growth: analyticsData.revenue.growth,   label: 'Total Revenue',   label2: 'Monthly Avg' },
+      sales:    { total: analyticsData.sales.total,        monthly: analyticsData.sales.monthly,     growth: analyticsData.sales.growth,     label: 'Total Sales',     label2: 'Monthly Avg' },
+      students: { total: analyticsData.students.total,     monthly: analyticsData.students.active,   growth: analyticsData.students.growth,  label: 'Total Students',  label2: 'Enrolled' },
+      payments: { total: analyticsData.payments.collected, monthly: analyticsData.payments.pending,  growth: 0,                              label: 'Total Collected', label2: 'Pending' },
     }
     return m[activeTab]
   }

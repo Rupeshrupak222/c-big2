@@ -11,6 +11,7 @@ const { prisma } = require('../db/prisma')
 
 const dryRun = !process.argv.includes('--apply')
 const skipRtdb = process.argv.includes('--skip-rtdb')
+const syncLeadsEnabled = process.argv.includes('--sync-leads')
 
 function initializeFirebase() {
   if (admin.getApps().length) return admin.getApp()
@@ -136,6 +137,17 @@ function mapLeaveType(value) {
   return raw || 'CASUAL'
 }
 
+function mapCrmLeadStatus(status, salesDone) {
+  const raw = cleanString(status).toUpperCase().replace(/[-\s]+/g, '_')
+  if (salesDone) return 'CONVERTED'
+  if (raw === 'INTERESTED' || raw === 'HOT') return 'INTERESTED'
+  if (raw === 'CONNECTED' || raw === 'CONTACTED' || raw === 'CALLED') return 'CONTACTED'
+  if (raw === 'DEMO' || raw === 'DEMO_SCHEDULED') return 'DEMO_SCHEDULED'
+  if (raw === 'CONVERTED' || raw === 'SOLD' || raw === 'SALES_DONE' || raw === 'SALE_DONE') return 'CONVERTED'
+  if (raw === 'LOST' || raw === 'NOT_INTERESTED' || raw === 'NOT_CONNECTED' || raw === 'WRONG_NUMBER' || raw === 'BUSY') return 'LOST'
+  return 'NEW'
+}
+
 async function listAllAuthUsers() {
   const users = []
   let pageToken
@@ -182,6 +194,7 @@ async function loadFirebaseData() {
 
   let teamLeadersRaw = {}
   let rtdbUsersRaw = {}
+  let rtdbLeadsRaw = {}
   if (skipRtdb) {
     console.log('Skipping RTDB reads (--skip-rtdb).')
   } else {
@@ -192,6 +205,12 @@ async function loadFirebaseData() {
     console.log('Reading RTDB users...')
     rtdbUsersRaw = await getRtdbValue('users')
     console.log(`Read RTDB users: ${Object.keys(rtdbUsersRaw || {}).length}`)
+
+    if (syncLeadsEnabled) {
+      console.log('Reading RTDB leads...')
+      rtdbLeadsRaw = await getRtdbValue('rtdb_leads')
+      console.log(`Read RTDB lead owner nodes: ${Object.keys(rtdbLeadsRaw || {}).length}`)
+    }
   }
 
   const adminUids = new Set(admins.keys())
@@ -233,6 +252,23 @@ async function loadFirebaseData() {
   console.log(`Read Firestore attendance rows: ${attendance.length}`)
 
   const leaves = leaveSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+  const leads = []
+
+  if (syncLeadsEnabled) {
+    console.log('Reading Firestore leads...')
+    const leadsSnapshot = await getFirestore().collection('leads').get()
+    for (const doc of leadsSnapshot.docs) {
+      leads.push({ id: doc.id, ...(doc.data() || {}) })
+    }
+    console.log(`Read Firestore leads: ${leadsSnapshot.size}`)
+
+    for (const [uid, userLeads] of Object.entries(rtdbLeadsRaw || {})) {
+      for (const [id, lead] of Object.entries(userLeads || {})) {
+        leads.push({ id, userId: uid, ...(lead || {}) })
+      }
+    }
+    console.log(`Merged Firebase leads: ${leads.length}`)
+  }
 
   return {
     authUsers,
@@ -242,6 +278,7 @@ async function loadFirebaseData() {
     teamLeaderByUserId,
     attendance,
     leaves,
+    leads,
   }
 }
 
@@ -487,6 +524,52 @@ async function syncLeaves(context, userMap) {
   return result
 }
 
+async function syncLeads(context, userMap) {
+  const result = { created: 0, updated: 0, skipped: 0 }
+
+  for (const row of context.leads) {
+    const uid = cleanString(row.userId || row.calledBy || row.uid)
+    const syncedUser = userMap.get(uid)
+    const mobile = cleanString(row.mobile || row.phone).replace(/\D/g, '')
+    if (!syncedUser || !mobile) {
+      result.skipped += 1
+      continue
+    }
+
+    const name = cleanString(row.name) || 'Unknown'
+    const status = mapCrmLeadStatus(row.status, row.salesDone === true)
+    const createdAt = parseDate(row.calledAt) || parseDate(row.updatedAt) || new Date()
+    const existing = await prisma.lead.findFirst({
+      where: {
+        mobile,
+        assignedToId: syncedUser.id,
+      },
+      select: { id: true },
+    })
+
+    const data = {
+      name,
+      email: cleanString(row.email) || null,
+      mobile,
+      source: cleanString(row.source) || 'leaddialer',
+      status,
+      assignedToId: syncedUser.id,
+      createdAt,
+      updatedAt: new Date(),
+    }
+
+    if (!dryRun) {
+      if (existing) await prisma.lead.update({ where: { id: existing.id }, data })
+      else await prisma.lead.create({ data })
+    }
+
+    if (existing) result.updated += 1
+    else result.created += 1
+  }
+
+  return result
+}
+
 async function main() {
   console.log('Starting Firebase to Supabase sync...')
   initializeFirebase()
@@ -499,11 +582,13 @@ async function main() {
   console.log(`Firebase team leaders: ${context.teamLeaders.length}`)
   console.log(`Firebase attendance rows: ${context.attendance.length}`)
   console.log(`Firebase leave requests: ${context.leaves.length}`)
+  if (syncLeadsEnabled) console.log(`Firebase leads: ${context.leads.length}`)
 
   const users = await syncUsers(context)
   const teams = await syncTeams(context, users.byUid)
   const attendance = await syncAttendance(context, users.byUid)
   const leaves = await syncLeaves(context, users.byUid)
+  const leads = syncLeadsEnabled ? await syncLeads(context, users.byUid) : { skipped: 'run with --sync-leads to import Firebase leads' }
 
   console.log('Sync plan/result:')
   console.log(JSON.stringify({
@@ -511,6 +596,7 @@ async function main() {
     teams,
     attendance,
     leaves,
+    leads,
   }, null, 2))
 
   if (dryRun) {
