@@ -25,8 +25,10 @@ if (!isMockMode) {
   console.log('[email-service] SMTP environment variables are missing. Running in MOCK/LOGGING mode.')
 }
 
-async function sendCertificateEmail(toEmail, studentName, courseName, certificateType, pdfBuffer, fileName) {
+async function sendCertificateEmail(toEmail, studentName, courseName, certificateType, pdfBuffer, fileName, senderName = null, senderEmail = null) {
   const subject = `Congratulations! Your ${certificateType} Certificate is Ready`
+  const fromHeader = senderName && senderEmail ? `"${senderName}" <${senderEmail}>` : smtpFrom
+  
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -160,6 +162,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   if (isMockMode) {
     console.log('\n=========================================');
     console.log(`[MOCK EMAIL SENT]`);
+    console.log(`From:        ${fromHeader}`);
     console.log(`To:          ${toEmail}`);
     console.log(`Subject:     ${subject}`);
     console.log(`Attachment:  ${fileName} (${pdfBuffer.length} bytes)`);
@@ -168,7 +171,8 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   }
 
   await transporter.sendMail({
-    from: smtpFrom,
+    from: fromHeader,
+    replyTo: senderEmail || undefined,
     to: toEmail,
     subject: subject,
     html: htmlContent,

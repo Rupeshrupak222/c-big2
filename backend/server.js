@@ -521,7 +521,9 @@ async function routeRequest(req, res) {
       row.courseName,
       row.certificateType,
       pdfBuffer,
-      download.fileName
+      download.fileName,
+      actor.name,
+      actor.email
     )
 
     await writeAuditLog(prisma, 'EMAIL_SENT', actor.id, row.certificateId)
