@@ -84,7 +84,7 @@ function fmtTime(d: string) { return new Date(d).toLocaleTimeString('en-IN',{hou
 
 // ─── Component ───────────────────────────────────────────────────────────────
 export default function TechTeamPage() {
-  const role = getAuthRole()
+  const role = getAuthRole() as any
   const [profile, setProfile] = useState<{ name: string; email: string } | null>(null)
   const [greeting, setGreeting] = useState('Good day')
   const [activeTab, setActiveTab] = useState<'updates'|'assign'|'projects'|'team'>('updates')

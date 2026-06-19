@@ -469,6 +469,12 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'POST' && path === '/api/certificates/bulk') {
+    const { bulkCreateCertificates } = require('./services/bulk-upload-service')
+    sendJson(res, 201, await bulkCreateCertificates(prisma, await readJsonBody(req), actor.id))
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/certificates') {
     sendJson(res, 200, await listCertificates(prisma, Object.fromEntries(url.searchParams.entries())))
     return

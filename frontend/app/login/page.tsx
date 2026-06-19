@@ -178,10 +178,7 @@ export default function LoginPage() {
                         {/* Connector line */}
                         <svg className="absolute left-1/2 top-1/2 w-[200%] h-[200%] -translate-x-1/2 -translate-y-1/2 pointer-events-none -z-10" style={{overflow:'visible'}}>
                           <line x1="50%" y1="50%" x2="50%" y2="50%"
-                            stroke="url(#lineGrad)" strokeWidth="2" opacity="0.3"
-                            style={{
-                              x1: '50%', y1: '50%',
-                            }} />
+                            stroke="url(#lineGrad)" strokeWidth="2" opacity="0.3" />
                         </svg>
                         <motion.div whileHover={{ scale: 1.15, y: -4 }} whileTap={{ scale: 0.92 }}
                           className="w-[62px] h-[62px] rounded-full bg-white border-2 border-gray-100 group-hover:border-orange-400 flex items-center justify-center shadow-xl group-hover:shadow-orange-500/25 transition-colors duration-200">

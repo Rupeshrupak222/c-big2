@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Eye, Search, Target, TrendingUp, UserCheck, Users, Wallet } from 'lucide-react'
@@ -110,7 +110,7 @@ export default function TeamMembersPage() {
             salesCount: Number(employee.salesCount || 0),
             conversionRate: Number(employee.conversionRate || 0),
           }))
-          .sort((a, b) => a.name.localeCompare(b.name)))
+          .sort((a: Employee, b: Employee) => a.name.localeCompare(b.name)))
         setError('')
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : 'Unable to load employees.')

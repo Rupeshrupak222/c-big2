@@ -43,6 +43,7 @@ const hrMenuItems = [
     children: [
       { label: 'Templates', href: '/hr/certificates/templates' },
       { label: 'Issued Certificates', href: '/hr/certificates' },
+      { label: 'Bulk Certificates', href: '/hr/certificates/bulk' },
     ],
   },
   { icon: Award, label: 'Performance', href: '/hr/performance' },
@@ -177,7 +178,7 @@ function HRSidebar({
                       </div>
                       {item.children.map(child => {
                         const childActive = child.href === '/hr/certificates'
-                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates')))
+                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates') && !pathname.startsWith('/hr/certificates/bulk')))
                           : (pathname === child.href || pathname.startsWith(`${child.href}/`))
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
@@ -209,7 +210,7 @@ function HRSidebar({
                     >
                       {item.children.map(child => {
                         const childActive = child.href === '/hr/certificates'
-                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates')))
+                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates') && !pathname.startsWith('/hr/certificates/bulk')))
                           : (pathname === child.href || pathname.startsWith(`${child.href}/`))
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
