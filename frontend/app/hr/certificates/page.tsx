@@ -289,8 +289,33 @@ export default function IssuedCertificatesPage() {
 
   async function handleDownload(certificateId: string) {
     try {
-      window.open(apiUrl(`/certificates/download/${encodeURIComponent(certificateId)}`), '_blank')
+      const response = await authFetch(`/certificates/download/${encodeURIComponent(certificateId)}`)
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || `Download failed with status ${response.status}`)
+      }
+
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+
+      const disposition = response.headers.get('content-disposition')
+      let filename = `${certificateId}.pdf`
+      if (disposition) {
+        const filenameMatch = disposition.match(/filename="([^"]+)"/)
+        if (filenameMatch?.[1]) {
+          filename = filenameMatch[1]
+        }
+      }
+
+      link.setAttribute('download', filename)
+      document.body.appendChild(link)
+      link.click()
+      link.parentNode?.removeChild(link)
+      window.URL.revokeObjectURL(url)
     } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to download certificate')
       console.error('Failed to trigger download:', err)
     }
   }
