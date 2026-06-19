@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -18,6 +18,7 @@ import {
   hrTextareaClass,
 } from '@/components/hr/hr-ui'
 import { hrApi, jsonBody } from '@/lib/hr-api'
+import { createClient } from '@/lib/supabase/client'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Attendance, Employee } from '@/types/hr'
 
@@ -68,6 +69,38 @@ export default function AttendancePage() {
   const [formError, setFormError] = useState('')
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null)
 
+  const syncAndReload = useCallback(async () => {
+    try {
+      await hrApi(`/attendance/sync-firebase?date=${date}`, { method: 'POST' })
+    } catch {
+      // The live page still works from Supabase if Firebase sync is unavailable.
+    }
+    await reload()
+  }, [date, reload])
+
+  useEffect(() => {
+    void syncAndReload()
+  }, [syncAndReload])
+
+  useEffect(() => {
+    const supabase = createClient()
+    const channel = supabase
+      .channel(`hr-attendance-${date}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'AttendanceRecord' },
+        (payload: { new: unknown; old: unknown }) => {
+          const row = (payload.new || payload.old || {}) as { date?: string }
+          if (!row.date || String(row.date).slice(0, 10) === date) void reload()
+        },
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel).catch(() => {})
+    }
+  }, [date, reload])
+
   const activeEmployees = useMemo(() => employeesData.data.employees.filter(employee => employee.isActive), [employeesData.data.employees])
   const totals = useMemo(() => data.attendance.reduce<Record<string, number>>((result, row) => {
     result[row.status] = (result[row.status] || 0) + 1
@@ -117,7 +150,7 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
-      <HRPageHeader title="Attendance" description="Record and review daily employee attendance directly from the live database." actionLabel="Mark Attendance" onAction={openCreate} onRefresh={reload} />
+      <HRPageHeader title="Attendance" description="Record and review daily employee attendance directly from the live database." actionLabel="Mark Attendance" onAction={openCreate} onRefresh={syncAndReload} />
 
       <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[220px_1fr] dark:border-gray-800 dark:bg-gray-900">
         <HRField label="Attendance date"><input type="date" value={date} onChange={event => setDate(event.target.value)} className={hrInputClass} /></HRField>

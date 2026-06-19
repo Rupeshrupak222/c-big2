@@ -42,6 +42,12 @@ const {
 const { requireAuthenticatedActor } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
+  getFirebaseAttendanceSyncStatus,
+  startFirebaseAttendanceAutoSync,
+  syncFirebaseAttendance,
+  syncFirebaseAnnouncements,
+} = require('./services/firebase-sync-service')
+const {
   createCertificate,
   filterCertificates,
   getCertificate,
@@ -515,6 +521,14 @@ async function routeRequest(req, res) {
     sendJson(res, 200, await getAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
     return
   }
+  if (req.method === 'POST' && path === '/api/hr/attendance/sync-firebase') {
+    sendJson(res, 200, await syncFirebaseAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
+    return
+  }
+  if (req.method === 'GET' && path === '/api/hr/attendance/sync-firebase/status') {
+    sendJson(res, 200, getFirebaseAttendanceSyncStatus())
+    return
+  }
   if (req.method === 'POST' && path === '/api/hr/attendance') {
     sendJson(res, 200, await saveAttendance(prisma, await readJsonBody(req)))
     return
@@ -630,6 +644,9 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/hr/announcements') {
+    await syncFirebaseAnnouncements(prisma, { actorId: hrActor.id }).catch(error => {
+      console.warn('Firebase announcements sync failed:', error.message || error)
+    })
     sendJson(res, 200, await getAnnouncements(prisma))
     return
   }
@@ -1006,6 +1023,9 @@ async function routeRequest(req, res) {
     // ── ANNOUNCEMENTS (visible to all employees) ──────────
     // GET /api/mobile/announcements
     if (req.method === 'GET' && path === '/api/mobile/announcements') {
+      await syncFirebaseAnnouncements(prisma).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       const rows = await prisma.announcement.findMany({
         where: { isPublished: true },
         orderBy: { createdAt: 'desc' },
@@ -1152,6 +1172,9 @@ async function routeRequest(req, res) {
 
     // GET /api/mobile/hr/announcements — all (HR sees unpublished too)
     if (req.method === 'GET' && path === '/api/mobile/hr/announcements') {
+      await syncFirebaseAnnouncements(prisma, { actorId: mobileActor.id }).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       sendJson(res, 200, await getAnnouncements(prisma))
       return
     }
@@ -1383,6 +1406,9 @@ async function routeRequest(req, res) {
     // (GET /api/mobile/announcements already exists above for all employees)
     // GET /api/mobile/messages — alias for announcements (all published)
     if (req.method === 'GET' && path === '/api/mobile/messages') {
+      await syncFirebaseAnnouncements(prisma).catch(error => {
+        console.warn('Firebase announcements sync failed:', error.message || error)
+      })
       const rows = await prisma.announcement.findMany({
         where: { isPublished: true },
         include: { createdBy: { select: { id: true, name: true } } },
@@ -1605,4 +1631,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
+  startFirebaseAttendanceAutoSync(prisma)
 })
