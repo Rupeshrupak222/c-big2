@@ -445,6 +445,19 @@ async function routeRequest(req, res) {
     return
   }
 
+  const certificateTemplateDownloadMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)\/download$/)
+  if (req.method === 'GET' && certificateTemplateDownloadMatch) {
+    const templateId = decodeURIComponent(certificateTemplateDownloadMatch[1])
+    const template = await prisma.template.findUnique({ where: { id: templateId } })
+    if (!template) notFound('Template not found')
+    const localPath = resolveLocalPdfPath(template.filePath)
+    if (!localPath || !fs.existsSync(localPath)) {
+      notFound('Template file not found')
+    }
+    sendPdfFile(res, localPath, `${template.templateName.replace(/\s+/g, '_')}.pdf`)
+    return
+  }
+
   const certificateTemplateMatch = path.match(/^\/api\/certificates\/templates\/([^/]+)$/)
   if (req.method === 'DELETE' && certificateTemplateMatch) {
     sendJson(res, 200, await deleteTemplate(prisma, decodeURIComponent(certificateTemplateMatch[1])))
