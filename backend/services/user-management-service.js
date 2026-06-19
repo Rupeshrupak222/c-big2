@@ -387,7 +387,7 @@ async function listEmployees(prisma) {
       leadingTeam: true,
       sales: true,
       enrollmentsSold: true,
-      Lead: true,
+      assignedLeads: true,
     },
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
   })
@@ -398,11 +398,11 @@ async function listEmployees(prisma) {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
       const revenue = user.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
-      const leadsTotal = user.Lead.length
-      const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
-      const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
-      const leadsConnected = user.Lead.filter(lead => ['CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
-      const leadsPending = user.Lead.filter(lead => lead.status === 'NEW').length
+      const leadsTotal = user.assignedLeads.length
+      const leadsConverted = user.assignedLeads.filter(lead => lead.status === 'CONVERTED').length
+      const leadsInterested = user.assignedLeads.filter(lead => lead.status === 'INTERESTED').length
+      const leadsConnected = user.assignedLeads.filter(lead => ['CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
+      const leadsPending = user.assignedLeads.filter(lead => lead.status === 'NEW').length
 
       return {
         id: user.id,
@@ -508,7 +508,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         include: {
           sales: true,
           enrollmentsSold: true,
-          Lead: true,
+          assignedLeads: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -528,7 +528,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     teamMembers: team.users.map(member => {
       const revenue = member.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
       const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount), 0)
-      const leadsTotal = member.Lead.length
+      const leadsTotal = member.assignedLeads.length
       const leadsConverted = member.enrollmentsSold.length
       const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0
 

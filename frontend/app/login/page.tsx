@@ -4,19 +4,20 @@ import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
-  Shield, Users, UserCheck, Briefcase,
+  Shield, Users, UserCheck, Briefcase, Monitor,
   Eye, EyeOff, ArrowLeft, Lock,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword, clearLocalSession } from '@/lib/auth'
 
-type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr'
+type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
 
 const MODE_LABELS: Record<string, string> = {
   admin:      'Admin',
   teamlead:   'Team Leader',
   teammember: 'Employee',
   hr:         'HR',
+  tech:       'Tech Team',
 }
 
 const ROLE_CARDS = [
@@ -24,6 +25,7 @@ const ROLE_CARDS = [
   { key: 'teamlead'   as const, label: 'Team Leader', icon: Users     },
   { key: 'teammember' as const, label: 'Employee',    icon: UserCheck },
   { key: 'hr'         as const, label: 'HR',          icon: Briefcase },
+  { key: 'tech'       as const, label: 'Tech Team',   icon: Monitor   },
 ]
 
 export default function LoginPage() {
@@ -40,7 +42,7 @@ export default function LoginPage() {
     clearLocalSession()
   }, [])
 
-  function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr') {
+  function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech') {
     setMode(m)
     setEmail('')
     setPassword('')
@@ -75,6 +77,7 @@ export default function LoginPage() {
       if (mode === 'teamlead')   router.replace('/team-leads')
       else if (mode === 'teammember') router.replace('/employee-dashboard')
       else if (mode === 'hr')    router.replace('/hr/dashboard')
+      else if (mode === 'tech')  router.replace('/tech-team')
       else                       router.replace('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
@@ -114,29 +117,101 @@ export default function LoginPage() {
 
           {/* STEP 1 — Select role */}
           {mode === null && (
-            <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-md">
+            <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-[520px]">
               <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-black/10 border border-white/50">
-                <div className="flex items-center gap-2 mb-2">
-                  <Shield className="w-5 h-5 text-orange-500" />
-                  <h2 className="text-2xl font-bold text-gray-900">Log in</h2>
+                <div className="text-center mb-8">
+                  <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
+                  <p className="text-gray-500 text-sm mt-1">Choose your portal to sign in</p>
                 </div>
-                <p className="text-gray-500 text-sm mb-8">Select your role to continue.</p>
 
-                <div className="grid grid-cols-2 gap-4">
-                  {ROLE_CARDS.map(({ key, label, icon: Icon }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => selectMode(key)}
-                      className="group relative bg-white border-2 border-gray-100 hover:border-orange-400 rounded-2xl p-5 flex flex-col items-center justify-center gap-3 transition-all duration-300 hover:shadow-xl hover:shadow-orange-500/15 hover:-translate-y-1.5 active:scale-95 text-center h-[140px]"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-b from-orange-50/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-2xl" />
-                      <div className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center group-hover:scale-110 transition-all duration-300 shadow-md shadow-orange-500/20 group-hover:shadow-lg group-hover:shadow-orange-500/30">
-                        <Icon className="w-6 h-6 text-white" strokeWidth={1.8} />
-                      </div>
-                      <p className="relative font-bold text-sm text-gray-800 group-hover:text-orange-600 transition-colors">{label}</p>
-                    </button>
-                  ))}
+                {/* Hub Layout */}
+                <div className="relative w-full aspect-square max-w-[380px] mx-auto">
+                  {/* Outer ring */}
+                  <div className="absolute inset-4 rounded-full border-2 border-dashed border-orange-200 animate-[spin_60s_linear_infinite]" />
+                  <div className="absolute inset-10 rounded-full border border-orange-100" />
+
+                  {/* Radar sweep — SVG rotating beam */}
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none z-[1]" viewBox="0 0 200 200">
+                    <defs>
+                      <linearGradient id="radarBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#f97316" stopOpacity="0.8" />
+                        <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    <g>
+                      <animateTransform attributeName="transform" type="rotate" from="0 100 100" to="360 100 100" dur="4s" repeatCount="indefinite" />
+                      {/* Beam line */}
+                      <line x1="100" y1="100" x2="190" y2="100" stroke="url(#radarBeam)" strokeWidth="2" />
+                      {/* Trailing cone */}
+                      <path d="M100,100 L190,100 A90,90 0 0,0 163.6,36.4 Z" fill="rgba(249,115,22,0.08)" />
+                    </g>
+                  </svg>
+
+                  {/* Glow pulses */}
+                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 rounded-full bg-orange-500/10 animate-ping" style={{animationDuration:'3s'}} />
+
+                  {/* CENTER — Tech Team (big) */}
+                  <button type="button" onClick={() => selectMode('tech')}
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 group focus:outline-none">
+                    <motion.div whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.95 }}
+                      className="w-[88px] h-[88px] rounded-full bg-gradient-to-br from-orange-500 via-orange-600 to-red-500 flex items-center justify-center shadow-2xl shadow-orange-500/40 ring-[3px] ring-white ring-offset-2 ring-offset-orange-100">
+                      <Monitor className="w-9 h-9 text-white drop-shadow-md" strokeWidth={1.5} />
+                    </motion.div>
+                    <p className="text-center font-bold text-[13px] text-orange-600 mt-2.5 tracking-tight">Tech Team</p>
+                  </button>
+
+                  {/* Orbiting roles */}
+                  {[
+                    { key: 'admin' as const,      label: 'Admin',       icon: Shield,    angle: -45  },
+                    { key: 'teamlead' as const,   label: 'Team Leader', icon: Users,     angle: 45   },
+                    { key: 'hr' as const,         label: 'HR',          icon: Briefcase, angle: 135  },
+                    { key: 'teammember' as const, label: 'Employee',    icon: UserCheck, angle: 225  },
+                  ].map(({ key, label, icon: Icon, angle }) => {
+                    const rad = (angle * Math.PI) / 180
+                    const radius = 42 // percentage from center
+                    const x = 50 + radius * Math.cos(rad)
+                    const y = 50 + radius * Math.sin(rad)
+                    return (
+                      <button key={key} type="button" onClick={() => selectMode(key)}
+                        className="absolute z-10 group focus:outline-none -translate-x-1/2 -translate-y-1/2"
+                        style={{ left: `${x}%`, top: `${y}%` }}>
+                        {/* Connector line */}
+                        <svg className="absolute left-1/2 top-1/2 w-[200%] h-[200%] -translate-x-1/2 -translate-y-1/2 pointer-events-none -z-10" style={{overflow:'visible'}}>
+                          <line x1="50%" y1="50%" x2="50%" y2="50%"
+                            stroke="url(#lineGrad)" strokeWidth="2" opacity="0.3"
+                            style={{
+                              x1: '50%', y1: '50%',
+                            }} />
+                        </svg>
+                        <motion.div whileHover={{ scale: 1.15, y: -4 }} whileTap={{ scale: 0.92 }}
+                          className="w-[62px] h-[62px] rounded-full bg-white border-2 border-gray-100 group-hover:border-orange-400 flex items-center justify-center shadow-xl group-hover:shadow-orange-500/25 transition-colors duration-200">
+                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-md shadow-orange-500/20 group-hover:shadow-lg">
+                            <Icon className="w-5 h-5 text-white" strokeWidth={1.8} />
+                          </div>
+                        </motion.div>
+                        <p className="text-center font-semibold text-[11px] text-gray-600 group-hover:text-orange-600 mt-1.5 transition-colors whitespace-nowrap">{label}</p>
+                      </button>
+                    )
+                  })}
+
+                  {/* SVG connector lines from center to each node */}
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#f97316" stopOpacity="0.6" />
+                        <stop offset="100%" stopColor="#f97316" stopOpacity="0.1" />
+                      </linearGradient>
+                    </defs>
+                    {[
+                      { angle: -45 }, { angle: 45 }, { angle: 135 }, { angle: 225 },
+                    ].map(({ angle }, i) => {
+                      const rad = (angle * Math.PI) / 180
+                      const r = 42
+                      const ex = 50 + r * Math.cos(rad)
+                      const ey = 50 + r * Math.sin(rad)
+                      return <line key={i} x1="50" y1="50" x2={ex} y2={ey} stroke="url(#lineGrad)" strokeWidth="0.5" strokeDasharray="2 2" />
+                    })}
+                  </svg>
                 </div>
 
                 <div className="flex items-center justify-center gap-2 mt-6">
@@ -163,6 +238,7 @@ export default function LoginPage() {
                     {mode === 'teamlead'   && <Users     className="w-5 h-5 text-orange-500" />}
                     {mode === 'teammember' && <UserCheck className="w-5 h-5 text-orange-500" />}
                     {mode === 'hr'         && <Briefcase className="w-5 h-5 text-orange-500" />}
+                    {mode === 'tech'       && <Monitor   className="w-5 h-5 text-orange-500" />}
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">{MODE_LABELS[mode]} Login</h2>

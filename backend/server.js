@@ -295,7 +295,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
   else if (path === '/api/cashfree/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -658,6 +658,26 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/auth/me') {
+    // Tech users are not stored in the DB — return their info from the actor directly
+    if (actor.role === 'TECH' || actor.role === 'TECH_LEAD') {
+      sendJson(res, 200, {
+        success: true,
+        user: {
+          id: actor.id,
+          name: actor.name,
+          email: actor.email,
+          role: actor.role,
+          isActive: true,
+          mobile: '',
+          employeeId: null,
+          designation: actor.role === 'TECH_LEAD' ? 'Tech Team Leader' : 'Tech Team',
+          specialization: null,
+          teamId: null,
+          teamName: '',
+        },
+      })
+      return
+    }
     sendJson(res, 200, await findUserById(prisma, actor.id))
     return
   }
@@ -728,6 +748,92 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/performance') {
     const result = await getTeamLeaderPerformance(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/students') {
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const enrollments = await prisma.enrollment.findMany({
+      where: team ? { teamId: team.id } : { salespersonId: actor.id },
+      include: {
+        student: true,
+        course: true,
+        salesperson: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+    const students = enrollments.map(e => ({
+      id: e.id,
+      name: e.student.name,
+      email: e.student.email,
+      phone: e.student.mobile,
+      courseName: e.course.name,
+      duration: e.courseDurationDays,
+      program: e.student.program || e.course.category || '',
+      place: e.student.place || '',
+      collegeName: e.student.collegeName || '',
+      assignedMember: e.salesperson.name,
+      paymentStatus: e.paymentStatus === 'PAID' ? 'paid' : e.paymentStatus === 'PENDING' ? 'pending' : 'partial',
+      enrolledAt: e.enrollmentDate,
+      amount: Number(e.totalCourseFee),
+      paidAmount: Number(e.paidAmount),
+    }))
+    sendJson(res, 200, { success: true, students })
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/team-leader/students/manual') {
+    const body = await readJsonBody(req)
+    const name = String(body.name || '').trim()
+    const phone = String(body.phone || '').replace(/\D/g, '')
+    const email = String(body.email || '').trim().toLowerCase()
+    const courseName = String(body.courseName || '').trim()
+    if (!name || !phone || !courseName) { sendJson(res, 400, { success: false, message: 'Name, phone and course are required' }); return }
+
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+
+    // Find or create student
+    let student = await prisma.student.findUnique({ where: { mobile: phone } })
+    if (!student) {
+      student = await prisma.student.create({
+        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, place: body.place || null, collegeName: body.collegeName || null, program: body.program || null },
+      })
+    } else {
+      await prisma.student.update({ where: { id: student.id }, data: { place: body.place || student.place, collegeName: body.collegeName || student.collegeName, program: body.program || student.program } })
+    }
+
+    // Find or create course
+    let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
+    if (!course) {
+      course = await prisma.course.create({
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+      })
+    }
+
+    const amount = Number(body.amount) || Number(course.price)
+    const duration = Number(body.duration) || course.durationDays
+    const now = new Date()
+    const endDate = new Date(now.getTime() + duration * 86400000)
+
+    // Create enrollment
+    const enrollment = await prisma.enrollment.create({
+      data: {
+        studentId: student.id,
+        courseId: course.id,
+        salespersonId: actor.id,
+        teamId: team?.id || null,
+        totalCourseFee: amount,
+        paidAmount: amount,
+        pendingAmount: 0,
+        paymentStatus: 'PAID',
+        courseStartDate: now,
+        courseEndDate: endDate,
+        courseDurationDays: duration,
+        accessValidTill: endDate,
+      },
+    })
+
+    sendJson(res, 201, { success: true, enrollmentId: enrollment.id })
     return
   }
 

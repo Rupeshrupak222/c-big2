@@ -38,13 +38,18 @@ export const DEFAULT_TEAM_LEAD_PROFILE: ProfileData = {
 
 export const DEFAULT_PROFILE = DEFAULT_ADMIN_PROFILE
 
-function getRole(): 'admin' | 'teamlead' {
+function getRole(): 'admin' | 'teamlead' | 'tech' {
   if (typeof window === 'undefined') return 'admin'
-  return localStorage.getItem('crm_login_role') === 'teamlead' ? 'teamlead' : 'admin'
+  const r = localStorage.getItem('crm_login_role')
+  if (r === 'teamlead') return 'teamlead'
+  if (r === 'tech' || r === 'tech_lead') return 'tech'
+  return 'admin'
 }
 
 function getDefaultProfile(): ProfileData {
-  return getRole() === 'teamlead' ? DEFAULT_TEAM_LEAD_PROFILE : DEFAULT_ADMIN_PROFILE
+  const r = getRole()
+  if (r === 'teamlead') return DEFAULT_TEAM_LEAD_PROFILE
+  return DEFAULT_ADMIN_PROFILE
 }
 
 function getProfileKey(): string {

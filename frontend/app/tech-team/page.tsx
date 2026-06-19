@@ -1,294 +1,1181 @@
 "use client"
 
-import React, { useState } from 'react'
-import { Button } from '@/components/ui/button'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import {
-  Search, Monitor, Mail, Phone, Github, Globe,
-  Code, Database, Palette, Server, Shield, Plus,
+  Search, Monitor, Mail, Phone, Code, Database, Palette,
+  Server, Shield, Globe, CheckCircle2, Clock, AlertCircle,
+  ExternalLink, Users, Zap, GitBranch, Layout, Smartphone,
+  Lock, FileText, TrendingUp, Send, Trash2, ChevronDown,
+  ChevronUp, CalendarDays, RefreshCw, MessageSquare, Plus,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
+import { createClient } from '@/lib/supabase/client'
 
+// ─── Types ───────────────────────────────────────────────────────────────────
+interface Reply { by: string; text: string; at: string }
+interface WorkUpdate {
+  id: string; email: string; name: string; update_text: string
+  project: string; status: string; work_date: string; created_at: string
+  progress?: number; replies?: Reply[]
+}
 interface TechMember {
-  id: string
-  name: string
-  role: string
-  email: string
-  phone: string
-  skills: string[]
-  status: 'active' | 'on-leave'
-  avatar?: string
-  joinedAt: string
+  id: string; name: string; role: string; email: string
+  phone: string; skills: string[]; status: 'active'|'on-leave'; joinedAt: string
+}
+interface Project {
+  id: string; name: string; description: string
+  status: 'live'|'in-progress'|'planning'; url?: string; tech: string[]; progress: number
 }
 
-// Static tech team data (can be connected to DB later)
+// ─── Static Data ─────────────────────────────────────────────────────────────
 const TECH_TEAM: TechMember[] = [
-  {
-    id: 'tl-1',
-    name: 'Rupesh Kumar Rupak',
-    role: 'Software Developer (Team Leader)',
-    email: 'rupesh@adyapan.com',
-    phone: '8292244709',
-    skills: ['Adyapan.com', 'AdyapanSchool', 'Employee App', 'School App', 'CRM'],
-    status: 'active',
-    joinedAt: '2024-01-01',
-  },
-  {
-    id: 'tm-1',
-    name: 'Vinay Kumar',
-    role: 'Frontend Developer',
-    email: '',
-    phone: '',
-    skills: ['Adyapan.com (Completed)', 'CRM (Working)'],
-    status: 'active',
-    joinedAt: '2024-01-15',
-  },
-  {
-    id: 'tm-2',
-    name: 'Gulshan Kumar',
-    role: 'App Developer',
-    email: '',
-    phone: '',
-    skills: ['Employee App (Completed)', 'School App (Working)'],
-    status: 'active',
-    joinedAt: '2024-02-01',
-  },
-  {
-    id: 'tm-3',
-    name: 'Kapish',
-    role: 'App Developer',
-    email: '',
-    phone: '',
-    skills: ['Employee App (Completed)', 'School App (Working)'],
-    status: 'active',
-    joinedAt: '2024-02-01',
-  },
-  {
-    id: 'tm-4',
-    name: 'Daiwaik',
-    role: 'Cyber Security',
-    email: '',
-    phone: '',
-    skills: ['Adyapan.com (Completed)', 'AdyapanSchool (Working)'],
-    status: 'active',
-    joinedAt: '2024-03-01',
-  },
-  {
-    id: 'tm-5',
-    name: 'Saimani',
-    role: 'Cyber Security',
-    email: '',
-    phone: '',
-    skills: ['Adyapan.com (Completed)', 'AdyapanSchool (Working)'],
-    status: 'active',
-    joinedAt: '2024-03-01',
-  },
-  {
-    id: 'tm-6',
-    name: 'Sailesh',
-    role: 'Documentation',
-    email: '',
-    phone: '',
-    skills: ['Documentation'],
-    status: 'active',
-    joinedAt: '2024-04-01',
-  },
-  {
-    id: 'tm-7',
-    name: 'Jagadeesh Babu',
-    role: 'Full Stack Developer',
-    email: '',
-    phone: '',
-    skills: ['AdyapanSchool (Completed)', 'Adyapan.com (Completed)', 'CRM (Working)'],
-    status: 'active',
-    joinedAt: '2024-04-01',
-  },
+  { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Software Developer (Team Leader)', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2024-01-01' },
+  { id:'tm-1', name:'Vinay Kumar',        role:'Frontend Developer',  email:'vinaykumar@adyapan.com',    phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'], status:'active', joinedAt:'2024-01-15' },
+  { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gushan76542@gmail.com',     phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2024-02-01' },
+  { id:'tm-3', name:'Kapish',             role:'App Developer',       email:'kapish@adyapan.com',        phone:'', skills:['Adyapan App (iOS)','Adyapan School App (iOS)'],         status:'active', joinedAt:'2024-02-01' },
+  { id:'tm-4', name:'Daiwaik',            role:'Cyber Security',      email:'daiwaik@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
+  { id:'tm-5', name:'Saimani',            role:'Cyber Security',      email:'saimani@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
+  { id:'tm-6', name:'Sailesh',            role:'Documentation',       email:'saileshsai@adyapan.com',    phone:'', skills:['Documentation for All Projects'],                        status:'active', joinedAt:'2024-04-01' },
+  { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2024-04-01' },
 ]
 
-const ROLE_ICONS: Record<string, React.ElementType> = {
-  'Software Developer (Team Leader)': Shield,
-  'Full Stack Developer': Code,
-  'Backend Developer': Server,
-  'Frontend Developer': Monitor,
-  'App Developer': Globe,
-  'UI/UX Designer': Palette,
-  'DevOps Engineer': Shield,
-  'Database Admin': Database,
-  'Cyber Security': Shield,
-  'Documentation': Code,
-}
+const PROJECTS: Project[] = [
+  { id:'p-1', name:'Adyapan CRM',                description:'Internal CRM for leads, sales, HR.', status:'in-progress', tech:['Next.js','Node.js','Supabase','Prisma'], progress:75  },
+  { id:'p-2', name:'Adyapan.com',                description:'Main marketing and course platform.',  status:'live', url:'https://adyapan.com', tech:['Next.js','Tailwind CSS'], progress:100 },
+  { id:'p-3', name:'AdyapanSchool.com',           description:'School management platform.',          status:'live', url:'https://adyapanschool.com', tech:['Next.js','Node.js','PostgreSQL'], progress:100 },
+  { id:'p-4', name:'Adyapan App (Android)',       description:'Employee/Student app for Android.',    status:'live', tech:['Flutter','Firebase'], progress:100 },
+  { id:'p-5', name:'Adyapan School App (Android)',description:'School app for Android.',              status:'in-progress', tech:['Flutter','Firebase'], progress:80 },
+  { id:'p-6', name:'Adyapan App (iOS)',           description:'Employee/Student app for iOS.',        status:'in-progress', tech:['Flutter','Firebase'], progress:65 },
+  { id:'p-7', name:'Adyapan School App (iOS)',    description:'School app for iOS.',                  status:'in-progress', tech:['Flutter','Firebase'], progress:75 },
+]
+const PROJECT_NAMES = [...PROJECTS.map(p => p.name), 'General', 'Other']
+const LEADER_EMAIL = 'rupeshrupak@adyapan.com'
 
+// ─── Config ──────────────────────────────────────────────────────────────────
+const ROLE_ICONS: Record<string, React.ElementType> = {
+  'Software Developer (Team Leader)': Shield, 'Full Stack Developer': Code,
+  'Frontend Developer': Layout, 'App Developer': Smartphone,
+  'Cyber Security': Lock, 'Documentation': FileText, 'Backend Developer': Server,
+  'Database Admin': Database, 'UI/UX Designer': Palette,
+}
+const STATUS_CFG: Record<string,{label:string;cls:string;icon:React.ElementType}> = {
+  live:          { label:'Live',        cls:'bg-green-100 text-green-700',  icon:CheckCircle2 },
+  'in-progress': { label:'In Progress', cls:'bg-blue-100 text-blue-700',    icon:Clock },
+  planning:      { label:'Planning',    cls:'bg-yellow-100 text-yellow-700', icon:AlertCircle },
+}
+const UPDATE_STATUS: Record<string,{label:string;cls:string}> = {
+  completed:     { label:'Completed',   cls:'bg-green-100 text-green-700' },
+  'in-progress': { label:'In Progress', cls:'bg-blue-100 text-blue-700' },
+  blocked:       { label:'Blocked',     cls:'bg-red-100 text-red-700' },
+}
+const PROJECT_ICONS: Record<string, React.ElementType> = {
+  'Adyapan CRM': TrendingUp, 'Adyapan.com': Globe, 'AdyapanSchool.com': Database,
+  'Adyapan App (Android)': Smartphone, 'Adyapan School App (Android)': Smartphone,
+  'Adyapan App (iOS)': Smartphone, 'Adyapan School App (iOS)': Smartphone,
+}
+function today() { return new Date().toISOString().slice(0, 10) }
+function fmtDate(d: string) { return new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) }
+function fmtTime(d: string) { return new Date(d).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) }
+
+// ─── Component ───────────────────────────────────────────────────────────────
 export default function TechTeamPage() {
   const role = getAuthRole()
+  const [profile, setProfile] = useState<{ name: string; email: string } | null>(null)
+  const [greeting, setGreeting] = useState('Good day')
+  const [activeTab, setActiveTab] = useState<'updates'|'assign'|'projects'|'team'>('updates')
+  const [selectedDate, setSelectedDate] = useState(today())
 
-  // Only admin and HR can view this page
-  if (role !== 'admin' && role !== 'hr') {
+  // Update form
+  const [updateText, setUpdateText] = useState('')
+  const [updateProject, setUpdateProject] = useState(PROJECT_NAMES[0])
+  const [updateStatus, setUpdateStatus] = useState('in-progress')
+  const [submitting, setSubmitting] = useState(false)
+
+  // Assign work form (leader only)
+  const [assignTo, setAssignTo] = useState('')
+  const [assignText, setAssignText] = useState('')
+  const [assignProject, setAssignProject] = useState(PROJECT_NAMES[0])
+  const [assigning, setAssigning] = useState(false)
+  const [customAssignTo, setCustomAssignTo] = useState('')
+
+  // Data
+  const [updates, setUpdates] = useState<WorkUpdate[]>([])
+  const [loading, setLoading] = useState(true)
+  const [expandedMember, setExpandedMember] = useState<string|null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedMember, setSelectedMember] = useState<TechMember|null>(null)
+  const [addProjectOpen, setAddProjectOpen] = useState(false)
+  const [newProject, setNewProject] = useState({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
+  const [customProjects, setCustomProjects] = useState<Project[]>([])
+
+  useEffect(() => {
+    const p = getProfile()
+    // Also try to get name from Supabase session for accuracy
+    const savedName = localStorage.getItem('crm_profile_tech')
+    let name = p.name || 'Tech Member'
+    let email = p.email || ''
+    if (savedName) {
+      try {
+        const parsed = JSON.parse(savedName)
+        if (parsed.name) name = parsed.name
+        if (parsed.email) email = parsed.email
+      } catch {}
+    }
+    // Fallback: check admin profile too (first login may save there)
+    if (name === 'Tech Member' || !name) {
+      const adminProfile = localStorage.getItem('crm_profile_admin')
+      if (adminProfile) {
+        try {
+          const parsed = JSON.parse(adminProfile)
+          if (parsed.name) name = parsed.name
+          if (parsed.email) email = parsed.email
+        } catch {}
+      }
+    }
+    setProfile({ name, email })
+    const h = new Date().getHours()
+    setGreeting(h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')
+  }, [])
+
+  // Role detection — use email fallback for leader since backend may return TECH instead of TECH_LEAD until restarted
+  const isLeader = role === 'tech_lead' || (profile?.email === LEADER_EMAIL)
+  const isAdmin = role === 'admin' || role === 'hr'
+  const isTech = !isLeader && !isAdmin && (role === 'tech' || role === 'tech_lead')
+  const canSeeAll = isLeader || isAdmin
+
+  const fetchUpdates = useCallback(async () => {
+    if (!profile) return
+    setLoading(true)
+    try {
+      const supabase = createClient()
+      let query = supabase.from('tech_work_updates').select('*')
+        .eq('work_date', selectedDate).order('created_at', { ascending: false })
+      // Tech member: see own only. Leader and Admin: see all.
+      if (isTech && profile.email) {
+        query = query.eq('email', profile.email)
+      }
+      const { data } = await query
+      if (data) setUpdates(data as WorkUpdate[])
+    } catch (e) { console.error(e) }
+    finally { setLoading(false) }
+  }, [selectedDate, isTech, isLeader, isAdmin, profile])
+
+  useEffect(() => { if (profile && (profile.email || canSeeAll)) fetchUpdates() }, [fetchUpdates, profile, canSeeAll])
+
+  // Realtime
+  useEffect(() => {
+    const supabase = createClient()
+    const ch = supabase.channel('tech-updates-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tech_work_updates' }, () => fetchUpdates())
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [fetchUpdates])
+
+  // Load custom projects from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('tech_custom_projects')
+      if (saved) setCustomProjects(JSON.parse(saved))
+    } catch {}
+  }, [])
+
+  async function submitUpdate() {
+    if (!updateText.trim() || !profile.email) return
+    setSubmitting(true)
+    try {
+      const supabase = createClient()
+      await supabase.from('tech_work_updates').insert({
+        email: profile.email, name: profile.name,
+        update_text: updateText.trim(), project: updateProject,
+        status: updateStatus, work_date: today(),
+      })
+      setUpdateText('')
+      setUpdateStatus('in-progress')
+    } catch (e) { console.error(e) }
+    finally { setSubmitting(false) }
+  }
+
+  async function assignWork() {
+    if (!assignText.trim()) return
+    const targetEmail = assignTo === '__custom__' ? customAssignTo.trim() : assignTo
+    if (!targetEmail) return
+    setAssigning(true)
+    try {
+      const member = TECH_TEAM.find(m => m.email === targetEmail)
+      const supabase = createClient()
+      await supabase.from('tech_work_updates').insert({
+        email: targetEmail, name: member?.name || targetEmail,
+        update_text: `[ASSIGNED BY LEADER] ${assignText.trim()}`,
+        project: assignProject, status: 'in-progress', work_date: today(),
+      })
+      setAssignText('')
+      setAssignTo('')
+      setCustomAssignTo('')
+    } catch (e) { console.error(e) }
+    finally { setAssigning(false) }
+  }
+
+  async function deleteUpdate(id: string) {
+    const supabase = createClient()
+    await supabase.from('tech_work_updates').delete().eq('id', id)
+    fetchUpdates()
+  }
+
+  // Access check
+  if (!profile) {
+    return <div className="flex items-center justify-center min-h-screen"><RefreshCw className="w-8 h-8 animate-spin text-orange-500" /></div>
+  }
+  if (role !== 'admin' && role !== 'hr' && role !== 'tech' && role !== 'tech_lead') {
     return (
       <div className="p-8 text-center min-h-screen flex items-center justify-center">
-        <div>
-          <Shield className="h-16 w-16 text-gray-300 mx-auto mb-4" />
+        <div><Shield className="h-16 w-16 text-gray-300 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Access Restricted</h2>
-          <p className="text-sm text-gray-500">Only Admin and HR can view the Tech Team details.</p>
-        </div>
+          <p className="text-sm text-gray-500">Only Tech Team, Admin and HR can view this page.</p></div>
       </div>
     )
   }
 
-  const [searchQuery, setSearchQuery] = useState('')
+  function handleAddProject() {
+    if (!newProject.name.trim()) return
+    const project: Project = {
+      id: `custom-${Date.now()}`,
+      name: newProject.name.trim(),
+      description: newProject.description.trim(),
+      status: newProject.status as 'live' | 'in-progress' | 'planning',
+      progress: Math.min(100, Math.max(0, Number(newProject.progress) || 0)),
+      tech: newProject.tech.split(',').map(t => t.trim()).filter(Boolean),
+      url: newProject.url.trim() || undefined,
+    }
+    const updated = [...customProjects, project]
+    setCustomProjects(updated)
+    localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
+    setNewProject({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
+    setAddProjectOpen(false)
+  }
 
+  // ─── Reply & Progress handlers ─────────────────────────────────────────────
+  async function handleReply(updateId: string, replyText: string) {
+    if (!replyText.trim() || !profile) return
+    const supabase = createClient()
+    const { data } = await supabase.from('tech_work_updates').select('replies').eq('id', updateId).single()
+    const existing: Reply[] = (data?.replies as Reply[]) || []
+    const newReply: Reply = { by: profile.name, text: replyText.trim(), at: new Date().toISOString() }
+    await supabase.from('tech_work_updates').update({ replies: [...existing, newReply] }).eq('id', updateId)
+    fetchUpdates()
+  }
+
+  async function handleProgress(updateId: string, progress: number, newStatus: string) {
+    const supabase = createClient()
+    await supabase.from('tech_work_updates').update({ progress, status: newStatus }).eq('id', updateId)
+    fetchUpdates()
+  }
+
+  // Group updates
+  const memberUpdates = updates.filter(u => u.email !== LEADER_EMAIL)
+  const leaderUpdates = updates.filter(u => u.email === LEADER_EMAIL)
+  const updatesByMember: Record<string,WorkUpdate[]> = {}
+  memberUpdates.forEach(u => { updatesByMember[u.email] = updatesByMember[u.email] || []; updatesByMember[u.email].push(u) })
+  const membersSubmitted = TECH_TEAM.filter(m => m.email && m.email !== LEADER_EMAIL && updatesByMember[m.email])
+  const membersPending = TECH_TEAM.filter(m => m.email && m.email !== LEADER_EMAIL && !updatesByMember[m.email])
   const filteredMembers = TECH_TEAM.filter(m =>
     m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
   )
 
+  const tabs = [
+    { key:'updates', label: isAdmin ? 'Leader Updates' : 'Daily Updates', icon: FileText },
+    ...(isLeader ? [{ key:'assign', label:'Assign Work', icon: MessageSquare }] : []),
+    { key:'projects', label:'Projects', icon: GitBranch },
+    { key:'team', label:'Team', icon: Users },
+  ] as { key: typeof activeTab; label: string; icon: React.ElementType }[]
+
   return (
     <div className="p-5 sm:p-8 space-y-6 min-h-screen max-w-[1400px] mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Tech Team</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Development and technical team members
-          </p>
-        </div>
-        <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 w-fit">
-          <Plus className="h-4 w-4" />
-          Add Member
-        </Button>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl px-5 py-4 shadow-sm">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-blue-100 dark:bg-blue-900/40 text-blue-600">
-            <Monitor className="w-5 h-5" />
+      {/* Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-gray-900 via-blue-950 to-indigo-900 p-6 shadow-xl">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full -translate-y-1/2 translate-x-1/2" />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className={cn("w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg flex-shrink-0",
+            isLeader ? "bg-gradient-to-br from-orange-500 to-red-500 shadow-orange-500/30" : "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/30")}>
+            <Code className="w-7 h-7 text-white" />
           </div>
-          <div>
-            <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wide">Total</p>
-            <p className="text-xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.length}</p>
+          <div className="flex-1">
+            <p className="text-blue-300 text-sm font-medium">{greeting},</p>
+            <h1 className="text-2xl font-bold text-white mt-0.5">{profile.name.split(' ')[0]} 👋</h1>
+            <p className="text-gray-400 text-sm mt-0.5">
+              {isLeader ? 'Tech Team Leader — manage team, assign work, review updates.' :
+               isAdmin ? 'View tech team progress and leader updates.' :
+               'Post your daily work update. Your leader will review it.'}
+            </p>
           </div>
-        </div>
-        <div className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl px-5 py-4 shadow-sm">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-green-100 dark:bg-green-900/40 text-green-600">
-            <Code className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wide">Active</p>
-            <p className="text-xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m => m.status === 'active').length}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl px-5 py-4 shadow-sm">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-purple-100 dark:bg-purple-900/40 text-purple-600">
-            <Database className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wide">Developers</p>
-            <p className="text-xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m => m.role.includes('Developer')).length}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl px-5 py-4 shadow-sm">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-orange-100 dark:bg-orange-900/40 text-orange-600">
-            <Palette className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wide">Designers</p>
-            <p className="text-xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m => m.role.includes('Designer')).length}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <Input
-            placeholder="Search by name, role, or skills..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-11 h-11 bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl text-sm"
-          />
-        </div>
-      </div>
-
-      {/* Team Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredMembers.map((member) => {
-          const RoleIcon = ROLE_ICONS[member.role] || Code
-          const isLeader = member.role.includes('Team Leader')
-          return (
-            <div key={member.id} className={cn(
-              "bg-white dark:bg-gray-900 border rounded-2xl p-6 shadow-sm hover:shadow-md transition-all",
-              isLeader ? "border-orange-300 dark:border-orange-700 ring-1 ring-orange-200 dark:ring-orange-800" : "border-gray-200 dark:border-gray-800 hover:border-orange-200 dark:hover:border-orange-800"
-            )}>
-              {/* Leader badge */}
-              {isLeader && (
-                <div className="mb-3">
-                  <Badge className="bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-0 text-[10px] font-bold uppercase tracking-wide">★ Team Leader</Badge>
-                </div>
-              )}
-              {/* Header */}
-              <div className="flex items-start gap-4 mb-4">
-                <div className={cn(
-                  "w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 shadow-md",
-                  isLeader ? "bg-gradient-to-br from-orange-500 to-red-500 shadow-orange-500/20" : "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20"
-                )}>
-                  <span className="text-white text-lg font-bold">{member.name.split(' ').map(n => n[0]).join('').slice(0, 2)}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-base font-bold text-gray-900 dark:text-white truncate">{member.name}</h3>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <RoleIcon className="h-3.5 w-3.5 text-gray-400" />
-                    <span className="text-xs text-gray-500 dark:text-gray-400">{member.role}</span>
-                  </div>
-                </div>
-                <Badge className={cn(
-                  "text-[10px] border-0",
-                  member.status === 'active' ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
-                )}>
-                  {member.status === 'active' ? 'Active' : 'On Leave'}
-                </Badge>
-              </div>
-
-              {/* Contact */}
-              <div className="space-y-2 mb-4">
-                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-                  <Mail className="h-3.5 w-3.5 text-gray-400" />
-                  <span className="truncate">{member.email}</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-                  <Phone className="h-3.5 w-3.5 text-gray-400" />
-                  <span>{member.phone}</span>
-                </div>
-              </div>
-
-              {/* Skills */}
-              <div className="flex flex-wrap gap-1.5">
-                {member.skills.map(skill => (
-                  <span key={skill} className="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600 dark:text-gray-400">
-                    {skill}
-                  </span>
-                ))}
-              </div>
-
-              {/* Footer */}
-              <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                <span className="text-[10px] text-gray-400">Joined {new Date(member.joinedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-              </div>
+          <div className="flex gap-3 flex-shrink-0">
+            {isLeader && <div className="text-center bg-white/10 rounded-xl px-4 py-2">
+              <p className="text-2xl font-bold text-green-400">{membersSubmitted.length}</p>
+              <p className="text-[11px] text-gray-400 uppercase">Submitted</p>
+            </div>}
+            {isLeader && <div className="text-center bg-white/10 rounded-xl px-4 py-2">
+              <p className="text-2xl font-bold text-red-400">{membersPending.length}</p>
+              <p className="text-[11px] text-gray-400 uppercase">Pending</p>
+            </div>}
+            <div className="text-center bg-white/10 rounded-xl px-4 py-2">
+              <p className="text-2xl font-bold text-white">{TECH_TEAM.length}</p>
+              <p className="text-[11px] text-gray-400 uppercase">Team</p>
             </div>
+            <div className="text-center bg-white/10 rounded-xl px-4 py-2">
+              <p className="text-2xl font-bold text-white">{PROJECTS.length}</p>
+              <p className="text-[11px] text-gray-400 uppercase">Projects</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+        {tabs.map(tab => {
+          const Icon = tab.icon
+          return (
+            <button key={tab.key} onClick={() => setActiveTab(tab.key)}
+              className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
+                activeTab === tab.key ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-900')}>
+              <Icon className="w-4 h-4" />{tab.label}
+            </button>
           )
         })}
       </div>
 
-      {filteredMembers.length === 0 && (
-        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-16 text-center shadow-sm">
-          <Monitor className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">No members found</h3>
-          <p className="text-sm text-gray-500">Try a different search term</p>
+      {/* ═══ UPDATES TAB ═══ */}
+      {activeTab === 'updates' && (
+        <div className="space-y-5">
+          {/* Charts — shown for leader and admin */}
+          {(isLeader || isAdmin) && <DashboardCharts updates={updates} />}
+          {/* Post form — tech members + tech leader both post updates */}
+          {(isTech || isLeader) && (
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+              <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+                <Send className="w-4 h-4 text-orange-500" /> Post Today's Update
+              </h2>
+              <textarea value={updateText} onChange={e => setUpdateText(e.target.value)}
+                placeholder="What did you work on today? Be specific..."
+                rows={3} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+              <div className="flex flex-col sm:flex-row gap-3 mt-3">
+                <select value={updateProject} onChange={e => setUpdateProject(e.target.value)}
+                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                  {PROJECT_NAMES.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <select value={updateStatus} onChange={e => setUpdateStatus(e.target.value)}
+                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                  <option value="in-progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                  <option value="blocked">Blocked</option>
+                </select>
+                <Button onClick={submitUpdate} disabled={submitting || !updateText.trim()}
+                  className="bg-orange-500 hover:bg-orange-600 text-white gap-2 px-5">
+                  {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  Post
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Date picker */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex items-center gap-2 flex-1">
+              <CalendarDays className="w-4 h-4 text-gray-400" />
+              <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} max={today()}
+                className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
+            </div>
+            <button onClick={fetchUpdates} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-500 transition-colors">
+              <RefreshCw className="w-4 h-4" /> Refresh
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+          ) : (
+            <>
+              {/* ─ Leader view: see member updates grouped ─ */}
+              {isLeader && (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Team Member Updates</h3>
+                  {membersSubmitted.map(member => {
+                    const mUpdates = updatesByMember[member.email]
+                    const isExp = expandedMember === member.id
+                    const RI = ROLE_ICONS[member.role] || Code
+                    return (
+                      <div key={member.id} className="bg-white dark:bg-gray-900 border border-green-200 dark:border-green-900 rounded-2xl shadow-sm overflow-hidden">
+                        <button onClick={() => setExpandedMember(isExp ? null : member.id)}
+                          className="w-full flex items-center gap-3 p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors text-left">
+                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center flex-shrink-0">
+                            <span className="text-white text-sm font-bold">{member.name.split(' ').map(n=>n[0]).join('').slice(0,2)}</span>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-sm text-gray-900 dark:text-white">{member.name}</p>
+                            <p className="text-xs text-gray-500 flex items-center gap-1"><RI className="w-3 h-3" />{member.role}</p>
+                          </div>
+                          <Badge className="bg-green-100 text-green-700 border-0 text-[10px]"><CheckCircle2 className="w-3 h-3 mr-1" />{mUpdates.length}</Badge>
+                          {isExp ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                        </button>
+                        {isExp && (
+                          <div className="border-t border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800">
+                            {mUpdates.map(u => {
+                              const isAssigned = u.update_text.startsWith('[ASSIGNED')
+                              const replies = u.replies || []
+                              return (
+                              <div key={u.id} className="px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-2 mb-1">
+                                  <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
+                                  <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
+                                  {isAssigned && <Badge className="text-[10px] border-0 bg-orange-100 text-orange-700">📋 Assigned</Badge>}
+                                  <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
+                                </div>
+                                <p className={cn("text-sm leading-relaxed", isAssigned ? "text-orange-600 font-medium" : "text-gray-700 dark:text-gray-300")}>
+                                  {isAssigned ? u.update_text.replace('[ASSIGNED BY LEADER] ', '') : u.update_text}
+                                </p>
+                                {/* Progress bar for assigned tasks */}
+                                {isAssigned && (u.progress || 0) > 0 && (
+                                  <div className="mt-2">
+                                    <div className="flex items-center justify-between mb-1">
+                                      <span className="text-[10px] text-gray-500 font-medium">Progress</span>
+                                      <span className="text-[11px] font-bold text-gray-700">{u.progress}%</span>
+                                    </div>
+                                    <div className="h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                                      <div className={cn("h-full rounded-full", (u.progress||0)>=100?"bg-green-500":(u.progress||0)>=50?"bg-blue-500":"bg-orange-400")}
+                                        style={{width:`${u.progress}%`}} />
+                                    </div>
+                                  </div>
+                                )}
+                                {/* Replies */}
+                                {replies.length > 0 && (
+                                  <div className="mt-2 space-y-1.5 pl-3 border-l-2 border-blue-200 dark:border-blue-800">
+                                    {replies.map((r: Reply, i: number) => (
+                                      <div key={i} className="text-xs">
+                                        <span className="font-bold text-blue-700 dark:text-blue-400">{r.by}</span>
+                                        <span className="text-gray-400 ml-2">{new Date(r.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span>
+                                        <p className="text-gray-600 dark:text-gray-400 mt-0.5">{r.text}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {membersPending.map(member => (
+                    <div key={member.id} className="bg-white dark:bg-gray-900 border border-red-100 dark:border-red-900/30 rounded-2xl p-4 flex items-center gap-3 shadow-sm opacity-70">
+                      <div className="w-10 h-10 rounded-xl bg-gray-200 dark:bg-gray-700 flex items-center justify-center">
+                        <span className="text-gray-500 text-sm font-bold">{member.name.split(' ').map(n=>n[0]).join('').slice(0,2)}</span>
+                      </div>
+                      <div className="flex-1"><p className="font-bold text-sm text-gray-600">{member.name}</p><p className="text-xs text-gray-400">{member.role}</p></div>
+                      <Badge className="bg-red-100 text-red-600 border-0 text-[10px]"><AlertCircle className="w-3 h-3 mr-1" />No update</Badge>
+                    </div>
+                  ))}
+                  {membersSubmitted.length === 0 && membersPending.length === 0 && (
+                    <p className="text-center py-8 text-gray-400 text-sm">No team data for {fmtDate(selectedDate)}</p>
+                  )}
+                </div>
+              )}
+
+              {/* ─ Admin view: see tech leader's updates ─ */}
+              {isAdmin && (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Tech Leader Updates</h3>
+                  {leaderUpdates.length > 0 ? leaderUpdates.map(u => (
+                    <div key={u.id} className="bg-white dark:bg-gray-900 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 shadow-sm">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center">
+                          <span className="text-white text-xs font-bold">RK</span>
+                        </div>
+                        <span className="text-sm font-bold text-gray-900 dark:text-white">{u.name}</span>
+                        <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
+                        <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
+                        <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
+                      </div>
+                      <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{u.update_text}</p>
+                    </div>
+                  )) : (
+                    <div className="text-center py-8 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl">
+                      <FileText className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+                      <p className="text-sm text-gray-500">No leader updates for {fmtDate(selectedDate)}</p>
+                    </div>
+                  )}
+                  {/* Also show all member updates for admin */}
+                  {memberUpdates.length > 0 && (
+                    <>
+                      <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mt-6">All Member Updates</h3>
+                      {memberUpdates.map(u => (
+                        <div key={u.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 shadow-sm">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span className="text-xs font-bold text-gray-700">{u.name}</span>
+                            <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
+                            <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
+                            <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
+                          </div>
+                          <p className="text-sm text-gray-700 dark:text-gray-300">{u.update_text}</p>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* ─ Tech member view: own updates ─ */}
+              {isTech && (
+                <div className="space-y-3">
+                  {updates.length === 0 ? (
+                    <div className="text-center py-12 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl">
+                      <FileText className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+                      <p className="text-sm text-gray-500">No updates for {fmtDate(selectedDate)}.</p>
+                      <p className="text-xs text-gray-400 mt-1">Post your update above.</p>
+                    </div>
+                  ) : updates.map(u => (
+                    <TaskCard key={u.id} u={u} profile={profile!} isLeader={false}
+                      onDelete={deleteUpdate} onReply={handleReply} onProgress={handleProgress} />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
+
+      {/* ═══ ASSIGN WORK TAB (Leader Only) ═══ */}
+      {activeTab === 'assign' && isLeader && (
+        <div className="space-y-5">
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-orange-500" /> Assign Work to Team Member
+            </h2>
+            <div className="space-y-3">
+              <select value={assignTo} onChange={e => setAssignTo(e.target.value)}
+                className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <option value="">Select team member...</option>
+                {TECH_TEAM.filter(m => m.email !== LEADER_EMAIL).map(m => (
+                  <option key={m.id} value={m.email}>{m.name} — {m.role}</option>
+                ))}
+                <option value="__custom__">Other (type manually)</option>
+              </select>
+              {assignTo === '__custom__' && (
+                <input type="text" placeholder="Enter member name or email..."
+                  onChange={e => setCustomAssignTo(e.target.value)} value={customAssignTo}
+                  className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
+              )}
+              <textarea value={assignText} onChange={e => setAssignText(e.target.value)}
+                placeholder="Describe the task or message for the team member..."
+                rows={3} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+              <div className="flex gap-3">
+                <select value={assignProject} onChange={e => setAssignProject(e.target.value)}
+                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                  {PROJECT_NAMES.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <Button onClick={assignWork} disabled={assigning || !assignText.trim() || (!assignTo || (assignTo === '__custom__' && !customAssignTo.trim()))}
+                  className="bg-orange-500 hover:bg-orange-600 text-white gap-2 px-5">
+                  {assigning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  Assign
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Recently assigned */}
+          <div>
+            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Recently Assigned (Today)</h3>
+            {updates.filter(u => u.update_text.startsWith('[ASSIGNED')).length === 0 ? (
+              <p className="text-sm text-gray-400 py-4">No tasks assigned today.</p>
+            ) : (
+              <div className="space-y-2">
+                {updates.filter(u => u.update_text.startsWith('[ASSIGNED')).map(u => (
+                  <div key={u.id} className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-xl p-4 flex items-start gap-3">
+                    <MessageSquare className="w-4 h-4 text-orange-500 mt-0.5 flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-bold text-orange-700">{u.name}</span>
+                        <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
+                        <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
+                      </div>
+                      <p className="text-sm text-gray-700 dark:text-gray-300">{u.update_text.replace('[ASSIGNED BY LEADER] ', '')}</p>
+                    </div>
+                    <button onClick={() => deleteUpdate(u.id)} className="text-gray-300 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ PROJECTS TAB ═══ */}
+      {activeTab === 'projects' && (
+        <div className="space-y-5">
+          {/* Header with Add Project button (leader only) */}
+          {isLeader && (
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">All Projects</h3>
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2" size="sm" onClick={() => setAddProjectOpen(true)}>
+                <Plus className="w-4 h-4" /> Add Project
+              </Button>
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[...PROJECTS, ...customProjects].map(project => {
+            const cfg = STATUS_CFG[project.status]
+            const SI = cfg.icon; const PI = PROJECT_ICONS[project.name] || Code
+            return (
+              <div key={project.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md flex-shrink-0"><PI className="w-5 h-5 text-white" /></div>
+                    <div>
+                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">{project.name}</h3>
+                      <Badge className={cn('text-[10px] border-0 mt-0.5', cfg.cls)}><SI className="w-2.5 h-2.5 mr-1" />{cfg.label}</Badge>
+                    </div>
+                  </div>
+                  {project.url && <a href={project.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
+                </div>
+                <p className="text-xs text-gray-500 mb-4 leading-relaxed">{project.description}</p>
+                <div className="mb-3">
+                  <div className="flex justify-between mb-1.5">
+                    <span className="text-[10px] text-gray-400 uppercase font-medium">Progress</span>
+                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">{project.progress}%</span>
+                  </div>
+                  <div className="h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                    <div className={cn('h-full rounded-full', project.progress===100?'bg-green-500':project.progress>=60?'bg-blue-500':project.progress>=30?'bg-orange-400':'bg-yellow-400')} style={{width:`${project.progress}%`}} />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {project.tech.map(t => <span key={t} className="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600">{t}</span>)}
+                </div>
+              </div>
+            )
+          })}
+          </div>
+
+          {/* Add Project Modal */}
+          {addProjectOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAddProjectOpen(false)} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6">
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Add New Project</h2>
+                <div className="space-y-3">
+                  <div><label className="text-xs font-medium text-gray-600 mb-1 block">Project Name *</label><Input value={newProject.name} onChange={e => setNewProject({...newProject, name: e.target.value})} placeholder="e.g. Adyapan LMS" /></div>
+                  <div><label className="text-xs font-medium text-gray-600 mb-1 block">Description</label><Input value={newProject.description} onChange={e => setNewProject({...newProject, description: e.target.value})} placeholder="Short description" /></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><label className="text-xs font-medium text-gray-600 mb-1 block">Status</label>
+                      <select value={newProject.status} onChange={e => setNewProject({...newProject, status: e.target.value})} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm">
+                        <option value="planning">Planning</option><option value="in-progress">In Progress</option><option value="live">Live</option>
+                      </select>
+                    </div>
+                    <div><label className="text-xs font-medium text-gray-600 mb-1 block">Progress %</label><Input type="number" min="0" max="100" value={newProject.progress} onChange={e => setNewProject({...newProject, progress: e.target.value})} placeholder="0-100" /></div>
+                  </div>
+                  <div><label className="text-xs font-medium text-gray-600 mb-1 block">Tech Stack (comma separated)</label><Input value={newProject.tech} onChange={e => setNewProject({...newProject, tech: e.target.value})} placeholder="Next.js, Flutter, Firebase" /></div>
+                  <div><label className="text-xs font-medium text-gray-600 mb-1 block">URL (optional)</label><Input value={newProject.url} onChange={e => setNewProject({...newProject, url: e.target.value})} placeholder="https://..." /></div>
+                </div>
+                <div className="flex gap-3 mt-5">
+                  <Button variant="outline" className="flex-1" onClick={() => setAddProjectOpen(false)}>Cancel</Button>
+                  <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleAddProject} disabled={!newProject.name.trim()}>Add Project</Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ═══ TEAM TAB ═══ */}
+      {activeTab === 'team' && (
+        <div className="space-y-6">
+          {/* Charts Section */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Project Progress Chart */}
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-blue-500" /> Project Progress
+              </h3>
+              <div className="space-y-3">
+                {PROJECTS.map(p => (
+                  <div key={p.id}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{p.name}</span>
+                      <span className="text-[11px] font-bold text-gray-600">{p.progress}%</span>
+                    </div>
+                    <div className="h-3 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                      <div className={cn("h-full rounded-full transition-all",
+                        p.progress===100?"bg-green-500":p.progress>=60?"bg-blue-500":p.progress>=30?"bg-orange-400":"bg-yellow-400")}
+                        style={{width:`${p.progress}%`}} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Team Skills Distribution */}
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                <Users className="w-4 h-4 text-orange-500" /> Team by Role
+              </h3>
+              <div className="space-y-3">
+                {Object.entries(TECH_TEAM.reduce<Record<string,number>>((acc, m) => { acc[m.role] = (acc[m.role]||0) + 1; return acc }, {})).map(([r, count]) => (
+                  <div key={r} className="flex items-center gap-3">
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{r}</span>
+                        <span className="text-[11px] font-bold text-gray-600">{count}</span>
+                      </div>
+                      <div className="h-2.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"
+                          style={{width:`${(count/TECH_TEAM.length)*100}%`}} />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Project Status Summary */}
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                <Zap className="w-4 h-4 text-green-500" /> Project Status Summary
+              </h3>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="text-center bg-green-50 dark:bg-green-900/20 rounded-xl p-4">
+                  <CheckCircle2 className="w-6 h-6 text-green-500 mx-auto mb-1" />
+                  <p className="text-2xl font-bold text-green-700">{PROJECTS.filter(p=>p.status==='live').length}</p>
+                  <p className="text-[10px] text-green-600 font-medium uppercase">Live</p>
+                </div>
+                <div className="text-center bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4">
+                  <Clock className="w-6 h-6 text-blue-500 mx-auto mb-1" />
+                  <p className="text-2xl font-bold text-blue-700">{PROJECTS.filter(p=>p.status==='in-progress').length}</p>
+                  <p className="text-[10px] text-blue-600 font-medium uppercase">In Progress</p>
+                </div>
+                <div className="text-center bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-4">
+                  <AlertCircle className="w-6 h-6 text-yellow-500 mx-auto mb-1" />
+                  <p className="text-2xl font-bold text-yellow-700">{PROJECTS.filter(p=>p.status==='planning').length}</p>
+                  <p className="text-[10px] text-yellow-600 font-medium uppercase">Planning</p>
+                </div>
+              </div>
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs text-gray-500 font-medium">Overall Completion</span>
+                  <span className="text-xs font-bold text-gray-700">{Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%</span>
+                </div>
+                <div className="h-3 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                  <div className="h-full rounded-full bg-gradient-to-r from-green-500 via-blue-500 to-indigo-500"
+                    style={{width:`${Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%`}} />
+                </div>
+              </div>
+            </div>
+
+            {/* Team Stats */}
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-purple-500" /> Team Statistics
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.length}</p>
+                  <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Total Members</p>
+                </div>
+                <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m=>m.status==='active').length}</p>
+                  <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Active</p>
+                </div>
+                <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m=>m.role.includes('Developer')).length}</p>
+                  <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Developers</p>
+                </div>
+                <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{new Set(TECH_TEAM.flatMap(m=>m.skills)).size}</p>
+                  <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Unique Skills</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Team Members Grid */}
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wide">Team Members</h3>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                  className="pl-9 h-9 bg-gray-50 border-gray-200 rounded-xl text-sm" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {filteredMembers.map(member => {
+                const RI = ROLE_ICONS[member.role] || Code
+                const isL = member.role.includes('Team Leader')
+                return (
+                  <div key={member.id} onClick={() => setSelectedMember(member)}
+                    className={cn('bg-white dark:bg-gray-900 border rounded-2xl p-5 shadow-sm hover:shadow-md transition-all cursor-pointer',
+                    isL ? 'border-orange-300 ring-1 ring-orange-200' : 'border-gray-200 hover:border-blue-200')}>
+                    {isL && <Badge className="bg-orange-100 text-orange-700 border-0 text-[10px] font-bold uppercase mb-3">★ Team Leader</Badge>}
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className={cn('w-12 h-12 rounded-xl flex items-center justify-center shadow-md', isL ? 'bg-gradient-to-br from-orange-500 to-red-500' : 'bg-gradient-to-br from-blue-500 to-indigo-600')}>
+                        <span className="text-white text-base font-bold">{member.name.split(' ').map(n=>n[0]).join('').slice(0,2)}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-bold text-gray-900 dark:text-white truncate">{member.name}</h3>
+                        <p className="text-[11px] text-gray-500 flex items-center gap-1"><RI className="h-3 w-3" />{member.role}</p>
+                      </div>
+                    </div>
+                    {member.email && <p className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-2"><Mail className="h-3 w-3 text-gray-400" /><span className="truncate">{member.email}</span></p>}
+                    <div className="flex flex-wrap gap-1">
+                      {member.skills.slice(0,3).map(s => <span key={s} className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-medium text-gray-600">{s}</span>)}
+                      {member.skills.length > 3 && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-medium text-gray-500">+{member.skills.length-3}</span>}
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                      <span className="text-[10px] text-gray-400">Joined {new Date(member.joinedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</span>
+                      <span className="text-[10px] text-blue-500 font-medium">View Details →</span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ EMPLOYEE DETAIL MODAL ═══ */}
+      {selectedMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedMember(null)} />
+          <div className="relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto">
+            <div className="p-6">
+              {/* Header */}
+              <div className="flex items-start gap-4 mb-5">
+                <div className={cn('w-16 h-16 rounded-xl flex items-center justify-center shadow-lg flex-shrink-0',
+                  selectedMember.role.includes('Team Leader') ? 'bg-gradient-to-br from-orange-500 to-red-500' : 'bg-gradient-to-br from-blue-500 to-indigo-600')}>
+                  <span className="text-white text-xl font-bold">{selectedMember.name.split(' ').map(n=>n[0]).join('').slice(0,2)}</span>
+                </div>
+                <div className="flex-1">
+                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">{selectedMember.name}</h2>
+                  <p className="text-sm text-gray-500 mt-0.5">{selectedMember.role}</p>
+                  <Badge className={cn('mt-2 text-[10px] border-0',
+                    selectedMember.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700')}>
+                    {selectedMember.status === 'active' ? '● Active' : '● On Leave'}
+                  </Badge>
+                </div>
+                <button onClick={() => setSelectedMember(null)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+              </div>
+
+              {/* Contact */}
+              <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 mb-4 space-y-2">
+                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Contact Information</h4>
+                {selectedMember.email && (
+                  <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <Mail className="w-4 h-4 text-gray-400" />{selectedMember.email}
+                  </div>
+                )}
+                {selectedMember.phone && (
+                  <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <Phone className="w-4 h-4 text-gray-400" />{selectedMember.phone}
+                  </div>
+                )}
+                <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                  <CalendarDays className="w-4 h-4 text-gray-400" />Joined {new Date(selectedMember.joinedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}
+                </div>
+              </div>
+
+              {/* Skills */}
+              <div className="mb-4">
+                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Skills & Technologies</h4>
+                <div className="flex flex-wrap gap-2">
+                  {selectedMember.skills.map(s => (
+                    <span key={s} className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-xs font-medium text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">{s}</span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Projects this member works on */}
+              <div>
+                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Assigned Projects</h4>
+                <div className="space-y-2">
+                  {PROJECTS.filter(p => p.status !== 'planning').map(p => (
+                    <div key={p.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
+                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                        {React.createElement(PROJECT_ICONS[p.name] || Code, { className: "w-4 h-4 text-white" })}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{p.name}</p>
+                        <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden mt-1">
+                          <div className={cn("h-full rounded-full", p.progress===100?"bg-green-500":"bg-blue-500")} style={{width:`${p.progress}%`}} />
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-gray-500">{p.progress}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  )
+}
+
+// ─── TaskCard Component (with reply & progress) ──────────────────────────────
+function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
+  u: WorkUpdate; profile: { name: string; email: string }; isLeader: boolean
+  onDelete: (id: string) => void
+  onReply: (id: string, text: string) => void
+  onProgress: (id: string, progress: number, status: string) => void
+}) {
+  const [showReply, setShowReply] = useState(false)
+  const [replyText, setReplyText] = useState('')
+  const [showProgress, setShowProgress] = useState(false)
+  const [prog, setProg] = useState(u.progress || 0)
+  const isAssigned = u.update_text.startsWith('[ASSIGNED')
+  const replies = u.replies || []
+
+  function submitReply() {
+    if (!replyText.trim()) return
+    onReply(u.id, replyText)
+    setReplyText('')
+    setShowReply(false)
+  }
+
+  function submitProgress() {
+    const status = prog >= 100 ? 'completed' : prog > 0 ? 'in-progress' : u.status
+    onProgress(u.id, prog, status)
+    setShowProgress(false)
+  }
+
+  return (
+    <div className={cn("bg-white dark:bg-gray-900 border rounded-2xl p-4 shadow-sm",
+      isAssigned ? "border-orange-200 dark:border-orange-800" : "border-gray-200 dark:border-gray-800")}>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex-1">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
+            <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
+            {isAssigned && <Badge className="text-[10px] border-0 bg-orange-100 text-orange-700">📋 Assigned</Badge>}
+            <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
+          </div>
+          <p className={cn("text-sm leading-relaxed",
+            isAssigned ? "text-orange-700 dark:text-orange-400 font-medium" : "text-gray-700 dark:text-gray-300")}>
+            {isAssigned ? u.update_text.replace('[ASSIGNED BY LEADER] ', '') : u.update_text}
+          </p>
+        </div>
+        {!isAssigned && (
+          <button onClick={() => onDelete(u.id)} className="text-gray-300 hover:text-red-500 transition-colors mt-1">
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Progress bar (for assigned tasks) */}
+      {isAssigned && (
+        <div className="mt-3">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] text-gray-500 font-medium uppercase">Progress</span>
+            <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">{u.progress || 0}%</span>
+          </div>
+          <div className="h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+            <div className={cn("h-full rounded-full transition-all",
+              (u.progress || 0) >= 100 ? "bg-green-500" : (u.progress || 0) >= 50 ? "bg-blue-500" : "bg-orange-400")}
+              style={{ width: `${u.progress || 0}%` }} />
+          </div>
+        </div>
+      )}
+
+      {/* Replies section */}
+      {replies.length > 0 && (
+        <div className="mt-3 space-y-2 pl-3 border-l-2 border-blue-200 dark:border-blue-800">
+          {replies.map((r, i) => (
+            <div key={i} className="text-xs">
+              <span className="font-bold text-gray-700 dark:text-gray-300">{r.by}</span>
+              <span className="text-gray-400 ml-2">{new Date(r.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span>
+              <p className="text-gray-600 dark:text-gray-400 mt-0.5">{r.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Action buttons */}
+      {isAssigned && (
+        <div className="flex gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
+          <button onClick={() => setShowReply(!showReply)}
+            className={cn("flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+              showReply ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-blue-600")}>
+            <MessageSquare className="w-3 h-3" /> Reply
+          </button>
+          <button onClick={() => setShowProgress(!showProgress)}
+            className={cn("flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+              showProgress ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600 hover:bg-green-50 hover:text-green-600")}>
+            <CheckCircle2 className="w-3 h-3" /> Update Progress
+          </button>
+          {(u.progress || 0) < 100 && (
+            <button onClick={() => onProgress(u.id, 100, 'completed')}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-green-100 hover:text-green-700 transition-colors">
+              <Zap className="w-3 h-3" /> Mark Done
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Reply form */}
+      {showReply && (
+        <div className="mt-3 flex gap-2">
+          <input type="text" value={replyText} onChange={e => setReplyText(e.target.value)}
+            placeholder="Type your reply..."
+            onKeyDown={e => { if (e.key === 'Enter') submitReply() }}
+            className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+          <Button onClick={submitReply} disabled={!replyText.trim()} size="sm" className="bg-blue-500 hover:bg-blue-600 text-white px-3">
+            <Send className="w-3 h-3" />
+          </Button>
+        </div>
+      )}
+
+      {/* Progress update form */}
+      {showProgress && (
+        <div className="mt-3 flex items-center gap-3">
+          <input type="range" min={0} max={100} step={10} value={prog} onChange={e => setProg(Number(e.target.value))}
+            className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-500" />
+          <span className="text-sm font-bold text-gray-700 dark:text-gray-300 w-10 text-right">{prog}%</span>
+          <Button onClick={submitProgress} size="sm" className="bg-green-500 hover:bg-green-600 text-white px-3">
+            Save
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Dashboard Charts Component ──────────────────────────────────────────────
+function DashboardCharts({ updates }: { updates: WorkUpdate[] }) {
+  const [Chart, setChart] = useState<any>(null)
+
+  useEffect(() => {
+    import('recharts').then(m => setChart(m)).catch(() => {})
+  }, [])
+
+  // Data preparation
+  const byProject: Record<string,number> = {}
+  const byStatus: Record<string,number> = { completed: 0, 'in-progress': 0, blocked: 0 }
+  const byMember: Record<string,number> = {}
+
+  updates.forEach(u => {
+    byProject[u.project] = (byProject[u.project] || 0) + 1
+    byStatus[u.status] = (byStatus[u.status] || 0) + 1
+    byMember[u.name] = (byMember[u.name] || 0) + 1
+  })
+
+  const projectData = Object.entries(byProject).map(([name, count]) => ({ name: name.length > 12 ? name.slice(0,12)+'…' : name, tasks: count }))
+  const statusData = [
+    { name: 'Completed', value: byStatus.completed || 0, fill: '#22c55e' },
+    { name: 'In Progress', value: byStatus['in-progress'] || 0, fill: '#3b82f6' },
+    { name: 'Blocked', value: byStatus.blocked || 0, fill: '#ef4444' },
+  ]
+  const memberData = Object.entries(byMember).map(([name, count]) => ({ name: name.split(' ')[0], updates: count }))
+
+  // Project progress for bar chart
+  const progressData = PROJECTS.map(p => ({ name: p.name.length > 10 ? p.name.slice(0,10)+'…' : p.name, progress: p.progress }))
+
+  if (!Chart) {
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {[1,2,3,4].map(i => (
+          <div key={i} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-52 animate-pulse" />
+        ))}
+      </div>
+    )
+  }
+
+  const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } = Chart
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Project Progress Bar Chart */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+          <GitBranch className="w-4 h-4 text-blue-500" /> Project Progress
+        </h3>
+        <ResponsiveContainer width="100%" height={180}>
+          <BarChart data={progressData} layout="vertical" margin={{left:10,right:20,top:5,bottom:5}}>
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e7eb" opacity={0.5} />
+            <XAxis type="number" domain={[0,100]} tick={{fontSize:11}} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" tick={{fontSize:11}} axisLine={false} tickLine={false} width={80} />
+            <Tooltip formatter={(v: number) => `${v}%`} />
+            <Bar dataKey="progress" radius={[0,6,6,0]} maxBarSize={18}>
+              {progressData.map((entry, i) => (
+                <Cell key={i} fill={entry.progress===100?'#22c55e':entry.progress>=60?'#3b82f6':entry.progress>=30?'#f59e0b':'#eab308'} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Task Status Pie Chart */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-green-500" /> Today's Task Status
+        </h3>
+        {updates.length === 0 ? (
+          <div className="flex items-center justify-center h-[180px] text-gray-400 text-sm">No data today</div>
+        ) : (
+          <ResponsiveContainer width="100%" height={180}>
+            <PieChart>
+              <Pie data={statusData} cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={3} dataKey="value">
+                {statusData.map((entry, i) => <Cell key={i} fill={entry.fill} />)}
+              </Pie>
+              <Legend iconType="circle" iconSize={8} wrapperStyle={{fontSize:'11px'}} />
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+
+      {/* Tasks by Project Bar Chart */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+          <Code className="w-4 h-4 text-orange-500" /> Tasks by Project (Today)
+        </h3>
+        {projectData.length === 0 ? (
+          <div className="flex items-center justify-center h-[180px] text-gray-400 text-sm">No data today</div>
+        ) : (
+          <ResponsiveContainer width="100%" height={180}>
+            <BarChart data={projectData} margin={{left:0,right:10,top:5,bottom:5}}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" opacity={0.5} />
+              <XAxis dataKey="name" tick={{fontSize:10}} axisLine={false} tickLine={false} />
+              <YAxis tick={{fontSize:11}} axisLine={false} tickLine={false} allowDecimals={false} />
+              <Tooltip />
+              <Bar dataKey="tasks" fill="#f97316" radius={[6,6,0,0]} maxBarSize={32} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+
+      {/* Updates by Member Bar Chart */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+          <Users className="w-4 h-4 text-purple-500" /> Updates by Member (Today)
+        </h3>
+        {memberData.length === 0 ? (
+          <div className="flex items-center justify-center h-[180px] text-gray-400 text-sm">No data today</div>
+        ) : (
+          <ResponsiveContainer width="100%" height={180}>
+            <BarChart data={memberData} margin={{left:0,right:10,top:5,bottom:5}}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" opacity={0.5} />
+              <XAxis dataKey="name" tick={{fontSize:11}} axisLine={false} tickLine={false} />
+              <YAxis tick={{fontSize:11}} axisLine={false} tickLine={false} allowDecimals={false} />
+              <Tooltip />
+              <Bar dataKey="updates" fill="#8b5cf6" radius={[6,6,0,0]} maxBarSize={32} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </div>
     </div>
   )
 }

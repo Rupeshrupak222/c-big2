@@ -63,6 +63,11 @@ const teamMemberMenuItems = [
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
+const techMenuItems = [
+  { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
+  { icon: Settings, label: 'Settings', href: '/settings' },
+]
+
 export function Sidebar({ className, onCollapsedChange, isMobile = false, onClose, onNavigate }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const pathname = usePathname()
@@ -70,9 +75,10 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
   const role = getAuthRole()
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
-  const menuItems = useMemo(() => 
-    isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : adminMenuItems
-  , [isTeamMember, isTeamLead])
+  const isTech = role === 'tech' || role === 'tech_lead'
+  const menuItems = useMemo(() =>
+    isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : isTech ? techMenuItems : adminMenuItems
+  , [isTeamMember, isTeamLead, isTech])
 
   const toggleSidebar = () => {
     if (isMobile) {
@@ -104,7 +110,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       {/* Logo */}
       <div className="flex items-center justify-between px-4 py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
         {(!isCollapsed || isMobile) && (
-          <Link href={isTeamMember ? '/employee-dashboard' : isTeamLead ? '/team-leads' : '/dashboard'}>
+          <Link href={isTeamMember ? '/employee-dashboard' : isTeamLead ? '/team-leads' : isTech ? '/tech-team' : '/dashboard'}>
             <div className="flex items-center gap-3 min-w-0 cursor-pointer">
               <div className="relative flex-shrink-0 w-9 h-9">
                 <img src="/newlogo.png" alt="Adyapan" className="w-9 h-9 rounded-full object-cover" />
@@ -113,7 +119,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               <div className="min-w-0">
                 <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                  {isTeamMember ? 'Sales Member' : isTeamLead ? 'Team Marvel' : 'Adyapan Hub'}
+                  {isTeamMember ? 'Sales Member' : isTeamLead ? 'Team Marvel' : isTech ? 'Tech Team' : 'Adyapan Hub'}
                 </p>
               </div>
             </div>

@@ -13,13 +13,19 @@ export interface Student {
   email: string
   phone: string
   avatar?: string
-  coursesEnrolled: Course[]
+  place?: string
+  collegeName?: string
+  program?: string
+  coursesEnrolled: Course[] | string[]
   totalPaid: number
   pendingAmount: number
   dueDate?: Date
   status: 'active' | 'inactive' | 'pending'
   joinedAt: Date
   lastActivity: Date
+  teamLeaderName?: string
+  salespersonName?: string
+  teamName?: string
 }
 
 export interface Course {

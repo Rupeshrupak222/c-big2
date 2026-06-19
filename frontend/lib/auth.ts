@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr'
+export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -88,6 +88,8 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   if (role === 'TEAM_LEADER') return 'teamlead'
   if (role === 'SALES_MEMBER' || role === 'TEAM_MEMBER') return 'teammember'
   if (role === 'HR') return 'hr'
+  if (role === 'TECH_LEAD') return 'tech_lead'
+  if (role === 'TECH') return 'tech'
   return null
 }
 
@@ -186,10 +188,10 @@ export async function signInWithPassword(email: string, password: string, role: 
     const verified = await fetchCurrentProfile(data.session.access_token)
     const normalized = verified.role
 
-    if (normalized !== role && !(normalized === 'superadmin' && role === 'admin')) {
+    if (normalized !== role && !(normalized === 'superadmin' && role === 'admin') && !(normalized === 'tech_lead' && role === 'tech')) {
       await supabase.auth.signOut()
-      const readableActual = normalized === 'superadmin' ? 'Super Admin' : normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : 'Team Member'
-      const readableRequested = role === 'admin' ? 'Admin' : role === 'teamlead' ? 'Team Leader' : role === 'hr' ? 'HR' : 'Team Member'
+      const readableActual = normalized === 'superadmin' ? 'Super Admin' : normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : normalized === 'tech' ? 'Tech Team' : normalized === 'tech_lead' ? 'Tech Team Leader' : 'Team Member'
+      const readableRequested = role === 'admin' ? 'Admin' : role === 'teamlead' ? 'Team Leader' : role === 'hr' ? 'HR' : role === 'tech' ? 'Tech Team' : 'Team Member'
       throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
     }
 

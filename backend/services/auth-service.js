@@ -46,6 +46,19 @@ async function getAuthenticatedActor(prisma, req) {
   const email = String(authUser.email || '').trim().toLowerCase()
   if (!email) throw authError('Authenticated user email is unavailable', 401)
 
+  // If Supabase app_metadata marks this user as tech or tech_lead, honour that role
+  // regardless of what role the DB User row has (or even if no DB row exists)
+  const supabaseRole = String(authUser.app_metadata?.role || '').toLowerCase()
+  if (supabaseRole === 'tech' || supabaseRole === 'tech_lead') {
+    return {
+      id: authUser.id,
+      name: authUser.user_metadata?.name || email.split('@')[0],
+      email,
+      role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+      isActive: true,
+    }
+  }
+
   const actor = await prisma.user.findUnique({ where: { email } })
   if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
 

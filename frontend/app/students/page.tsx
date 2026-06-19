@@ -49,28 +49,34 @@ export default function StudentsPage() {
         const res = await authFetch('/admin/enrollments')
         const data = await res.json()
         if (data.success && data.enrollments) {
-          // Map enrollments to student-like objects
+          // Map enrollments to student-like objects with team leader info
           const studentMap = new Map<string, Student>()
           for (const e of data.enrollments) {
-            const sid = e.student?.id || e.studentId
+            const sid = e.studentId
             if (!studentMap.has(sid)) {
               studentMap.set(sid, {
                 id: sid,
-                name: e.student?.name || e.studentName || 'Unknown',
-                email: e.student?.email || '',
-                phone: e.student?.mobile || '',
+                name: e.studentName || 'Unknown',
+                email: e.studentEmail || '',
+                phone: e.studentMobile || '',
+                place: e.studentPlace || '',
+                collegeName: e.studentCollegeName || '',
+                program: e.studentProgram || '',
                 coursesEnrolled: [],
                 totalPaid: 0,
                 pendingAmount: 0,
                 status: 'active',
                 joinedAt: new Date(e.createdAt || Date.now()),
                 lastActivity: new Date(e.createdAt || Date.now()),
+                teamLeaderName: e.teamLeaderName || '',
+                salespersonName: e.salespersonName || '',
+                teamName: e.teamName || '',
               })
             }
             const s = studentMap.get(sid)!
-            if (e.course?.name) s.coursesEnrolled.push(e.course.name)
-            s.totalPaid += Number(e.amountPaid || 0)
-            s.pendingAmount += Number(e.balanceDue || 0)
+            if (e.courseName) s.coursesEnrolled.push(e.courseName)
+            s.totalPaid += Number(e.paidAmount || 0)
+            s.pendingAmount += Number(e.pendingAmount || 0)
           }
           setStudents(Array.from(studentMap.values()))
         }
@@ -192,7 +198,7 @@ export default function StudentsPage() {
             <table className="w-full">
               <thead className="bg-gray-50">
                 <tr>
-                  {['Student','Contact','Enrollment','Payment Status','Status','Actions'].map(h => (
+                  {['Student','Contact','Course / Program','Team Leader','Payment Status','Actions'].map(h => (
                     <th key={h} className={`py-3 px-6 text-xs font-medium text-gray-500 uppercase tracking-wider ${h === 'Actions' ? 'text-right' : 'text-left'}`}>{h}</th>
                   ))}
                 </tr>
@@ -203,7 +209,11 @@ export default function StudentsPage() {
                     <td className="py-4 px-6">
                       <div className="flex items-center space-x-3">
                         <Avatar className="h-10 w-10"><AvatarImage src={student.avatar} /><AvatarFallback className="bg-orange-100 text-orange-700 font-medium">{getInitials(student.name)}</AvatarFallback></Avatar>
-                        <div><p className="font-semibold text-gray-900">{student.name}</p><p className="text-sm text-gray-500">ID: {student.id}</p></div>
+                        <div>
+                          <p className="font-semibold text-gray-900">{student.name}</p>
+                          {student.collegeName && <p className="text-xs text-gray-400">{student.collegeName}</p>}
+                          {student.place && <p className="text-xs text-gray-400">{student.place}</p>}
+                        </div>
                       </div>
                     </td>
                     <td className="py-4 px-6">
@@ -213,8 +223,13 @@ export default function StudentsPage() {
                       </div>
                     </td>
                     <td className="py-4 px-6">
-                      <p className="text-sm font-medium text-gray-900">Joined: {formatDate(student.joinedAt)}</p>
-                      <p className="text-sm text-gray-500">Last: {formatDate(student.lastActivity)}</p>
+                      <p className="text-sm font-medium text-gray-900">{Array.isArray(student.coursesEnrolled) ? student.coursesEnrolled.join(', ') : ''}</p>
+                      {student.program && <p className="text-xs text-gray-500">{student.program}</p>}
+                    </td>
+                    <td className="py-4 px-6">
+                      <p className="text-sm font-medium text-gray-900">{student.teamLeaderName || '—'}</p>
+                      {student.salespersonName && student.salespersonName !== student.teamLeaderName && <p className="text-xs text-gray-500">via {student.salespersonName}</p>}
+                      {student.teamName && <p className="text-xs text-gray-400">Team: {student.teamName}</p>}
                     </td>
                     <td className="py-4 px-6">
                       <div className="space-y-1">
@@ -222,7 +237,6 @@ export default function StudentsPage() {
                         {student.pendingAmount > 0 && <div className="flex justify-between"><span className="text-sm text-gray-600">Pending:</span><span className="font-semibold text-orange-600">{formatCurrency(student.pendingAmount)}</span></div>}
                       </div>
                     </td>
-                    <td className="py-4 px-6"><Badge variant={statusColors[student.status]} className="capitalize">{student.status}</Badge></td>
                     <td className="py-4 px-6 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>

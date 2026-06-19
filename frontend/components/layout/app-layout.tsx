@@ -26,6 +26,10 @@ const TEAM_MEMBER_ALLOWED = [
   '/sales', '/payments', '/leads', '/settings',
 ]
 
+const TECH_ALLOWED = [
+  '/tech-team', '/settings',
+]
+
 export function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -75,12 +79,28 @@ export function AppLayout({ children }: AppLayoutProps) {
           router.replace('/employee-dashboard')
           return
         }
+        if (pathname === '/dashboard' && cachedRole === 'tech') {
+          router.replace('/tech-team')
+          return
+        }
+        if (pathname === '/dashboard' && cachedRole === 'tech_lead') {
+          router.replace('/tech-team')
+          return
+        }
         if (cachedRole === 'teamlead' && !TEAM_LEAD_ALLOWED.some(p => pathname.startsWith(p))) {
           router.replace('/team-leads')
           return
         }
         if (cachedRole === 'teammember' && !TEAM_MEMBER_ALLOWED.some(p => pathname.startsWith(p))) {
           router.replace('/employee-dashboard')
+          return
+        }
+        if (cachedRole === 'tech' && !TECH_ALLOWED.some(p => pathname.startsWith(p))) {
+          router.replace('/tech-team')
+          return
+        }
+        if (cachedRole === 'tech_lead' && !TECH_ALLOWED.some(p => pathname.startsWith(p))) {
+          router.replace('/tech-team')
           return
         }
         if (cachedRole === 'hr' && !pathname.startsWith('/hr')) {

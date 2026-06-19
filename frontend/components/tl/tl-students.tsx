@@ -1,44 +1,277 @@
 ﻿"use client"
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Search, Download } from 'lucide-react'
-import { TL_STUDENTS } from '@/data/team-lead-data'
+import { Search, Download, RefreshCw, GraduationCap, Users, Phone, Mail, MapPin, Building, Plus } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
+import { authFetch } from '@/lib/auth'
 import { useToast, ToastContainer } from '@/components/ui/toast'
+
+interface StudentRow {
+  id: string
+  name: string
+  email: string
+  phone: string
+  courseName: string
+  duration: number
+  program: string
+  place: string
+  collegeName: string
+  assignedMember: string
+  paymentStatus: 'paid' | 'pending' | 'partial'
+  enrolledAt: string
+  amount: number
+  paidAmount: number
+}
 
 export function TLStudents() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [students, setStudents] = useState<StudentRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', amount: '' })
+  const [addSubmitting, setAddSubmitting] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
-  const filtered = TL_STUDENTS.filter(s => {
-    const ms = s.name.toLowerCase().includes(search.toLowerCase()) || s.course.toLowerCase().includes(search.toLowerCase())
+  async function fetchStudents() {
+    setLoading(true)
+    try {
+      const res = await authFetch('/team-leader/students')
+      const data = await res.json()
+      if (data.success) setStudents(data.students)
+    } catch (e) { console.error(e) }
+    finally { setLoading(false) }
+  }
+
+  useEffect(() => { fetchStudents() }, [])
+
+  const filtered = students.filter(s => {
+    const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
+      s.courseName.toLowerCase().includes(search.toLowerCase()) ||
+      s.email.toLowerCase().includes(search.toLowerCase()) ||
+      s.phone.includes(search) ||
+      s.collegeName.toLowerCase().includes(search.toLowerCase())
     const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
     return ms && mf
   })
 
   function handleExport() {
-    const rows = [['Name','Course','Assigned Member','Payment Status','Enrolled','Amount']]
-    filtered.forEach(s => rows.push([s.name, s.course, s.assignedMember, s.paymentStatus, s.enrolledAt.toLocaleDateString(), s.amount.toString()]))
+    const rows = [['Name','Email','Phone','Course','Duration (days)','Program','Place','College','Assigned To','Payment','Enrolled','Amount']]
+    filtered.forEach(s => rows.push([s.name, s.email, s.phone, s.courseName, String(s.duration), s.program, s.place, s.collegeName, s.assignedMember, s.paymentStatus, new Date(s.enrolledAt).toLocaleDateString(), String(s.amount)]))
     const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'team-students.csv'; a.click()
     addToast({ title: 'Exported', description: 'team-students.csv downloaded.', type: 'success' })
   }
 
+  async function handleManualAdd() {
+    if (!addForm.name.trim() || !addForm.phone.trim() || !addForm.courseName.trim()) {
+      addToast({ title: 'Error', description: 'Name, Phone and Course are required.', type: 'error' })
+      return
+    }
+    setAddSubmitting(true)
+    try {
+      const res = await authFetch('/team-leader/students/manual', {
+        method: 'POST',
+        body: JSON.stringify(addForm),
+      })
+      const data = await res.json()
+      if (data.success) {
+        addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', amount: '' })
+        setAddOpen(false)
+        fetchStudents()
+      } else {
+        addToast({ title: 'Error', description: data.message || 'Failed to add student.', type: 'error' })
+      }
+    } catch (e) { addToast({ title: 'Error', description: 'Network error.', type: 'error' }) }
+    finally { setAddSubmitting(false) }
+  }
+
   return (
     <div className="p-6 space-y-6 min-h-screen">
+      {/* Header */}
       <div className="flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900 tracking-tight">Students</h1><p className="text-sm text-gray-500 mt-0.5">Students enrolled by your team.</p></div>
-        <Button variant="outline" onClick={handleExport}><Download className="h-4 w-4 mr-2" />Export CSV</Button>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Students enrolled by your team after payment.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button className="bg-orange-500 hover:bg-orange-600 text-white" size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4 mr-1" />Add Student
+          </Button>
+          <Button variant="outline" size="sm" onClick={fetchStudents}><RefreshCw className="h-4 w-4 mr-1" />Refresh</Button>
+          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 mr-1" />Export CSV</Button>
+        </div>
       </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{students.length}</p></div>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center"><Users className="w-5 h-5 text-green-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{students.filter(s => s.paymentStatus === 'paid').length}</p></div>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center"><Users className="w-5 h-5 text-yellow-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{students.filter(s => s.paymentStatus === 'pending').length}</p></div>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(students.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+        </div>
+      </div>
+
+      {/* Filters */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><Input placeholder="Search students..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-        <div className="flex gap-2">{['all','paid','pending','partial'].map(s => (<Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>))}</div>
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input placeholder="Search by name, email, phone, course, college..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+        </div>
+        <div className="flex gap-2">
+          {['all','paid','pending','partial'].map(s => (
+            <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
+          ))}
+        </div>
       </div>
-      <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full min-w-[700px]"><thead className="bg-gray-50"><tr>{['Student','Course','Assigned Member','Payment','Enrolled','Amount'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">{filtered.map(s => (<tr key={s.id} className="hover:bg-gray-50/50"><td className="py-3 px-4 text-sm font-medium text-gray-900">{s.name}</td><td className="py-3 px-4 text-sm text-gray-600">{s.course}</td><td className="py-3 px-4 text-sm text-gray-600">{s.assignedMember}</td><td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>{s.paymentStatus}</Badge></td><td className="py-3 px-4 text-xs text-gray-400">{s.enrolledAt.toLocaleDateString()}</td><td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td></tr>))}</tbody></table></div>{filtered.length === 0 && <div className="text-center py-12 text-gray-400">No students found</div>}</CardContent></Card>
+
+      {/* Table */}
+      <Card className="border border-gray-200 bg-white">
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="flex items-center justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1000px]">
+                <thead className="bg-gray-50">
+                  <tr>
+                    {['Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount'].map(h => (
+                      <th key={h} className="py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase text-left whitespace-nowrap">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {filtered.map(s => (
+                    <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
+                      <td className="py-3 px-3 text-sm font-medium text-gray-900">{s.name}</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.email}</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.phone}</td>
+                      <td className="py-3 px-3 text-xs text-gray-700 font-medium">{s.courseName}</td>
+                      <td className="py-3 px-3 text-xs text-gray-500">{s.duration} days</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.program || '—'}</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.place || '—'}</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.collegeName || '—'}</td>
+                      <td className="py-3 px-3 text-xs text-gray-600">{s.assignedMember}</td>
+                      <td className="py-3 px-3">
+                        <Badge className={`text-[10px] border-0 ${s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
+                          {s.paymentStatus}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!loading && filtered.length === 0 && (
+            <div className="text-center py-12 text-gray-400">
+              <GraduationCap className="w-10 h-10 mx-auto mb-3 opacity-30" />
+              <p className="text-sm">No students found</p>
+              <p className="text-xs mt-1">Students will appear here after payment links are completed.</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Student Detail Modal */}
+      {selectedStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedStudent(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="bg-gradient-to-br from-blue-500 to-indigo-600 p-6 text-white">
+              <button onClick={() => setSelectedStudent(null)} className="absolute top-4 right-4 text-white/70 hover:text-white text-xl">×</button>
+              <div className="w-14 h-14 rounded-xl bg-white/20 flex items-center justify-center mb-3">
+                <GraduationCap className="w-7 h-7 text-white" />
+              </div>
+              <h2 className="text-xl font-bold">{selectedStudent.name}</h2>
+              <p className="text-blue-200 text-sm mt-0.5">{selectedStudent.courseName}</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center gap-2 text-sm text-gray-700">
+                  <Mail className="w-4 h-4 text-gray-400" />{selectedStudent.email || '—'}
+                </div>
+                <div className="flex items-center gap-2 text-sm text-gray-700">
+                  <Phone className="w-4 h-4 text-gray-400" />{selectedStudent.phone || '—'}
+                </div>
+                <div className="flex items-center gap-2 text-sm text-gray-700">
+                  <MapPin className="w-4 h-4 text-gray-400" />{selectedStudent.place || '—'}
+                </div>
+                <div className="flex items-center gap-2 text-sm text-gray-700">
+                  <Building className="w-4 h-4 text-gray-400" />{selectedStudent.collegeName || '—'}
+                </div>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-4 space-y-2">
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Course</span><span className="font-medium text-gray-900">{selectedStudent.courseName}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Duration</span><span className="font-medium text-gray-900">{selectedStudent.duration} days</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Program</span><span className="font-medium text-gray-900">{selectedStudent.program || '—'}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Assigned To</span><span className="font-medium text-gray-900">{selectedStudent.assignedMember}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Enrolled On</span><span className="font-medium text-gray-900">{new Date(selectedStudent.enrolledAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-gray-500">Amount</p>
+                  <p className="text-lg font-bold text-gray-900">{formatCurrency(selectedStudent.amount)}</p>
+                </div>
+                <Badge className={`text-xs ${selectedStudent.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-700' : selectedStudent.paymentStatus === 'pending' ? 'bg-yellow-100 text-yellow-700' : 'bg-blue-100 text-blue-700'}`}>
+                  {selectedStudent.paymentStatus.toUpperCase()}
+                </Badge>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Student Modal */}
+      {addOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAddOpen(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-5">
+                <h2 className="text-lg font-bold text-gray-900">Add Student Manually</h2>
+                <button onClick={() => setAddOpen(false)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course Name *</label><Input value={addForm.courseName} onChange={e => setAddForm({...addForm, courseName: e.target.value})} placeholder="Course name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days)</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value})} placeholder="e.g. 90" type="number" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Place</label><Input value={addForm.place} onChange={e => setAddForm({...addForm, place: e.target.value})} placeholder="City / Place" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">College Name</label><Input value={addForm.collegeName} onChange={e => setAddForm({...addForm, collegeName: e.target.value})} placeholder="College name" /></div>
+                <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Amount (₹)</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value})} placeholder="e.g. 15000" type="number" /></div>
+              </div>
+              <div className="flex gap-3 mt-5">
+                <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+                <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleManualAdd} disabled={addSubmitting}>
+                  {addSubmitting ? <RefreshCw className="w-4 h-4 animate-spin mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+                  Add Student
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
