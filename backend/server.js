@@ -62,7 +62,7 @@ const {
   listTemplates,
 } = require('./services/template-service')
 const { verifyCertificate } = require('./services/verification-service')
-const { getCertificateDownload } = require('./services/report-service')
+const { getCertificateDownload, resolveLocalPdfPath } = require('./services/report-service')
 const { sendCertificateEmail } = require('./services/email-service')
 const {
   createAnnouncement,
