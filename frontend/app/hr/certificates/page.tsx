@@ -336,6 +336,7 @@ export default function IssuedCertificatesPage() {
       const result = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(result.message || 'Failed to send certificate email')
       alert(result.message || 'Certificate sent successfully!')
+      void reload()
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to send email')
     } finally {
