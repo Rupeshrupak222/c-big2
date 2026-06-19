@@ -209,6 +209,12 @@ async function listCertificates(prisma, query = {}) {
     prisma.studentCertificate.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }],
+      include: {
+        auditLogs: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
       take,
       skip,
     }),

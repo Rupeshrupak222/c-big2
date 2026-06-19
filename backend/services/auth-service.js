@@ -33,6 +33,7 @@ function getSupabaseAuthConfig() {
 async function getAuthenticatedActor(prisma, req) {
   const token = getBearerToken(req)
   const { supabaseUrl, publishableKey } = getSupabaseAuthConfig()
+  console.log(`[auth-service] fetch user: URL=${supabaseUrl}/auth/v1/user, apikey=${publishableKey ? publishableKey.substring(0, 10) + '...' : 'none'}, token=${token ? token.substring(0, 10) + '...' : 'none'}`)
   const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
     headers: {
       apikey: publishableKey,
@@ -40,7 +41,11 @@ async function getAuthenticatedActor(prisma, req) {
     },
   })
 
-  if (!response.ok) throw authError('Login session is invalid or expired', 401)
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => 'no body')
+    console.error(`[auth-service] fetch user failed: Status=${response.status} ${response.statusText}, Body=${errorText}`)
+    throw authError('Login session is invalid or expired', 401)
+  }
 
   const authUser = await response.json()
   const email = String(authUser.email || '').trim().toLowerCase()

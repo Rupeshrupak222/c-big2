@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Award, CheckCircle2, Download, Eye, FileText, Search, UserCheck } from 'lucide-react'
+import { Award, CheckCircle2, Download, Eye, FileText, Mail, Search, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -102,6 +102,7 @@ export default function IssuedCertificatesPage() {
   
   // Active templates cache to validate issuance
   const [activeTemplates, setActiveTemplates] = useState<Template[]>([])
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null)
 
   async function reload() {
     setLoading(true)
@@ -177,42 +178,94 @@ export default function IssuedCertificatesPage() {
     void loadActiveTemplates() // Refresh templates when opening modal
   }
 
+  const canSave = useMemo(() => {
+    if (certificateType === 'ALL_FOUR') {
+      return CERTIFICATE_TYPES.every(type => activeTemplates.some(t => t.certificateType === type))
+    }
+    return activeTemplates.some(t => t.certificateType === certificateType)
+  }, [certificateType, activeTemplates])
+
   async function save(event: React.FormEvent) {
     event.preventDefault()
     setSaving(true)
     setFormError('')
 
     try {
-      // Find active template for this type
-      const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
-      if (!activeTemplate) {
-        throw new Error(`There is no active template for "${certificateType}". Please upload and activate a template first.`)
-      }
+      if (certificateType === 'ALL_FOUR') {
+        const errors: string[] = []
+        const createdTypes: string[] = []
 
-      const payload = {
-        studentName,
-        email: email.trim().toLowerCase(),
-        courseName,
-        duration,
-        startDate: new Date(startDate).toISOString(),
-        endDate: new Date(endDate).toISOString(),
-        issueDate: new Date(issueDate).toISOString(),
-        certificateType,
-        pdfPath: activeTemplate.filePath,
-        status: 'ISSUED',
-      }
+        for (const type of CERTIFICATE_TYPES) {
+          const activeTemplate = activeTemplates.find(t => t.certificateType === type)
+          if (!activeTemplate) continue
 
-      const response = await authFetch('/certificates/create', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      const result = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(result.message || 'Unable to issue certificate')
+          const payload = {
+            studentName,
+            email: email.trim().toLowerCase(),
+            courseName,
+            duration,
+            startDate: new Date(startDate).toISOString(),
+            endDate: new Date(endDate).toISOString(),
+            issueDate: new Date(issueDate).toISOString(),
+            certificateType: type,
+            pdfPath: activeTemplate.filePath,
+            status: 'ISSUED',
+          }
+
+          try {
+            const response = await authFetch('/certificates/create', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            })
+            const result = await response.json().catch(() => ({}))
+            if (!response.ok) {
+              errors.push(`${type}: ${result.message || 'Unable to create certificate'}`)
+            } else {
+              createdTypes.push(type)
+            }
+          } catch (err) {
+            errors.push(`${type}: ${err instanceof Error ? err.message : 'Network error'}`)
+          }
+        }
+
+        void reload()
+
+        if (errors.length > 0) {
+          throw new Error(`Failed to create some certificates:\n` + errors.join('\n'))
+        }
+      } else {
+        // Find active template for this type
+        const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
+        if (!activeTemplate) {
+          throw new Error(`There is no active template for "${certificateType}". Please upload and activate a template first.`)
+        }
+
+        const payload = {
+          studentName,
+          email: email.trim().toLowerCase(),
+          courseName,
+          duration,
+          startDate: new Date(startDate).toISOString(),
+          endDate: new Date(endDate).toISOString(),
+          issueDate: new Date(issueDate).toISOString(),
+          certificateType,
+          pdfPath: activeTemplate.filePath,
+          status: 'ISSUED',
+        }
+
+        const response = await authFetch('/certificates/create', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.message || 'Unable to create certificate')
+
+        void reload()
+      }
 
       setOpen(false)
-      void reload()
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to issue certificate')
+      setFormError(err instanceof Error ? err.message : 'Unable to create certificate')
     } finally {
       setSaving(false)
     }
@@ -242,6 +295,24 @@ export default function IssuedCertificatesPage() {
     }
   }
 
+  async function handleSendEmail(certificateId: string) {
+    setSendingEmailId(certificateId)
+    try {
+      const response = await authFetch('/certificates/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ certificateId }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.message || 'Failed to send certificate email')
+      alert(result.message || 'Certificate sent successfully!')
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to send email')
+    } finally {
+      setSendingEmailId(null)
+    }
+  }
+
   if (!authChecked || (loading && data.certificates.length === 0)) {
     return (
       <div className="space-y-6 p-4 sm:p-6">
@@ -265,7 +336,7 @@ export default function IssuedCertificatesPage() {
       <HRPageHeader
         title="Issued Certificates"
         description="Verify, issue, download, and audit student graduation credentials."
-        actionLabel="Issue Certificate"
+        actionLabel="Create Certificate"
         onAction={openIssuance}
         onRefresh={reload}
       />
@@ -334,7 +405,13 @@ export default function IssuedCertificatesPage() {
                   </div>
                 </HRTd>
                 <HRTd>{cert.certificateType}</HRTd>
-                <HRTd><HRStatus value={cert.status} /></HRTd>
+                <HRTd>
+                  {(() => {
+                    const hasBeenSent = cert.auditLogs?.some(log => log.action === 'EMAIL_SENT')
+                    const displayStatus = cert.status === 'REVOKED' ? 'REVOKED' : (hasBeenSent ? 'ISSUED' : 'NOT_ISSUED')
+                    return <HRStatus value={displayStatus} />
+                  })()}
+                </HRTd>
                 <HRTd>{formatDate(cert.issueDate)}</HRTd>
                 <HRTd>
                   <div className="flex gap-1">
@@ -354,6 +431,24 @@ export default function IssuedCertificatesPage() {
                     >
                       <Download className="h-4 w-4 text-orange-500" />
                     </Button>
+                    {(() => {
+                      const hasBeenSent = cert.auditLogs?.some(log => log.action === 'EMAIL_SENT')
+                      return (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title={hasBeenSent ? "Certificate Sent (Send Again)" : "Send Certificate via Email"}
+                          onClick={() => void handleSendEmail(cert.certificateId)}
+                          disabled={sendingEmailId === cert.certificateId}
+                        >
+                          <Mail
+                            className={`h-4 w-4 text-gray-900 dark:text-gray-100 ${
+                              hasBeenSent ? 'fill-orange-500' : ''
+                            } ${sendingEmailId === cert.certificateId ? 'animate-pulse' : ''}`}
+                          />
+                        </Button>
+                      )
+                    })()}
                   </div>
                 </HRTd>
               </tr>
@@ -362,8 +457,8 @@ export default function IssuedCertificatesPage() {
         </HRTable>
       </HRDataState>
 
-      {/* Modal: Issue Certificate */}
-      <Modal open={open} onClose={() => setOpen(false)} title="Issue Student Certificate" size="lg">
+      {/* Modal: Create Certificate */}
+      <Modal open={open} onClose={() => setOpen(false)} title="Create Student Certificate" size="lg">
         <form onSubmit={save} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <HRField label="Student Full Name">
@@ -447,18 +542,43 @@ export default function IssuedCertificatesPage() {
               {CERTIFICATE_TYPES.map(type => (
                 <option key={type} value={type}>{type}</option>
               ))}
+              <option value="ALL_FOUR">All Four Certificates (Create All)</option>
             </select>
           </HRField>
 
           {/* Active template validator notice */}
           {(() => {
+            if (certificateType === 'ALL_FOUR') {
+              const missingTemplates = CERTIFICATE_TYPES.filter(
+                type => !activeTemplates.some(t => t.certificateType === type)
+              )
+              if (missingTemplates.length === 0) {
+                return (
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2 dark:border-emerald-950/40 dark:bg-emerald-950/20 dark:text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                    <span>
+                      Active templates found for all 4 certificate types. Ready to create all.
+                    </span>
+                  </div>
+                )
+              } else {
+                return (
+                  <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950/40 dark:bg-red-950/20 dark:text-red-300">
+                    <span>
+                      ⚠️ Missing active templates for: <strong>{missingTemplates.join(', ')}</strong>. Please upload templates for these types first.
+                    </span>
+                  </div>
+                )
+              }
+            }
+
             const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
             if (activeTemplate) {
               return (
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2 dark:border-emerald-950/40 dark:bg-emerald-950/20 dark:text-emerald-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
                   <span>
-                    Active template found: <strong>{activeTemplate.templateName}</strong>. Ready to issue.
+                    Active template found: <strong>{activeTemplate.templateName}</strong>. Ready to create.
                   </span>
                 </div>
               )
@@ -466,7 +586,7 @@ export default function IssuedCertificatesPage() {
               return (
                 <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950/40 dark:bg-red-950/20 dark:text-red-300">
                   <span>
-                    ⚠️ No active template uploaded for <strong>{certificateType}</strong>. Please upload one under <strong>Certificate Templates</strong> first before issuing.
+                    ⚠️ No active template uploaded for <strong>{certificateType}</strong>. Please upload one under <strong>Certificate Templates</strong> first before creating.
                   </span>
                 </div>
               )
@@ -478,10 +598,10 @@ export default function IssuedCertificatesPage() {
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end border-t border-gray-100 pt-4 mt-6 dark:border-gray-800">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button
-              disabled={saving || !activeTemplates.some(t => t.certificateType === certificateType)}
+              disabled={saving || !canSave}
               className="bg-orange-500 text-white hover:bg-orange-600 font-bold"
             >
-              {saving ? 'Issuing...' : 'Issue Certificate'}
+              {saving ? 'Creating...' : 'Create Certificate'}
             </Button>
           </div>
         </form>

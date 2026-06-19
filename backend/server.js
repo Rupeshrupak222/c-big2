@@ -53,6 +53,7 @@ const {
   getCertificate,
   listCertificates,
   searchCertificates,
+  writeAuditLog,
 } = require('./services/certificate-service')
 const {
   activateTemplate,
@@ -62,6 +63,7 @@ const {
 } = require('./services/template-service')
 const { verifyCertificate } = require('./services/verification-service')
 const { getCertificateDownload } = require('./services/report-service')
+const { sendCertificateEmail } = require('./services/email-service')
 const {
   createAnnouncement,
   createApplication,
@@ -483,6 +485,48 @@ async function routeRequest(req, res) {
     } else {
       sendJson(res, 200, download)
     }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/certificates/send-email') {
+    const body = await readJsonBody(req)
+    const certificateId = String(body.certificateId || '').trim()
+    if (!certificateId) {
+      sendJson(res, 400, { success: false, message: 'certificateId is required' })
+      return
+    }
+
+    const download = await getCertificateDownload(prisma, certificateId, actor.id)
+    const row = await prisma.studentCertificate.findUnique({ where: { certificateId } })
+    if (!row) {
+      sendJson(res, 404, { success: false, message: 'Certificate details not found' })
+      return
+    }
+
+    let pdfBuffer
+    if (download.mode === 'redirect') {
+      const fetchRes = await fetch(download.downloadUrl)
+      if (!fetchRes.ok) {
+        sendJson(res, 500, { success: false, message: 'Failed to retrieve certificate PDF from remote storage' })
+        return
+      }
+      pdfBuffer = Buffer.from(await fetchRes.arrayBuffer())
+    } else {
+      pdfBuffer = fs.readFileSync(download.filePath)
+    }
+
+    const emailRes = await sendCertificateEmail(
+      row.email,
+      row.studentName,
+      row.courseName,
+      row.certificateType,
+      pdfBuffer,
+      download.fileName
+    )
+
+    await writeAuditLog(prisma, 'EMAIL_SENT', actor.id, row.certificateId)
+
+    sendJson(res, 200, { success: true, message: emailRes.message })
     return
   }
 

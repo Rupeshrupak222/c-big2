@@ -131,11 +131,11 @@ export const hrTextareaClass =
 export function HRStatus({ value }: { value: string }) {
   const normalized = value.toUpperCase()
   const tone =
-    ['ACTIVE', 'PRESENT', 'APPROVED', 'PAID', 'OPEN', 'HIRED', 'PUBLISHED'].includes(normalized)
+    ['ACTIVE', 'PRESENT', 'APPROVED', 'PAID', 'OPEN', 'HIRED', 'PUBLISHED', 'ISSUED'].includes(normalized)
       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-      : ['REJECTED', 'FAILED', 'ABSENT', 'EXPIRED', 'CLOSED'].includes(normalized)
+      : ['REJECTED', 'FAILED', 'ABSENT', 'EXPIRED', 'CLOSED', 'REVOKED'].includes(normalized)
         ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-        : ['PENDING', 'PROCESSING', 'LATE', 'PAUSED', 'SCREENING', 'INTERVIEW', 'PENDING_REVIEW'].includes(normalized)
+        : ['PENDING', 'PROCESSING', 'LATE', 'PAUSED', 'SCREENING', 'INTERVIEW', 'PENDING_REVIEW', 'NOT_ISSUED'].includes(normalized)
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
           : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
 
