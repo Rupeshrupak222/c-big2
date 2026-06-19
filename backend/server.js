@@ -994,7 +994,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({
         where: { id: mobileActor.id },
         include: {
-          EmployeeProfile: true,
+          employeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },
@@ -1580,7 +1580,7 @@ async function routeRequest(req, res) {
           ...(body.name && { name: body.name }),
         },
         include: {
-          EmployeeProfile: true,
+          employeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },
