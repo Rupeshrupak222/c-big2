@@ -19,6 +19,7 @@ import {
   FileBadge,
   LayoutDashboard,
   LogOut,
+  Monitor,
   Settings,
   Users,
   X,
@@ -46,6 +47,7 @@ const hrMenuItems = [
   },
   { icon: Award, label: 'Performance', href: '/hr/performance' },
   { icon: Bell, label: 'Announcements', href: '/hr/announcements' },
+  { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
   { icon: Settings, label: 'Settings', href: '/hr/settings' },
 ]
 

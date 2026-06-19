@@ -110,7 +110,7 @@ export default function TeamMembersPage() {
             salesCount: Number(employee.salesCount || 0),
             conversionRate: Number(employee.conversionRate || 0),
           }))
-          .sort((a: Employee, b: Employee) => a.name.localeCompare(b.name)))
+          .sort((a, b) => a.name.localeCompare(b.name)))
         setError('')
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : 'Unable to load employees.')

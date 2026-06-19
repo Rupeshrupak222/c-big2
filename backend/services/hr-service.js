@@ -82,7 +82,7 @@ function employeeWhere() {
 }
 
 function employeeShape(user) {
-  const profile = user.EmployeeProfile
+  const profile = user.employeeProfile
   return {
     id: user.id,
     name: user.name,
@@ -120,7 +120,7 @@ async function listEmployeeRows(prisma) {
   return prisma.user.findMany({
     where: employeeWhere(),
     include: {
-      EmployeeProfile: true,
+      employeeProfile: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
     },
@@ -159,7 +159,7 @@ async function createEmployee(prisma, input) {
         role,
         teamId: role === 'SALES_MEMBER' ? optional(input.teamId) : null,
         isActive: input.isActive !== false,
-        EmployeeProfile: {
+        employeeProfile: {
           create: {
             id: crypto.randomUUID(),
             department: required(input.department || input.specialization || input.designation || 'General', 'department'),
@@ -199,7 +199,7 @@ async function createEmployee(prisma, input) {
     user = await tx.user.findUnique({
       where: { id: user.id },
       include: {
-        EmployeeProfile: true,
+        employeeProfile: true,
         leadingTeam: true,
         team: { include: { teamLeader: true } },
       },
@@ -258,7 +258,7 @@ async function updateEmployee(prisma, id, input) {
       joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : existing.joiningDate,
       teamId: existing.role === 'SALES_MEMBER' ? optional(input.teamId) : existing.teamId,
       isActive: input.isActive !== false,
-      EmployeeProfile: {
+      employeeProfile: {
         upsert: {
           create: { id: crypto.randomUUID(), ...profileData },
           update: profileData,
@@ -266,7 +266,7 @@ async function updateEmployee(prisma, id, input) {
       },
     },
     include: {
-      EmployeeProfile: true,
+      employeeProfile: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
     },
@@ -307,11 +307,11 @@ async function getDashboard(prisma) {
       _count: true,
     })
   const profiles = await prisma.employeeProfile.findMany({
-      where: { dateOfBirth: { not: null }, User: { isActive: true, role: { in: EMPLOYEE_ROLES } } },
+      where: { dateOfBirth: { not: null }, user: { isActive: true, role: { in: EMPLOYEE_ROLES } } },
       select: { dateOfBirth: true },
     })
   const topPerformers = await prisma.performanceReview.findMany({
-      include: { user: { include: { EmployeeProfile: true } } },
+      include: { user: { include: { employeeProfile: true } } },
       orderBy: [{ overallScore: 'desc' }, { createdAt: 'desc' }],
       take: 5,
     })
@@ -324,7 +324,7 @@ async function getDashboard(prisma) {
   const recentUsers = await prisma.user.findMany({
       where: employeeWhere(),
       include: {
-        EmployeeProfile: true,
+        employeeProfile: true,
         leadingTeam: true,
         team: { include: { teamLeader: true } },
       },
@@ -364,7 +364,7 @@ async function getDashboard(prisma) {
       id: review.id,
       employeeId: review.userId,
       name: review.user.name,
-      department: review.user.EmployeeProfile?.department || review.user.specialization || 'General',
+      department: review.user.employeeProfile?.department || review.user.specialization || 'General',
       overallScore: review.overallScore,
       reviewPeriod: review.reviewPeriod,
     })),
@@ -392,17 +392,17 @@ async function getAttendance(prisma, query) {
       ...(date ? { date } : {}),
       ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
     },
-    include: { User: { include: { EmployeeProfile: true } } },
-    orderBy: [{ date: 'desc' }, { User: { name: 'asc' } }],
+    include: { user: { include: { employeeProfile: true } } },
+    orderBy: [{ date: 'desc' }, { user: { name: 'asc' } }],
   })
   return {
     success: true,
     attendance: rows.map(row => ({
       ...row,
-      employeeName: row.User.name,
-      employeeCode: row.User.employeeId,
-      firebaseUid: row.User.firebaseUid,
-      department: row.User.EmployeeProfile?.department || row.User.specialization || 'General',
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      firebaseUid: row.user.firebaseUid,
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
     })),
   }
 }
@@ -422,17 +422,17 @@ async function saveAttendance(prisma, input) {
     where: { userId_date: { userId, date } },
     create: { userId, date, status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
     update: { status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
-    include: { User: { include: { EmployeeProfile: true } } },
+    include: { user: { include: { employeeProfile: true } } },
   })
 
   return {
     success: true,
     attendance: {
       ...record,
-      employeeName: record.User.name,
-      employeeCode: record.User.employeeId,
-      firebaseUid: record.User.firebaseUid,
-      department: record.User.EmployeeProfile?.department || record.User.specialization || 'General',
+      employeeName: record.user.name,
+      employeeCode: record.user.employeeId,
+      firebaseUid: record.user.firebaseUid,
+      department: record.user.employeeProfile?.department || record.user.specialization || 'General',
     },
   }
 }
@@ -612,8 +612,8 @@ async function getPayroll(prisma, query) {
   const month = query.month ? monthDate(query.month) : null
   const rows = await prisma.payrollRecord.findMany({
     where: month ? { payrollMonth: month } : {},
-    include: { User: { include: { EmployeeProfile: true } } },
-    orderBy: [{ payrollMonth: 'desc' }, { User: { name: 'asc' } }],
+    include: { user: { include: { employeeProfile: true } } },
+    orderBy: [{ payrollMonth: 'desc' }, { user: { name: 'asc' } }],
   })
   return {
     success: true,
@@ -623,9 +623,9 @@ async function getPayroll(prisma, query) {
       bonus: Number(row.bonus),
       deductions: Number(row.deductions),
       netSalary: Number(row.netSalary),
-      employeeName: row.User.name,
-      employeeCode: row.User.employeeId,
-      department: row.User.EmployeeProfile?.department || row.User.specialization || 'General',
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
     })),
   }
 }
@@ -635,10 +635,10 @@ async function savePayroll(prisma, input) {
   const payrollMonth = monthDate(input.payrollMonth)
   const employee = await prisma.user.findFirst({
     where: { id: userId, role: { in: EMPLOYEE_ROLES } },
-    include: { EmployeeProfile: true },
+    include: { employeeProfile: true },
   })
   if (!employee) notFound('Employee not found')
-  const baseSalary = numberValue(input.baseSalary, 'baseSalary', Number(employee.EmployeeProfile?.baseSalary || 0))
+  const baseSalary = numberValue(input.baseSalary, 'baseSalary', Number(employee.employeeProfile?.baseSalary || 0))
   const bonus = numberValue(input.bonus, 'bonus')
   const deductions = numberValue(input.deductions, 'deductions')
   const netSalary = baseSalary + bonus - deductions
@@ -668,15 +668,15 @@ async function deletePayroll(prisma, id) {
 
 async function getDocuments(prisma) {
   const rows = await prisma.employeeDocument.findMany({
-    include: { User: true },
+    include: { user: true },
     orderBy: { createdAt: 'desc' },
   })
   return {
     success: true,
     documents: rows.map(row => ({
       ...row,
-      employeeName: row.User.name,
-      employeeCode: row.User.employeeId,
+      employeeName: row.user.name,
+      employeeCode: row.user.employeeId,
     })),
   }
 }
@@ -722,7 +722,7 @@ async function deleteDocument(prisma, id) {
 
 async function getPerformance(prisma) {
   const rows = await prisma.performanceReview.findMany({
-    include: { user: { include: { EmployeeProfile: true } }, reviewer: true },
+    include: { user: { include: { employeeProfile: true } }, reviewer: true },
     orderBy: [{ reviewPeriod: 'desc' }, { overallScore: 'desc' }],
   })
   return {
@@ -732,7 +732,7 @@ async function getPerformance(prisma) {
       managerRating: Number(row.managerRating),
       employeeName: row.user.name,
       employeeCode: row.user.employeeId,
-      department: row.user.EmployeeProfile?.department || row.user.specialization || 'General',
+      department: row.user.employeeProfile?.department || row.user.specialization || 'General',
       reviewerName: row.reviewer.name,
     })),
   }
