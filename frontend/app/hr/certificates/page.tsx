@@ -385,7 +385,7 @@ export default function IssuedCertificatesPage() {
         <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className={hrInputClass}>
           <option value="ALL">All statuses</option>
           <option value="ISSUED">Issued</option>
-          <option value="REVOKED">Revoked</option>
+          <option value="NOT_ISSUED">Not Issued</option>
         </select>
         <Button onClick={reload} className="bg-orange-500 hover:bg-orange-600 text-white w-full h-10 rounded-xl font-bold">
           Search
