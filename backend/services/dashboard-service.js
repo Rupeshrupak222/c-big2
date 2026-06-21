@@ -42,7 +42,7 @@ async function getAdminDashboard(prisma) {
     prisma.enrollment.groupBy({ by: ['teamId'], _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
     prisma.sale.groupBy({ by: ['teamId'], _count: { id: true }, _sum: { amount: true } }),
     prisma.sale.groupBy({ by: ['courseId'], _count: { id: true }, _sum: { amount: true } }),
-    prisma.team.findMany({ include: { teamLeader: true } }),
+    prisma.team.findMany({ include: { teamLeader: true, _count: { select: { users: true } } } }),
     prisma.course.findMany({ select: { id: true, name: true, category: true } }),
   ])
 
@@ -74,7 +74,13 @@ async function getAdminDashboard(prisma) {
   const courseMap     = new Map(courses.map(c => [c.id, c]))
   const memberNameMap = new Map(members.map(m => [m.id, m.name]))
 
-  const teamWiseRevenue = teams.map(team => {
+  const teamWiseRevenue = teams
+    .filter(team => {
+      const name = (team.name || '').toLowerCase()
+      // Exclude non-sales teams
+      return !['hr', 'tech team', 'team mounika'].includes(name)
+    })
+    .map(team => {
     const te = teamEnrollMap.get(team.id)
     const ts = teamSalesMap.get(team.id)
     return {
@@ -286,7 +292,7 @@ async function getSalesDashboard(prisma, salespersonId) {
 
 async function getSalesLeads(prisma, salespersonId) {
   const leads = await prisma.lead.findMany({
-    where: { assignedToId: salespersonId },
+    where: { assignedToId: salespersonId, firebaseId: null },
     include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
     orderBy: { createdAt: 'desc' },
   })

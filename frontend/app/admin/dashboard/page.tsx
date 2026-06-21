@@ -77,7 +77,7 @@ export default function AdminDashboardPage() {
         <div>
           <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Team Performance</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            {dashboard!.teamWiseRevenue.slice(0, 8).map(team => (
+            {dashboard!.teamWiseRevenue.map(team => (
               <div key={team.teamId} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4">
                 <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{team.teamName}</p>
                 {team.teamLeader && <p className="text-xs text-orange-600 mt-0.5">TL: {team.teamLeader}</p>}

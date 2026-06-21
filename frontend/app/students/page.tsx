@@ -32,6 +32,7 @@ import { TLStudents } from '@/components/tl'
 
 export default function StudentsPage() {
   if (getAuthRole() === 'teamlead') return <TLStudents />
+  if (getAuthRole() === 'teammember') return <TLStudents fetchEndpoint="/sales/my-students" addEndpoint="/sales/students/manual" />
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [students, setStudents] = useState<Student[]>([])

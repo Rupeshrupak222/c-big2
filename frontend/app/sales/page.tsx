@@ -8,10 +8,111 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle } from 'lucide-react'
 import { formatCurrency, getInitials } from '@/lib/utils'
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLSales } from '@/components/tl'
 import { adminApi } from '@/lib/admin-api'
 import type { AdminDashboardData } from '@/lib/admin-api'
+
+// ── Employee Sales view (team member role) ────────────────────────────────────
+function EmployeeSales() {
+  const [data, setData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const res = await authFetch('/sales/dashboard')
+      const json = await res.json()
+      if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load')
+      setData(json)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Failed to load') }
+    finally { setLoading(false) }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  if (loading) return <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-orange-500" /></div>
+  if (error) return (
+    <div className="p-6">
+      <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+        <AlertCircle className="h-4 w-4 flex-shrink-0" />{error}
+        <button onClick={() => void load()} className="ml-auto underline">Retry</button>
+      </div>
+    </div>
+  )
+
+  const s = data?.summary
+  const stats = [
+    { label: 'My Revenue', value: formatCurrency(s?.ownRevenue ?? 0), icon: DollarSign, color: 'from-emerald-500 to-teal-600' },
+    { label: 'My Sales', value: s?.ownSales ?? 0, icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { label: 'Students Added', value: s?.ownConvertedStudents ?? 0, icon: Users, color: 'from-purple-500 to-violet-600' },
+    { label: 'Leads', value: s?.ownLeads ?? 0, icon: Target, color: 'from-orange-500 to-red-600' },
+  ]
+
+  return (
+    <div className="p-6 space-y-6 min-h-screen">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">My Sales</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Your personal sales performance.</p>
+        </div>
+        <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Refresh
+        </Button>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {stats.map(stat => (
+          <div key={stat.label} className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+            <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center flex-shrink-0`}>
+              <stat.icon className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-wide">{stat.label}</p>
+              <p className="text-xl font-bold text-gray-900 dark:text-white">{stat.value}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Recent enrollments */}
+      {(data?.enrolledStudents?.length ?? 0) > 0 && (
+        <Card className="border border-gray-200 dark:border-gray-800">
+          <CardHeader><CardTitle className="text-base font-bold">Recent Students</CardTitle></CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="bg-gray-50 dark:bg-gray-800/60">
+                  {['Student','Course','Amount','Status'].map(h => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {data.enrolledStudents.slice(0, 10).map((e: any) => (
+                    <tr key={e.id} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
+                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{e.studentName}</td>
+                      <td className="px-4 py-3 text-gray-500">{e.courseName}</td>
+                      <td className="px-4 py-3 font-semibold text-emerald-600">{formatCurrency(Number(e.paidAmount ?? 0))}</td>
+                      <td className="px-4 py-3"><Badge className="text-[10px] border-0 bg-green-100 text-green-700">{e.paymentStatus}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(data?.enrolledStudents?.length ?? 0) === 0 && (
+        <div className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-12 text-center">
+          <ShoppingCart className="h-10 w-10 text-gray-300 mx-auto mb-3" />
+          <p className="font-semibold text-gray-900 dark:text-white mb-1">No sales yet</p>
+          <p className="text-sm text-gray-500">Your completed sales will appear here.</p>
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ── Sales trend chart ──
 function SalesChart({ data }: { data: { month: string; revenue: number; sales: number }[] }) {
@@ -65,6 +166,7 @@ const CHART_COLORS = ['#7C3AED', '#3B82F6', '#10B981', '#F59E0B', '#f97316', '#E
 
 export default function SalesPage() {
   if (getAuthRole() === 'teamlead') return <TLSales />
+  if (getAuthRole() === 'teammember') return <EmployeeSales />
 
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null)
   const [loading, setLoading] = useState(true)

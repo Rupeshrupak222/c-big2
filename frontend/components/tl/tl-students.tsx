@@ -26,7 +26,13 @@ interface StudentRow {
   paidAmount: number
 }
 
-export function TLStudents() {
+export function TLStudents({
+  fetchEndpoint = '/team-leader/students',
+  addEndpoint = '/team-leader/students/manual',
+}: {
+  fetchEndpoint?: string
+  addEndpoint?: string
+} = {}) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [students, setStudents] = useState<StudentRow[]>([])
@@ -40,9 +46,29 @@ export function TLStudents() {
   async function fetchStudents() {
     setLoading(true)
     try {
-      const res = await authFetch('/team-leader/students')
+      const res = await authFetch(fetchEndpoint)
       const data = await res.json()
-      if (data.success) setStudents(data.students)
+      if (data.success) {
+        // Normalize: /team-leader/students returns {name, email, phone, ...}
+        // /sales/my-students returns formatEnrollment shape {studentName, studentEmail, studentMobile, ...}
+        const rows = (data.students || []).map((s: any) => ({
+          id:            s.id,
+          name:          s.name ?? s.studentName ?? '',
+          email:         s.email ?? s.studentEmail ?? '',
+          phone:         s.phone ?? s.studentMobile ?? '',
+          courseName:    s.courseName ?? '',
+          duration:      s.duration ?? s.courseDurationDays ?? 0,
+          program:       s.program ?? s.courseCategory ?? '',
+          place:         s.place ?? '',
+          collegeName:   s.collegeName ?? '',
+          assignedMember: s.assignedMember ?? s.salespersonName ?? '',
+          paymentStatus: (s.paymentStatus === 'PAID' ? 'paid' : s.paymentStatus === 'PARTIAL' ? 'partial' : 'pending') as 'paid' | 'pending' | 'partial',
+          enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
+          amount:        s.amount ?? s.totalCourseFee ?? 0,
+          paidAmount:    s.paidAmount ?? 0,
+        }))
+        setStudents(rows)
+      }
     } catch (e) { console.error(e) }
     finally { setLoading(false) }
   }
@@ -74,7 +100,7 @@ export function TLStudents() {
     }
     setAddSubmitting(true)
     try {
-      const res = await authFetch('/team-leader/students/manual', {
+      const res = await authFetch(addEndpoint, {
         method: 'POST',
         body: JSON.stringify(addForm),
       })

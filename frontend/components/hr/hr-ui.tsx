@@ -151,9 +151,11 @@ export function HRStatus({ value }: { value: string }) {
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
           : ['HR', 'TEAM_LEADER', 'TEAM_LEAD', 'TECH_LEAD'].includes(normalized)
             ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300'
-            : ['SALES_MEMBER', 'TECH', 'TECH_MEMBER'].includes(normalized)
-              ? 'bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300'
-              : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+            : ['TECH', 'TECH_MEMBER'].includes(normalized)
+              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+              : ['SALES_MEMBER'].includes(normalized)
+                ? 'bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300'
+                : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
 
   return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold', tone)}>{value}</span>
 }
