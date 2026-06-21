@@ -22,24 +22,24 @@ interface SidebarProps {
 }
 
 const adminMenuItems = [
-  { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
-  { icon: Target, label: 'Leads', href: '/leads' },
-  { icon: GraduationCap, label: 'Students', href: '/students' },
-  { icon: BookOpen, label: 'Courses', href: '/courses' },
-  { icon: TrendingUp, label: 'Sales', href: '/sales' },
-  { icon: CreditCard, label: 'Payments', href: '/payments' },
-  { icon: Users, label: 'Team Leaders', href: '/team-leads' },
-  { icon: UserCheck, label: 'Employees', href: '/team-members' },
-  { icon: CalendarCheck, label: 'Attendance', href: '/admin/attendance' },
-  { icon: Clock, label: 'Leaves', href: '/admin/leaves' },
-  { icon: MessageSquare, label: 'Messages', href: '/admin/messages' },
-  { icon: CreditCard, label: 'Payroll', href: '/admin/payroll' },
-  { icon: FileText, label: 'Documents', href: '/admin/documents' },
-  { icon: Megaphone, label: 'Announcements', href: '/admin/announcements' },
-  { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
-  { icon: BarChart3, label: 'Reports', href: '/reports' },
-  { icon: Bell, label: 'Notifications', href: '/notifications' },
-  { icon: Settings, label: 'Settings', href: '/settings' },
+  { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
+  { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
+  { icon: BookOpen,        label: 'Courses',        href: '/admin/courses' },
+  { icon: TrendingUp,      label: 'Sales',         href: '/admin/sales' },
+  { icon: CreditCard,      label: 'Payments',      href: '/admin/payments' },
+  { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
+  { icon: UserCheck,       label: 'Employees',     href: '/admin/employees' },
+  { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
+  { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
+  { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
+  { icon: CreditCard,      label: 'Payroll',       href: '/admin/payroll' },
+  { icon: FileText,        label: 'Documents',     href: '/admin/documents' },
+  { icon: Megaphone,       label: 'Announcements', href: '/admin/announcements' },
+  { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
+  { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
+  { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },
+  { icon: Settings,        label: 'Settings',      href: '/admin/settings' },
 ]
 
 const teamLeadMenuItems = [
@@ -110,7 +110,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       {/* Logo */}
       <div className="flex items-center justify-between px-4 py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
         {(!isCollapsed || isMobile) && (
-          <Link href={isTeamMember ? '/employee-dashboard' : isTeamLead ? '/team-leads' : isTech ? '/tech-team' : '/dashboard'}>
+          <Link href={isTeamMember ? '/employee-dashboard' : isTeamLead ? '/team-leads' : isTech ? '/tech-team' : '/admin/dashboard'}>
             <div className="flex items-center gap-3 min-w-0 cursor-pointer">
               <div className="relative flex-shrink-0 w-9 h-9">
                 <img src="/newlogo.png" alt="Adyapan" className="w-9 h-9 rounded-full object-cover" />
@@ -145,7 +145,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
           const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
 
           return (
-            <Link key={item.href} href={item.href} onClick={() => { onNavigate?.(); window.dispatchEvent(new Event('sidebar-nav')) }} prefetch={false}>
+            <Link key={item.href} href={item.href} onClick={() => { onNavigate?.(); window.dispatchEvent(new Event('sidebar-nav')) }} prefetch={true}>
               <div
                 className={cn(
                   "group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors duration-150",

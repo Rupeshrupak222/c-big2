@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Calendar, Download, IndianRupee, RefreshCw, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -75,6 +75,12 @@ export default function PayrollPage() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+
+  // Auto-refresh every 60 seconds to keep payroll data current
+  useEffect(() => {
+    const interval = setInterval(() => void reload(), 60_000)
+    return () => clearInterval(interval)
+  }, [reload])
 
   const daysInMonth = getDaysInMonth(month)
   const activeEmployees = useMemo(() => employeesData.data.employees.filter(e => e.isActive), [employeesData.data.employees])

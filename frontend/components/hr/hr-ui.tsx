@@ -16,8 +16,20 @@ export function HRPageHeader({
   description: string
   actionLabel?: string
   onAction?: () => void
-  onRefresh?: () => void
+  onRefresh?: () => void | Promise<void>
 }) {
+  const [refreshing, setRefreshing] = React.useState(false)
+
+  async function handleRefresh() {
+    if (!onRefresh || refreshing) return
+    setRefreshing(true)
+    try {
+      await onRefresh()
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
@@ -26,9 +38,9 @@ export function HRPageHeader({
       </div>
       <div className="flex gap-2">
         {onRefresh && (
-          <Button variant="outline" size="sm" onClick={onRefresh} className="flex-1 sm:flex-none">
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Refresh
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing} className="flex-1 sm:flex-none">
+            <RefreshCw className={cn('mr-2 h-4 w-4', refreshing && 'animate-spin')} />
+            {refreshing ? 'Refreshing…' : 'Refresh'}
           </Button>
         )}
         {actionLabel && onAction && (
@@ -129,17 +141,21 @@ export const hrTextareaClass =
   'min-h-24 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-orange-950'
 
 export function HRStatus({ value }: { value: string }) {
-  const normalized = value.toUpperCase()
+  const normalized = value.toUpperCase().replace(/ /g, '_')
   const tone =
-    ['ACTIVE', 'PRESENT', 'APPROVED', 'PAID', 'OPEN', 'HIRED', 'PUBLISHED', 'ISSUED'].includes(normalized)
+    ['ACTIVE', 'PRESENT', 'APPROVED', 'PAID', 'OPEN', 'HIRED', 'PUBLISHED', 'ISSUED', 'ADMIN', 'SUPER_ADMIN'].includes(normalized)
       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-      : ['REJECTED', 'FAILED', 'ABSENT', 'EXPIRED', 'CLOSED', 'REVOKED'].includes(normalized)
+      : ['REJECTED', 'FAILED', 'ABSENT', 'EXPIRED', 'CLOSED', 'REVOKED', 'INACTIVE'].includes(normalized)
         ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
         : ['PENDING', 'PROCESSING', 'LATE', 'PAUSED', 'SCREENING', 'INTERVIEW', 'PENDING_REVIEW', 'NOT_ISSUED'].includes(normalized)
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-          : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+          : ['HR', 'TEAM_LEADER', 'TEAM_LEAD', 'TECH_LEAD'].includes(normalized)
+            ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300'
+            : ['SALES_MEMBER', 'TECH', 'TECH_MEMBER'].includes(normalized)
+              ? 'bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300'
+              : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
 
-  return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold', tone)}>{normalized.replace(/_/g, ' ')}</span>
+  return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold', tone)}>{value}</span>
 }
 
 export function formatDate(value?: string | null) {

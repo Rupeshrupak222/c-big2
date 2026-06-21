@@ -1,123 +1,149 @@
 ﻿"use client"
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { TrendingUp, DollarSign, ShoppingCart, Users, Download, Filter, Trophy, Target, BookOpen } from 'lucide-react'
-import { mockAnalyticsData, mockCourses, mockTeamLeads } from '@/data/mock-data'
-import { formatCurrency, formatNumber, getInitials } from '@/lib/utils'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle } from 'lucide-react'
+import { formatCurrency, getInitials } from '@/lib/utils'
+import { getAuthRole } from '@/lib/auth'
+import { TLSales } from '@/components/tl'
+import { adminApi } from '@/lib/admin-api'
+import type { AdminDashboardData } from '@/lib/admin-api'
 
-const salesData = mockAnalyticsData.sales.chartData.map(item => ({
-  ...item,
-  target: item.sales,
-}))
-
-const coursePerformance = mockCourses.map((course, index) => ({
-  name: course.title.split(' ').slice(0, 2).join(' '),
-  sales: Math.floor(course.revenueGenerated / course.price),
-  fill: ['#7C3AED', '#3B82F6', '#10B981', '#F59E0B'][index % 4]
-}))
-
-// ── Sales area chart as its own component so hooks work correctly ──
-function SalesChart() {
+// ── Sales trend chart ──
+function SalesChart({ data }: { data: { month: string; revenue: number; sales: number }[] }) {
   const [RC, setRC] = useState<any>(null)
   useEffect(() => { import('recharts').then(r => setRC(r)) }, [])
   if (!RC) return <div className="h-full w-full bg-gray-100 rounded-xl animate-pulse" />
-
   const { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } = RC
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={salesData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+      <AreaChart data={data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
         <defs>
-          <linearGradient id="gradSales" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="gradRev" x1="0" y1="0" x2="0" y2="1">
             <stop offset="5%" stopColor="#7C3AED" stopOpacity={0.35} />
             <stop offset="95%" stopColor="#7C3AED" stopOpacity={0.02} />
           </linearGradient>
-          <linearGradient id="gradTarget" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#10B981" stopOpacity={0.3} />
-            <stop offset="95%" stopColor="#10B981" stopOpacity={0.02} />
+          <linearGradient id="gradSales" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#f97316" stopOpacity={0.3} />
+            <stop offset="95%" stopColor="#f97316" stopOpacity={0.02} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" vertical={false} />
-        <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 12 }} />
-        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 12 }} />
-        <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '12px' }} />
-        <Area type="monotone" dataKey="target" stroke="#10B981" strokeWidth={2} fill="url(#gradTarget)" name="Target" />
-        <Area type="monotone" dataKey="sales" stroke="#7C3AED" strokeWidth={3} fill="url(#gradSales)" name="Sales" />
+        <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
+        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
+        <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '12px' }} formatter={(v: any, name: string) => [name === 'Revenue' ? formatCurrency(v) : v, name]} />
+        <Area type="monotone" dataKey="revenue" stroke="#7C3AED" strokeWidth={3} fill="url(#gradRev)" name="Revenue" />
+        <Area type="monotone" dataKey="sales" stroke="#f97316" strokeWidth={2} fill="url(#gradSales)" name="Sales Count" />
       </AreaChart>
     </ResponsiveContainer>
   )
 }
 
-// ── Course pie chart as its own component ──
-function CourseChart() {
+// ── Course pie chart ──
+function CourseChart({ data }: { data: { name: string; revenue: number; fill: string }[] }) {
   const [RC, setRC] = useState<any>(null)
   useEffect(() => { import('recharts').then(r => setRC(r)) }, [])
   if (!RC) return <div className="h-full w-full bg-gray-100 rounded-xl animate-pulse" />
-
   const { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } = RC
   return (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
-        <Pie data={coursePerformance} cx="50%" cy="50%" innerRadius={55} outerRadius={110} paddingAngle={4} dataKey="sales">
-          {coursePerformance.map((entry, i) => (
-            <Cell key={`cell-${i}`} fill={entry.fill} />
-          ))}
+        <Pie data={data} cx="50%" cy="50%" innerRadius={55} outerRadius={110} paddingAngle={4} dataKey="revenue">
+          {data.map((entry, i) => <Cell key={i} fill={entry.fill} />)}
         </Pie>
-        <Tooltip
-          formatter={(value: any) => [`${value} sales`]}
-          contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '12px' }}
-        />
+        <Tooltip formatter={(v: any) => [formatCurrency(v), 'Revenue']} contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '12px' }} />
       </PieChart>
     </ResponsiveContainer>
   )
 }
 
-import { getAuthRole } from '@/lib/auth'
-import { TLSales } from '@/components/tl'
+const CHART_COLORS = ['#7C3AED', '#3B82F6', '#10B981', '#F59E0B', '#f97316', '#EF4444', '#06B6D4', '#8B5CF6']
 
-// ── Main page ──
 export default function SalesPage() {
   if (getAuthRole() === 'teamlead') return <TLSales />
-  const totalSales = mockAnalyticsData.sales.total
-  const totalRevenue = mockAnalyticsData.revenue.total
+
+  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await adminApi<AdminDashboardData>('/dashboard')
+      setDashboard(data)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load sales data')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const s = dashboard?.summary
+  const totalSales = s?.totalSales ?? 0
+  const totalRevenue = s?.totalRevenue ?? 0
+  const totalEnrollments = s?.totalEnrollments ?? 0
   const avgDealSize = totalSales > 0 ? totalRevenue / totalSales : 0
 
   const stats = [
-    { title: 'Total Sales', value: formatNumber(totalSales), change: '0%', icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
-    { title: 'Sales Revenue', value: formatCurrency(totalRevenue), change: '0%', icon: DollarSign, color: 'from-green-500 to-teal-600' },
-    { title: 'Avg. Deal Size', value: formatCurrency(avgDealSize), change: '0%', icon: Target, color: 'from-purple-500 to-pink-600' },
-    { title: 'Conversion Rate', value: '0%', change: '0%', icon: TrendingUp, color: 'from-orange-500 to-red-600' },
+    { title: 'Total Sales', value: loading ? '…' : totalSales.toLocaleString(), icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { title: 'Total Revenue', value: loading ? '…' : formatCurrency(totalRevenue), icon: DollarSign, color: 'from-green-500 to-teal-600' },
+    { title: 'Avg. Deal Size', value: loading ? '…' : formatCurrency(avgDealSize), icon: Target, color: 'from-purple-500 to-pink-600' },
+    { title: 'Total Enrollments', value: loading ? '…' : totalEnrollments.toLocaleString(), icon: TrendingUp, color: 'from-orange-500 to-red-600' },
   ]
+
+  // Build per-team monthly-style chart data from teamWiseRevenue
+  const teamChartData = (dashboard?.teamWiseRevenue ?? []).slice(0, 12).map(t => ({
+    month: t.teamName.split(' ')[0],
+    revenue: t.revenue,
+    sales: t.totalSales,
+  }))
+
+  // Course performance from courseWiseSales
+  const courseChartData = (dashboard?.courseWiseSales ?? []).slice(0, 8).map((c, i) => ({
+    name: c.courseName.split(' ').slice(0, 2).join(' '),
+    revenue: c.revenue,
+    fill: CHART_COLORS[i % CHART_COLORS.length],
+  }))
 
   return (
     <div className="p-6 space-y-6 min-h-screen">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Sales Analytics</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Track sales performance, revenue trends, and team metrics.</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Sales Analytics</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Live sales data from Supabase.</p>
         </div>
-        <div className="flex items-center space-x-3">
-          <Button variant="outline"><Filter className="h-4 w-4 mr-2" />Filter</Button>
-          <Button variant="outline"><Download className="h-4 w-4 mr-2" />Export Report</Button>
-        </div>
+        <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
       </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 flex-shrink-0" />
+          {error}
+          <button onClick={() => void load()} className="ml-auto underline">Retry</button>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {stats.map((stat, i) => (
-          <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
+          <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
             <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-600">{stat.title}</p>
-                    <p className="text-2xl font-bold text-gray-900 mt-2">{stat.value}</p>
-                    <Badge variant="success" className="mt-2 text-xs">{stat.change} vs last month</Badge>
+                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{stat.title}</p>
+                    <p className="text-2xl font-bold text-gray-900 dark:text-white mt-2">{stat.value}</p>
                   </div>
                   <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}>
                     <stat.icon className="h-6 w-6 text-white" />
@@ -129,113 +155,169 @@ export default function SalesPage() {
         ))}
       </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-xl font-semibold">Sales Performance</CardTitle>
-              <Badge variant="outline">Monthly</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="h-80">
-              <SalesChart />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-          <CardHeader>
-            <CardTitle className="text-xl font-semibold">Course Performance</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <CourseChart />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {coursePerformance.map((c, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.fill }} />
-                  <span className="text-sm text-gray-600 truncate">{c.name}</span>
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+        </div>
+      ) : (
+        <>
+          {/* Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-xl font-semibold">Team Revenue Overview</CardTitle>
+                  <Badge variant="outline">By Team</Badge>
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+              </CardHeader>
+              <CardContent>
+                <div className="h-80">
+                  {teamChartData.length > 0 ? (
+                    <SalesChart data={teamChartData} />
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-gray-400 text-sm">No team data yet</div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-      {/* Top Performers */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-          <CardHeader>
-            <CardTitle className="text-xl font-semibold flex items-center space-x-2">
-              <Trophy className="h-5 w-5 text-yellow-500" />
-              <span>Top Performing Courses</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {mockCourses.sort((a, b) => b.revenueGenerated - a.revenueGenerated).slice(0, 4).map((course, i) => (
-                <motion.div key={course.id} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.08 }}
-                  className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                  <div className="flex items-center space-x-3">
-                    <div className="relative">
-                      <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-purple-600 rounded-lg flex items-center justify-center">
-                        <BookOpen className="h-5 w-5 text-white" />
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <CardHeader>
+                <CardTitle className="text-xl font-semibold">Course Revenue Share</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64">
+                  {courseChartData.length > 0 ? (
+                    <CourseChart data={courseChartData} />
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-gray-400 text-sm">No course data yet</div>
+                  )}
+                </div>
+                {courseChartData.length > 0 && (
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    {courseChartData.map((c, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.fill }} />
+                        <span className="text-xs text-gray-600 dark:text-gray-400 truncate">{c.name}</span>
                       </div>
-                      <Badge variant="outline" className="absolute -top-1 -right-1 text-xs w-5 h-5 p-0 flex items-center justify-center">{i + 1}</Badge>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-gray-900 text-sm">{course.title}</p>
-                      <p className="text-xs text-gray-500">{course.studentsEnrolled} students</p>
-                    </div>
+                    ))}
                   </div>
-                  <div className="text-right">
-                    <p className="font-bold text-green-600">{formatCurrency(course.revenueGenerated)}</p>
-                    <p className="text-xs text-gray-500">{Math.floor(course.revenueGenerated / course.price)} sales</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
-        <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-          <CardHeader>
-            <CardTitle className="text-xl font-semibold flex items-center space-x-2">
-              <Users className="h-5 w-5 text-blue-500" />
-              <span>Top Sales Team</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {mockTeamLeads.sort((a, b) => b.revenue - a.revenue).slice(0, 4).map((lead, i) => (
-                <motion.div key={lead.id} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.08 }}
-                  className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                  <div className="flex items-center space-x-3">
-                    <div className="relative">
-                      <Avatar className="h-10 w-10">
-                        <AvatarImage src={lead.avatar} alt={lead.name} />
-                        <AvatarFallback className="bg-orange-100 text-orange-700 font-medium">{getInitials(lead.name)}</AvatarFallback>
-                      </Avatar>
-                      <Badge variant="outline" className="absolute -top-1 -right-1 text-xs w-5 h-5 p-0 flex items-center justify-center">{i + 1}</Badge>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-gray-900 text-sm">{lead.name}</p>
-                      <p className="text-xs text-gray-500">Team of {lead.teamSize} • {lead.conversionRate.toFixed(1)}% conv.</p>
-                    </div>
+          {/* Top Performers */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <CardHeader>
+                <CardTitle className="text-xl font-semibold flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-yellow-500" />
+                  Top Performing Courses
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(dashboard?.courseWiseSales ?? []).length === 0 ? (
+                  <p className="text-sm text-gray-400 py-4 text-center">No course sales data yet</p>
+                ) : (
+                  <div className="space-y-3">
+                    {(dashboard?.courseWiseSales ?? []).slice(0, 5).map((course, i) => (
+                      <motion.div key={course.courseId} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.06 }}
+                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+                        <div className="flex items-center gap-3">
+                          <div className="relative">
+                            <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-purple-600 rounded-lg flex items-center justify-center">
+                              <BookOpen className="h-5 w-5 text-white" />
+                            </div>
+                            <Badge variant="outline" className="absolute -top-1 -right-1 text-xs w-5 h-5 p-0 flex items-center justify-center">{i + 1}</Badge>
+                          </div>
+                          <div>
+                            <p className="font-semibold text-gray-900 dark:text-white text-sm truncate max-w-[160px]">{course.courseName}</p>
+                            <p className="text-xs text-gray-500">{course.totalSales} sales · {course.category}</p>
+                          </div>
+                        </div>
+                        <p className="font-bold text-green-600">{formatCurrency(course.revenue)}</p>
+                      </motion.div>
+                    ))}
                   </div>
-                  <div className="text-right">
-                    <p className="font-bold text-green-600">{formatCurrency(lead.revenue)}</p>
-                    <p className="text-xs text-gray-500">{lead.performance.salesThisMonth} sales this month</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <CardHeader>
+                <CardTitle className="text-xl font-semibold flex items-center gap-2">
+                  <Users className="h-5 w-5 text-blue-500" />
+                  Top Sales Members
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(dashboard?.topPerformingSalesMembers ?? []).length === 0 ? (
+                  <p className="text-sm text-gray-400 py-4 text-center">No sales member data yet</p>
+                ) : (
+                  <div className="space-y-3">
+                    {(dashboard?.topPerformingSalesMembers ?? []).slice(0, 5).map((member, i) => (
+                      <motion.div key={member.salespersonId} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.06 }}
+                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+                        <div className="flex items-center gap-3">
+                          <div className="relative">
+                            <Avatar className="h-10 w-10">
+                              <AvatarFallback className="bg-orange-100 text-orange-700 font-semibold text-xs">{getInitials(member.name)}</AvatarFallback>
+                            </Avatar>
+                            <Badge variant="outline" className="absolute -top-1 -right-1 text-xs w-5 h-5 p-0 flex items-center justify-center">{i + 1}</Badge>
+                          </div>
+                          <div>
+                            <p className="font-semibold text-gray-900 dark:text-white text-sm">{member.name}</p>
+                            <p className="text-xs text-gray-500">{member.teamName ?? 'Unassigned'} · {member.salesCount} sales</p>
+                          </div>
+                        </div>
+                        <p className="font-bold text-green-600">{formatCurrency(member.revenue)}</p>
+                      </motion.div>
+                    ))}
                   </div>
-                </motion.div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Team Performance Table */}
+          {(dashboard?.teamWiseRevenue ?? []).length > 0 && (
+            <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <CardHeader>
+                <CardTitle className="text-xl font-semibold">Team Performance</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-100 dark:border-gray-800">
+                        <th className="text-left py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Team</th>
+                        <th className="text-left py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Team Leader</th>
+                        <th className="text-right py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Revenue</th>
+                        <th className="text-right py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Pending</th>
+                        <th className="text-right py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Sales</th>
+                        <th className="text-right py-3 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Enrollments</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(dashboard?.teamWiseRevenue ?? []).map((team, i) => (
+                        <tr key={team.teamId} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors">
+                          <td className="py-3 px-4 font-semibold text-gray-900 dark:text-white">{team.teamName}</td>
+                          <td className="py-3 px-4 text-gray-500">{team.teamLeader ?? '—'}</td>
+                          <td className="py-3 px-4 text-right font-semibold text-green-600">{formatCurrency(team.revenue)}</td>
+                          <td className="py-3 px-4 text-right text-amber-600">{formatCurrency(team.pendingAmount)}</td>
+                          <td className="py-3 px-4 text-right text-gray-700 dark:text-gray-300">{team.totalSales}</td>
+                          <td className="py-3 px-4 text-right text-gray-700 dark:text-gray-300">{team.totalEnrollments}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
     </div>
   )
 }

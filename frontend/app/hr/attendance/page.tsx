@@ -85,9 +85,26 @@ export default function AttendancePage() {
     await reload()
   }, [date, reload])
 
+  // Fast reload without Firebase sync — used for manual refresh button
+  const quickReload = useCallback(async () => {
+    await reload()
+    try {
+      await hrApi(`/attendance/sync-firebase?date=${date}`, { method: 'POST' })
+      await reload()
+    } catch {
+      // Firebase sync optional
+    }
+  }, [date, reload])
+
   useEffect(() => {
     void syncAndReload()
   }, [syncAndReload])
+
+  // Auto-refresh every 30 seconds so the table stays up to date
+  useEffect(() => {
+    const interval = setInterval(() => void reload(), 30_000)
+    return () => clearInterval(interval)
+  }, [reload])
 
   useEffect(() => {
     setFirebaseSummary(undefined)
@@ -168,7 +185,7 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
-      <HRPageHeader title="Attendance" description="Record and review daily employee attendance directly from the live database." actionLabel="Mark Attendance" onAction={openCreate} onRefresh={syncAndReload} />
+      <HRPageHeader title="Attendance" description="Record and review daily employee attendance directly from the live database." actionLabel="Mark Attendance" onAction={openCreate} onRefresh={quickReload} />
 
       <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[220px_1fr] dark:border-gray-800 dark:bg-gray-900">
         <HRField label="Attendance date"><input type="date" value={date} onChange={event => setDate(event.target.value)} className={hrInputClass} /></HRField>

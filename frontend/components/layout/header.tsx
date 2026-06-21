@@ -19,24 +19,24 @@ import { getAuthRole, logout } from '@/lib/auth'
 import { useNotifications } from '@/lib/notifications-store'
 
 const adminQuickAddOptions = [
-  { label: 'Add Student', href: '/students', icon: '🎓' },
-  { label: 'Add Course', href: '/courses', icon: '📚' },
-  { label: 'Record Payment', href: '/payments', icon: '💳' },
-  { label: 'Add Team Leader', href: '/team-leads', icon: '👥' },
-  { label: 'View Reports', href: '/reports', icon: '📊' },
+  { label: 'Add Student', href: '/admin/students', icon: '🎓' },
+  { label: 'Add Course', href: '/admin/courses', icon: '📚' },
+  { label: 'Record Payment', href: '/admin/payments', icon: '💳' },
+  { label: 'Add Team Leader', href: '/admin/team-leads', icon: '👥' },
+  { label: 'View Reports', href: '/admin/reports', icon: '📊' },
 ]
 
 const adminSearchRoutes = [
-  { label: 'Dashboard', href: '/dashboard', icon: '📊' },
-  { label: 'Students', href: '/students', icon: '🎓' },
-  { label: 'Courses', href: '/courses', icon: '📚' },
-  { label: 'Sales', href: '/sales', icon: '📈' },
-  { label: 'Payments', href: '/payments', icon: '💳' },
-  { label: 'Team Leader', href: '/team-leads', icon: '👥' },
-  { label: 'Employee', href: '/team-members', icon: 'EM' },
-  { label: 'Reports', href: '/reports', icon: '📋' },
-  { label: 'Notifications', href: '/notifications', icon: '🔔' },
-  { label: 'Settings', href: '/settings', icon: '⚙️' },
+  { label: 'Dashboard', href: '/admin/dashboard', icon: '📊' },
+  { label: 'Students', href: '/admin/students', icon: '🎓' },
+  { label: 'Courses', href: '/admin/courses', icon: '📚' },
+  { label: 'Sales', href: '/admin/sales', icon: '📈' },
+  { label: 'Payments', href: '/admin/payments', icon: '💳' },
+  { label: 'Team Leader', href: '/admin/team-leads', icon: '👥' },
+  { label: 'Employee', href: '/admin/employees', icon: 'EM' },
+  { label: 'Reports', href: '/admin/reports', icon: '📋' },
+  { label: 'Notifications', href: '/admin/notifications', icon: '🔔' },
+  { label: 'Settings', href: '/admin/settings', icon: '⚙️' },
 ]
 
 const teamLeadQuickAddOptions = [
@@ -287,9 +287,9 @@ export function Header({ onMenuClick }: HeaderProps) {
                 )}
                 <div className="py-1">
                   {[
-                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : '/settings' },
-                    { label: 'Settings', href: isHr ? '/hr/settings' : '/settings' },
-                    { label: isHr ? 'Announcements' : 'Support', href: isHr ? '/hr/announcements' : '/notifications' },
+                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : '/admin/settings' },
+                    { label: 'Settings', href: isHr ? '/hr/settings' : '/admin/settings' },
+                    { label: isHr ? 'Announcements' : 'Support', href: isHr ? '/hr/announcements' : '/admin/notifications' },
                   ].map(item => (
                     <DropdownMenuItem key={item.label}
                       className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"

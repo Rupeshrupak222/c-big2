@@ -36,10 +36,15 @@ export default function LoginPage() {
   const [showPw, setShowPw]     = useState(false)
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
+  const [idleLogout, setIdleLogout] = useState(false)
 
   // Clear local session state instantly (no network call)
   useEffect(() => {
     clearLocalSession()
+    // Show idle logout notice if redirected due to inactivity
+    if (typeof window !== 'undefined' && window.location.search.includes('reason=idle')) {
+      setIdleLogout(true)
+    }
   }, [])
 
   function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech') {
@@ -74,11 +79,11 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
-      if (mode === 'teamlead')   router.replace('/team-leads')
+      if (mode === 'teamlead')        router.replace('/team-leads')
       else if (mode === 'teammember') router.replace('/employee-dashboard')
-      else if (mode === 'hr')    router.replace('/hr/dashboard')
-      else if (mode === 'tech')  router.replace('/tech-team')
-      else                       router.replace('/dashboard')
+      else if (mode === 'hr')         router.replace('/hr/dashboard')
+      else if (mode === 'tech')       router.replace('/tech-team')
+      else                            router.replace('/admin/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
     } finally {
@@ -123,6 +128,12 @@ export default function LoginPage() {
                   <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
                   <p className="text-gray-500 text-sm mt-1">Choose your portal to sign in</p>
                 </div>
+
+                {idleLogout && (
+                  <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-center">
+                    <p className="text-xs font-semibold text-amber-700">⏱ You were signed out after 15 minutes of inactivity.</p>
+                  </div>
+                )}
 
                 {/* Hub Layout */}
                 <div className="relative w-full aspect-square max-w-[380px] mx-auto">

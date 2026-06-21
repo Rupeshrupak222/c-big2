@@ -104,7 +104,7 @@ export function useAdminLiveData(): AdminLiveState {
     if (reloadTimer.current) clearTimeout(reloadTimer.current)
     reloadTimer.current = setTimeout(() => {
       void loadDashboard()
-    }, 800) // wait 800ms to batch rapid changes
+    }, 300) // wait 300ms to batch rapid changes
   }, [loadDashboard])
 
   // Initial data load — only dashboard, not leads (leads load lazily on their own page)

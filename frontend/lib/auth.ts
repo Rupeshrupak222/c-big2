@@ -14,9 +14,37 @@ type VerifiedAuth = {
   user: any
 }
 
-// Cache verified auth for 10 minutes to avoid repeated network calls on page navigation
+// Cache verified auth for 14 minutes to avoid repeated network calls on page navigation
 let _authCache: { data: VerifiedAuth; expiry: number } | null = null
-const AUTH_CACHE_TTL = 10 * 60_000 // 10 minutes
+const AUTH_CACHE_TTL = 14 * 60_000 // 14 minutes
+
+// ── Inactivity session timeout (15 minutes) ──────────────────────────────────
+const INACTIVITY_TIMEOUT_MS = 15 * 60_000 // 15 minutes
+let _inactivityTimer: ReturnType<typeof setTimeout> | null = null
+
+function resetInactivityTimer(): void {
+  if (typeof window === 'undefined') return
+  if (_inactivityTimer) clearTimeout(_inactivityTimer)
+  _inactivityTimer = setTimeout(async () => {
+    await logout()
+    window.location.replace('/login?reason=idle')
+  }, INACTIVITY_TIMEOUT_MS)
+}
+
+function startInactivityWatcher(): void {
+  if (typeof window === 'undefined') return
+  const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click']
+  const handler = () => resetInactivityTimer()
+  for (const event of events) window.addEventListener(event, handler, { passive: true })
+  resetInactivityTimer()
+}
+
+let _inactivityWatcherStarted = false
+export function ensureInactivityWatcher(): void {
+  if (_inactivityWatcherStarted) return
+  _inactivityWatcherStarted = true
+  startInactivityWatcher()
+}
 
 // Deduplication: if a verification is already in-flight, reuse it
 let _pendingVerification: Promise<VerifiedAuth | null> | null = null
@@ -136,6 +164,9 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
 
       // Cache the result
       _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+
+      // Ensure inactivity watcher is running
+      ensureInactivityWatcher()
       return verified
     } catch {
       clearAuthRole()
@@ -229,6 +260,12 @@ export async function signInWithPassword(email: string, password: string, role: 
       verified = await fetchCurrentProfile(token)
       saveDbUserProfile({ user: verified.user }, email)
     }
+
+    // Cache immediately so post-login redirect doesn't re-fetch
+    _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+
+    // Start inactivity watcher — auto-logout after 15 min idle
+    ensureInactivityWatcher()
   } catch (err) {
     try { await supabase.auth.signOut() } catch {}
     throw err

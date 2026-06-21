@@ -14,6 +14,7 @@ const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
   '/team-leads', '/team-members', '/leads', '/reports',
   '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
+  '/admin',
 ]
 
 const TEAM_LEAD_ALLOWED = [
@@ -71,6 +72,10 @@ export function AppLayout({ children }: AppLayoutProps) {
       // If we already have a cached role, do role-based checks immediately
       // without waiting for the network call
       if (cachedRole && isProtected) {
+        if ((pathname === '/dashboard' || pathname === '/') && (cachedRole === 'admin' || cachedRole === 'superadmin')) {
+          router.replace('/admin/dashboard')
+          return
+        }
         if (pathname === '/dashboard' && cachedRole === 'teamlead') {
           router.replace('/team-leads')
           return
@@ -105,10 +110,6 @@ export function AppLayout({ children }: AppLayoutProps) {
         }
         if (cachedRole === 'hr' && !pathname.startsWith('/hr')) {
           router.replace('/hr/dashboard')
-          return
-        }
-        if (cachedRole === 'admin' && pathname.startsWith('/hr')) {
-          router.replace('/dashboard')
           return
         }
       }
@@ -147,6 +148,14 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   // HR routes have their own layout with sidebar
   if (pathname.startsWith('/hr')) {
+    if (authState !== 'ok') {
+      return <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
+    }
+    return <>{children}</>
+  }
+
+  // Admin routes have their own layout with sidebar — just pass auth guard
+  if (pathname.startsWith('/admin')) {
     if (authState !== 'ok') {
       return <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950 flex items-center justify-center"><div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /></div>
     }

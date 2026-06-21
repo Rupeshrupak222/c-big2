@@ -8,19 +8,24 @@ import {
   LayoutDashboard, Users, CalendarCheck, Clock, DollarSign,
   MessageSquare, Briefcase, FileText, BarChart3, Bell,
   Target, ShoppingCart, Settings, LogOut, ChevronLeft,
-  ChevronRight, X, Shield, Monitor,
+  ChevronRight, X, Shield, Monitor, GraduationCap, BookOpen, TrendingUp,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
+import { getVerifiedAuth, getAuthRole, logout, ensureInactivityWatcher } from '@/lib/auth'
 
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
+  { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
+  { icon: BookOpen,        label: 'Courses',       href: '/admin/courses' },
+  { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
+  { icon: DollarSign,      label: 'Payments',      href: '/admin/payments' },
+  { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
   { icon: Users,           label: 'Employees',     href: '/admin/employees' },
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
-  { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
   { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
   { icon: Briefcase,       label: 'Recruitment',   href: '/admin/recruitment' },
   { icon: DollarSign,      label: 'Payroll',       href: '/admin/payroll' },
@@ -28,7 +33,8 @@ const adminMenuItems = [
   { icon: BarChart3,       label: 'Performance',   href: '/admin/performance' },
   { icon: Bell,            label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
-  { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
+  { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },
   { icon: Settings,        label: 'Settings',      href: '/admin/settings' },
 ]
 
@@ -76,7 +82,7 @@ function AdminSidebar({
           const Icon = item.icon
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
           return (
-            <Link key={item.href} href={item.href} onClick={onClose} title={collapsed ? item.label : undefined}>
+            <Link key={item.href} href={item.href} onClick={onClose} title={collapsed ? item.label : undefined} prefetch={true}>
               <div className={cn(
                 'group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors duration-150',
                 active
@@ -134,6 +140,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         router.replace('/login')
         return
       }
+      ensureInactivityWatcher()
       setReady(true)
     }
     void check()
