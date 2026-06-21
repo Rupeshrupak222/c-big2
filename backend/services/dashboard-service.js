@@ -27,7 +27,7 @@ async function getAdminDashboard(prisma) {
     prisma.student.count(),
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR'] } } }),
     prisma.lead.count(),
-    prisma.lead.count({ where: { status: 'INTERESTED' } }),
+    prisma.lead.count({ where: { status: 'CONNECTED' } }),
     prisma.lead.count({ where: { status: 'CONVERTED' } }),
   ])
 

@@ -9,7 +9,6 @@ import { MessageSquare, RefreshCw, Zap, Bell, Megaphone } from 'lucide-react'
 import { hrApi } from '@/lib/hr-api'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
-import Link from 'next/link'
 import type { Announcement } from '@/types/hr'
 
 type Payload = { success: boolean; announcements: Announcement[] }

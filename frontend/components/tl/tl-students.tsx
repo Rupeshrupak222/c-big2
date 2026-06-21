@@ -33,7 +33,7 @@ export function TLStudents() {
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', amount: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -81,7 +81,7 @@ export function TLStudents() {
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', amount: '' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '' })
         setAddOpen(false)
         fetchStudents()
       } else {
@@ -258,6 +258,15 @@ export function TLStudents() {
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Place</label><Input value={addForm.place} onChange={e => setAddForm({...addForm, place: e.target.value})} placeholder="City / Place" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">College Name</label><Input value={addForm.collegeName} onChange={e => setAddForm({...addForm, collegeName: e.target.value})} placeholder="College name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Semester</label>
+                  <select value={addForm.semester} onChange={e => setAddForm({...addForm, semester: e.target.value})}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
+                    <option value="">Select semester</option>
+                    {['1st','2nd','3rd','4th','5th','6th','7th','8th'].map(s => (
+                      <option key={s} value={s}>{s} Semester</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Amount (₹)</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value})} placeholder="e.g. 15000" type="number" /></div>
               </div>
               <div className="flex gap-3 mt-5">

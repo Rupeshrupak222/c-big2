@@ -729,15 +729,17 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Start realtime lead listener (instant updates when mobile app changes a lead)
-  if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
-    startRealtimeLeadsListener(prisma)
-  }
+  // ── Realtime listener DISABLED — causes DB connection pool exhaustion
+  // ── Leads are synced in batch every 30 minutes instead (safer, more efficient)
 
+  // Attendance ticks every 60 seconds
   const intervalMs = Math.max(
     30 * 1000,
     Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || DEFAULT_ATTENDANCE_INTERVAL_MS),
   )
+
+  // Leads sync every 30 minutes = 30 ticks of 60 seconds
+  const LEADS_EVERY_N_TICKS = 30
 
   let tickCount = 0
 
@@ -751,9 +753,9 @@ function startFirebaseAttendanceAutoSync(prisma) {
       const announcements = await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
 
-      // Leads — every N ticks (default every 5 minutes when interval is 1 min)
+      // Leads — every 30 ticks = every 30 minutes (prevents DB pool exhaustion)
       let leadsMsg = ''
-      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && tickCount % LEADS_SYNC_INTERVAL_COUNT === 0) {
+      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && tickCount % LEADS_EVERY_N_TICKS === 0) {
         try {
           const leadsResult = await syncFirebaseLeads(prisma)
           leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
