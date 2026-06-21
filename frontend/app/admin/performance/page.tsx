@@ -1,8 +1,1 @@
-export default function PerformancePage() {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold">Performance — Coming soon</h1>
-      <p className="mt-2 text-sm text-gray-600">This admin page is a placeholder. Implement performance reports here.</p>
-    </div>
-  )
-}
+export { default } from '@/app/hr/performance/page'

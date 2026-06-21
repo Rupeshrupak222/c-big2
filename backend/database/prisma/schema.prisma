@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  engineType    = "binary"
 }
 
 datasource db {
@@ -36,6 +37,7 @@ model User {
   Payment          Payment[]
   PayrollRecord    PayrollRecord[]
   sales            Sale[]
+  CertificateAuditLog CertificateAuditLog[]
 
   LeaveRequest_reviewer LeaveRequest[] @relation("LeaveRequest_reviewerIdToUser")
   LeaveRequest_user     LeaveRequest[] @relation("LeaveRequest_userIdToUser")
@@ -119,6 +121,7 @@ model Enrollment {
 
 model Lead {
   id                String     @id @default(cuid())
+  firebaseId        String?    @unique
   name              String
   email             String?
   mobile            String
@@ -138,6 +141,7 @@ model Lead {
   @@index([assignedToId])
   @@index([courseInterestedId])
   @@index([createdAt])
+  @@index([firebaseId])
   @@index([status])
   @@index([teamId])
 }
@@ -435,17 +439,74 @@ model PerformanceReview {
   @@index([reviewPeriod])
 }
 
+model Template {
+  id              String   @id
+  templateName    String
+  certificateType String
+  filePath        String
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@index([active])
+  @@index([certificateType])
+  @@index([createdAt])
+}
+
+model StudentCertificate {
+  id              String                @id
+  certificateId   String                @unique
+  studentName     String
+  email           String
+  courseName      String
+  duration        String
+  startDate       DateTime
+  endDate         DateTime
+  issueDate       DateTime
+  certificateType String
+  pdfPath         String
+  status          String
+  createdAt       DateTime              @default(now())
+  auditLogs       CertificateAuditLog[]
+
+  @@index([certificateType])
+  @@index([courseName])
+  @@index([createdAt])
+  @@index([email])
+  @@index([issueDate])
+  @@index([status])
+}
+
+model CertificateAuditLog {
+  id            String             @id
+  action        String
+  userId        String
+  certificateId String
+  createdAt     DateTime           @default(now())
+  certificate   StudentCertificate @relation(fields: [certificateId], references: [certificateId])
+  user          User               @relation(fields: [userId], references: [id])
+
+  @@index([action])
+  @@index([certificateId])
+  @@index([createdAt])
+  @@index([userId])
+}
+
 enum UserRole {
   ADMIN
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
   HR
+  HR_MANAGER
+  EMPLOYEE
+  TECH
+  TECH_LEAD
+  SUPER_ADMIN
 }
 
 enum LeadStatus {
   NEW
-  CONTACTED
+  CONNECTED
   INTERESTED
   DEMO_SCHEDULED
   CONVERTED

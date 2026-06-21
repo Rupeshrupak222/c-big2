@@ -44,6 +44,9 @@ const EMPTY_DASHBOARD: AdminDashboardData = {
     totalEnrollments: 0,
     totalSales: 0,
     totalTeamLeaders: 0,
+    totalEmployees: 0,
+    totalLeads: 0,
+    connectedLeads: 0,
   },
   teamWiseRevenue: [],
   courseWiseSales: [],
@@ -64,14 +67,21 @@ export function useAdminLiveData(): AdminLiveState {
   // Debounce reloads triggered by realtime — don't hammer the backend
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (attempt = 1) => {
     try {
       setError('')
       const data = await fetchAdminDashboard()
       setDashboard(data)
       setLastUpdated(new Date())
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load dashboard data')
+      const msg = err instanceof Error ? err.message : 'Failed to load dashboard data'
+      // Retry once on auth/network errors (session might not be ready on first render)
+      if (attempt === 1 && (msg.includes('session') || msg.includes('401') || msg.includes('network'))) {
+        setTimeout(() => { void loadDashboard(2) }, 1500)
+        return
+      }
+      setError(msg)
+      console.error('[Dashboard] fetch failed:', msg)
     } finally {
       setLoading(false)
     }
@@ -97,11 +107,10 @@ export function useAdminLiveData(): AdminLiveState {
     }, 800) // wait 800ms to batch rapid changes
   }, [loadDashboard])
 
-  // Initial data load
+  // Initial data load — only dashboard, not leads (leads load lazily on their own page)
   useEffect(() => {
     void loadDashboard()
-    void loadLeads()
-  }, [loadDashboard, loadLeads])
+  }, [loadDashboard])
 
   // Supabase Realtime subscription — listen for changes in key tables
   useEffect(() => {
@@ -132,8 +141,7 @@ export function useAdminLiveData(): AdminLiveState {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'Lead' },
           () => {
-            // For leads, reload leads list immediately (not just dashboard)
-            void loadLeads()
+            // Only reload the dashboard summary counters, not the full leads list
             scheduleReload()
           },
         )

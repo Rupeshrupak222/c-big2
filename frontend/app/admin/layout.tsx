@@ -13,7 +13,7 @@ import {
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { getVerifiedAuth, logout } from '@/lib/auth'
+import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
 
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
@@ -122,6 +122,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   useEffect(() => {
     let active = true
     async function check() {
+      // Fast path: trust localStorage role for instant render
+      const cachedRole = getAuthRole()
+      if (cachedRole && ['admin', 'superadmin'].includes(cachedRole)) {
+        setReady(true)
+      }
+      // Background verify — correct if stale
       const verified = await getVerifiedAuth()
       if (!active) return
       if (!verified || !['admin', 'superadmin'].includes(verified.role)) {

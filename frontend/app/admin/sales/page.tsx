@@ -1,8 +1,13 @@
-export default function SalesPage() {
+'use client'
+import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+
+export default function AdminSalesPage() {
+  const router = useRouter()
+  useEffect(() => { router.replace('/sales') }, [router])
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold">Sales — Coming soon</h1>
-      <p className="mt-2 text-sm text-gray-600">This admin page is a placeholder. Implement the sales dashboard here.</p>
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
     </div>
   )
 }

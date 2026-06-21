@@ -1,8 +1,1 @@
-export default function RecruitmentPage() {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold">Recruitment — Coming soon</h1>
-      <p className="mt-2 text-sm text-gray-600">This admin page is a placeholder. Implement recruitment features here.</p>
-    </div>
-  )
-}
+export { default } from '@/app/hr/recruitment/page'

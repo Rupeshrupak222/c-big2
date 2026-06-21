@@ -24,6 +24,10 @@ import type { Attendance, Employee } from '@/types/hr'
 
 type AttendancePayload = { success: boolean; attendance: Attendance[] }
 type EmployeesPayload = { success: boolean; employees: Employee[] }
+type AttendanceSyncPayload = {
+  success: boolean
+  summary?: { total: number; present: number; late: number; halfDay: number; absent: number; leave: number }
+}
 
 const today = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata',
@@ -68,12 +72,15 @@ export default function AttendancePage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null)
+  const [firebaseSummary, setFirebaseSummary] = useState<AttendanceSyncPayload['summary']>()
 
   const syncAndReload = useCallback(async () => {
     try {
-      await hrApi(`/attendance/sync-firebase?date=${date}`, { method: 'POST' })
+      const result = await hrApi<AttendanceSyncPayload>(`/attendance/sync-firebase?date=${date}`, { method: 'POST' })
+      setFirebaseSummary(result.summary)
     } catch {
       // The live page still works from Supabase if Firebase sync is unavailable.
+      setFirebaseSummary(undefined)
     }
     await reload()
   }, [date, reload])
@@ -81,6 +88,10 @@ export default function AttendancePage() {
   useEffect(() => {
     void syncAndReload()
   }, [syncAndReload])
+
+  useEffect(() => {
+    setFirebaseSummary(undefined)
+  }, [date])
 
   useEffect(() => {
     const supabase = createClient()
@@ -106,6 +117,13 @@ export default function AttendancePage() {
     result[row.status] = (result[row.status] || 0) + 1
     return result
   }, {}), [data.attendance])
+  const displayedTotals = firebaseSummary || {
+    present: (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0),
+    late: totals.LATE || 0,
+    halfDay: totals.HALF_DAY || 0,
+    absent: totals.ABSENT || 0,
+    leave: totals.LEAVE || 0,
+  }
 
   function openCreate() {
     setForm({ ...blankForm, date })
@@ -156,10 +174,10 @@ export default function AttendancePage() {
         <HRField label="Attendance date"><input type="date" value={date} onChange={event => setDate(event.target.value)} className={hrInputClass} /></HRField>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
-            ['Present', (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0)],
-            ['Late', totals.LATE || 0],
-            ['Half day', totals.HALF_DAY || 0],
-            ['Absent / Leave', (totals.ABSENT || 0) + (totals.LEAVE || 0)],
+            ['Present', displayedTotals.present],
+            ['Late', displayedTotals.late],
+            ['Half day', displayedTotals.halfDay],
+            ['Absent / Leave', displayedTotals.absent + displayedTotals.leave],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800">
               <p className="text-xs text-gray-400">{label}</p>

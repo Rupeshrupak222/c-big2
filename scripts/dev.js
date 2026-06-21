@@ -11,6 +11,7 @@ const services = [
     name: 'backend',
     child: spawn(process.execPath, [path.join(root, 'backend', 'server.js')], {
       cwd: root,
+      env: Object.assign({}, process.env, { PORT: process.env.BACKEND_PORT || process.env.PORT }),
       stdio: 'inherit',
     }),
   },

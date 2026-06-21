@@ -141,7 +141,7 @@ function mapCrmLeadStatus(status, salesDone) {
   const raw = cleanString(status).toUpperCase().replace(/[-\s]+/g, '_')
   if (salesDone) return 'CONVERTED'
   if (raw === 'INTERESTED' || raw === 'HOT') return 'INTERESTED'
-  if (raw === 'CONNECTED' || raw === 'CONTACTED' || raw === 'CALLED') return 'CONTACTED'
+  if (raw === 'CONNECTED' || raw === 'CONTACTED' || raw === 'CALLED') return 'CONNECTED'
   if (raw === 'DEMO' || raw === 'DEMO_SCHEDULED') return 'DEMO_SCHEDULED'
   if (raw === 'CONVERTED' || raw === 'SOLD' || raw === 'SALES_DONE' || raw === 'SALE_DONE') return 'CONVERTED'
   if (raw === 'LOST' || raw === 'NOT_INTERESTED' || raw === 'NOT_CONNECTED' || raw === 'WRONG_NUMBER' || raw === 'BUSY') return 'LOST'

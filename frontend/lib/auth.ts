@@ -173,7 +173,6 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
   if (!hasSupabaseConfig()) {
-    // Demo mode disabled — require proper Supabase configuration.
     throw new Error('Supabase is not configured. Demo login has been disabled. Please configure Supabase Auth.')
   }
 
@@ -184,26 +183,77 @@ export async function signInWithPassword(email: string, password: string, role: 
     throw new Error(error?.message || 'Unable to create a secure login session.')
   }
 
+  const token = data.session.access_token
+
+  // ── Fast path: decode role from the JWT app_metadata (no extra network call) ──
+  // The JWT payload is base64url-encoded — safe to read client-side (it's not secret)
+  let fastRole: LoginRole | null = null
   try {
-    const verified = await fetchCurrentProfile(data.session.access_token)
-    const normalized = verified.role
-
-    if (normalized !== role && !(normalized === 'superadmin' && role === 'admin') && !(normalized === 'tech_lead' && role === 'tech')) {
-      await supabase.auth.signOut()
-      const readableActual = normalized === 'superadmin' ? 'Super Admin' : normalized === 'admin' ? 'Admin' : normalized === 'teamlead' ? 'Team Leader' : normalized === 'hr' ? 'HR' : normalized === 'tech' ? 'Tech Team' : normalized === 'tech_lead' ? 'Tech Team Leader' : 'Team Member'
-      const readableRequested = role === 'admin' ? 'Admin' : role === 'teamlead' ? 'Team Leader' : role === 'hr' ? 'HR' : role === 'tech' ? 'Tech Team' : 'Team Member'
-      throw new Error(`This account is registered as ${readableActual} and cannot sign in as ${readableRequested}.`)
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    const metaRole = String(payload?.app_metadata?.role || payload?.user_metadata?.role || '').toLowerCase()
+    if (metaRole) {
+      const mapped = normalizeDbRole(metaRole.toUpperCase())
+      if (mapped) fastRole = mapped
     }
+  } catch {
+    // JWT decode failed — fall through to backend call
+  }
 
-    saveDbUserProfile({ user: verified.user }, email)
-    setAuthRole(verified.role)
+  // If we couldn't get the role from JWT, fall back to backend call
+  let verified: VerifiedAuth
+  try {
+    // Try to read role from Supabase user object first (already in memory, no extra call)
+    const supaUser = data.session.user
+    const appMetaRole = String(supaUser?.app_metadata?.role || '').toLowerCase()
+    const mappedMeta = appMetaRole ? normalizeDbRole(appMetaRole.toUpperCase()) : null
 
-    // Cache immediately so post-login redirect doesn't re-fetch
-    _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+    if (mappedMeta) {
+      // We have the role from Supabase metadata — build a minimal verified object
+      // and sync the full profile from backend in the background
+      verified = {
+        role: mappedMeta,
+        user: {
+          id: supaUser.id,
+          name: supaUser.user_metadata?.name || email.split('@')[0],
+          email,
+          role: appMetaRole.toUpperCase(),
+        },
+      }
+      // Background sync — don't block login
+      fetchCurrentProfile(token).then(full => {
+        saveDbUserProfile({ user: full.user }, email)
+        _authCache = { data: full, expiry: Date.now() + AUTH_CACHE_TTL }
+      }).catch(() => {})
+    } else {
+      // No metadata role — must call backend (first login or metadata not set)
+      verified = await fetchCurrentProfile(token)
+      saveDbUserProfile({ user: verified.user }, email)
+    }
   } catch (err) {
     try { await supabase.auth.signOut() } catch {}
     throw err
   }
+
+  const normalized = verified.role
+
+  if (
+    normalized !== role &&
+    !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'tech_lead' && role === 'tech')
+  ) {
+    await supabase.auth.signOut()
+    const labels: Record<string, string> = {
+      superadmin: 'Super Admin', admin: 'Admin', teamlead: 'Team Leader',
+      hr: 'HR', tech: 'Tech Team', tech_lead: 'Tech Team Leader', teammember: 'Team Member',
+    }
+    throw new Error(
+      `This account is registered as ${labels[normalized] ?? normalized} and cannot sign in as ${labels[role] ?? role}.`
+    )
+  }
+
+  setAuthRole(verified.role)
+  // Cache immediately so post-login redirect doesn't re-fetch
+  _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
 }
 
 export async function logout(): Promise<void> {

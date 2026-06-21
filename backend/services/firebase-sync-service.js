@@ -3,6 +3,7 @@ const crypto = require('crypto')
 const dotenv = require('dotenv')
 const admin = require('firebase-admin')
 const { getFirestore } = require('firebase-admin/firestore')
+const { getDatabase } = require('firebase-admin/database')
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') })
 dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') })
@@ -15,6 +16,11 @@ let lastAttendanceSync = null
 let lastAttendanceSyncError = null
 let lastAnnouncementSync = null
 let lastAnnouncementSyncError = null
+let lastLeadsSync = null
+let lastLeadsSyncError = null
+
+// How often to sync leads from Firebase (default: every 5 minutes)
+const LEADS_SYNC_INTERVAL_COUNT = Number(process.env.FIREBASE_LEADS_SYNC_EVERY_N_TICKS || 5)
 
 function cleanString(value) {
   if (value === undefined || value === null) return ''
@@ -180,11 +186,14 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     rowsByKey.set(`${uid}:${dateId}`, { ...row, uid, dateId })
   }
 
-  for (const uid of firebaseUids.filter(Boolean)) {
-    const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
-    if (nestedDateDoc.exists) {
-      addRow({ uid, dateId: dateKey, ...nestedDateDoc.data() })
-    }
+  const nestedRows = await Promise.all(
+    firebaseUids.filter(Boolean).map(async uid => {
+      const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
+      return nestedDateDoc.exists ? { uid, dateId: dateKey, ...nestedDateDoc.data() } : null
+    }),
+  )
+  for (const row of nestedRows) {
+    addRow(row)
   }
 
   const flatSnapshot = await db.collection('attendance').where('date', '==', dateKey).get()
@@ -195,6 +204,52 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
   return [...rowsByKey.values()]
 }
 
+async function readFirebaseAttendanceRoster() {
+  initializeFirebase()
+  const db = getFirestore()
+  const [usersSnapshot, adminsSnapshot] = await Promise.all([
+    db.collection('users').get(),
+    db.collection('admins').get(),
+  ])
+  const adminUids = new Set(adminsSnapshot.docs.map(doc => doc.id))
+
+  // Match the roster used by the mobile attendance screen: Firebase users,
+  // excluding Firebase admins. This prevents historical CRM-only accounts from
+  // being reported as absent on the website.
+  return usersSnapshot.docs
+    .filter(doc => !adminUids.has(doc.id))
+    .map(doc => doc.id)
+}
+
+function summarizeFirebaseAttendance(rosterUids, attendance) {
+  const statusByUid = new Map(
+    attendance.map(row => [cleanString(row.uid), mapAttendanceStatus(row.status, row.isLate)]),
+  )
+  const summary = { total: rosterUids.length, present: 0, late: 0, halfDay: 0, absent: 0, leave: 0 }
+
+  for (const uid of rosterUids) {
+    switch (statusByUid.get(uid)) {
+      case 'PRESENT':
+      case 'WORK_FROM_HOME':
+        summary.present += 1
+        break
+      case 'LATE':
+        summary.late += 1
+        break
+      case 'HALF_DAY':
+        summary.halfDay += 1
+        break
+      case 'LEAVE':
+        summary.leave += 1
+        break
+      default:
+        summary.absent += 1
+    }
+  }
+
+  return summary
+}
+
 async function syncFirebaseAttendance(prisma, options = {}) {
   const dateKey = cleanString(options.date) || todayInKolkata()
   const users = await prisma.user.findMany({
@@ -202,8 +257,16 @@ async function syncFirebaseAttendance(prisma, options = {}) {
     select: { id: true, firebaseUid: true },
   })
   const userByFirebaseUid = new Map(users.map(user => [user.firebaseUid, user]))
-  const attendance = await readFirebaseAttendance(dateKey, users.map(user => user.firebaseUid))
-  const result = { success: true, date: dateKey, read: attendance.length, upserted: 0, skipped: 0 }
+  const rosterUids = await readFirebaseAttendanceRoster()
+  const attendance = await readFirebaseAttendance(dateKey, rosterUids)
+  const result = {
+    success: true,
+    date: dateKey,
+    read: attendance.length,
+    upserted: 0,
+    skipped: 0,
+    summary: summarizeFirebaseAttendance(rosterUids, attendance),
+  }
 
   for (const row of attendance) {
     const user = userByFirebaseUid.get(cleanString(row.uid))
@@ -264,6 +327,318 @@ async function syncRecentFirebaseAttendance(prisma) {
   }
   return results
 }
+
+// ─── Lead status mapping ──────────────────────────────────────────────────────
+// Mobile app uses plain-English strings; Supabase uses SCREAMING_SNAKE_CASE enums
+function mapLeadStatus(value) {
+  const raw = cleanString(value).toUpperCase().replace(/[-\s]+/g, '_')
+  if (raw === 'INTERESTED' || raw === 'HOT') return 'INTERESTED'
+  if (raw === 'CONNECTED' || raw === 'CONTACTED' || raw === 'CALLED' || raw === 'CUSTOM') return 'CONNECTED'
+  if (raw === 'DEMO' || raw === 'DEMO_SCHEDULED') return 'DEMO_SCHEDULED'
+  if (raw === 'CONVERTED' || raw === 'SALES_DONE' || raw === 'SALE_DONE') return 'CONVERTED'
+  if (raw === 'NOT_INTERESTED' || raw === 'LOST' || raw === 'NOT_CONNECTED' || raw === 'WRONG_NUMBER' || raw === 'BUSY') return 'LOST'
+  return 'NEW'
+}
+
+async function readFirebaseLeads() {
+  const app = initializeFirebase()
+  const db = getFirestore()
+  const leads = []
+
+  // 1. Firestore — high-value leads (salesDone = true)
+  try {
+    const snap = await db.collection('leads').get()
+    for (const doc of snap.docs) {
+      leads.push({ _source: 'firestore', id: doc.id, ...(doc.data() || {}) })
+    }
+    console.log(`Firebase leads sync: Firestore read ${snap.size} leads`)
+  } catch (e) {
+    console.warn('Firebase leads sync: Firestore read failed:', e.message)
+  }
+
+  // 2. RTDB — all other leads stored under rtdb_leads/{userId}/{leadId}
+  try {
+    const rtdb = getDatabase()
+    const rtdbPaths = ['rtdb_leads', 'leads_rtdb', 'leads']
+    for (const rtdbPath of rtdbPaths) {
+      const snap = await rtdb.ref(rtdbPath).get()
+      if (!snap.exists()) continue
+      const data = snap.val() || {}
+      let count = 0
+      for (const [uid, userLeads] of Object.entries(data)) {
+        if (typeof userLeads !== 'object' || !userLeads) continue
+        for (const [id, lead] of Object.entries(userLeads)) {
+          if (typeof lead !== 'object' || !lead) continue
+          leads.push({ _source: 'rtdb', id, userId: uid, ...(lead || {}) })
+          count++
+        }
+      }
+      console.log(`Firebase leads sync: RTDB path '${rtdbPath}' read ${count} leads`)
+      break // stop at first path that exists
+    }
+  } catch (e) {
+    console.warn('Firebase leads sync: RTDB read failed:', e.message)
+  }
+
+  return leads
+}
+
+// ─── Real-time lead listener ─────────────────────────────────────────────────
+// Listens to rtdb_leads/{uid}/{leadId} for any add/change and syncs immediately.
+
+let realtimeLeadListener = null
+let realtimePrisma = null
+
+async function upsertSingleLead(prisma, uid, leadId, lead) {
+  if (!lead || typeof lead !== 'object') return
+  try {
+    const name = cleanString(lead.name || lead.studentName || lead.candidateName)
+    const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
+      .replace(/\D/g, '').slice(-10)
+    if (!name || !mobile || mobile.length < 7) return
+
+    const firebaseId = `${uid}/${leadId}`
+    const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
+    const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
+    const email = cleanString(lead.email || lead.emailId || '') || null
+    const createdAt = lead.calledAt
+      ? new Date(Number(lead.calledAt) || lead.calledAt)
+      : lead.updatedAt ? new Date(Number(lead.updatedAt) || lead.updatedAt) : new Date()
+
+    // Resolve user/team
+    const users = await prisma.user.findMany({
+      where: { firebaseUid: uid },
+      select: { id: true, teamId: true },
+    })
+    const assignedToId = users[0]?.id || null
+    const teamId = assignedToId ? (await prisma.team.findFirst({
+      where: { teamLeaderId: assignedToId },
+      select: { id: true },
+    }))?.id || users[0]?.teamId || null : null
+
+    const existing = await prisma.lead.findFirst({ where: { firebaseId }, select: { id: true, status: true } })
+    if (existing) {
+      const newP = STATUS_PRIORITY[status] || 0
+      const dbP  = STATUS_PRIORITY[existing.status] || 0
+      await prisma.lead.update({
+        where: { id: existing.id },
+        data: {
+          name, status: newP >= dbP ? status : existing.status,
+          source, email, assignedToId, teamId, updatedAt: new Date(),
+        },
+      })
+    } else {
+      await prisma.lead.create({
+        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() },
+      })
+    }
+    lastLeadsSync = { upserted: 1, syncedAt: new Date().toISOString(), realtime: true }
+  } catch (e) {
+    // Don't crash the listener on a single bad record
+    console.warn(`Realtime lead upsert failed (${uid}/${leadId}):`, e.message)
+  }
+}
+
+function startRealtimeLeadsListener(prisma) {
+  if (!hasFirebaseConfig()) return
+  if (realtimeLeadListener) return // already running
+
+  try {
+    initializeFirebase()
+    const rtdb = getDatabase()
+    realtimePrisma = prisma
+
+    // Listen on the entire rtdb_leads node for any child change
+    // onValue fires once with full data then again on any change → too heavy.
+    // Instead listen per-user-node changes via onChildChanged on root.
+    const ref = rtdb.ref('rtdb_leads')
+
+    // When a user's lead subtree changes (add or update)
+    const onUserChanged = (userSnap) => {
+      const uid = userSnap.key
+      const userLeads = userSnap.val() || {}
+      for (const [leadId, lead] of Object.entries(userLeads)) {
+        void upsertSingleLead(prisma, uid, leadId, lead)
+      }
+    }
+
+    ref.on('child_added',   onUserChanged, e => console.warn('RTDB leads child_added error:', e.message))
+    ref.on('child_changed', onUserChanged, e => console.warn('RTDB leads child_changed error:', e.message))
+
+    realtimeLeadListener = ref
+    console.log('🔴 Firebase realtime leads listener active on rtdb_leads')
+  } catch (e) {
+    console.warn('Failed to start realtime leads listener:', e.message)
+  }
+}
+
+function stopRealtimeLeadsListener() {
+  if (realtimeLeadListener) {
+    realtimeLeadListener.off('child_added')
+    realtimeLeadListener.off('child_changed')
+    realtimeLeadListener = null
+    console.log('Firebase realtime leads listener stopped')
+  }
+}
+
+
+
+// Status priority — higher = more valuable. We never downgrade a lead's status.
+const STATUS_PRIORITY = { CONVERTED: 6, DEMO_SCHEDULED: 5, INTERESTED: 4, CONNECTED: 3, NEW: 2, LOST: 1 }
+
+async function syncFirebaseLeads(prisma) {
+  if (!hasFirebaseConfig()) return { success: false, skipped: true, reason: 'Firebase not configured' }
+
+  const rawLeads = await readFirebaseLeads()
+  const result = { success: true, read: rawLeads.length, upserted: 0, skipped: 0, errors: 0 }
+  if (rawLeads.length === 0) return result
+
+  // Build lookup maps
+  const users = await prisma.user.findMany({
+    where: { firebaseUid: { not: null } },
+    select: { id: true, firebaseUid: true },
+  })
+  const userByFirebaseUid = new Map(users.map(u => [u.firebaseUid, u]))
+
+  const teams = await prisma.team.findMany({ select: { id: true, teamLeaderId: true } })
+  const teamByLeaderId = new Map(teams.map(t => [t.teamLeaderId, t.id]))
+
+  // ── Step 1: Normalise every Firebase lead — one CRM row per Firebase record ──
+  // firebaseId = "<uid>/<leadId>" ensures uniqueness across users
+  const normalised = []
+  for (const lead of rawLeads) {
+    try {
+      const rawId = cleanString(lead.id)
+      if (!rawId) { result.skipped++; continue }
+
+      const name = cleanString(lead.name || lead.studentName || lead.candidateName)
+      if (!name) { result.skipped++; continue }
+
+      const mobile = cleanString(
+        lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || ''
+      ).replace(/\D/g, '').slice(-10)
+      if (!mobile || mobile.length < 7) { result.skipped++; continue }
+
+      const uid = cleanString(lead.userId || lead.uid || lead.firebaseUid)
+      // Composite key so the same leadId from two users doesn't collide
+      const firebaseId = uid ? `${uid}/${rawId}` : rawId
+
+      const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
+      const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
+      const email = cleanString(lead.email || lead.emailId || '') || null
+      const createdAt = lead.calledAt
+        ? new Date(Number(lead.calledAt) || lead.calledAt)
+        : lead.updatedAt
+          ? new Date(Number(lead.updatedAt) || lead.updatedAt)
+          : new Date()
+
+      const assignedUser = uid ? userByFirebaseUid.get(uid) : null
+      const assignedToId = assignedUser?.id || null
+      const teamId = assignedToId ? (teamByLeaderId.get(assignedToId) || null) : null
+
+      normalised.push({ firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() })
+    } catch {
+      result.errors++
+    }
+  }
+
+  // ── Step 2: Fetch existing leads keyed by firebaseId ──
+  const existingLeads = await prisma.lead.findMany({
+    where: { firebaseId: { not: null } },
+    select: { id: true, firebaseId: true, status: true },
+  })
+  const existingByFirebaseId = new Map(existingLeads.map(l => [l.firebaseId, l]))
+
+  const toCreate = []
+  const toUpdate = []
+
+  for (const lead of normalised) {
+    const existing = existingByFirebaseId.get(lead.firebaseId)
+    if (existing) {
+      // Never downgrade status
+      const newPriority = STATUS_PRIORITY[lead.status] || 0
+      const dbPriority  = STATUS_PRIORITY[existing.status] || 0
+      toUpdate.push({
+        id: existing.id,
+        data: {
+          name:         lead.name,
+          status:       newPriority >= dbPriority ? lead.status : existing.status,
+          source:       lead.source,
+          email:        lead.email,
+          assignedToId: lead.assignedToId,
+          teamId:       lead.teamId,
+          updatedAt:    new Date(),
+        },
+      })
+    } else {
+      toCreate.push(lead)
+    }
+  }
+
+  // ── Step 3: Batch create ──
+  const BATCH = 500
+  for (let i = 0; i < toCreate.length; i += BATCH) {
+    const batch = toCreate.slice(i, i + BATCH)
+    try {
+      const res = await prisma.lead.createMany({ data: batch, skipDuplicates: true })
+      result.upserted += res.count
+    } catch (e) {
+      result.errors += batch.length
+    }
+  }
+
+  // ── Step 4: Batch update via raw SQL (single round-trip per 500 rows) ──
+  const UPDATE_CHUNK = 500
+  for (let i = 0; i < toUpdate.length; i += UPDATE_CHUNK) {
+    const chunk = toUpdate.slice(i, i + UPDATE_CHUNK)
+    try {
+      const params = []
+      const rows = chunk.map(({ id, data }, idx) => {
+        const base = idx * 8
+        params.push(
+          id,
+          data.name,
+          data.status,
+          data.source,
+          data.email ?? null,
+          data.assignedToId ?? null,
+          data.teamId ?? null,
+          data.updatedAt,
+        )
+        return `($${base + 1}::text, $${base + 2}::text, $${base + 3}::"LeadStatus", $${base + 4}::text, $${base + 5}::text, $${base + 6}::text, $${base + 7}::text, $${base + 8}::timestamp)`
+      })
+      await prisma.$executeRawUnsafe(
+        `UPDATE "Lead" AS l SET
+          name           = v.name,
+          status         = v.status::"LeadStatus",
+          source         = v.source,
+          email          = v.email,
+          "assignedToId" = v.assigned_to_id,
+          "teamId"       = v.team_id,
+          "updatedAt"    = v.updated_at
+        FROM (VALUES ${rows.join(',')}) AS v(id, name, status, source, email, assigned_to_id, team_id, updated_at)
+        WHERE l.id = v.id`,
+        ...params
+      )
+      result.upserted += chunk.length
+    } catch (e) {
+      for (const { id, data } of chunk) {
+        try {
+          await prisma.lead.update({ where: { id }, data })
+          result.upserted++
+        } catch {
+          result.errors++
+        }
+      }
+    }
+  }
+
+  lastLeadsSync = { ...result, syncedAt: new Date().toISOString() }
+  lastLeadsSyncError = null
+  console.log(`Firebase leads sync done: ${result.upserted} upserted, ${result.skipped} skipped, ${result.errors} errors`)
+  return result
+}
+
 
 async function readFirebaseAnnouncements() {
   initializeFirebase()
@@ -354,19 +729,41 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
+  // ── Start realtime lead listener (instant updates when mobile app changes a lead)
+  if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
+    startRealtimeLeadsListener(prisma)
+  }
+
   const intervalMs = Math.max(
     30 * 1000,
     Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || DEFAULT_ATTENDANCE_INTERVAL_MS),
   )
 
+  let tickCount = 0
+
   const run = async () => {
     if (autoSyncRunning) return
     autoSyncRunning = true
+    tickCount++
     try {
+      // Attendance + announcements — every tick
       const results = await syncRecentFirebaseAttendance(prisma)
       const announcements = await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
-      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read})`)
+
+      // Leads — every N ticks (default every 5 minutes when interval is 1 min)
+      let leadsMsg = ''
+      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && tickCount % LEADS_SYNC_INTERVAL_COUNT === 0) {
+        try {
+          const leadsResult = await syncFirebaseLeads(prisma)
+          leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
+        } catch (leadsErr) {
+          lastLeadsSyncError = { message: leadsErr.message, syncedAt: new Date().toISOString() }
+          console.error('Firebase leads sync failed:', leadsErr.message)
+        }
+      }
+
+      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg})`)
     } catch (error) {
       lastAttendanceSyncError = {
         message: error.message || 'Firebase attendance auto-sync failed',
@@ -399,6 +796,12 @@ function getFirebaseAttendanceSyncStatus() {
       lastSync: lastAnnouncementSync,
       lastError: lastAnnouncementSyncError,
     },
+    leads: {
+      enabled: process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true',
+      realtimeActive: realtimeLeadListener !== null,
+      lastSync: lastLeadsSync,
+      lastError: lastLeadsSyncError,
+    },
   }
 }
 
@@ -407,6 +810,9 @@ module.exports = {
   getFirebaseAttendanceSyncStatus,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
+  startRealtimeLeadsListener,
+  stopRealtimeLeadsListener,
   syncFirebaseAttendance,
   syncFirebaseAnnouncements,
+  syncFirebaseLeads,
 }

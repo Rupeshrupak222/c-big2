@@ -32,6 +32,7 @@ const {
 const {
   createTeamLeader,
   createTeamMember,
+  updateTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
   findUserById,
@@ -46,6 +47,7 @@ const {
   startFirebaseAttendanceAutoSync,
   syncFirebaseAttendance,
   syncFirebaseAnnouncements,
+  syncFirebaseLeads,
 } = require('./services/firebase-sync-service')
 const {
   createCertificate,
@@ -221,7 +223,7 @@ function normalizeCrmLeadStatus(value, fallback = 'NEW') {
   const raw = String(value || '').trim().toUpperCase().replace(/[-\s]+/g, '_')
   if (!raw) return fallback
   if (raw === 'NEW' || raw === 'PENDING') return 'NEW'
-  if (raw === 'CONTACTED' || raw === 'CONNECTED' || raw === 'CALLED') return 'CONTACTED'
+  if (raw === 'CONTACTED' || raw === 'CONNECTED' || raw === 'CALLED') return 'CONNECTED'
   if (raw === 'INTERESTED' || raw === 'HOT') return 'INTERESTED'
   if (raw === 'DEMO' || raw === 'DEMO_SCHEDULED') return 'DEMO_SCHEDULED'
   if (raw === 'CONVERTED' || raw === 'SOLD' || raw === 'SALES_DONE' || raw === 'SALE_DONE') return 'CONVERTED'
@@ -605,6 +607,13 @@ async function routeRequest(req, res) {
     sendJson(res, 200, getFirebaseAttendanceSyncStatus())
     return
   }
+
+  // Manual leads sync from Firebase → Supabase (admin/HR only)
+  if (req.method === 'POST' && path === '/api/admin/sync-firebase-leads') {
+    const result = await syncFirebaseLeads(prisma)
+    sendJson(res, 200, result)
+    return
+  }
   if (req.method === 'POST' && path === '/api/hr/attendance') {
     sendJson(res, 200, await saveAttendance(prisma, await readJsonBody(req)))
     return
@@ -827,6 +836,11 @@ async function routeRequest(req, res) {
   }
 
   const teamMemberMatch = path.match(/^\/api\/team-leader\/team-members\/([^/]+)$/)
+  if (req.method === 'PUT' && teamMemberMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTeamMember(prisma, actor.id, teamMemberMatch[1], body))
+    return
+  }
   if (req.method === 'DELETE' && teamMemberMatch) {
     sendJson(res, 200, await deleteTeamMember(prisma, actor.id, teamMemberMatch[1]))
     return
@@ -1193,7 +1207,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({
         where: { id: mobileActor.id },
         include: {
-          employeeProfile: true,
+          EmployeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },
@@ -1788,7 +1802,7 @@ async function routeRequest(req, res) {
           ...(body.name && { name: body.name }),
         },
         include: {
-          employeeProfile: true,
+          EmployeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },

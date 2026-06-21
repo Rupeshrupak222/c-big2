@@ -30,6 +30,9 @@ export interface AdminDashboardData {
     totalEnrollments: number
     totalSales: number
     totalTeamLeaders: number
+    totalEmployees: number
+    totalLeads: number
+    connectedLeads: number
   }
   teamWiseRevenue: Array<{
     teamId: string

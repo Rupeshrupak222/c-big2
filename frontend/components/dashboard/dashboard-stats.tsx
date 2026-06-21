@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { DollarSign, CreditCard, Users, TrendingUp, UserCheck, AlertCircle, Wifi, WifiOff } from 'lucide-react'
+import { DollarSign, CreditCard, Users, TrendingUp, UserCheck, AlertCircle, Wifi, WifiOff, PhoneCall, PhoneIncoming, Briefcase } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import type { AdminDashboardData } from '@/lib/admin-api'
 
@@ -17,12 +17,44 @@ export function DashboardStats({ data, loading = false, isLive = false }: Dashbo
 
   const stats = [
     {
-      title: 'Total Revenue',
-      value: loading ? '—' : formatCurrency(summary?.totalRevenue ?? 0),
-      icon: DollarSign,
+      title: 'Employees',
+      value: loading ? '—' : (summary?.totalEmployees ?? 0).toLocaleString('en-IN'),
+      icon: Briefcase,
+      iconBg: 'bg-blue-50 dark:bg-blue-900/20',
+      iconColor: 'text-blue-500',
+      accent: 'from-blue-400 to-blue-500',
+    },
+    {
+      title: 'Total Leads',
+      value: loading ? '—' : (summary?.totalLeads ?? 0).toLocaleString('en-IN'),
+      icon: PhoneCall,
+      iconBg: 'bg-purple-50 dark:bg-purple-900/20',
+      iconColor: 'text-purple-500',
+      accent: 'from-purple-400 to-purple-500',
+    },
+    {
+      title: 'Connected',
+      value: loading ? '—' : (summary?.connectedLeads ?? 0).toLocaleString('en-IN'),
+      icon: PhoneIncoming,
+      iconBg: 'bg-green-50 dark:bg-green-900/20',
+      iconColor: 'text-green-500',
+      accent: 'from-green-400 to-green-500',
+    },
+    {
+      title: 'Sales',
+      value: loading ? '—' : (summary?.totalSales ?? 0).toLocaleString('en-IN'),
+      icon: TrendingUp,
       iconBg: 'bg-orange-50 dark:bg-orange-900/20',
       iconColor: 'text-orange-500',
       accent: 'from-orange-400 to-orange-500',
+    },
+    {
+      title: 'Total Revenue',
+      value: loading ? '—' : formatCurrency(summary?.totalRevenue ?? 0),
+      icon: DollarSign,
+      iconBg: 'bg-amber-50 dark:bg-amber-900/20',
+      iconColor: 'text-amber-500',
+      accent: 'from-amber-400 to-amber-500',
     },
     {
       title: 'Pending Payments',
@@ -44,9 +76,9 @@ export function DashboardStats({ data, loading = false, isLive = false }: Dashbo
       title: 'Total Students',
       value: loading ? '—' : (summary?.totalStudents ?? 0).toLocaleString('en-IN'),
       icon: Users,
-      iconBg: 'bg-blue-50 dark:bg-blue-900/20',
-      iconColor: 'text-blue-500',
-      accent: 'from-blue-400 to-blue-500',
+      iconBg: 'bg-sky-50 dark:bg-sky-900/20',
+      iconColor: 'text-sky-500',
+      accent: 'from-sky-400 to-sky-500',
     },
     {
       title: 'Team Leaders',
@@ -55,14 +87,6 @@ export function DashboardStats({ data, loading = false, isLive = false }: Dashbo
       iconBg: 'bg-indigo-50 dark:bg-indigo-900/20',
       iconColor: 'text-indigo-500',
       accent: 'from-indigo-400 to-indigo-500',
-    },
-    {
-      title: 'Total Sales',
-      value: loading ? '—' : (summary?.totalSales ?? 0).toLocaleString('en-IN'),
-      icon: TrendingUp,
-      iconBg: 'bg-emerald-50 dark:bg-emerald-900/20',
-      iconColor: 'text-emerald-500',
-      accent: 'from-emerald-400 to-emerald-500',
     },
   ]
 
@@ -86,7 +110,7 @@ export function DashboardStats({ data, loading = false, isLive = false }: Dashbo
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-9 gap-4">
         {stats.map((stat, index) => (
           <motion.div
             key={stat.title}

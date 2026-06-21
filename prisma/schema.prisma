@@ -1,12 +1,7 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  engineType = "binary"
 }
-
-generator backend {
-  provider = "prisma-client-js"
-  output   = "../backend/node_modules/.prisma/client"
-}
-
 
 datasource db {
   provider = "postgresql"
@@ -15,8 +10,12 @@ datasource db {
 
 enum UserRole {
   SUPER_ADMIN
+  HR_MANAGER
   ADMIN
   HR
+  EMPLOYEE
+  TECH_LEAD
+  TECH
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
@@ -26,7 +25,7 @@ enum UserRole {
 
 enum LeadStatus {
   NEW
-  CONTACTED
+  CONNECTED
   INTERESTED
   DEMO_SCHEDULED
   CONVERTED

@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock } from 'lucide-react'
+import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming } from 'lucide-react'
 import { useAdminLiveData } from '@/lib/use-admin-live-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
@@ -28,13 +28,16 @@ export default function AdminDashboardPage() {
   const s = dashboard?.summary
 
   const stats = [
-    { title: 'Team Leaders',      value: loading ? '...' : (s?.totalTeamLeaders ?? 0).toLocaleString(), icon: Target,      color: 'bg-gradient-to-r from-indigo-400 to-indigo-500', href: '/team-leads' },
-    { title: 'Total Revenue',     value: loading ? '…' : formatCurrency(s?.totalRevenue ?? 0),    icon: DollarSign,    color: 'bg-gradient-to-r from-orange-400 to-orange-500', href: '/admin/sales' },
-    { title: 'Pending Payments',  value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),   icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500', href: '/admin/payroll' },
-    { title: 'Total Students',    value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(), icon: Users,         color: 'bg-gradient-to-r from-blue-400 to-blue-500',    href: '/admin/employees' },
-    { title: 'Total Sales',       value: loading ? '…' : (s?.totalSales ?? 0).toLocaleString(),    icon: TrendingUp,    color: 'bg-gradient-to-r from-emerald-400 to-emerald-500', href: '/admin/sales' },
-    { title: 'Total Enrollments', value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(), icon: CalendarCheck, color: 'bg-gradient-to-r from-sky-400 to-sky-500', href: '/admin/sales' },
-    { title: 'Overdue Amount',    value: loading ? '…' : formatCurrency(s?.overdueAmount ?? 0),   icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',     href: '/admin/payroll' },
+    { title: 'Employees',       value: loading ? '...' : (s?.totalEmployees ?? 0).toLocaleString(),   icon: Briefcase,     color: 'bg-gradient-to-r from-blue-400 to-blue-500',     href: '/admin/employees' },
+    { title: 'Total Leads',     value: loading ? '...' : (s?.totalLeads ?? 0).toLocaleString(),       icon: PhoneCall,     color: 'bg-gradient-to-r from-purple-400 to-purple-500', href: '/leads' },
+    { title: 'Connected',       value: loading ? '...' : (s?.connectedLeads ?? 0).toLocaleString(),   icon: PhoneIncoming, color: 'bg-gradient-to-r from-green-400 to-green-500',   href: '/leads' },
+    { title: 'Total Sales',     value: loading ? '…' : (s?.totalSales ?? 0).toLocaleString(),         icon: TrendingUp,    color: 'bg-gradient-to-r from-orange-400 to-orange-500',  href: '/sales' },
+    { title: 'Team Leaders',    value: loading ? '...' : (s?.totalTeamLeaders ?? 0).toLocaleString(), icon: Target,        color: 'bg-gradient-to-r from-indigo-400 to-indigo-500',  href: '/team-leads' },
+    { title: 'Total Revenue',   value: loading ? '…' : formatCurrency(s?.totalRevenue ?? 0),          icon: DollarSign,    color: 'bg-gradient-to-r from-amber-400 to-amber-500',    href: '/sales' },
+    { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/admin/payroll' },
+    { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
+    { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
+    { title: 'Overdue',         value: loading ? '…' : formatCurrency(s?.overdueAmount ?? 0),         icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        href: '/payments' },
   ]
 
   return (
@@ -61,7 +64,7 @@ export default function AdminDashboardPage() {
       {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 xl:grid-cols-10 gap-4">
         {stats.map((s, i) => (
           <motion.div key={s.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <StatCard {...s} />
@@ -94,18 +97,18 @@ export default function AdminDashboardPage() {
         <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Access</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
           {[
-            { label: 'Employees',     href: '/admin/employees',    emoji: '👥' },
-            { label: 'Attendance',    href: '/admin/attendance',   emoji: '📅' },
-            { label: 'Leaves',        href: '/admin/leaves',       emoji: '🌿' },
-            { label: 'Sales',         href: '/admin/sales',        emoji: '💰' },
-            { label: 'Recruitment',   href: '/admin/recruitment',  emoji: '🎯' },
-            { label: 'Payroll',       href: '/admin/payroll',      emoji: '💳' },
-            { label: 'Documents',     href: '/admin/documents',    emoji: '📄' },
-            { label: 'Performance',   href: '/admin/performance',  emoji: '📊' },
-            { label: 'Messages',      href: '/admin/messages',     emoji: '💬' },
-            { label: 'Announcements', href: '/admin/announcements',emoji: '📢' },
-            { label: 'Leads',         href: '/admin/leads-panel',  emoji: '🔗' },
-            { label: 'Settings',      href: '/admin/settings',     emoji: '⚙️' },
+            { label: 'Employees',     href: '/admin/employees',     emoji: '👥' },
+            { label: 'Attendance',    href: '/admin/attendance',    emoji: '📅' },
+            { label: 'Leaves',        href: '/admin/leaves',        emoji: '🌿' },
+            { label: 'Sales',         href: '/sales',               emoji: '💰' },
+            { label: 'Recruitment',   href: '/admin/recruitment',   emoji: '🎯' },
+            { label: 'Payroll',       href: '/admin/payroll',       emoji: '💳' },
+            { label: 'Documents',     href: '/admin/documents',     emoji: '📄' },
+            { label: 'Performance',   href: '/admin/performance',   emoji: '📊' },
+            { label: 'Messages',      href: '/admin/messages',      emoji: '💬' },
+            { label: 'Announcements', href: '/admin/announcements', emoji: '📢' },
+            { label: 'Leads',         href: '/leads',               emoji: '🔗' },
+            { label: 'Settings',      href: '/settings',            emoji: '⚙️' },
           ].map(item => (
             <Link key={item.href} href={item.href}>
               <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 text-center hover:border-orange-300 hover:shadow-md transition-all cursor-pointer">

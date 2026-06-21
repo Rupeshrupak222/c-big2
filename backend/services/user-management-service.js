@@ -387,7 +387,7 @@ async function listEmployees(prisma) {
       leadingTeam: true,
       sales: true,
       enrollmentsSold: true,
-      assignedLeads: true,
+      Lead: true,
     },
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
   })
@@ -398,11 +398,11 @@ async function listEmployees(prisma) {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
       const revenue = user.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
-      const leadsTotal = user.assignedLeads.length
-      const leadsConverted = user.assignedLeads.filter(lead => lead.status === 'CONVERTED').length
-      const leadsInterested = user.assignedLeads.filter(lead => lead.status === 'INTERESTED').length
-      const leadsConnected = user.assignedLeads.filter(lead => ['CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
-      const leadsPending = user.assignedLeads.filter(lead => lead.status === 'NEW').length
+      const leadsTotal = user.Lead.length
+      const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
+      const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
+      const leadsConnected = user.Lead.filter(lead => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
+      const leadsPending = user.Lead.filter(lead => lead.status === 'NEW').length
 
       return {
         id: user.id,
@@ -508,7 +508,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         include: {
           sales: true,
           enrollmentsSold: true,
-          assignedLeads: true,
+          Lead: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -528,7 +528,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     teamMembers: team.users.map(member => {
       const revenue = member.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
       const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount), 0)
-      const leadsTotal = member.assignedLeads.length
+      const leadsTotal = member.Lead.length
       const leadsConverted = member.enrollmentsSold.length
       const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0
 
@@ -555,9 +555,59 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
   }
 }
 
+async function updateTeamMember(prisma, teamLeaderId, memberId, input) {
+  const leaderId = requireString(teamLeaderId, 'teamLeaderId')
+  const userId = requireString(memberId, 'memberId')
+
+  const team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
+  if (!team) {
+    const error = new Error('Team not found for team leader')
+    error.statusCode = 404
+    throw error
+  }
+
+  const member = await prisma.user.findUnique({ where: { id: userId } })
+  if (!member || member.role !== 'SALES_MEMBER' || member.teamId !== team.id) {
+    const error = new Error('Team member not found in this team')
+    error.statusCode = 404
+    throw error
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(input.name ? { name: requireString(input.name, 'name') } : {}),
+      ...(input.mobile ? { mobile: normalizePhone(input.mobile) } : {}),
+      ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
+      ...(input.specialization !== undefined ? { specialization: input.specialization || null } : {}),
+      ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+    },
+  })
+
+  return {
+    success: true,
+    teamMember: {
+      id: updated.id,
+      name: updated.name,
+      email: updated.email,
+      mobile: updated.mobile,
+      employeeId: updated.employeeId,
+      designation: updated.designation,
+      specialization: updated.specialization,
+      joiningDate: updated.joiningDate,
+      role: updated.role,
+      teamId: updated.teamId,
+      teamName: team.name,
+      isActive: updated.isActive,
+      updatedAt: updated.updatedAt,
+    },
+  }
+}
+
 module.exports = {
   createTeamLeader,
   createTeamMember,
+  updateTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
   findUserByEmail,

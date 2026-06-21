@@ -27,7 +27,7 @@ import {
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { getVerifiedAuth, logout } from '@/lib/auth'
+import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
 
 const hrMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/hr/dashboard' },
@@ -286,9 +286,15 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true
     async function check() {
+      // Fast path: trust localStorage role for instant render
+      const cachedRole = getAuthRole()
+      if (cachedRole && ['hr', 'admin', 'superadmin'].includes(cachedRole)) {
+        setReady(true)
+      }
+      // Background verify
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (verified?.role !== 'hr') {
+      if (!verified || !['hr', 'admin', 'superadmin'].includes(verified.role)) {
         router.replace('/login')
         return
       }

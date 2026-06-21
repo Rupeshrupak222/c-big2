@@ -104,7 +104,7 @@ export interface Lead {
   email: string
   phone: string
   source: string
-  status: 'new' | 'contacted' | 'interested' | 'demo_scheduled' | 'negotiation' | 'converted' | 'lost'
+  status: 'new' | 'connected' | 'interested' | 'demo_scheduled' | 'negotiation' | 'converted' | 'lost'
   assignedTo?: TeamMember
   value: number
   course: string

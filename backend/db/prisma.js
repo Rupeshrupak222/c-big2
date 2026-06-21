@@ -17,14 +17,18 @@ const databaseUrl = (() => {
   if (!rawUrl) return undefined
 
   const url = new URL(rawUrl)
+  // Supabase pooler (PgBouncer transaction mode) supports many concurrent
+  // connections — use up to 10 so concurrent requests don't time out each other.
+  // The pgbouncer=true flag tells Prisma to avoid unsupported features.
   if (!url.searchParams.has('pgbouncer')) {
     url.searchParams.set('pgbouncer', 'true')
   }
-  if (!url.searchParams.has('pool_size')) {
-    url.searchParams.set('pool_size', process.env.PRISMA_POOL_SIZE || '5')
-  }
-  if (!url.searchParams.has('connection_limit')) {
-    url.searchParams.set('connection_limit', process.env.PRISMA_CONNECTION_LIMIT || '1')
+  // Allow overriding via env; default to 10 for the live server
+  const connectionLimit = process.env.PRISMA_CONNECTION_LIMIT || '5'
+  url.searchParams.set('connection_limit', connectionLimit)
+  // Raise the pool timeout so requests queue rather than fail under burst load
+  if (!url.searchParams.has('pool_timeout')) {
+    url.searchParams.set('pool_timeout', process.env.PRISMA_POOL_TIMEOUT || '30')
   }
   return url.toString()
 })()

@@ -101,10 +101,31 @@ export function TLTeamMembers() {
 
   function openEdit(m: Member) { setSelected(m); setForm({ name: m.name, email: m.email, phone: m.phone, password: '', role: m.role, targetSales: m.targetSales.toString(), status: m.status }); setEditOpen(true) }
 
-  function handleEdit() {
+  async function handleEdit() {
     if (!selected) return
-    setMembers(prev => prev.map(m => m.id === selected.id ? { ...m, name: form.name, phone: form.phone, targetSales: parseInt(form.targetSales) || m.targetSales, status: form.status } : m))
-    setEditOpen(false); addToast({ title: 'Updated', description: `${form.name} saved.`, type: 'success' })
+    const userId = getAuthUserId()
+    if (!userId) { addToast({ title: 'Login missing', description: 'Please login again as a real team leader.', type: 'error' }); return }
+
+    try {
+      const response = await authFetch(`/team-leader/team-members/${selected.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: form.name.trim(),
+          mobile: form.phone.trim(),
+          designation: form.role,
+          specialization: form.role,
+          isActive: form.status === 'active',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to update team member.')
+
+      await loadMembers()
+      setEditOpen(false)
+      addToast({ title: 'Updated', description: `${form.name} saved.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Unable to update', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    }
   }
 
   async function handleDelete() {

@@ -8,116 +8,131 @@ function sumDecimal(records, field) {
 }
 
 async function getAdminDashboard(prisma) {
+  // Split into sequential batches of ≤8 to respect PgBouncer pool_size=10
+
+  // Batch 1 — lightweight counts and aggregates
   const [
-    enrollments,
-    payments,
-    sales,
+    enrollmentAgg,
+    overdueAgg,
+    salesCount,
     studentsCount,
+    employeesCount,
+    totalLeadsCount,
+    connectedLeadsCount,
+    convertedLeadsCount,
+  ] = await Promise.all([
+    prisma.enrollment.aggregate({ _sum: { paidAmount: true, pendingAmount: true } }),
+    prisma.enrollment.aggregate({ where: { paymentStatus: 'OVERDUE' }, _sum: { pendingAmount: true } }),
+    prisma.sale.count(),
+    prisma.student.count(),
+    prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR'] } } }),
+    prisma.lead.count(),
+    prisma.lead.count({ where: { status: 'INTERESTED' } }),
+    prisma.lead.count({ where: { status: 'CONVERTED' } }),
+  ])
+
+  // Batch 2 — groupBys + lookups
+  const [
+    teamEnrollments,
+    teamSalesRaw,
+    courseSalesRaw,
     teams,
     courses,
   ] = await Promise.all([
-    prisma.enrollment.findMany({
-      include: {
-        student: true,
-        course: true,
-        salesperson: true,
-        team: { include: { teamLeader: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    }),
+    prisma.enrollment.groupBy({ by: ['teamId'], _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
+    prisma.sale.groupBy({ by: ['teamId'], _count: { id: true }, _sum: { amount: true } }),
+    prisma.sale.groupBy({ by: ['courseId'], _count: { id: true }, _sum: { amount: true } }),
+    prisma.team.findMany({ include: { teamLeader: true } }),
+    prisma.course.findMany({ select: { id: true, name: true, category: true } }),
+  ])
+
+  // Batch 3 — recent payments + top performers
+  const memberSalesRaw = await prisma.sale.groupBy({
+    by: ['salespersonId', 'teamId'],
+    _count: { id: true }, _sum: { amount: true },
+    orderBy: { _sum: { amount: 'desc' } },
+    take: 10,
+  })
+  const [payments, members] = await Promise.all([
     prisma.payment.findMany({
-      include: {
-        student: true,
-        course: true,
-        salesperson: true,
-        team: true,
-      },
+      include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
       take: 20,
     }),
-    prisma.sale.findMany({
-      include: {
-        course: true,
-        salesperson: true,
-        team: true,
-      },
-    }),
-    prisma.student.count(),
-    prisma.team.findMany({ include: { teamLeader: true } }),
-    prisma.course.findMany(),
+    memberSalesRaw.length
+      ? prisma.user.findMany({ where: { id: { in: memberSalesRaw.map(m => m.salespersonId) } }, select: { id: true, name: true } })
+      : Promise.resolve([]),
   ])
 
-  const paidAmount = sumDecimal(enrollments, 'paidAmount')
-  const pendingAmount = sumDecimal(enrollments, 'pendingAmount')
-  const overdueAmount = enrollments
-    .filter(enrollment => enrollment.paymentStatus === 'OVERDUE')
-    .reduce((sum, enrollment) => sum + toNumber(enrollment.pendingAmount), 0)
+  const paidAmount    = toNumber(enrollmentAgg._sum.paidAmount)
+  const pendingAmount = toNumber(enrollmentAgg._sum.pendingAmount)
+  const overdueAmount = toNumber(overdueAgg._sum.pendingAmount)
+
+  const teamEnrollMap = new Map(teamEnrollments.map(t => [t.teamId, t]))
+  const teamSalesMap  = new Map(teamSalesRaw.map(t => [t.teamId, t]))
+  const teamNameMap   = new Map(teams.map(t => [t.id, t.name]))
+  const courseMap     = new Map(courses.map(c => [c.id, c]))
+  const memberNameMap = new Map(members.map(m => [m.id, m.name]))
 
   const teamWiseRevenue = teams.map(team => {
-    const teamEnrollments = enrollments.filter(enrollment => enrollment.teamId === team.id)
-    const teamSales = sales.filter(sale => sale.teamId === team.id)
+    const te = teamEnrollMap.get(team.id)
+    const ts = teamSalesMap.get(team.id)
     return {
-      teamId: team.id,
-      teamName: team.name,
-      teamLeader: team.teamLeader?.name || null,
-      revenue: sumDecimal(teamEnrollments, 'paidAmount'),
-      pendingAmount: sumDecimal(teamEnrollments, 'pendingAmount'),
-      totalSales: teamSales.length,
-      totalEnrollments: teamEnrollments.length,
+      teamId:           team.id,
+      teamName:         team.name,
+      teamLeader:       team.teamLeader?.name || null,
+      revenue:          toNumber(te?._sum?.paidAmount),
+      pendingAmount:    toNumber(te?._sum?.pendingAmount),
+      totalSales:       ts?._count?.id || 0,
+      totalEnrollments: te?._count?.id || 0,
     }
   }).sort((a, b) => b.revenue - a.revenue)
 
-  const courseWiseSales = courses.map(course => {
-    const courseSales = sales.filter(sale => sale.courseId === course.id)
+  const courseWiseSales = courseSalesRaw.map(cs => {
+    const course = courseMap.get(cs.courseId)
     return {
-      courseId: course.id,
-      courseName: course.name,
-      category: course.category,
-      revenue: courseSales.reduce((sum, sale) => sum + toNumber(sale.amount), 0),
-      totalSales: courseSales.length,
+      courseId:   cs.courseId,
+      courseName: course?.name || '',
+      category:   course?.category || '',
+      revenue:    toNumber(cs._sum?.amount),
+      totalSales: cs._count?.id || 0,
     }
   }).sort((a, b) => b.revenue - a.revenue)
 
-  const salespersonMap = new Map()
-  sales.forEach(sale => {
-    const current = salespersonMap.get(sale.salespersonId) || {
-      salespersonId: sale.salespersonId,
-      name: sale.salesperson.name,
-      teamId: sale.teamId,
-      teamName: sale.team?.name || null,
-      revenue: 0,
-      salesCount: 0,
-    }
-    current.revenue += toNumber(sale.amount)
-    current.salesCount += 1
-    salespersonMap.set(sale.salespersonId, current)
-  })
+  const topSalesMembers = memberSalesRaw.map(m => ({
+    salespersonId: m.salespersonId,
+    name:          memberNameMap.get(m.salespersonId) || '',
+    teamId:        m.teamId,
+    teamName:      m.teamId ? (teamNameMap.get(m.teamId) || null) : null,
+    revenue:       toNumber(m._sum?.amount),
+    salesCount:    m._count?.id || 0,
+  }))
 
-  const topSalesMembers = Array.from(salespersonMap.values())
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 10)
+  const totalEnrollments = teamEnrollments.reduce((s, t) => s + (t._count?.id || 0), 0)
 
   return {
     success: true,
     summary: {
-      totalRevenue: paidAmount,
+      totalRevenue:     paidAmount,
       paidAmount,
       pendingAmount,
       overdueAmount,
-      totalStudents: studentsCount,
-      totalEnrollments: enrollments.length,
-      totalSales: sales.length,
+      totalStudents:    studentsCount,
+      totalEnrollments,
+      totalSales:       salesCount || convertedLeadsCount,
       totalTeamLeaders: teams.length,
+      totalEmployees:   employeesCount,
+      totalLeads:       totalLeadsCount,
+      connectedLeads:   connectedLeadsCount,
+      convertedLeads:   convertedLeadsCount,
     },
     teamWiseRevenue,
-    teamWisePendingAmount: teamWiseRevenue.map(team => ({
-      teamId: team.teamId,
-      teamName: team.teamName,
-      pendingAmount: team.pendingAmount,
+    teamWisePendingAmount: teamWiseRevenue.map(t => ({
+      teamId: t.teamId, teamName: t.teamName, pendingAmount: t.pendingAmount,
     })),
     courseWiseSales,
     recentTransactions: payments.map(formatPayment),
-    topPerformingTeam: teamWiseRevenue[0] || null,
+    topPerformingTeam:        teamWiseRevenue[0] || null,
     topPerformingSalesMembers: topSalesMembers,
   }
 }
@@ -454,9 +469,6 @@ function formatEnrollment(enrollment) {
     studentName: enrollment.student?.name || null,
     studentEmail: enrollment.student?.email || null,
     studentMobile: enrollment.student?.mobile || null,
-    studentPlace: enrollment.student?.place || null,
-    studentCollegeName: enrollment.student?.collegeName || null,
-    studentProgram: enrollment.student?.program || null,
     courseId: enrollment.courseId,
     courseName: enrollment.course?.name || null,
     courseCategory: enrollment.course?.category || null,
