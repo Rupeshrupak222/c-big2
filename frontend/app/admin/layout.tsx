@@ -28,7 +28,6 @@ const adminMenuItems = [
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
   { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
   { icon: Briefcase,       label: 'Recruitment',   href: '/admin/recruitment' },
-  { icon: DollarSign,      label: 'Payroll',       href: '/admin/payroll' },
   { icon: FileText,        label: 'Documents',     href: '/admin/documents' },
   { icon: BarChart3,       label: 'Performance',   href: '/admin/performance' },
   { icon: Bell,            label: 'Announcements', href: '/admin/announcements' },

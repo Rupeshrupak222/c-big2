@@ -223,7 +223,7 @@ async function getTeamLeaderMembers(prisma, teamLeaderId) {
     include: { users: true },
   })
   if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
-  return { success: true, teamId: team.id, members: team.users.filter(user => user.role === 'SALES_MEMBER') }
+  return { success: true, teamId: team.id, members: team.users.filter(user => ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR'].includes(user.role)) }
 }
 
 async function getTeamLeaderPayments(prisma, teamLeaderId) {
@@ -401,7 +401,7 @@ async function getEnrollmentPaymentHistory(prisma, enrollmentId) {
 
 function buildMembersPerformance(users, sales, enrollments) {
   return users
-    .filter(user => user.role === 'SALES_MEMBER')
+    .filter(user => ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR'].includes(user.role))
     .map(user => {
       const userSales = sales.filter(sale => sale.salespersonId === user.id)
       const userEnrollments = enrollments.filter(enrollment => enrollment.salespersonId === user.id)

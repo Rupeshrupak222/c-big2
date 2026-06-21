@@ -133,19 +133,11 @@ export default function TechTeamPage() {
 
   useEffect(() => {
     const p = getProfile()
-    // Also try to get name from Supabase session for accuracy
-    const savedName = localStorage.getItem('crm_profile_tech')
-    let name = p.name || 'Tech Member'
+    let name = p.name || ''
     let email = p.email || ''
-    if (savedName) {
-      try {
-        const parsed = JSON.parse(savedName)
-        if (parsed.name) name = parsed.name
-        if (parsed.email) email = parsed.email
-      } catch {}
-    }
-    // Fallback: check admin profile too (first login may save there)
-    if (name === 'Tech Member' || !name) {
+
+    // For non-tech roles (admin/HR viewing the page), use their own profile directly
+    if (role === 'admin' || role === 'superadmin' || role === 'hr') {
       const adminProfile = localStorage.getItem('crm_profile_admin')
       if (adminProfile) {
         try {
@@ -154,7 +146,23 @@ export default function TechTeamPage() {
           if (parsed.email) email = parsed.email
         } catch {}
       }
+      if (!name) name = role === 'hr' ? 'HR Manager' : 'Admin'
+      setProfile({ name, email })
+      const h = new Date().getHours()
+      setGreeting(h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')
+      return
     }
+
+    // Tech role — read tech-specific profile
+    const savedName = localStorage.getItem('crm_profile_tech')
+    if (savedName) {
+      try {
+        const parsed = JSON.parse(savedName)
+        if (parsed.name) name = parsed.name
+        if (parsed.email) email = parsed.email
+      } catch {}
+    }
+    if (!name) name = 'Tech Member'
     setProfile({ name, email })
     const h = new Date().getHours()
     setGreeting(h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')

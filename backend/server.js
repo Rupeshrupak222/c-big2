@@ -64,6 +64,15 @@ const {
   listTemplates,
 } = require('./services/template-service')
 const { verifyCertificate } = require('./services/verification-service')
+const {
+  getCorporateFiles,
+  createCorporateFile,
+  updateCorporateFile,
+  deleteCorporateFile,
+  getEmployeeUploads,
+  reviewEmployeeUpload,
+  deleteEmployeeUpload,
+} = require('./services/firebase-documents-service')
 const { getCertificateDownload, resolveLocalPdfPath } = require('./services/report-service')
 const { sendCertificateEmail } = require('./services/email-service')
 const {
@@ -299,7 +308,10 @@ async function routeRequest(req, res) {
   }
 
   let allowedRoles = null
-  if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
+  // HR can read team-leader and employee data (view-only access to specific admin endpoints)
+  if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
+  else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
+  else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'SUPER_ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'SUPER_ADMIN']
@@ -713,6 +725,41 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── CORPORATE FILES (Firestore) ───────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/hr/corporate-files') {
+    sendJson(res, 200, await getCorporateFiles())
+    return
+  }
+  if (req.method === 'POST' && path === '/api/hr/corporate-files') {
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createCorporateFile(body, hrActor.id, hrActor.name))
+    return
+  }
+  const hrCorporateFileMatch = path.match(/^\/api\/hr\/corporate-files\/([^/]+)$/)
+  if (req.method === 'PUT' && hrCorporateFileMatch) {
+    sendJson(res, 200, await updateCorporateFile(hrCorporateFileMatch[1], await readJsonBody(req)))
+    return
+  }
+  if (req.method === 'DELETE' && hrCorporateFileMatch) {
+    sendJson(res, 200, await deleteCorporateFile(hrCorporateFileMatch[1]))
+    return
+  }
+
+  // ── EMPLOYEE UPLOADS (Firestore) ──────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/hr/employee-uploads') {
+    sendJson(res, 200, await getEmployeeUploads(Object.fromEntries(url.searchParams)))
+    return
+  }
+  const hrEmployeeUploadMatch = path.match(/^\/api\/hr\/employee-uploads\/([^/]+)$/)
+  if (req.method === 'PUT' && hrEmployeeUploadMatch) {
+    sendJson(res, 200, await reviewEmployeeUpload(hrEmployeeUploadMatch[1], await readJsonBody(req), hrActor.id, hrActor.name))
+    return
+  }
+  if (req.method === 'DELETE' && hrEmployeeUploadMatch) {
+    sendJson(res, 200, await deleteEmployeeUpload(hrEmployeeUploadMatch[1]))
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/hr/performance') {
     sendJson(res, 200, await getPerformance(prisma))
     return
@@ -903,10 +950,8 @@ async function routeRequest(req, res) {
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
       student = await prisma.student.create({
-        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, place: body.place || null, collegeName: body.collegeName || null, program: body.program || null },
+        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
       })
-    } else {
-      await prisma.student.update({ where: { id: student.id }, data: { place: body.place || student.place, collegeName: body.collegeName || student.collegeName, program: body.program || student.program } })
     }
 
     // Find or create course

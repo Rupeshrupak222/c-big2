@@ -14,7 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  CreditCard,
   FileText,
   FileBadge,
   LayoutDashboard,
@@ -35,7 +34,6 @@ const hrMenuItems = [
   { icon: Briefcase, label: 'Recruitment', href: '/hr/recruitment' },
   { icon: Calendar, label: 'Attendance', href: '/hr/attendance' },
   { icon: Clock, label: 'Leaves', href: '/hr/leaves' },
-  { icon: CreditCard, label: 'Payroll', href: '/hr/payroll' },
   { icon: FileText, label: 'Documents', href: '/hr/documents' },
   {
     icon: FileBadge,
@@ -48,6 +46,7 @@ const hrMenuItems = [
   },
   { icon: Award, label: 'Performance', href: '/hr/performance' },
   { icon: Bell, label: 'Announcements', href: '/hr/announcements' },
+  { icon: Users, label: 'Team Leaders', href: '/hr/team-leaders' },
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
   { icon: Settings, label: 'Settings', href: '/hr/settings' },
 ]

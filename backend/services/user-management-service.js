@@ -377,7 +377,7 @@ async function deleteTeamMember(prisma, teamLeaderId, memberId) {
 
 async function listEmployees(prisma) {
   const users = await prisma.user.findMany({
-    where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] } },
+    where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR'] } },
     include: {
       team: {
         include: {
@@ -504,7 +504,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     where: { teamLeaderId: leaderId },
     include: {
       users: {
-        where: { role: 'SALES_MEMBER' },
+        where: { role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR'] } },
         include: {
           sales: true,
           enrollmentsSold: true,

@@ -15,7 +15,6 @@ type Settings = {
   casualLeaveDays: number
   sickLeaveDays: number
   paidLeaveDays: number
-  payrollDay: number
   lateGraceMinutes: number
   attendanceTimezone: string
 }
@@ -30,7 +29,6 @@ const defaults: Settings = {
   casualLeaveDays: 12,
   sickLeaveDays: 12,
   paidLeaveDays: 18,
-  payrollDay: 7,
   lateGraceMinutes: 15,
   attendanceTimezone: 'Asia/Kolkata',
 }
@@ -85,7 +83,7 @@ export default function HRSettingsPage() {
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
-      <HRPageHeader title="HR Settings" description="Configure attendance, leave and payroll rules used by the live HR portal." onRefresh={reload} />
+      <HRPageHeader title="HR Settings" description="Configure attendance and leave rules used by the live HR portal." onRefresh={reload} />
 
       <HRDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <form onSubmit={save} className="space-y-6">
@@ -110,12 +108,11 @@ export default function HRSettingsPage() {
           </Card>
 
           <Card className="border-gray-200 bg-white hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
-            <CardHeader><CardTitle className="text-base">Leave & Payroll Rules</CardTitle></CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <CardHeader><CardTitle className="text-base">Leave Rules</CardTitle></CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-3">
               <HRField label="Casual leave / year"><input required type="number" min="0" value={form.casualLeaveDays} onChange={event => update('casualLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
               <HRField label="Sick leave / year"><input required type="number" min="0" value={form.sickLeaveDays} onChange={event => update('sickLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
               <HRField label="Paid leave / year"><input required type="number" min="0" value={form.paidLeaveDays} onChange={event => update('paidLeaveDays', Number(event.target.value))} className={hrInputClass} /></HRField>
-              <HRField label="Monthly payroll day"><input required type="number" min="1" max="28" value={form.payrollDay} onChange={event => update('payrollDay', Number(event.target.value))} className={hrInputClass} /></HRField>
             </CardContent>
           </Card>
 

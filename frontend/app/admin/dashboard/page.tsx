@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming } from 'lucide-react'
+import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, MessageSquare, Megaphone, Settings } from 'lucide-react'
 import { useAdminLiveData } from '@/lib/use-admin-live-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
@@ -34,7 +34,7 @@ export default function AdminDashboardPage() {
     { title: 'Total Sales',     value: loading ? '…' : (s?.totalSales ?? 0).toLocaleString(),         icon: TrendingUp,    color: 'bg-gradient-to-r from-orange-400 to-orange-500',  href: '/sales' },
     { title: 'Team Leaders',    value: loading ? '...' : (s?.totalTeamLeaders ?? 0).toLocaleString(), icon: Target,        color: 'bg-gradient-to-r from-indigo-400 to-indigo-500',  href: '/team-leads' },
     { title: 'Total Revenue',   value: loading ? '…' : formatCurrency(s?.totalRevenue ?? 0),          icon: DollarSign,    color: 'bg-gradient-to-r from-amber-400 to-amber-500',    href: '/sales' },
-    { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/admin/payroll' },
+    { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/sales' },
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
     { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
     { title: 'Overdue',         value: loading ? '…' : formatCurrency(s?.overdueAmount ?? 0),         icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        href: '/payments' },
@@ -97,23 +97,24 @@ export default function AdminDashboardPage() {
         <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Access</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
           {[
-            { label: 'Employees',     href: '/admin/employees',     emoji: '👥' },
-            { label: 'Attendance',    href: '/admin/attendance',    emoji: '📅' },
-            { label: 'Leaves',        href: '/admin/leaves',        emoji: '🌿' },
-            { label: 'Sales',         href: '/sales',               emoji: '💰' },
-            { label: 'Recruitment',   href: '/admin/recruitment',   emoji: '🎯' },
-            { label: 'Payroll',       href: '/admin/payroll',       emoji: '💳' },
-            { label: 'Documents',     href: '/admin/documents',     emoji: '📄' },
-            { label: 'Performance',   href: '/admin/performance',   emoji: '📊' },
-            { label: 'Messages',      href: '/admin/messages',      emoji: '💬' },
-            { label: 'Announcements', href: '/admin/announcements', emoji: '📢' },
-            { label: 'Leads',         href: '/leads',               emoji: '🔗' },
-            { label: 'Settings',      href: '/settings',            emoji: '⚙️' },
-          ].map(item => (
-            <Link key={item.href} href={item.href}>
-              <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 text-center hover:border-orange-300 hover:shadow-md transition-all cursor-pointer">
-                <div className="text-2xl mb-1">{item.emoji}</div>
-                <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{item.label}</p>
+            { label: 'Employees',     href: '/admin/employees',     icon: Users,          bg: 'bg-blue-50 dark:bg-blue-900/20',    color: 'text-blue-600' },
+            { label: 'Attendance',    href: '/admin/attendance',    icon: CalendarDays,   bg: 'bg-indigo-50 dark:bg-indigo-900/20', color: 'text-indigo-600' },
+            { label: 'Leaves',        href: '/admin/leaves',        icon: Leaf,           bg: 'bg-emerald-50 dark:bg-emerald-900/20', color: 'text-emerald-600' },
+            { label: 'Sales',         href: '/sales',               icon: TrendingUp,     bg: 'bg-orange-50 dark:bg-orange-900/20', color: 'text-orange-600' },
+            { label: 'Recruitment',   href: '/admin/recruitment',   icon: Briefcase,      bg: 'bg-violet-50 dark:bg-violet-900/20', color: 'text-violet-600' },
+            { label: 'Documents',     href: '/admin/documents',     icon: FileText,       bg: 'bg-slate-50 dark:bg-slate-900/20',  color: 'text-slate-600' },
+            { label: 'Performance',   href: '/admin/performance',   icon: BarChart2,      bg: 'bg-pink-50 dark:bg-pink-900/20',    color: 'text-pink-600' },
+            { label: 'Messages',      href: '/admin/messages',      icon: MessageSquare,  bg: 'bg-teal-50 dark:bg-teal-900/20',   color: 'text-teal-600' },
+            { label: 'Announcements', href: '/admin/announcements', icon: Megaphone,      bg: 'bg-amber-50 dark:bg-amber-900/20',  color: 'text-amber-600' },
+            { label: 'Leads',         href: '/leads',               icon: Target,         bg: 'bg-rose-50 dark:bg-rose-900/20',   color: 'text-rose-600' },
+            { label: 'Settings',      href: '/settings',            icon: Settings,       bg: 'bg-gray-50 dark:bg-gray-800',      color: 'text-gray-600' },
+          ].map(({ label, href, icon: Icon, bg, color }) => (
+            <Link key={href} href={href}>
+              <div className="group bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 text-center hover:border-orange-300 hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
+                <div className={`w-10 h-10 rounded-xl ${bg} flex items-center justify-center mx-auto mb-2.5 group-hover:scale-110 transition-transform`}>
+                  <Icon className={`w-5 h-5 ${color}`} strokeWidth={1.8} />
+                </div>
+                <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{label}</p>
               </div>
             </Link>
           ))}

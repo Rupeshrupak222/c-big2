@@ -31,6 +31,7 @@ type TeamMember = {
   phone: string
   avatar: string
   role: string
+  dbRole: string
   status: MemberStatus
   joinedAt: Date
   targetSales: number
@@ -58,6 +59,7 @@ type TeamMemberRaw = {
   specialization?: string
   joiningDate?: string
   isActive: boolean
+  role?: string
   revenue?: number
   pendingAmount?: number
   salesCount?: number
@@ -70,7 +72,8 @@ type TeamMemberRaw = {
 // ─── 360° Member Profile Panel ──────────────────────────────────────────────
 function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: () => void }) {
   const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-  const stats = [
+  const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
+  const salesStats = [
     { label: 'Revenue', value: formatCurrency(member.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
     { label: 'Pending', value: formatCurrency(member.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
     { label: 'Sales', value: member.performance.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
@@ -129,9 +132,27 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
 
         {/* Performance Stats Grid */}
         <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Performance</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">
+            {isNonSales ? 'Work Info' : 'Performance'}
+          </h3>
+          {isNonSales ? (
+            <div className="space-y-3">
+              <div className="bg-blue-50 rounded-xl p-4">
+                <p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Designation</p>
+                <p className="text-sm font-bold text-blue-800">{member.designation || member.role || '—'}</p>
+              </div>
+              {member.specialization && (
+                <div className="bg-indigo-50 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">
+                    {member.dbRole === 'HR' ? 'HR Function' : 'Projects / Skills'}
+                  </p>
+                  <p className="text-sm font-bold text-indigo-800">{member.specialization}</p>
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="grid grid-cols-3 gap-3">
-            {stats.map(s => (
+            {salesStats.map(s => (
               <div key={s.label} className={cn('rounded-xl p-3 text-center', s.bg)}>
                 <div className={cn('w-8 h-8 rounded-lg flex items-center justify-center mx-auto mb-1.5', s.bg)}>
                   <s.icon className={cn('w-4 h-4', s.color)} />
@@ -141,9 +162,11 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
               </div>
             ))}
           </div>
+          )}
         </div>
 
-        {/* Conversion Rate */}
+        {/* Conversion Rate — sales only */}
+        {!isNonSales && (
         <div className="bg-gray-50 rounded-2xl p-4">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400">Conversion Rate</h3>
@@ -152,9 +175,10 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
           <Progress value={member.performance.conversionRate} className="h-2" />
           <p className="text-xs text-gray-500 mt-1.5">{member.performance.leadsConverted} converted out of {member.performance.leadsTotal} leads</p>
         </div>
+        )}
 
-        {/* Specialization */}
-        {member.specialization && (
+        {/* Specialization — sales only (non-sales shows it above) */}
+        {!isNonSales && member.specialization && (
           <div className="bg-blue-50 rounded-2xl p-4">
             <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3>
             <p className="text-sm font-semibold text-blue-700">{member.specialization}</p>
@@ -194,6 +218,7 @@ function TeamMembersPanel({
             phone: m.mobile || '',
             avatar: '',
             role: m.designation || 'Sales Executive',
+            dbRole: m.role || 'SALES_MEMBER',
             status: m.isActive ? 'active' : 'inactive',
             joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
             targetSales: 10,
@@ -309,6 +334,11 @@ function TeamMembersPanel({
                   <ChevronRight className="w-4 h-4 text-gray-300 flex-shrink-0" />
                 </div>
                 {/* Mini stats */}
+                {['TECH','TECH_LEAD','HR'].includes(member.dbRole) ? (
+                  <div className="mt-2 pl-[52px]">
+                    <p className="text-xs text-blue-600 font-medium truncate">{member.specialization || member.designation || '—'}</p>
+                  </div>
+                ) : (
                 <div className="mt-2 ml-13 grid grid-cols-3 gap-2 pl-[52px]">
                   <div className="text-center">
                     <p className="text-xs font-bold text-gray-900">{formatCurrency(member.performance.revenue)}</p>
@@ -323,6 +353,7 @@ function TeamMembersPanel({
                     <p className="text-[10px] text-gray-400">Conv.</p>
                   </div>
                 </div>
+                )}
               </motion.div>
             )
           })}
@@ -436,17 +467,6 @@ function TeamMembersView({
   const [selected, setSelected] = useState<TeamMember | null>(null)
   const [search, setSearch] = useState('')
 
-  // Tech team members for "Team Rupesh" (shown when no DB members exist)
-  const TECH_MEMBERS: TeamMember[] = [
-    { id: 'tech-1', name: 'Vinay Kumar', email: 'vinay@adyapan.com', phone: '', avatar: '', role: 'Frontend Developer', status: 'active', joinedAt: new Date('2024-01-15'), targetSales: 0, employeeId: '', designation: 'Frontend Developer', specialization: 'Adyapan.com, CRM', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-2', name: 'Gulshan Kumar', email: 'gulshan@adyapan.com', phone: '', avatar: '', role: 'App Developer', status: 'active', joinedAt: new Date('2024-02-01'), targetSales: 0, employeeId: '', designation: 'App Developer', specialization: 'Employee App, School App', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-3', name: 'Kapish', email: 'kapish@adyapan.com', phone: '', avatar: '', role: 'App Developer', status: 'active', joinedAt: new Date('2024-02-01'), targetSales: 0, employeeId: '', designation: 'App Developer', specialization: 'Employee App, School App', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-4', name: 'Daiwaik', email: 'daiwaik@adyapan.com', phone: '', avatar: '', role: 'Cyber Security', status: 'active', joinedAt: new Date('2024-03-01'), targetSales: 0, employeeId: '', designation: 'Cyber Security', specialization: 'Adyapan.com, AdyapanSchool', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-5', name: 'Saimani', email: 'saimani@adyapan.com', phone: '', avatar: '', role: 'Cyber Security', status: 'active', joinedAt: new Date('2024-03-01'), targetSales: 0, employeeId: '', designation: 'Cyber Security', specialization: 'Adyapan.com, AdyapanSchool', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-6', name: 'Sailesh', email: 'sailesh@adyapan.com', phone: '', avatar: '', role: 'Documentation', status: 'active', joinedAt: new Date('2024-04-01'), targetSales: 0, employeeId: '', designation: 'Documentation', specialization: 'Documentation', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-    { id: 'tech-7', name: 'Jagadeesh Babu', email: 'jagadeesh@adyapan.com', phone: '', avatar: '', role: 'Full Stack Developer', status: 'active', joinedAt: new Date('2024-04-01'), targetSales: 0, employeeId: '', designation: 'Full Stack Developer', specialization: 'AdyapanSchool, Adyapan.com (Completed), CRM', performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 } },
-  ]
-
   useEffect(() => {
     let cancelled = false
     async function load() {
@@ -462,6 +482,7 @@ function TeamMembersView({
             phone: m.mobile || '',
             avatar: '',
             role: m.designation || 'Sales Executive',
+            dbRole: m.role || 'SALES_MEMBER',
             status: (m.isActive ? 'active' : 'inactive') as 'active' | 'inactive',
             joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
             targetSales: 10,
@@ -478,12 +499,7 @@ function TeamMembersView({
               studentsAdded: Number(m.studentsAdded || 0),
             },
           }))
-          // If no DB members and this looks like the tech team, show tech members
-          if (dbMembers.length === 0 && (leader.teamName.toLowerCase().includes('rupesh') || leader.name.toLowerCase().includes('rupesh'))) {
-            setMembers(TECH_MEMBERS)
-          } else {
-            setMembers(dbMembers)
-          }
+          setMembers(dbMembers)
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load')
@@ -558,9 +574,9 @@ function TeamMembersView({
             {/* Performance Stats */}
             <div>
               <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">
-                {selected.id.startsWith('tech-') ? 'Work Info' : 'Performance'}
+                {['TECH','TECH_LEAD','HR'].includes(selected.dbRole) ? 'Work Info' : 'Performance'}
               </h3>
-              {selected.id.startsWith('tech-') ? (
+              {['TECH','TECH_LEAD','HR'].includes(selected.dbRole) ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5">
                     <h4 className="text-xs font-bold uppercase tracking-wide text-blue-500 mb-2">Role</h4>
@@ -592,7 +608,7 @@ function TeamMembersView({
             </div>
 
             {/* Conversion Rate — only for sales members */}
-            {!selected.id.startsWith('tech-') && (
+            {!['TECH','TECH_LEAD','HR'].includes(selected.dbRole) && (
             <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-5">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Conversion Rate</h3>
@@ -661,7 +677,7 @@ function TeamMembersView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filtered.map(member => {
             const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-            const isTechMember = member.id.startsWith('tech-')
+            const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
             return (
               <div
                 key={member.id}
@@ -669,7 +685,7 @@ function TeamMembersView({
               >
                 {/* Avatar & Status */}
                 <div className="flex items-start justify-between mb-4">
-                  <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", isTechMember ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
+                  <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", isNonSales ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
                     {initials}
                   </div>
                   <Badge variant={member.status === 'active' ? 'success' : 'secondary'} className="text-[10px]">
@@ -681,12 +697,14 @@ function TeamMembersView({
                 <h3 className="text-sm font-bold text-gray-900 dark:text-white">{member.name}</h3>
                 <p className="text-xs text-gray-500 mt-0.5">{member.designation || member.role}</p>
 
-                {/* Tech member: show specialization/projects */}
-                {isTechMember ? (
+                {/* Non-sales: show designation/specialization */}
+                {isNonSales ? (
                   <div className="mt-4 space-y-2">
                     <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg px-3 py-2">
-                      <p className="text-[10px] font-semibold text-blue-500 uppercase tracking-wide">Projects</p>
-                      <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mt-0.5">{member.specialization || '—'}</p>
+                      <p className="text-[10px] font-semibold text-blue-500 uppercase tracking-wide">
+                        {member.dbRole === 'HR' ? 'HR Role' : 'Projects / Skills'}
+                      </p>
+                      <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mt-0.5">{member.specialization || member.designation || '—'}</p>
                     </div>
                   </div>
                 ) : (
@@ -726,7 +744,7 @@ function TeamMembersView({
   )
 }
 
-function AdminTeamLeaders() {
+function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [leaders, setLeaders] = useState<TeamLeader[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -877,7 +895,7 @@ function AdminTeamLeaders() {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search leaders..." className="pl-10" />
             </div>
-            <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }}>
+            <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }} style={canEdit ? undefined : { display: 'none' }}>
               <Plus className="mr-2 h-4 w-4" />
               Add Team Leader
             </Button>
@@ -931,7 +949,7 @@ function AdminTeamLeaders() {
                   <h3 className="text-base font-bold text-gray-900 dark:text-white group-hover:text-orange-600 transition-colors">
                     {leader.name}
                   </h3>
-                  <p className="text-sm text-gray-500 mt-0.5">{leader.teamName || 'No team assigned'}</p>
+                  <p className="text-sm text-gray-500 mt-0.5">{leader.designation || leader.teamName || 'No team assigned'}</p>
 
                   {/* Meta */}
                   <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
@@ -962,6 +980,7 @@ function AdminTeamLeaders() {
                   </div>
 
                   {/* Delete button (stop propagation) */}
+                  {canEdit && (
                   <button
                     onClick={(e) => { e.stopPropagation(); setSelectedLeader(leader); setDeleteOpen(true) }}
                     className="absolute top-4 left-4 p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all"
@@ -969,6 +988,7 @@ function AdminTeamLeaders() {
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  )}
                 </div>
               )
             })}
@@ -1073,14 +1093,19 @@ function TeamLeadDashboard() {
         phone: member.mobile || '',
         avatar: '',
         role: member.designation || 'Sales Executive',
+        dbRole: member.role || 'SALES_MEMBER',
         status: member.isActive ? 'active' : 'inactive',
         joinedAt: member.joiningDate ? new Date(member.joiningDate) : new Date(),
         targetSales: 10,
+        employeeId: member.employeeId || '',
+        designation: member.designation || '',
+        specialization: member.specialization || '',
         performance: {
           revenue: Number(member.revenue || 0),
+          pendingAmount: 0,
           salesCount: Number(member.salesCount || 0),
           conversionRate: Number(member.conversionRate || 0),
-          leadsAssigned: 0,
+          leadsTotal: 0,
           leadsConverted: 0,
           studentsAdded: Number(member.studentsAdded || 0),
         },
@@ -1288,6 +1313,24 @@ function TeamLeadDashboard() {
 }
 
 export default function TeamLeadsPage() {
-  if (getAuthRole() === 'teamlead') return <TeamLeadDashboard />
-  return <AdminTeamLeaders />
+  const [role, setRole] = React.useState<string | null>(null)
+
+  useEffect(() => {
+    setRole(getAuthRole())
+  }, [])
+
+  // Still resolving role from localStorage — avoid rendering the wrong view
+  if (role === null) return null
+
+  if (role === 'teamlead') return <TeamLeadDashboard />
+  if (role === 'admin' || role === 'hr') return <AdminTeamLeaders canEdit={role === 'admin'} />
+
+  // Any other role (teammember, tech, etc.) has no access to this page
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="text-center text-gray-500">
+        <p className="text-sm">You do not have permission to view this page.</p>
+      </div>
+    </div>
+  )
 }

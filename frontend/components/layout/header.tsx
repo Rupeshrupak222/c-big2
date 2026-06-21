@@ -60,7 +60,6 @@ const hrQuickAddOptions = [
   { label: 'Add Employee', href: '/hr/employees', icon: 'EM' },
   { label: 'Mark Attendance', href: '/hr/attendance', icon: 'AT' },
   { label: 'Create Job', href: '/hr/recruitment', icon: 'JB' },
-  { label: 'Run Payroll', href: '/hr/payroll', icon: 'PR' },
   { label: 'Post Announcement', href: '/hr/announcements', icon: 'AN' },
 ]
 
@@ -70,7 +69,6 @@ const hrSearchRoutes = [
   { label: 'Recruitment', href: '/hr/recruitment', icon: 'RC' },
   { label: 'Attendance', href: '/hr/attendance', icon: 'AT' },
   { label: 'Leaves', href: '/hr/leaves', icon: 'LV' },
-  { label: 'Payroll', href: '/hr/payroll', icon: 'PR' },
   { label: 'Documents', href: '/hr/documents', icon: 'DC' },
   { label: 'Performance', href: '/hr/performance', icon: 'PF' },
   { label: 'Announcements', href: '/hr/announcements', icon: 'AN' },

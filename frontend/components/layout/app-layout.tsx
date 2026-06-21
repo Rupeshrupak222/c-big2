@@ -108,7 +108,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           router.replace('/tech-team')
           return
         }
-        if (cachedRole === 'hr' && !pathname.startsWith('/hr')) {
+        if (cachedRole === 'hr' && !pathname.startsWith('/hr') && pathname !== '/tech-team') {
           router.replace('/hr/dashboard')
           return
         }

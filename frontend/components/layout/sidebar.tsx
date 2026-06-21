@@ -33,7 +33,6 @@ const adminMenuItems = [
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
   { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
-  { icon: CreditCard,      label: 'Payroll',       href: '/admin/payroll' },
   { icon: FileText,        label: 'Documents',     href: '/admin/documents' },
   { icon: Megaphone,       label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
