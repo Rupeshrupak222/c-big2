@@ -76,6 +76,11 @@ const {
 const { getCertificateDownload, resolveLocalPdfPath } = require('./services/report-service')
 const { sendCertificateEmail } = require('./services/email-service')
 const {
+  syncPassword,
+  changePasswordFromCRM,
+  changePasswordFromMobile,
+} = require('./services/password-sync-service')
+const {
   createAnnouncement,
   createApplication,
   createDocument,
@@ -318,6 +323,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
   else if (path === '/api/cashfree/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -828,6 +834,50 @@ async function routeRequest(req, res) {
       return
     }
     sendJson(res, 200, await findUserById(prisma, actor.id))
+    return
+  }
+
+  // ═══════════════ PASSWORD SYNC (Firebase ↔ Supabase) ═══════════════
+  if (req.method === 'POST' && path === '/api/auth/change-password') {
+    const body = await readJsonBody(req)
+    const { currentPassword, newPassword } = body
+
+    if (!currentPassword || !newPassword) {
+      sendJson(res, 400, { success: false, message: 'currentPassword and newPassword are required' })
+      return
+    }
+
+    if (newPassword.length < 6) {
+      sendJson(res, 400, { success: false, message: 'New password must be at least 6 characters' })
+      return
+    }
+
+    const result = await changePasswordFromCRM(actor.email, currentPassword, newPassword)
+    sendJson(res, 200, { success: true, message: 'Password updated in both CRM and mobile app', details: result })
+    return
+  }
+
+  // Mobile app password change sync (called from mobile after Firebase password change)
+  if (req.method === 'POST' && path === '/api/mobile/sync-password') {
+    // This endpoint is authenticated via Firebase token
+    let mobileActor
+    try {
+      mobileActor = await requireFirebaseActor(prisma, req)
+    } catch (err) {
+      sendError(res, err)
+      return
+    }
+
+    const body = await readJsonBody(req)
+    const { newPassword } = body
+
+    if (!newPassword || newPassword.length < 6) {
+      sendJson(res, 400, { success: false, message: 'newPassword (min 6 chars) is required' })
+      return
+    }
+
+    const result = await changePasswordFromMobile(mobileActor.email, newPassword)
+    sendJson(res, 200, { success: true, message: 'Password synced to CRM', details: result })
     return
   }
 
