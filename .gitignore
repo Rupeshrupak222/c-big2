@@ -17,6 +17,47 @@ build/
 *.credentials.local.csv
 *.credentials.local.xlsx
 
+# ── Sensitive employee data scripts ──────────────────────────────────────────
+# These scripts contain personal employee data (mobile numbers, bank details,
+# Aadhar/PAN card links, passport photos, DOB, addresses, credentials).
+# Kept locally for reference — must NEVER be pushed to GitHub.
+
+# One-time data migration / fix scripts
+backend/scripts/sync-hr-documents.js
+backend/scripts/sync-hr-employees.js
+backend/scripts/seed-real-employees.js
+backend/scripts/seed-hr.js
+backend/scripts/resync-auth-users.js
+backend/scripts/upload-employee-photos.js
+backend/scripts/add-june-2026-employees.js
+backend/scripts/add-rani-sharma.js
+backend/scripts/add-rupesh-team-leader.js
+backend/scripts/add-tech-logins.js
+backend/scripts/create-tech-auth.js
+backend/scripts/fix-harry.js
+backend/scripts/fix-rupesh.js
+backend/scripts/fix-jagadeesh-role.js
+backend/scripts/fix-team-assignments.js
+backend/scripts/fix-team-names2.js
+backend/scripts/rename-teams.js
+backend/scripts/move-ishan-to-hr.js
+backend/scripts/remove-stale-members.js
+backend/scripts/delete-fake-students.js
+backend/scripts/delete-test-enrollments.js
+backend/scripts/delete-test-students.js
+backend/scripts/delete-wrong-leads.js
+backend/scripts/get-tech-dates.js
+
+# Debug / check scripts (contain employee names, IDs, emails)
+backend/scripts/_fix-*.js
+backend/scripts/_check-*.js
+
+# Admin / password setup scripts
+backend/create-test-employee.js
+
+# Credentials and employee data files
+backend/data/
+
 # Debug logs
 npm-debug.log*
 yarn-debug.log*
