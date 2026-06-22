@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { getProfile, type ProfileData } from './profile-store'
-import { AUTH_STATE_CHANGED, syncCurrentUserProfile } from './auth'
+import { AUTH_STATE_CHANGED, syncCurrentUserProfile, forceRefreshProfile } from './auth'
 
 export function useProfile() {
   const [profile, setProfile] = useState<ProfileData>(getProfile)
@@ -10,7 +10,10 @@ export function useProfile() {
   useEffect(() => {
     // Sync on mount (handles SSR hydration)
     setProfile(getProfile())
-    syncCurrentUserProfile().catch(() => undefined)
+
+    // Force a fresh /auth/me fetch on first mount to pick up any server-side changes
+    // (e.g. avatarUrl updated via script). This bypasses the 14-min in-memory cache.
+    forceRefreshProfile().catch(() => undefined)
 
     function onUpdate(e: Event) {
       setProfile((e as CustomEvent<ProfileData>).detail)

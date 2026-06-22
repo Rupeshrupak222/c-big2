@@ -185,6 +185,12 @@ export async function syncCurrentUserProfile(): Promise<void> {
   await getVerifiedAuth()
 }
 
+/** Force a fresh /auth/me fetch, bypassing the 14-min cache. Use after profile data changes. */
+export async function forceRefreshProfile(): Promise<void> {
+  _authCache = null
+  await getVerifiedAuth()
+}
+
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const supabase = createClient()
   const { data, error } = await supabase.auth.getSession()
