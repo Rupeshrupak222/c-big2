@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Save, Camera, Shield, Eye, EyeOff, Bell } from 'lucide-react'
 import { TL_PROFILE } from '@/data/team-lead-data'
+import { authFetch } from '@/lib/auth'
 
 export function TLSettings() {
   const { toasts, addToast, removeToast } = useToast()
@@ -30,12 +31,33 @@ export function TLSettings() {
     addToast({ title: 'Settings Saved', type: 'success' })
   }
 
+  const [changingPw, setChangingPw] = useState(false)
+
   async function handlePw() {
     if (!password.current) { addToast({ title: 'Enter current password', type: 'error' }); return }
     if (password.newPass.length < 8) { addToast({ title: 'Min 8 characters', type: 'error' }); return }
     if (password.newPass !== password.confirm) { addToast({ title: "Passwords don't match", type: 'error' }); return }
-    await new Promise(r => setTimeout(r, 800)); setPassword({ current: '', newPass: '', confirm: '' })
-    addToast({ title: 'Password Updated', type: 'success' })
+
+    setChangingPw(true)
+    try {
+      const res = await authFetch('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: password.current,
+          newPassword: password.newPass,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update password')
+      }
+      setPassword({ current: '', newPass: '', confirm: '' })
+      addToast({ title: 'Password Updated', description: 'Synced to both CRM and mobile app.', type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to update password', type: 'error' })
+    } finally {
+      setChangingPw(false)
+    }
   }
 
   return (
@@ -71,7 +93,7 @@ export function TLSettings() {
             <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><div className="relative"><Input type={showPw ? 'text' : 'password'} value={(password as any)[f]} onChange={e => setPassword(p => ({ ...p, [f]: e.target.value }))} />{f === 'current' && <button onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">{showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}</div></div>
           ))}
         </div>
-        <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePw}><Shield className="h-4 w-4 mr-2" />Update Password</Button>
+        <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePw} disabled={changingPw}><Shield className="h-4 w-4 mr-2" />{changingPw ? 'Updating...' : 'Update Password'}</Button>
       </CardContent></Card>
 
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardHeader><CardTitle>Notifications</CardTitle></CardHeader><CardContent>

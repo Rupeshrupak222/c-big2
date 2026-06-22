@@ -16,7 +16,7 @@ import {
 import { saveProfile, saveAvatar, getProfile } from '@/lib/profile-store'
 import { useProfile } from '@/lib/use-profile'
 
-import { getAuthRole } from '@/lib/auth'
+import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLSettings } from '@/components/tl'
 
 export default function SettingsPage() {
@@ -101,13 +101,33 @@ export default function SettingsPage() {
   }
 
   // ── Password ─────────────────────────────────────────────
+  const [changingPassword, setChangingPassword] = useState(false)
+
   async function handlePasswordChange() {
     if (!password.current) { addToast({ title: 'Error', description: 'Enter your current password.', type: 'error' }); return }
     if (password.newPass.length < 8) { addToast({ title: 'Error', description: 'New password must be at least 8 characters.', type: 'error' }); return }
     if (password.newPass !== password.confirm) { addToast({ title: 'Error', description: "Passwords don't match.", type: 'error' }); return }
-    await new Promise(r => setTimeout(r, 800))
-    setPassword({ current: '', newPass: '', confirm: '' })
-    addToast({ title: 'Password Updated', description: 'Your password has been changed.', type: 'success' })
+
+    setChangingPassword(true)
+    try {
+      const res = await authFetch('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: password.current,
+          newPassword: password.newPass,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update password')
+      }
+      setPassword({ current: '', newPass: '', confirm: '' })
+      addToast({ title: 'Password Updated', description: 'Your password has been synced to both CRM and mobile app.', type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to update password', type: 'error' })
+    } finally {
+      setChangingPassword(false)
+    }
   }
 
   function toggleTheme() {
@@ -284,8 +304,11 @@ export default function SettingsPage() {
               </div>
             ))}
           </div>
-          <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePasswordChange}>
-            <Shield className="h-4 w-4 mr-2" />Update Password
+          <Button className="mt-4 bg-orange-500 hover:bg-orange-600 text-white" onClick={handlePasswordChange} disabled={changingPassword}>
+            {changingPassword
+              ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />Updating...</>
+              : <><Shield className="h-4 w-4 mr-2" />Update Password</>
+            }
           </Button>
         </CardContent>
       </Card>
