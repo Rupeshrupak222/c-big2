@@ -9,10 +9,12 @@ const originalFetch = global.fetch
 const originalEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
 }
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://project.supabase.co'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable-key'
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key'
 
 test.afterEach(() => {
   global.fetch = originalFetch
@@ -21,6 +23,7 @@ test.afterEach(() => {
 test.after(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = originalEnv.url
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = originalEnv.key
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalEnv.anonKey
 })
 
 function request(token) {
@@ -39,6 +42,7 @@ function authResponse({ email, role, ok = true }) {
   global.fetch = async () => ({
     ok,
     json: async () => ({ email, app_metadata: { role } }),
+    text: async () => '',
   })
 }
 
@@ -69,16 +73,14 @@ test('rejects inactive database accounts', async () => {
   )
 })
 
-test('rejects stale or tampered Auth role metadata', async () => {
+test('uses the live database role instead of stale Auth role metadata', async () => {
   authResponse({ email: 'member@adyapan.com', role: 'admin' })
-  await assert.rejects(
-    () => getAuthenticatedActor(prismaFor({
-      email: 'member@adyapan.com',
-      role: 'SALES_MEMBER',
-      isActive: true,
-    }), request('valid')),
-    error => error.statusCode === 403,
-  )
+  const actor = await getAuthenticatedActor(prismaFor({
+    email: 'member@adyapan.com',
+    role: 'SALES_MEMBER',
+    isActive: true,
+  }), request('valid'))
+  assert.equal(actor.role, 'SALES_MEMBER')
 })
 
 test('prevents an employee token from entering the admin portal', async () => {

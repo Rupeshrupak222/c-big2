@@ -10,6 +10,7 @@ import { Bell, Check, Trash2, RefreshCw, Zap } from 'lucide-react'
 import { hrApi } from '@/lib/hr-api'
 import { createClient } from '@/lib/supabase/client'
 import type { Announcement } from '@/types/hr'
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 
 type AnnouncementsPayload = { success: boolean; announcements: Announcement[] }
 
@@ -48,7 +49,7 @@ export default function NotificationsPage() {
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'Announcement' },
-          (payload) => {
+          (payload: RealtimePostgresChangesPayload<Announcement>) => {
             // New announcement came in (from Firebase sync or CRM admin)
             if (payload.eventType === 'INSERT') {
               const row = payload.new as any

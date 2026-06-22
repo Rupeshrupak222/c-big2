@@ -24,7 +24,7 @@ const databaseUrl = (() => {
     url.searchParams.set('pgbouncer', 'true')
   }
   // Allow overriding via env; default to 10 for the live server
-  const connectionLimit = process.env.PRISMA_CONNECTION_LIMIT || '5'
+  const connectionLimit = process.env.PRISMA_CONNECTION_LIMIT || '10'
   url.searchParams.set('connection_limit', connectionLimit)
   // Raise the pool timeout so requests queue rather than fail under burst load
   if (!url.searchParams.has('pool_timeout')) {

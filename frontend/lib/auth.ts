@@ -106,6 +106,7 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
     company: data.user.teamName || 'Assigned Team',
     employeeId: data.user.employeeId || '',
     designation: data.user.designation || data.user.specialization || '',
+    avatarUrl: data.user.avatarUrl || '',
   })
 }
 
@@ -221,7 +222,7 @@ export async function signInWithPassword(email: string, password: string, role: 
   let fastRole: LoginRole | null = null
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    const metaRole = String(payload?.app_metadata?.role || payload?.user_metadata?.role || '').toLowerCase()
+    const metaRole = String(payload?.app_metadata?.role || '').toLowerCase()
     if (metaRole) {
       const mapped = normalizeDbRole(metaRole.toUpperCase())
       if (mapped) fastRole = mapped
@@ -236,7 +237,9 @@ export async function signInWithPassword(email: string, password: string, role: 
     // Try to read role from Supabase user object first (already in memory, no extra call)
     const supaUser = data.session.user
     const appMetaRole = String(supaUser?.app_metadata?.role || '').toLowerCase()
-    const mappedMeta = appMetaRole ? normalizeDbRole(appMetaRole.toUpperCase()) : null
+    // A browser-decoded claim is never sufficient to establish an application role.
+    // Keep the verified backend path mandatory at sign-in time.
+    const mappedMeta: LoginRole | null = null
 
     if (mappedMeta) {
       // We have the role from Supabase metadata — build a minimal verified object

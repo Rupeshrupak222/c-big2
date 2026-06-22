@@ -9,14 +9,23 @@ function notFound(message) {
   throw error
 }
 
-function isHttpUrl(value) {
-  return /^https?:\/\//i.test(String(value || ''))
-}
-
 function resolveLocalPdfPath(pdfPath) {
-  const rawPath = String(pdfPath || '').trim()
-  if (!rawPath || isHttpUrl(rawPath)) return null
-  return path.isAbsolute(rawPath) ? rawPath : path.resolve(__dirname, '..', '..', rawPath)
+  const rawPath = String(pdfPath || '').trim().replace(/\\/g, '/')
+  const templateRoot = path.resolve(__dirname, '..', 'uploads', 'certificate-templates')
+  const candidate = path.resolve(__dirname, '..', '..', rawPath)
+  const relativePath = path.relative(templateRoot, candidate)
+
+  if (
+    !rawPath.startsWith('backend/uploads/certificate-templates/') ||
+    !relativePath ||
+    relativePath.startsWith('..') ||
+    path.isAbsolute(relativePath) ||
+    !candidate.toLowerCase().endsWith('.pdf')
+  ) {
+    return null
+  }
+
+  return candidate
 }
 
 function formatPdfDate(dateString) {
@@ -112,16 +121,6 @@ async function getCertificateDownload(prisma, certificateId, actorId = null) {
 
   if (actorId) {
     await writeAuditLog(prisma, 'DOWNLOAD', actorId, row.certificateId)
-  }
-
-  if (isHttpUrl(row.pdfPath)) {
-    return {
-      success: true,
-      mode: 'redirect',
-      certificateId: row.certificateId,
-      fileName: `${row.certificateId}.pdf`,
-      downloadUrl: row.pdfPath,
-    }
   }
 
   const localTemplatePath = resolveLocalPdfPath(row.pdfPath)

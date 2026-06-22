@@ -38,12 +38,44 @@ drop policy if exists "Users can insert own updates"               on public.tec
 drop policy if exists "Users can update own updates"               on public.tech_work_updates;
 drop policy if exists "Users can delete own updates"               on public.tech_work_updates;
 drop policy if exists "Allow all authenticated"                    on public.tech_work_updates;
+drop policy if exists "Tech work updates read policy" on public.tech_work_updates;
+drop policy if exists "Tech work updates insert policy" on public.tech_work_updates;
+drop policy if exists "Tech work updates update policy" on public.tech_work_updates;
+drop policy if exists "Tech work updates delete policy" on public.tech_work_updates;
 
-create policy "Allow all authenticated"
-  on public.tech_work_updates for all
-  to authenticated
-  using (true)
-  with check (true);
+-- `app_metadata` is server-managed. Never use user_metadata in authorization
+-- policies because an authenticated user can change it themselves.
+create policy "Tech work updates read policy"
+  on public.tech_work_updates for select to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
+
+create policy "Tech work updates insert policy"
+  on public.tech_work_updates for insert to authenticated
+  with check (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
+
+create policy "Tech work updates update policy"
+  on public.tech_work_updates for update to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  )
+  with check (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
+
+create policy "Tech work updates delete policy"
+  on public.tech_work_updates for delete to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
 
 -- 7. Enable realtime (ignore error if already added)
 do $$

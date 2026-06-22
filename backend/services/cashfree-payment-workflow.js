@@ -31,6 +31,21 @@ function hasCashfreeCredentials() {
   return Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY)
 }
 
+function paymentConfigurationError() {
+  const error = new Error('Cashfree payment verification is not configured')
+  error.statusCode = 503
+  return error
+}
+
+function assertOrderMatchesEnrollment(cashfreeOrderId, enrollmentId) {
+  const expectedPrefix = `adyapan_${enrollmentId}_`
+  if (!cashfreeOrderId.startsWith(expectedPrefix)) {
+    const error = new Error('Cashfree order does not belong to this enrollment')
+    error.statusCode = 400
+    throw error
+  }
+}
+
 function isCashfreeProduction() {
   return process.env.CASHFREE_ENV === 'production'
 }
@@ -395,8 +410,10 @@ async function createCashfreeOrder({ amount, metadata, customer, returnUrl, noti
   }
 
   const orderMeta = {}
-  const cashfreeReturnUrl = cashfreePublicUrl(returnUrl || process.env.CASHFREE_RETURN_URL)
-  const cashfreeNotifyUrl = cashfreePublicUrl(notifyUrl || process.env.CASHFREE_NOTIFY_URL)
+  // Callback destinations are an application configuration boundary. Never let a
+  // sales request redirect a payer or make Cashfree post customer data elsewhere.
+  const cashfreeReturnUrl = cashfreePublicUrl(process.env.CASHFREE_RETURN_URL)
+  const cashfreeNotifyUrl = cashfreePublicUrl(process.env.CASHFREE_NOTIFY_URL)
   if (cashfreeReturnUrl) orderMeta.return_url = cashfreeReturnUrl
   if (cashfreeNotifyUrl) orderMeta.notify_url = cashfreeNotifyUrl
 
@@ -570,11 +587,15 @@ async function recordSuccessfulPayment(prisma, input) {
 }
 
 async function verifyAndRecordCashfreePayment(prisma, input) {
+  if (!hasCashfreeCredentials()) throw paymentConfigurationError()
+
+  const enrollmentId = requireString(input.enrollmentId, 'enrollmentId')
   const cashfreeOrderId = requireString(input.cashfreeOrderId || input.order_id, 'cashfreeOrderId')
+  assertOrderMatchesEnrollment(cashfreeOrderId, enrollmentId)
   const verifiedPayments = await fetchCashfreeOrderPayments(cashfreeOrderId)
   const successful = verifiedPayments.find(payment => payment.payment_status === 'SUCCESS')
 
-  if (hasCashfreeCredentials() && !successful) {
+  if (!successful) {
     const error = new Error('Cashfree payment is not successful')
     error.statusCode = 400
     throw error
@@ -585,9 +606,10 @@ async function verifyAndRecordCashfreePayment(prisma, input) {
 
   return recordSuccessfulPayment(prisma, {
     ...input,
+    enrollmentId,
     cashfreeOrderId,
     cashfreePaymentId: String(cashfreePaymentId),
-    amountPaid,
+    amountPaid: successful.payment_amount,
     paymentMode: 'CASHFREE',
     paidAt: successful?.payment_time || input.paidAt || new Date(),
   })
@@ -622,9 +644,13 @@ async function handleCashfreeWebhook(prisma, { rawBody, timestamp, signature }) 
   const cashfreePaymentId = payment.cf_payment_id || payment.payment_id || cashfreeOrderId
   const amountPaid = Number(payment.payment_amount || order.order_amount || tags.amount || 0)
 
+  const verifiedEnrollmentId = requireString(enrollmentId, 'enrollmentId')
+  const verifiedOrderId = requireString(cashfreeOrderId, 'cashfreeOrderId')
+  assertOrderMatchesEnrollment(verifiedOrderId, verifiedEnrollmentId)
+
   return recordSuccessfulPayment(prisma, {
-    enrollmentId,
-    cashfreeOrderId,
+    enrollmentId: verifiedEnrollmentId,
+    cashfreeOrderId: verifiedOrderId,
     cashfreePaymentId: String(cashfreePaymentId),
     amountPaid,
     paidAt: payment.payment_time || new Date(),
@@ -658,6 +684,14 @@ async function markPaymentFailed(prisma, { order = {}, payment = {}, tags = {} }
     })
     if (!enrollment) return { success: true, ignored: true, reason: 'missing_enrollment' }
 
+    const successfulPayment = await tx.payment.findFirst({
+      where: { enrollmentId, paymentStatus: 'SUCCESS' },
+      select: { id: true },
+    })
+    if (successfulPayment) {
+      return { success: true, ignored: true, reason: 'enrollment_already_has_successful_payment' }
+    }
+
     await tx.enrollment.update({
       where: { id: enrollmentId },
       data: { paymentStatus: 'FAILED', teamId: enrollment.salesperson.teamId },
@@ -685,6 +719,7 @@ async function markPaymentFailed(prisma, { order = {}, payment = {}, tags = {} }
 
 module.exports = {
   addDays,
+  assertOrderMatchesEnrollment,
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
   createCashfreeOrderWithEnrollment,

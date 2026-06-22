@@ -494,6 +494,7 @@ async function findUserById(prisma, userIdInput) {
       teamId: user.leadingTeam?.id || user.teamId,
       teamName: user.leadingTeam?.name || user.team?.name || '',
       isActive: user.isActive,
+      avatarUrl: user.avatarUrl || null,
     },
   }
 }

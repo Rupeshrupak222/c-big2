@@ -7,9 +7,7 @@ export function apiUrl(path: string): string {
     return `${configuredApiBase}${normalizedPath}`
   }
 
-  if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:4000/api${normalizedPath}`
-  }
-
-  return `http://localhost:4000/api${normalizedPath}`
+  // Route browser calls through Next.js. This avoids binding the UI to a
+  // particular LAN address and lets the proxy reach the backend locally.
+  return `/api${normalizedPath}`
 }

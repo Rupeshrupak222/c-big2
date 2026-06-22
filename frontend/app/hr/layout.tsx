@@ -287,13 +287,13 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
     async function check() {
       // Fast path: trust localStorage role for instant render
       const cachedRole = getAuthRole()
-      if (cachedRole && ['hr', 'admin', 'superadmin'].includes(cachedRole)) {
+      if (cachedRole === 'hr') {
         setReady(true)
       }
-      // Background verify
+      // Background verify — only HR role can access this portal
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || !['hr', 'admin', 'superadmin'].includes(verified.role)) {
+      if (!verified || verified.role !== 'hr') {
         router.replace('/login')
         return
       }

@@ -39,6 +39,24 @@ function cleanString(value) {
   return String(value).trim()
 }
 
+async function mapWithConcurrency(items, concurrency, worker) {
+  const results = new Array(items.length)
+  let nextIndex = 0
+
+  async function runWorker() {
+    while (true) {
+      const index = nextIndex++
+      if (index >= items.length) return
+      results[index] = await worker(items[index], index)
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker()),
+  )
+  return results
+}
+
 function normalizeEmail(value, uid) {
   const email = cleanString(value).toLowerCase()
   return email || `${uid}@firebase.local`
@@ -240,15 +258,13 @@ async function loadFirebaseData() {
     }
   }
 
-  const attendance = []
   console.log('Reading Firestore attendance...')
   const attendanceUserDocs = await getFirestore().collection('attendance').listDocuments()
-  for (const userDoc of attendanceUserDocs) {
+  const attendanceByUser = await mapWithConcurrency(attendanceUserDocs, 8, async userDoc => {
     const dateDocs = await userDoc.collection('dates').get()
-    for (const dateDoc of dateDocs.docs) {
-      attendance.push({ uid: userDoc.id, dateId: dateDoc.id, ...dateDoc.data() })
-    }
-  }
+    return dateDocs.docs.map(dateDoc => ({ uid: userDoc.id, dateId: dateDoc.id, ...dateDoc.data() }))
+  })
+  const attendance = attendanceByUser.flat()
   console.log(`Read Firestore attendance rows: ${attendance.length}`)
 
   const leaves = leaveSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
@@ -367,8 +383,13 @@ async function ensureUser(uid, firebaseUser, context) {
 async function syncUsers(context) {
   const result = { created: 0, updated: 0, byUid: new Map() }
 
-  for (const [uid, firebaseUser] of context.users.entries()) {
-    const synced = await ensureUser(uid, firebaseUser, context)
+  const users = await mapWithConcurrency(
+    Array.from(context.users.entries()),
+    8,
+    async ([uid, firebaseUser]) => ({ uid, synced: await ensureUser(uid, firebaseUser, context) }),
+  )
+
+  for (const { uid, synced } of users) {
     result.byUid.set(uid, synced)
     if (synced.created) result.created += 1
     else result.updated += 1
@@ -425,12 +446,11 @@ async function syncTeams(context, userMap) {
 async function syncAttendance(context, userMap) {
   const result = { upserted: 0, skipped: 0 }
 
-  for (const row of context.attendance) {
+  const rows = await mapWithConcurrency(context.attendance, 8, async row => {
     const syncedUser = userMap.get(row.uid)
     const date = parseCalendarDate(row.date || row.dateId)
     if (!syncedUser || !date) {
-      result.skipped += 1
-      continue
+      return { upserted: 0, skipped: 1 }
     }
 
     const checkIn = parseAttendanceDateTime(row, 'punchInMs', ['checkIn', 'punchInTime'])
@@ -470,7 +490,12 @@ async function syncAttendance(context, userMap) {
       })
     }
 
-    result.upserted += 1
+    return { upserted: 1, skipped: 0 }
+  })
+
+  for (const row of rows) {
+    result.upserted += row.upserted
+    result.skipped += row.skipped
   }
 
   return result
@@ -479,13 +504,12 @@ async function syncAttendance(context, userMap) {
 async function syncLeaves(context, userMap) {
   const result = { created: 0, updated: 0, skipped: 0 }
 
-  for (const row of context.leaves) {
+  const rows = await mapWithConcurrency(context.leaves, 8, async row => {
     const syncedUser = userMap.get(row.uid)
     const startDate = parseCalendarDate(row.fromDate || row.startDate)
     const endDate = parseCalendarDate(row.toDate || row.endDate) || startDate
     if (!syncedUser || !startDate || !endDate) {
-      result.skipped += 1
-      continue
+      return { created: 0, updated: 0, skipped: 1 }
     }
 
     const existing = await prisma.leaveRequest.findFirst({
@@ -517,8 +541,15 @@ async function syncLeaves(context, userMap) {
       else await prisma.leaveRequest.create({ data: { id: crypto.randomUUID(), ...data } })
     }
 
-    if (existing) result.updated += 1
-    else result.created += 1
+    return existing
+      ? { created: 0, updated: 1, skipped: 0 }
+      : { created: 1, updated: 0, skipped: 0 }
+  })
+
+  for (const row of rows) {
+    result.created += row.created
+    result.updated += row.updated
+    result.skipped += row.skipped
   }
 
   return result

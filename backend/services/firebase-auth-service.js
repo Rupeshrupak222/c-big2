@@ -54,7 +54,7 @@ function getFirebaseBearerToken(req) {
 async function verifyFirebaseToken(token) {
   try {
     const admin = getFirebaseAdmin()
-    const decoded = await admin.auth().verifyIdToken(token)
+    const decoded = await admin.auth().verifyIdToken(token, true)
     return decoded
   } catch (err) {
     if (err.statusCode) throw err
@@ -76,7 +76,7 @@ async function requireFirebaseActor(prisma, req, allowedRoles = null) {
   const firebaseUid = decoded.uid
   const firebaseEmail = String(decoded.email || '').trim().toLowerCase()
 
-  if (!firebaseEmail) {
+  if (!firebaseEmail || decoded.email_verified !== true) {
     throw firebaseAuthError('Firebase account has no email address linked', 403)
   }
 
@@ -87,6 +87,9 @@ async function requireFirebaseActor(prisma, req, allowedRoles = null) {
   if (!user) {
     user = await prisma.user.findUnique({ where: { email: firebaseEmail } })
     if (user) {
+      if (user.firebaseUid && user.firebaseUid !== firebaseUid) {
+        throw firebaseAuthError('This employee account is already linked to another Firebase identity', 403)
+      }
       // Auto-link Firebase UID to this Supabase user record
       user = await prisma.user.update({
         where: { id: user.id },

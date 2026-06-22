@@ -24,6 +24,22 @@ function optional(value) {
   return String(value).trim() || null
 }
 
+function certificateTemplatePath(value) {
+  const rawPath = required(value, 'pdfPath').replace(/\\/g, '/')
+  const normalized = rawPath.replace(/^\.\//, '')
+  const prefix = 'backend/uploads/certificate-templates/'
+
+  if (
+    !normalized.startsWith(prefix) ||
+    normalized.includes('..') ||
+    !/^[a-zA-Z0-9._/-]+\.pdf$/i.test(normalized)
+  ) {
+    badRequest('pdfPath must reference a server-managed certificate template')
+  }
+
+  return normalized
+}
+
 function dateValue(value, field, fallback = null) {
   if (!value) {
     if (fallback) return fallback
@@ -154,7 +170,7 @@ async function createCertificate(prisma, input, actorId) {
         endDate: dateValue(input.endDate, 'endDate'),
         issueDate,
         certificateType: required(input.certificateType, 'certificateType'),
-        pdfPath: required(input.pdfPath, 'pdfPath'),
+        pdfPath: certificateTemplatePath(input.pdfPath),
         status: normalizeStatus(input.status),
       },
     })
@@ -265,6 +281,7 @@ async function getCertificate(prisma, id) {
 
 module.exports = {
   buildCertificateWhere,
+  certificateTemplatePath,
   certificateShape,
   createCertificate,
   filterCertificates,

@@ -23,6 +23,7 @@ model User {
   specialization String?
   joiningDate    DateTime?
   firebaseUid    String?   @unique
+  avatarUrl      String?
 
   team        Team?    @relation("User_teamIdToTeam", fields: [teamId], references: [id])
   leadingTeam Team?    @relation("Team_teamLeaderIdToUser")

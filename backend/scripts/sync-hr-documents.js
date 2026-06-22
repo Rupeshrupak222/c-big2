@@ -514,9 +514,17 @@ const DOC_TYPE_MAP = {
   'Offer Letter':            'OFFER_LETTER',
 }
 
+// Convert a Google Drive view URL to a direct thumbnail/image URL for use as avatar
+function driveImageUrl(viewUrl) {
+  if (!viewUrl) return null
+  const m = viewUrl.match(/\/d\/([\w-]+)\//)
+  if (m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w400`
+  return viewUrl
+}
+
 async function syncDocuments() {
   console.log(`\n🚀 Syncing documents for ${EMPLOYEE_DOCS.length} employees...\n`)
-  let created = 0, updated = 0, skipped = 0, errors = 0
+  let created = 0, updated = 0, skipped = 0, errors = 0, avatarUpdated = 0
 
   for (const emp of EMPLOYEE_DOCS) {
     // Find the user by mobile (last 10 digits) or employeeId
@@ -569,6 +577,22 @@ async function syncDocuments() {
           })
           created++
         }
+
+        // If this is the Passport Photo, also update the user's avatarUrl (profile pic)
+        if (docName === 'Passport Photo') {
+          const avatarUrl = driveImageUrl(fileUrl)
+          try {
+            await prisma.$executeRawUnsafe(
+              `UPDATE "User" SET "avatarUrl" = $1, "updatedAt" = NOW() WHERE id = $2`,
+              avatarUrl,
+              user.id
+            )
+            avatarUpdated++
+            console.log(`  🖼️  Avatar updated for ${emp.name}`)
+          } catch (avatarErr) {
+            console.error(`  ❌ Avatar update failed for ${emp.name}: ${avatarErr.message}`)
+          }
+        }
       } catch (err) {
         errors++
         console.error(`  ❌ Error saving "${docName}" for ${emp.name}: ${err.message}`)
@@ -579,11 +603,12 @@ async function syncDocuments() {
   }
 
   console.log(`\n📊 Summary:`)
-  console.log(`   Documents Created: ${created}`)
-  console.log(`   Documents Updated: ${updated}`)
-  console.log(`   Employees Skipped: ${skipped}`)
-  console.log(`   Errors:            ${errors}`)
-  console.log(`\n✅ Document sync complete!\n`)
+  console.log(`   Documents Created:  ${created}`)
+  console.log(`   Documents Updated:  ${updated}`)
+  console.log(`   Avatars Updated:    ${avatarUpdated}`)
+  console.log(`   Employees Skipped:  ${skipped}`)
+  console.log(`   Errors:             ${errors}`)
+  console.log(`\n✅ Document sync + avatar update complete!\n`)
   await prisma.$disconnect()
 }
 

@@ -119,6 +119,7 @@ const {
 } = require('./services/hr-service')
 
 const PORT = process.env.PORT || 4000
+const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
 function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
@@ -148,19 +149,39 @@ function sendPdfFile(res, filePath, fileName) {
 }
 
 function readRawBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = []
-    req.on('data', chunk => chunks.push(chunk))
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
-  })
+  return readRawBodyBuffer(req).then(body => body.toString('utf8'))
 }
 
 function readRawBodyBuffer(req) {
   return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers['content-length'] || 0)
+    if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+      const error = new Error('Request body is too large')
+      error.statusCode = 413
+      reject(error)
+      return
+    }
+
     const chunks = []
-    req.on('data', chunk => chunks.push(chunk))
-    req.on('end', () => resolve(Buffer.concat(chunks)))
+    let receivedBytes = 0
+    let tooLarge = false
+    req.on('data', chunk => {
+      receivedBytes += chunk.length
+      if (receivedBytes > MAX_REQUEST_BODY_BYTES) {
+        tooLarge = true
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (tooLarge) {
+        const error = new Error('Request body is too large')
+        error.statusCode = 413
+        reject(error)
+        return
+      }
+      resolve(Buffer.concat(chunks))
+    })
     req.on('error', reject)
   })
 }
@@ -296,6 +317,41 @@ async function requireEnrollmentAccess(actor, enrollmentId) {
   if (!enrollment) forbidden()
 }
 
+async function requirePaymentTargetAccess(actor, salespersonId, { studentId, leadId }) {
+  if (actor.role === 'ADMIN') return
+
+  const salesperson = await prisma.user.findUnique({
+    where: { id: salespersonId },
+    select: { id: true, teamId: true },
+  })
+  if (!salesperson) forbidden()
+
+  const leadScope = salesperson.teamId
+    ? { OR: [{ assignedToId: salesperson.id }, { teamId: salesperson.teamId }] }
+    : { assignedToId: salesperson.id }
+
+  if (leadId) {
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, ...leadScope },
+      select: { id: true },
+    })
+    if (!lead) forbidden()
+    return
+  }
+
+  const student = await prisma.student.findFirst({
+    where: {
+      id: studentId,
+      OR: [
+        { createdFromLead: leadScope },
+        { enrollments: { some: { salespersonId: salesperson.id } } },
+      ],
+    },
+    select: { id: true },
+  })
+  if (!student) forbidden()
+}
+
 async function routeRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
   const path = url.pathname
@@ -317,14 +373,14 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
-  else if (path === '/api/cashfree/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
 
@@ -378,6 +434,10 @@ async function routeRequest(req, res) {
     const body = await readJsonBody(req)
     const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
     await requireSalespersonScope(actor, salespersonId)
+    await requirePaymentTargetAccess(actor, salespersonId, {
+      studentId: body.studentId ? String(body.studentId) : '',
+      leadId: body.leadId ? String(body.leadId) : '',
+    })
     body.salespersonId = salespersonId
     const result = await createCashfreeOrderWithEnrollment(prisma, body)
     sendJson(res, 201, result)
@@ -393,6 +453,7 @@ async function routeRequest(req, res) {
 
   if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
     const body = await readJsonBody(req)
+    await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
     const result = await verifyAndRecordCashfreePayment(prisma, body)
     sendJson(res, 200, result)
     return
@@ -1282,8 +1343,11 @@ async function routeRequest(req, res) {
   // Team Leader: Assign leads to team members
   if (req.method === 'POST' && path === '/api/team-leader/leads/assign') {
     const body = await readJsonBody(req)
-    const { leadIds, memberId } = body
-    if (!leadIds || !memberId) {
+    const leadIds = Array.isArray(body.leadIds)
+      ? [...new Set(body.leadIds.map(id => String(id || '').trim()).filter(Boolean))]
+      : []
+    const memberId = String(body.memberId || '').trim()
+    if (!leadIds.length || !memberId) {
       sendJson(res, 400, { success: false, message: 'leadIds and memberId are required' })
       return
     }
@@ -1300,8 +1364,17 @@ async function routeRequest(req, res) {
       sendJson(res, 403, { success: false, message: 'Member not found in your team' })
       return
     }
+    const leadScope = {
+      id: { in: leadIds },
+      OR: [{ assignedToId: actor.id }, { teamId: team.id }],
+    }
+    const accessibleCount = await prisma.lead.count({ where: leadScope })
+    if (accessibleCount !== leadIds.length) {
+      sendJson(res, 403, { success: false, message: 'One or more leads do not belong to your team' })
+      return
+    }
     const updated = await prisma.lead.updateMany({
-      where: { id: { in: leadIds } },
+      where: leadScope,
       data: { assignedToId: memberId },
     })
     sendJson(res, 200, { success: true, updatedCount: updated.count })

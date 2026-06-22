@@ -10,6 +10,7 @@ import { hrApi } from '@/lib/hr-api'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import type { Announcement } from '@/types/hr'
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 
 type Payload = { success: boolean; announcements: Announcement[] }
 
@@ -52,7 +53,7 @@ export default function MessagesPage() {
         .on(
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'Announcement' },
-          (payload) => {
+          (payload: RealtimePostgresChangesPayload<Announcement>) => {
             const row = payload.new as any
             if (row?.id) setNewIds(prev => new Set(prev).add(row.id))
             void reload()

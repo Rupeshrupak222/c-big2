@@ -5,6 +5,8 @@ const {
   calculateEnrollmentPaymentStatus,
   calculateSaleStatus,
   getRegistrationFeeForCoursePrice,
+  assertOrderMatchesEnrollment,
+  verifyAndRecordCashfreePayment,
   verifyCashfreeWebhookSignature,
 } = require('../services/cashfree-payment-workflow')
 
@@ -43,4 +45,34 @@ test('verifies Cashfree webhook signature', () => {
 
   assert.equal(verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret }), true)
   assert.equal(verifyCashfreeWebhookSignature({ rawBody, timestamp, signature: 'bad', secret }), false)
+})
+
+test('binds Cashfree orders to the enrollment encoded into the order ID', () => {
+  assert.doesNotThrow(() => assertOrderMatchesEnrollment('adyapan_enrollment-1_123', 'enrollment-1'))
+  assert.throws(
+    () => assertOrderMatchesEnrollment('adyapan_other-enrollment_123', 'enrollment-1'),
+    error => error.statusCode === 400,
+  )
+})
+
+test('never settles a payment when Cashfree credentials are absent', async () => {
+  const originalAppId = process.env.CASHFREE_APP_ID
+  const originalSecret = process.env.CASHFREE_SECRET_KEY
+  delete process.env.CASHFREE_APP_ID
+  delete process.env.CASHFREE_SECRET_KEY
+
+  try {
+    await assert.rejects(
+      () => verifyAndRecordCashfreePayment(null, {
+        enrollmentId: 'enrollment-1',
+        cashfreeOrderId: 'adyapan_enrollment-1_123',
+      }),
+      error => error.statusCode === 503,
+    )
+  } finally {
+    if (originalAppId === undefined) delete process.env.CASHFREE_APP_ID
+    else process.env.CASHFREE_APP_ID = originalAppId
+    if (originalSecret === undefined) delete process.env.CASHFREE_SECRET_KEY
+    else process.env.CASHFREE_SECRET_KEY = originalSecret
+  }
 })

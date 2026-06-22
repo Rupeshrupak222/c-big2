@@ -24,30 +24,39 @@ create index if not exists idx_tech_updates_email on public.tech_work_updates (e
 -- 3. Enable Row Level Security
 alter table public.tech_work_updates enable row level security;
 
--- 4. RLS Policies
--- Anyone authenticated can read all updates (leader/admin view)
-create policy "Authenticated users can read tech updates"
-  on public.tech_work_updates for select
-  to authenticated
-  using (true);
+-- 4. RLS Policies. app_metadata is server-managed; user_metadata is not an
+-- authorization source because users can edit it.
+create policy "Tech work updates read policy"
+  on public.tech_work_updates for select to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
 
--- Users can insert their own updates
-create policy "Users can insert own updates"
-  on public.tech_work_updates for insert
-  to authenticated
-  with check (true);
+create policy "Tech work updates insert policy"
+  on public.tech_work_updates for insert to authenticated
+  with check (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
 
--- Users can update their own updates
-create policy "Users can update own updates"
-  on public.tech_work_updates for update
-  to authenticated
-  using (true);
+create policy "Tech work updates update policy"
+  on public.tech_work_updates for update to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  )
+  with check (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
 
--- Users can delete their own updates
-create policy "Users can delete own updates"
-  on public.tech_work_updates for delete
-  to authenticated
-  using (true);
+create policy "Tech work updates delete policy"
+  on public.tech_work_updates for delete to authenticated
+  using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    or lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) in ('admin', 'hr', 'tech_lead')
+  );
 
 -- 5. Enable realtime
 alter publication supabase_realtime add table public.tech_work_updates;
