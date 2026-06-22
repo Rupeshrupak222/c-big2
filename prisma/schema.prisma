@@ -19,8 +19,6 @@ enum UserRole {
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
-  TECH
-  TECH_LEAD
 }
 
 enum LeadStatus {
@@ -201,17 +199,19 @@ model EmployeeProfile {
 }
 
 model AttendanceRecord {
-  id          String           @id @default(cuid())
-  userId      String
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date        DateTime
-  checkIn     DateTime?
-  checkOut    DateTime?
-  status      AttendanceStatus @default(PRESENT)
-  workMinutes Int              @default(0)
-  notes       String?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date           DateTime
+  checkIn        DateTime?
+  checkOut       DateTime?
+  status         AttendanceStatus @default(PRESENT)
+  workMinutes    Int              @default(0)
+  notes          String?
+  checkInSelfie  String?
+  checkOutSelfie String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
   @@unique([userId, date])
   @@index([date])
