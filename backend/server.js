@@ -874,24 +874,31 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/auth/me') {
-    // Tech users are not stored in the DB — return their info from the actor directly
+    // Tech users — try DB first to get avatarUrl and other profile fields
     if (actor.role === 'TECH' || actor.role === 'TECH_LEAD') {
-      sendJson(res, 200, {
-        success: true,
-        user: {
-          id: actor.id,
-          name: actor.name,
-          email: actor.email,
-          role: actor.role,
-          isActive: true,
-          mobile: '',
-          employeeId: null,
-          designation: actor.role === 'TECH_LEAD' ? 'Tech Team Leader' : 'Tech Team',
-          specialization: null,
-          teamId: null,
-          teamName: '',
-        },
-      })
+      try {
+        const dbUser = await findUserById(prisma, actor.id)
+        sendJson(res, 200, dbUser)
+      } catch {
+        // Fallback: user not in DB, return from token actor
+        sendJson(res, 200, {
+          success: true,
+          user: {
+            id: actor.id,
+            name: actor.name,
+            email: actor.email,
+            role: actor.role,
+            isActive: true,
+            mobile: '',
+            employeeId: null,
+            designation: actor.role === 'TECH_LEAD' ? 'Tech Team Leader' : 'Tech Team',
+            specialization: null,
+            teamId: null,
+            teamName: '',
+            avatarUrl: null,
+          },
+        })
+      }
       return
     }
     sendJson(res, 200, await findUserById(prisma, actor.id))
