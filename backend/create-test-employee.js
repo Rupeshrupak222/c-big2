@@ -8,9 +8,14 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 
 async function main() {
-  const email = 'testemployee@adyapan.com'
-  const password = 'Test@1234'
+  const email = process.env.TEST_EMAIL || 'testemployee@adyapan.com'
+  const password = process.env.TEST_PASSWORD
   const name = 'Test Employee'
+
+  if (!password) {
+    console.error('❌ Set TEST_PASSWORD env var: TEST_PASSWORD=yourpass node create-test-employee.js')
+    process.exit(1)
+  }
 
   // 1. Find a team to assign to
   const team = await prisma.team.findFirst({ include: { teamLeader: true } })
