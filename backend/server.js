@@ -1963,6 +1963,58 @@ async function routeRequest(req, res) {
       return
     }
 
+    // ── PASSWORD SYNC (mobile app calls this after user changes Firebase password) ──
+    // POST /api/mobile/update-password — sync new password to Supabase Auth
+    if (req.method === 'POST' && path === '/api/mobile/update-password') {
+      const body = await readJsonBody(req)
+      const newPassword = String(body.password || '').trim()
+      if (!newPassword || newPassword.length < 6) {
+        sendJson(res, 400, { success: false, message: 'Password must be at least 6 characters' })
+        return
+      }
+
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+      const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+      if (!supabaseUrl || !serviceRoleKey) {
+        sendJson(res, 503, { success: false, message: 'Supabase not configured on server' })
+        return
+      }
+
+      // Find Supabase auth user by email
+      const listRes = await fetch(`${supabaseUrl}/auth/v1/admin/users?per_page=1000`, {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+      })
+      const listData = await listRes.json()
+      const supabaseUser = (Array.isArray(listData) ? listData : listData.users || [])
+        .find(u => u.email?.toLowerCase() === mobileActor.email.toLowerCase())
+
+      if (!supabaseUser) {
+        sendJson(res, 404, { success: false, message: 'No Supabase account found for this user. Contact HR admin.' })
+        return
+      }
+
+      const updateRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${supabaseUser.id}`, {
+        method: 'PUT',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: newPassword, email_confirm: true }),
+      })
+
+      if (!updateRes.ok) {
+        const err = await updateRes.json().catch(() => ({}))
+        sendJson(res, 500, { success: false, message: err.msg || err.message || 'Failed to update Supabase password' })
+        return
+      }
+
+      console.log(`[password-sync] Supabase password updated for ${mobileActor.email}`)
+      sendJson(res, 200, { success: true, message: 'Password updated successfully on all portals' })
+      return
+    }
+
     sendJson(res, 404, { success: false, message: 'Mobile route not found' })
     return
   }

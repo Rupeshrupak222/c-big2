@@ -285,9 +285,9 @@ export function Header({ onMenuClick }: HeaderProps) {
                 )}
                 <div className="py-1">
                   {[
-                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : '/admin/settings' },
-                    { label: 'Settings', href: isHr ? '/hr/settings' : '/admin/settings' },
-                    { label: isHr ? 'Announcements' : 'Support', href: isHr ? '/hr/announcements' : '/admin/notifications' },
+                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : (role === 'tech' || role === 'tech_lead') ? '/tech-team' : '/admin/settings' },
+                    { label: 'Settings', href: isHr ? '/hr/settings' : (role === 'tech' || role === 'tech_lead') ? '/tech-team' : '/admin/settings' },
+                    { label: isHr ? 'Announcements' : (role === 'tech' || role === 'tech_lead') ? 'Team Updates' : 'Support', href: isHr ? '/hr/announcements' : (role === 'tech' || role === 'tech_lead') ? '/tech-team' : '/admin/notifications' },
                   ].map(item => (
                     <DropdownMenuItem key={item.label}
                       className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"

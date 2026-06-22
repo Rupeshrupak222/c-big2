@@ -34,14 +34,17 @@ interface Project {
 
 // ─── Static Data ─────────────────────────────────────────────────────────────
 const TECH_TEAM: TechMember[] = [
-  { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Software Developer (Team Leader)', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2024-01-01' },
-  { id:'tm-1', name:'Vinay Kumar',        role:'Frontend Developer',  email:'vinaykumar@adyapan.com',    phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'], status:'active', joinedAt:'2024-01-15' },
-  { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gushan76542@gmail.com',     phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2024-02-01' },
-  { id:'tm-3', name:'Kapish',             role:'App Developer',       email:'kapish@adyapan.com',        phone:'', skills:['Adyapan App (iOS)','Adyapan School App (iOS)'],         status:'active', joinedAt:'2024-02-01' },
+  { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Software Developer (Team Leader)', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2026-03-09' },
+  { id:'tm-1', name:'Vinay Kumar',        role:'Software Developer Intern', email:'vinaykumar@adyapan.com',    phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'], status:'active', joinedAt:'2026-03-25' },
+  { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gulshan@adyapan.com',       phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2026-03-25' },
+  { id:'tm-3', name:'Kapish Bagde',       role:'Java Developer',       email:'kapish@adyapan.com',        phone:'', skills:['Adyapan App (iOS)','Adyapan School App (iOS)'],         status:'active', joinedAt:'2026-02-15' },
   { id:'tm-4', name:'Daiwaik',            role:'Cyber Security',      email:'daiwaik@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
   { id:'tm-5', name:'Saimani',            role:'Cyber Security',      email:'saimani@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
-  { id:'tm-6', name:'Sailesh',            role:'Documentation',       email:'saileshsai@adyapan.com',    phone:'', skills:['Documentation for All Projects'],                        status:'active', joinedAt:'2024-04-01' },
-  { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2024-04-01' },
+  { id:'tm-6', name:'Chello Sailesh Sai', role:'Software Developer',  email:'saileshsai@adyapan.com',    phone:'', skills:['Documentation for All Projects'],                        status:'active', joinedAt:'2026-03-25' },
+  { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2026-03-25' },
+  { id:'tm-8', name:'Poojitha Kunchala',  role:'Data Analyst Intern', email:'poojitha@adyapan.com',      phone:'', skills:['Data Analysis','Tech'],                                  status:'active', joinedAt:'2026-01-19' },
+  { id:'tm-9', name:'Meet Patle',         role:'UI Designer',         email:'meetpatle@adyapan.com',     phone:'', skills:['Adyapan.com','CRM'],                                     status:'active', joinedAt:'2026-03-30' },
+  { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',  email:'shweta7424@gmail.com',      phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
 ]
 
 const PROJECTS: Project[] = [
