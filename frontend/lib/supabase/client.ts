@@ -12,7 +12,14 @@ export function createClient() {
     : (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || publishableKey)
 
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Missing Supabase browser env vars')
+    // Return a dummy client instead of crashing — auth calls will fail gracefully
+    // rather than bringing down the whole app. Real error surfaces at login.
+    console.warn('[supabase/client] Missing env vars — running in offline mode')
+    _client = createBrowserClient(
+      'https://placeholder.supabase.co',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.placeholder'
+    )
+    return _client
   }
 
   _client = createBrowserClient(supabaseUrl, supabaseKey)
