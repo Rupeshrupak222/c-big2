@@ -22,7 +22,7 @@ interface Reply { by: string; text: string; at: string }
 interface WorkUpdate {
   id: string; email: string; name: string; update_text: string
   project: string; status: string; work_date: string; created_at: string
-  progress?: number; replies?: Reply[]; photo_url?: string | null
+  progress?: number; replies?: Reply[]; photo_url?: string | null; progress_photo_url?: string | null
 }
 interface TechMember {
   id: string; name: string; role: string; email: string
@@ -467,7 +467,8 @@ export default function TechTeamPage() {
   async function handleProgress(updateId: string, progress: number, newStatus: string, photoUrl?: string) {
     const supabase = createClient()
     const updateData: Record<string, unknown> = { progress, status: newStatus }
-    if (photoUrl) updateData.photo_url = photoUrl
+    // Member's proof photo goes into progress_photo_url (separate from leader's reference photo_url)
+    if (photoUrl) updateData.progress_photo_url = photoUrl
     await supabase.from('tech_work_updates').update(updateData).eq('id', updateId)
     fetchUpdates()
   }
@@ -705,7 +706,13 @@ export default function TechTeamPage() {
                                 {u.photo_url && (
                                   <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
                                     <img src={u.photo_url} alt="Work proof" className="h-24 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                                    <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> {isAssigned ? 'Reference' : 'Work proof'}</p>
+                                    <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> {isAssigned ? 'Reference (by leader)' : 'Work proof'}</p>
+                                  </a>
+                                )}
+                                {u.progress_photo_url && (
+                                  <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group ml-2">
+                                    <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                                    <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof</p>
                                   </a>
                                 )}
                                 {/* Progress bar for assigned tasks */}
@@ -800,7 +807,14 @@ export default function TechTeamPage() {
                           {u.photo_url && (
                             <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
                               <img src={u.photo_url} alt="Reference" className="h-24 w-auto rounded-lg border border-orange-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                              <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image</p>
+                              <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image (by leader)</p>
+                            </a>
+                          )}
+                          {/* Progress proof from member */}
+                          {u.progress_photo_url && (
+                            <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group ml-2">
+                              <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                              <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof (by member)</p>
                             </a>
                           )}
                           {(u.progress || 0) > 0 && (
@@ -848,6 +862,12 @@ export default function TechTeamPage() {
                             <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
                               <img src={u.photo_url} alt="Work proof" className="h-24 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
                               <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Work proof</p>
+                            </a>
+                          )}
+                          {u.progress_photo_url && (
+                            <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group ml-2">
+                              <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                              <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof</p>
                             </a>
                           )}
                         </div>
@@ -977,7 +997,14 @@ export default function TechTeamPage() {
                       {u.photo_url && (
                         <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block">
                           <img src={u.photo_url} alt="Reference" className="h-24 w-auto rounded-lg border border-orange-200 object-cover shadow-sm hover:opacity-90 transition-opacity" />
-                          <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image</p>
+                          <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image (by leader)</p>
+                        </a>
+                      )}
+                      {/* Progress proof uploaded by member */}
+                      {u.progress_photo_url && (
+                        <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block ml-2">
+                          <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm hover:opacity-90 transition-opacity" />
+                          <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof (member)</p>
                         </a>
                       )}
                       {/* Show progress if member updated it */}
@@ -1432,7 +1459,7 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
         )}
       </div>
 
-      {/* Attached photo */}
+      {/* Attached photo — leader reference or member work proof */}
       {u.photo_url && (
         <div className="mt-3">
           <button onClick={() => setLightbox(true)} className="relative group block">
@@ -1445,7 +1472,7 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
             </span>
           </button>
           <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
-            <Image className="w-3 h-3" /> {isAssigned ? 'Reference image' : 'Work proof'}
+            <Image className="w-3 h-3" /> {isAssigned ? 'Reference image (by leader)' : 'Work proof'}
           </p>
           {/* Lightbox */}
           {lightbox && (
@@ -1459,6 +1486,24 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Progress proof uploaded by member (separate from leader's reference) */}
+      {u.progress_photo_url && (
+        <div className="mt-2">
+          <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="relative group inline-block">
+            <img
+              src={u.progress_photo_url} alt="Progress proof"
+              className="h-28 w-auto max-w-full rounded-xl border-2 border-green-300 dark:border-green-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity"
+            />
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+              <span className="bg-black/50 text-white text-[10px] px-2 py-1 rounded-lg">View full</span>
+            </span>
+          </a>
+          <p className="text-[10px] text-green-600 mt-1 flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3" /> Progress proof
+          </p>
         </div>
       )}
 

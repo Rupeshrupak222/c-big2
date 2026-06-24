@@ -45,6 +45,17 @@ secrets.json
 secrets.yaml
 secrets.yml
 
+# Private keys embedded in any file
+id_rsa
+id_ed25519
+id_ecdsa
+*.ppk
+
+# AWS credentials
+.aws/
+aws-credentials*
+*_credentials.csv
+
 # ── Sensitive employee data scripts ──────────────────────────────────────────
 # These scripts contain personal employee data (mobile numbers, bank details,
 # Aadhar/PAN card links, passport photos, DOB, addresses, credentials).
