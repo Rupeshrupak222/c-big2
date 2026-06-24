@@ -1,12 +1,7 @@
 name: Deploy Backend to AWS EC2
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - '.github/workflows/deploy-backend.yml'
-  workflow_dispatch:  # Allow manual trigger from GitHub Actions UI
+  workflow_dispatch:  # Manual trigger only — enable push trigger after AWS EC2 is set up
 
 jobs:
   deploy:
