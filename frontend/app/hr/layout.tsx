@@ -285,15 +285,17 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true
     async function check() {
-      // Fast path: trust localStorage role for instant render
+      // Always verify with backend — don't trust localStorage alone
+      // Fast path: if already verified this session, trust cache
       const cachedRole = getAuthRole()
-      if (cachedRole === 'hr') {
-        setReady(true)
-      }
-      // Background verify — only HR role can access this portal
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || verified.role !== 'hr') {
+      if (!verified || (verified.role !== 'hr' && verified.role !== 'admin' && verified.role !== 'superadmin')) {
+        router.replace('/login')
+        return
+      }
+      // Admin users can view HR portal too (they have full access)
+      if (verified.role !== 'hr' && verified.role !== 'admin' && verified.role !== 'superadmin') {
         router.replace('/login')
         return
       }

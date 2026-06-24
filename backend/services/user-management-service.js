@@ -132,7 +132,20 @@ async function createSupabaseAuthUser({ email, password, name, role }) {
 
 async function provisionLogin({ email, password, role, employeeId, name, teamName }) {
   const credential = saveLoginCredential({ email, password, role, employeeId, name, teamName })
-  const authRole = role === 'TEAM_LEADER' ? 'teamlead' : 'sales_member'
+
+  // Map DB role enum → Supabase app_metadata role string
+  const roleMap = {
+    TEAM_LEADER: 'teamlead',
+    SALES_MEMBER: 'sales_member',
+    HR: 'hr',
+    HR_MANAGER: 'hr',
+    ADMIN: 'admin',
+    SUPER_ADMIN: 'admin',
+    TECH: 'tech',
+    TECH_LEAD: 'tech_lead',
+  }
+  const authRole = roleMap[role] || 'sales_member'
+
   const auth = await createSupabaseAuthUser({ email, password: credential.password, name, role: authRole })
   return {
     credentialsSaved: credential.saved,

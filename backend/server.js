@@ -121,77 +121,56 @@ const {
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
-// ── Simple in-memory rate limiter ─────────────────────────────────────────────
-// Prevents unauthenticated endpoint abuse and brute-force attempts.
-// Limits: 200 req/min per IP for general APIs, 10 req/min for auth endpoints.
-const _rateLimitStore = new Map() // ip → { count, resetAt }
-const RATE_LIMIT_WINDOW_MS = 60_000
-const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX || 200)
-const RATE_LIMIT_AUTH_MAX = Number(process.env.RATE_LIMIT_AUTH_MAX || 10)
+const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean)
 
-function checkRateLimit(req, res) {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'
-  const path = new URL(req.url, 'http://localhost').pathname
-  const isAuthPath = path === '/api/cashfree/verify-payment' || path.startsWith('/api/cashfree/create-order')
-  const max = isAuthPath ? RATE_LIMIT_AUTH_MAX : RATE_LIMIT_MAX
-  const key = `${ip}:${isAuthPath ? 'auth' : 'general'}`
-  const now = Date.now()
-  const entry = _rateLimitStore.get(key)
-  if (!entry || now > entry.resetAt) {
-    _rateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
-    return false
+function getCorsOrigin(reqHeaders) {
+  const origin = String(reqHeaders.origin || '')
+  if (!origin) return '*'
+  // If explicit allow-list is configured, enforce it strictly
+  if (ALLOWED_ORIGINS.length > 0) {
+    return ALLOWED_ORIGINS.includes(origin) ? origin : null
   }
-  entry.count++
-  if (entry.count > max) {
-    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '60', 'Access-Control-Allow-Origin': '*' })
-    res.end(JSON.stringify({ success: false, message: 'Too many requests. Please try again later.' }))
-    return true
-  }
-  return false
+  // In development (no list configured), allow all — production should set CORS_ALLOWED_ORIGINS
+  return origin
 }
 
-// Clean up expired entries every 5 minutes to prevent memory growth
-setInterval(() => {
-  const now = Date.now()
-  for (const [key, entry] of _rateLimitStore) {
-    if (now > entry.resetAt) _rateLimitStore.delete(key)
-  }
-}, 5 * 60_000).unref()
-
-// Allowed CORS origins — in production restrict to your domain
-const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || '*'
-
-function getCorsOrigin(req) {
-  if (CORS_ORIGIN === '*') return '*'
-  const origin = req?.headers?.origin || ''
-  return CORS_ORIGIN.split(',').map(o => o.trim()).includes(origin) ? origin : CORS_ORIGIN.split(',')[0].trim()
-}
-
-function sendJson(res, statusCode, data, req = null) {
-  res.writeHead(statusCode, {
+function sendJson(res, statusCode, data, reqHeaders = {}) {
+  const corsOrigin = getCorsOrigin(reqHeaders)
+  const headers = {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': getCorsOrigin(req),
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
-    'Vary': 'Origin',
-  })
+  }
+  if (corsOrigin) {
+    headers['Access-Control-Allow-Origin'] = corsOrigin
+    if (corsOrigin !== '*') headers['Vary'] = 'Origin'
+  }
+  res.writeHead(statusCode, headers)
   res.end(JSON.stringify(data))
 }
 
-function sendError(res, error) {
+function sendError(res, error, reqHeaders = {}) {
   const statusCode = error.statusCode || error.status || 500
   sendJson(res, statusCode, {
     success: false,
     message: error.message || 'Internal server error',
-  })
+  }, reqHeaders)
 }
 
-function sendPdfFile(res, filePath, fileName) {
-  res.writeHead(200, {
+function sendPdfFile(res, filePath, fileName, reqHeaders = {}) {
+  const corsOrigin = getCorsOrigin(reqHeaders)
+  const headers = {
     'Content-Type': 'application/pdf',
-    'Content-Disposition': `attachment; filename="${fileName}"`,
-    'Access-Control-Allow-Origin': '*',
-  })
+    'Content-Disposition': `attachment; filename="${fileName.replace(/[^a-zA-Z0-9._\-]/g, '_')}"`,
+  }
+  if (corsOrigin) {
+    headers['Access-Control-Allow-Origin'] = corsOrigin
+    if (corsOrigin !== '*') headers['Vary'] = 'Origin'
+  }
+  res.writeHead(200, headers)
   fs.createReadStream(filePath).pipe(res)
 }
 
@@ -301,6 +280,12 @@ function forbidden(message = 'Forbidden: this login cannot access the requested 
   throw error
 }
 
+function notFound(message = 'Not found') {
+  const error = new Error(message)
+  error.statusCode = 404
+  throw error
+}
+
 function normalizeCrmLeadStatus(value, fallback = 'NEW') {
   const raw = String(value || '').trim().toUpperCase().replace(/[-\s]+/g, '_')
   if (!raw) return fallback
@@ -399,6 +384,30 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
   if (!student) forbidden()
 }
 
+// ── Simple in-memory rate limiter ────────────────────────────────────────────
+// Limits requests per IP per window. Resets after the window expires.
+// NOTE: For multi-process deployments, use Redis-backed rate limiting instead.
+const _rateLimitStore = new Map() // ip → { count, resetAt }
+const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
+const RATE_LIMIT_MAX = 20 // max requests per window
+
+function checkRateLimit(req) {
+  const ip = String(
+    req.headers['x-forwarded-for']?.split(',')[0] ||
+    req.socket?.remoteAddress ||
+    'unknown'
+  ).trim()
+  const now = Date.now()
+  const entry = _rateLimitStore.get(ip)
+  if (!entry || now > entry.resetAt) {
+    _rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
+    return false // not limited
+  }
+  entry.count += 1
+  if (entry.count > RATE_LIMIT_MAX) return true // limited
+  return false
+}
+
 async function routeRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
   const path = url.pathname
@@ -406,27 +415,29 @@ async function routeRequest(req, res) {
   let hrActor = null
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': getCorsOrigin(req),
+    const corsOrigin = getCorsOrigin(req.headers)
+    const headers = {
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
-      'Vary': 'Origin',
-    })
+      'Access-Control-Max-Age': '86400',
+    }
+    if (corsOrigin) {
+      headers['Access-Control-Allow-Origin'] = corsOrigin
+      if (corsOrigin !== '*') headers['Vary'] = 'Origin'
+    }
+    res.writeHead(204, headers)
     res.end()
     return
   }
-
-  // Rate limiting — skip for webhooks (Cashfree has its own signature verification)
-  if (path !== '/api/cashfree/webhook' && checkRateLimit(req, res)) return
 
   let allowedRoles = null
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
@@ -457,10 +468,15 @@ async function routeRequest(req, res) {
   // Public endpoint — returns minimal user list (name + email only) for login form population
   // No sensitive data exposed. Role must be one of: TEAM_LEADER, SALES_MEMBER, HR, ADMIN
   if (req.method === 'GET' && path === '/api/public/users-by-role') {
+    // Rate-limit this endpoint to prevent email enumeration abuse
+    if (checkRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests, please try again later' }, req.headers)
+      return
+    }
     const roleParam = String(url.searchParams.get('role') || '').toUpperCase()
     const allowedRoles = ['TEAM_LEADER', 'SALES_MEMBER', 'HR', 'ADMIN']
     if (!allowedRoles.includes(roleParam)) {
-      sendJson(res, 400, { success: false, message: 'Invalid role parameter' })
+      sendJson(res, 400, { success: false, message: 'Invalid role parameter' }, req.headers)
       return
     }
     const users = await prisma.user.findMany({
@@ -468,7 +484,7 @@ async function routeRequest(req, res) {
       select: { name: true, email: true },
       orderBy: { name: 'asc' },
     })
-    sendJson(res, 200, { success: true, users })
+    sendJson(res, 200, { success: true, users }, req.headers)
     return
   }
 
@@ -2206,8 +2222,18 @@ async function routeRequest(req, res) {
   })
 }
 
+// ── Security headers ─────────────────────────────────────────────────────────
+// Added to every response (non-PDF). Prevents clickjacking, MIME sniffing, etc.
+function addSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('X-XSS-Protection', '1; mode=block')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+}
+
 const server = http.createServer((req, res) => {
-  routeRequest(req, res).catch(error => sendError(res, error))
+  addSecurityHeaders(res)
+  routeRequest(req, res).catch(error => sendError(res, error, req.headers))
 })
 
 server.listen(PORT, () => {
