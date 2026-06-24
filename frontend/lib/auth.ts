@@ -161,14 +161,25 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
 
       const verified = await fetchCurrentProfile(token)
       saveDbUserProfile({ user: verified.user }, data.session?.user?.email || '')
-      setAuthRole(verified.role)
 
-      // Cache the result
-      _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+      // If the user originally signed in via the Tech portal but their DB role is
+      // TEAM_LEADER (e.g. Rupesh), preserve the tech_lead session role so they keep
+      // leader access on the tech-team page across page reloads.
+      const storedRole = localStorage.getItem(ROLE_KEY) as LoginRole | null
+      const effectiveRole =
+        verified.role === 'teamlead' && storedRole === 'tech_lead'
+          ? 'tech_lead'
+          : verified.role
+
+      setAuthRole(effectiveRole)
+
+      // Cache the result with the effective role
+      const effectiveVerified = { ...verified, role: effectiveRole }
+      _authCache = { data: effectiveVerified, expiry: Date.now() + AUTH_CACHE_TTL }
 
       // Ensure inactivity watcher is running
       ensureInactivityWatcher()
-      return verified
+      return effectiveVerified
     } catch {
       clearAuthRole()
       _authCache = null

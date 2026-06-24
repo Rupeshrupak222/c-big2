@@ -4,6 +4,11 @@ import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getAuthRole, getVerifiedAuth, logout, ensureInactivityWatcher } from '@/lib/auth'
 
+// Roles allowed to access the tech-team portal.
+// 'teamlead' included because Rupesh's DB role is TEAM_LEADER but he
+// signs in via the Tech portal and gets promoted to tech_lead in session.
+const ALLOWED_ROLES = ['tech', 'tech_lead', 'teamlead', 'admin', 'superadmin', 'hr']
+
 export default function TechTeamLayout({
   children,
 }: {
@@ -17,13 +22,13 @@ export default function TechTeamLayout({
     async function check() {
       // Fast path: trust localStorage for instant render
       const cachedRole = getAuthRole()
-      if (cachedRole && ['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(cachedRole)) {
+      if (cachedRole && ALLOWED_ROLES.includes(cachedRole)) {
         setReady(true)
       }
       // Background verify against server
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || !['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(verified.role)) {
+      if (!verified || !ALLOWED_ROLES.includes(verified.role)) {
         await logout()
         router.replace('/login')
         return
