@@ -435,9 +435,9 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
