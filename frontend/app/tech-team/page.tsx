@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useCallback } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -101,9 +102,15 @@ function getAssignedBy(text: string): string | null {
 // ─── Component ───────────────────────────────────────────────────────────────
 export default function TechTeamPage() {
   const role = getAuthRole() as any
+  const searchParams = useSearchParams()
   const [profile, setProfile] = useState<{ name: string; email: string } | null>(null)
   const [greeting, setGreeting] = useState('Good day')
-  const [activeTab, setActiveTab] = useState<'updates'|'assign'|'projects'|'team'>('updates')
+  const [activeTab, setActiveTab] = useState<'updates'|'assign'|'projects'|'team'>(() => {
+    // Allow ?tab=updates|assign|projects|team from URL (e.g. from Team Updates menu item)
+    const t = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null
+    if (t === 'assign' || t === 'projects' || t === 'team') return t
+    return 'updates'
+  })
   const [selectedDate, setSelectedDate] = useState(today())
 
   // Update form
