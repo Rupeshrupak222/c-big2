@@ -44,9 +44,12 @@ const TECH_TEAM: TechMember[] = [
   { id:'tm-5', name:'Saimani',            role:'Cyber Security',      email:'saimani@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
   { id:'tm-6', name:'Chello Sailesh Sai', role:'Software Developer',  email:'saileshsai@adyapan.com',    phone:'', skills:['Documentation for All Projects'],                        status:'active', joinedAt:'2026-03-25' },
   { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2026-03-25' },
-  { id:'tm-8', name:'Poojitha Kunchala',  role:'Data Analyst Intern', email:'poojitha@adyapan.com',      phone:'', skills:['Data Analysis','Tech'],                                  status:'active', joinedAt:'2026-01-19' },
-  { id:'tm-9', name:'Meet Patle',         role:'UI Designer',         email:'meetpatle@adyapan.com',     phone:'', skills:['Adyapan.com','CRM'],                                     status:'active', joinedAt:'2026-03-30' },
-  { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',  email:'shweta7424@gmail.com',      phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
+  { id:'tm-8', name:'Poojitha Kunchala',  role:'Data Analyst Intern',   email:'poojitha@adyapan.com',      phone:'', skills:['Data Analysis','Tech'],                                  status:'active', joinedAt:'2026-01-19' },
+  { id:'tm-9', name:'Meet Patle',         role:'UI Designer',           email:'meetpatle@adyapan.com',     phone:'', skills:['Adyapan.com','CRM'],                                     status:'active', joinedAt:'2026-03-30' },
+  { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',    email:'shweta7424@gmail.com',      phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
+  { id:'tm-11',name:'Ritesh Kumar',       role:'Full Stack Intern',     email:'riteshkr7578@gmail.com',    phone:'', skills:['Full Stack','Web Development'],                          status:'active', joinedAt:'2026-06-25' },
+  { id:'tm-12',name:'Rishu Kumar',        role:'Full Stack Intern',     email:'rrishuraj12345678@gmail.com',phone:'', skills:['Full Stack','Web Development'],                         status:'active', joinedAt:'2026-06-25' },
+  { id:'tm-13',name:'N Ganesh',           role:'Full Stack Dev Intern', email:'nasarapuganesh@gmail.com',   phone:'', skills:['Full Stack','Web Development'],                         status:'active', joinedAt:'2026-06-22' },
 ]
 
 const PROJECTS: Project[] = [
