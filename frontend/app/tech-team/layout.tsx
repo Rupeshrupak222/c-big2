@@ -20,10 +20,22 @@ export default function TechTeamLayout({
       if (cachedRole && ['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(cachedRole)) {
         setReady(true)
       }
-      // Background verify against server
+      // Background verify against server — only logout if no cached role either
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || !['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(verified.role)) {
+      if (!verified) {
+        // Only force logout if we also have no cached role (full session loss)
+        const stillCached = getAuthRole()
+        if (!stillCached || !['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(stillCached)) {
+          await logout()
+          router.replace('/login')
+          return
+        }
+        // Network blip — keep user logged in, they have a valid cached role
+        setReady(true)
+        return
+      }
+      if (!['tech', 'tech_lead', 'admin', 'superadmin', 'hr'].includes(verified.role)) {
         await logout()
         router.replace('/login')
         return

@@ -14,12 +14,12 @@ type VerifiedAuth = {
   user: any
 }
 
-// Cache verified auth for 14 minutes to avoid repeated network calls on page navigation
+// Cache verified auth for 55 minutes to avoid repeated network calls on page navigation
 let _authCache: { data: VerifiedAuth; expiry: number } | null = null
-const AUTH_CACHE_TTL = 14 * 60_000 // 14 minutes
+const AUTH_CACHE_TTL = 55 * 60_000 // 55 minutes
 
-// ── Inactivity session timeout (15 minutes) ──────────────────────────────────
-const INACTIVITY_TIMEOUT_MS = 15 * 60_000 // 15 minutes
+// ── Inactivity session timeout (60 minutes) ──────────────────────────────────
+const INACTIVITY_TIMEOUT_MS = 60 * 60_000 // 60 minutes
 let _inactivityTimer: ReturnType<typeof setTimeout> | null = null
 
 function resetInactivityTimer(): void {
