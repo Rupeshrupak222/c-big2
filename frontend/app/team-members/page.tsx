@@ -70,8 +70,7 @@ function StatCard({ icon: Icon, label, value }: { icon: React.ElementType; label
 }
 
 export default function TeamMembersPage() {
-  if (getAuthRole() === 'teamlead') return <TLTeamMembers />
-
+  const role = getAuthRole()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -79,6 +78,7 @@ export default function TeamMembersPage() {
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
 
   useEffect(() => {
+    if (role === 'teamlead') return // skip fetch for teamlead — they see TLTeamMembers
     let alive = true
 
     async function loadEmployees() {
@@ -150,6 +150,8 @@ export default function TeamMembersPage() {
     employees.length > 0
       ? employees.reduce((sum, employee) => sum + employee.conversionRate, 0) / employees.length
       : 0
+
+  if (role === 'teamlead') return <TLTeamMembers />
 
   return (
     <div className="min-h-screen p-6 text-gray-900">

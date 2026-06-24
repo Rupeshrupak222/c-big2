@@ -20,7 +20,6 @@ import { getAuthRole } from '@/lib/auth'
 import { TLSettings } from '@/components/tl'
 
 export default function SettingsPage() {
-  if (getAuthRole() === 'teamlead') return <TLSettings />
   const { theme, setTheme } = useTheme()
   const { toasts, addToast, removeToast } = useToast()
   const profile = useProfile()
@@ -37,6 +36,9 @@ export default function SettingsPage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [showAvatarOverlay, setShowAvatarOverlay] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Role check AFTER all hooks — rules of hooks require unconditional calls
+  if (getAuthRole() === 'teamlead') return <TLSettings />
 
   // ── Avatar upload ────────────────────────────────────────
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
