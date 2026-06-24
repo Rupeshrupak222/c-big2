@@ -60,6 +60,7 @@ export async function isAuthenticated(): Promise<boolean> {
   if (typeof window === 'undefined') return false
 
   if (!hasSupabaseConfig()) {
+    if (typeof window === 'undefined') return false
     return process.env.NODE_ENV !== 'production' && localStorage.getItem(DEMO_SESSION_KEY) === 'true'
   }
 

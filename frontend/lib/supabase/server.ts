@@ -8,8 +8,13 @@ export function createClient() {
     ? publishableKey
     : (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || publishableKey)
 
+  // Return a no-op client if not configured — avoids crashing server components
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Missing Supabase server env vars')
+    return createServerClient(
+      'https://placeholder.supabase.co',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.placeholder',
+      { cookies: { getAll: () => [], setAll: () => {} } }
+    )
   }
 
   const cookieStore = cookies()
