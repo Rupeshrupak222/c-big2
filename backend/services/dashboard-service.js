@@ -152,6 +152,7 @@ async function getAdminPayments(prisma) {
   const payments = await prisma.payment.findMany({
     include: { student: true, course: true, salesperson: true, team: true },
     orderBy: { createdAt: 'desc' },
+    take: 500,
   })
   return { success: true, payments: payments.map(formatPayment) }
 }
@@ -165,6 +166,7 @@ async function getAdminEnrollments(prisma) {
       team: { include: { teamLeader: true } },
     },
     orderBy: { createdAt: 'desc' },
+    take: 500,
   })
   return { success: true, enrollments: enrollments.map(formatEnrollment) }
 }
@@ -240,6 +242,7 @@ async function getTeamLeaderPayments(prisma, teamLeaderId) {
     where: { teamId: team.id },
     include: { student: true, course: true, salesperson: true, team: true },
     orderBy: { createdAt: 'desc' },
+    take: 200,
   })
   return { success: true, payments: payments.map(formatPayment) }
 }
@@ -255,10 +258,10 @@ async function getSalesDashboard(prisma, salespersonId) {
   if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
 
   const [leads, enrollments, payments, sales] = await Promise.all([
-    prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' } }),
-    prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' } }),
-    prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' } }),
-    prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true } }),
+    prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true }, take: 500 }),
   ])
 
   return {

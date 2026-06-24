@@ -285,7 +285,8 @@ export async function signInWithPassword(email: string, password: string, role: 
   if (
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
-    !(normalized === 'tech_lead' && role === 'tech')
+    !(normalized === 'tech_lead' && role === 'tech') &&
+    !(normalized === 'teamlead' && role === 'tech')
   ) {
     await supabase.auth.signOut()
     const labels: Record<string, string> = {
@@ -297,9 +298,12 @@ export async function signInWithPassword(email: string, password: string, role: 
     )
   }
 
-  setAuthRole(verified.role)
+  // When a TEAM_LEADER account signs in via the Tech portal, treat them as tech_lead
+  // so the tech-team page grants full leader access.
+  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  setAuthRole(effectiveRole)
   // Cache immediately so post-login redirect doesn't re-fetch
-  _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+  _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
 }
 
 export async function logout(): Promise<void> {

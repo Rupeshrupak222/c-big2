@@ -94,7 +94,7 @@ export default function LoginPage() {
   return (
     <div className="relative min-h-screen w-full overflow-hidden flex" data-theme="light">
       <Image src="/login_background.png" alt="" fill className="object-cover object-center" priority />
-      <div className="absolute inset-0 bg-gradient-to-r from-black/10 via-transparent to-white/70" />
+      <div className="absolute inset-0 bg-gradient-to-r from-black/15 via-black/5 to-white/40" />
 
       {/* LEFT — Branding */}
       <div className="relative z-10 w-[40%] flex flex-col items-center justify-center text-center px-10">
@@ -117,13 +117,13 @@ export default function LoginPage() {
       </div>
 
       {/* RIGHT — Login panel */}
-      <div className="relative z-10 flex-1 flex items-center justify-center px-8">
+      <div className="relative z-10 flex-1 flex items-center justify-center px-8 pl-16">
         <AnimatePresence mode="wait">
 
           {/* STEP 1 — Select role */}
           {mode === null && (
             <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-[520px]">
-              <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-black/10 border border-white/50">
+              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
                 <div className="text-center mb-8">
                   <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
                   <p className="text-gray-500 text-sm mt-1">Choose your portal to sign in</p>
@@ -233,7 +233,7 @@ export default function LoginPage() {
           {/* STEP 2 — Login form */}
           {mode !== null && (
             <motion.div key="form" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-md">
-              <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-black/10 border border-white/50">
+              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
                 <button type="button" onClick={goBack} className="flex items-center gap-1.5 text-gray-400 hover:text-orange-500 text-sm font-medium mb-6 transition-colors group">
                   <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
                   Back

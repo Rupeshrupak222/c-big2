@@ -134,7 +134,8 @@ export default function AdminEmployeesPage() {
             ['Base Salary', viewing.baseSalary ? `₹${viewing.baseSalary.toLocaleString('en-IN')}` : '—'],
             ['Joined', formatDate(viewing.joiningDate)], ['PAN', viewing.panNumber || '—'],
             ['Bank', viewing.bankName || '—'], ['IFSC', viewing.bankIfsc || '—'],
-            ['Emergency', viewing.emergencyContactName || '—'],
+            ['Emergency Contact', viewing.emergencyContactName || '—'],
+            ['Emergency Phone', viewing.emergencyContactPhone || '—'],
           ].map(([label, value]) => <div key={label} className="rounded-xl bg-gray-50 p-3"><p className="text-xs font-semibold uppercase text-gray-400">{label}</p><p className="mt-1 text-sm font-semibold text-gray-800">{value}</p></div>)}</div>
         </div>}
       </Modal>

@@ -63,7 +63,7 @@ model Student {
   enrollments       Enrollment[]
   payments          Payment[]
   sales             Sale[]
-  Lead              Lead?        @relation(fields: [createdFromLeadId], references: [id])
+  Lead              Lead?        @relation(fields: [createdFromLeadId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
 }
@@ -142,7 +142,9 @@ model Lead {
   @@index([assignedToId])
   @@index([courseInterestedId])
   @@index([createdAt])
+  @@index([updatedAt])
   @@index([firebaseId])
+  @@index([mobile])
   @@index([status])
   @@index([teamId])
 }
@@ -266,6 +268,7 @@ model AttendanceRecord {
   @@unique([userId, date])
   @@index([date])
   @@index([status])
+  @@index([userId])
 }
 
 model EmployeeDocument {

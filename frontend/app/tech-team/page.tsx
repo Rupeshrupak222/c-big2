@@ -10,6 +10,7 @@ import {
   ExternalLink, Users, Zap, GitBranch, Layout, Smartphone,
   Lock, FileText, TrendingUp, Send, Trash2, ChevronDown,
   ChevronUp, CalendarDays, RefreshCw, MessageSquare, Plus,
+  Camera, ImagePlus, X, Image,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole } from '@/lib/auth'
@@ -21,7 +22,7 @@ interface Reply { by: string; text: string; at: string }
 interface WorkUpdate {
   id: string; email: string; name: string; update_text: string
   project: string; status: string; work_date: string; created_at: string
-  progress?: number; replies?: Reply[]
+  progress?: number; replies?: Reply[]; photo_url?: string | null
 }
 interface TechMember {
   id: string; name: string; role: string; email: string
@@ -110,6 +111,10 @@ export default function TechTeamPage() {
   const [updateProject, setUpdateProject] = useState(PROJECT_NAMES[0])
   const [updateStatus, setUpdateStatus] = useState('in-progress')
   const [submitting, setSubmitting] = useState(false)
+  // Photo upload — member submit (mandatory)
+  const [updatePhoto, setUpdatePhoto] = useState<File | null>(null)
+  const [updatePhotoPreview, setUpdatePhotoPreview] = useState<string | null>(null)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
   // Assign work form (leader only)
   const [assignTo, setAssignTo] = useState('')
@@ -117,6 +122,9 @@ export default function TechTeamPage() {
   const [assignProject, setAssignProject] = useState(PROJECT_NAMES[0])
   const [assigning, setAssigning] = useState(false)
   const [customAssignTo, setCustomAssignTo] = useState('')
+  // Photo upload — leader assign (optional)
+  const [assignPhoto, setAssignPhoto] = useState<File | null>(null)
+  const [assignPhotoPreview, setAssignPhotoPreview] = useState<string | null>(null)
 
   // Error/success feedback
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -218,6 +226,44 @@ export default function TechTeamPage() {
     } catch {}
   }, [])
 
+  // ─── Photo helpers ────────────────────────────────────────────────────────
+  function handlePhotoSelect(file: File, forAssign: boolean) {
+    const preview = URL.createObjectURL(file)
+    if (forAssign) {
+      setAssignPhoto(file)
+      setAssignPhotoPreview(preview)
+    } else {
+      setUpdatePhoto(file)
+      setUpdatePhotoPreview(preview)
+    }
+  }
+
+  function clearPhoto(forAssign: boolean) {
+    if (forAssign) {
+      setAssignPhoto(null)
+      if (assignPhotoPreview) URL.revokeObjectURL(assignPhotoPreview)
+      setAssignPhotoPreview(null)
+    } else {
+      setUpdatePhoto(null)
+      if (updatePhotoPreview) URL.revokeObjectURL(updatePhotoPreview)
+      setUpdatePhotoPreview(null)
+    }
+  }
+
+  async function uploadPhotoToStorage(file: File, prefix: string): Promise<string | null> {
+    try {
+      const supabase = createClient()
+      const ext = file.name.split('.').pop() || 'jpg'
+      const path = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
+      const { data, error } = await supabase.storage
+        .from('tech-work-photos')
+        .upload(path, file, { cacheControl: '3600', upsert: false })
+      if (error) { console.error('Photo upload error:', error); return null }
+      const { data: urlData } = supabase.storage.from('tech-work-photos').getPublicUrl(data.path)
+      return urlData.publicUrl
+    } catch (e) { console.error('Photo upload exception:', e); return null }
+  }
+
   async function submitUpdate() {
     if (!updateText.trim() || !profile?.email) return
     setSubmitting(true)
@@ -225,15 +271,37 @@ export default function TechTeamPage() {
     setSubmitSuccess(null)
     try {
       const supabase = createClient()
-      // Try with all columns first; fall back without progress/replies if column doesn't exist
+
+      // Upload photo first (mandatory for tech members, optional for leader self-updates)
+      let photoUrl: string | null = null
+      if (updatePhoto) {
+        setUploadingPhoto(true)
+        photoUrl = await uploadPhotoToStorage(updatePhoto, `updates/${profile.email}`)
+        setUploadingPhoto(false)
+        if (!photoUrl) {
+          setSubmitError('Photo upload failed. Please try again.')
+          setSubmitting(false)
+          return
+        }
+      }
+
+      // Try with all columns first; fall back without progress/replies/photo_url if column doesn't exist
       let result = await supabase.from('tech_work_updates').insert({
         email: profile.email, name: profile.name,
         update_text: updateText.trim(), project: updateProject,
         status: updateStatus, work_date: today(),
         progress: 0, replies: [],
+        photo_url: photoUrl,
       })
-      if (result.error?.message?.includes('column') || result.error?.message?.includes('replies') || result.error?.message?.includes('progress')) {
-        // Columns not yet added — insert without them
+      if (result.error?.message?.includes('column') || result.error?.message?.includes('photo_url')) {
+        result = await supabase.from('tech_work_updates').insert({
+          email: profile.email, name: profile.name,
+          update_text: updateText.trim(), project: updateProject,
+          status: updateStatus, work_date: today(),
+          progress: 0, replies: [],
+        })
+      }
+      if (result.error?.message?.includes('replies') || result.error?.message?.includes('progress')) {
         result = await supabase.from('tech_work_updates').insert({
           email: profile.email, name: profile.name,
           update_text: updateText.trim(), project: updateProject,
@@ -247,6 +315,7 @@ export default function TechTeamPage() {
       }
       setUpdateText('')
       setUpdateStatus('in-progress')
+      clearPhoto(false)
       setSubmitSuccess('Update posted!')
       setTimeout(() => setSubmitSuccess(null), 3000)
       await fetchUpdates()
@@ -268,7 +337,19 @@ export default function TechTeamPage() {
       const member = TECH_TEAM.find(m => m.email === targetEmail)
       const assignedByName = profile?.name || 'Leader'
       const supabase = createClient()
-      // Try with all columns first; fall back without progress/replies if column doesn't exist
+
+      // Upload photo if provided (optional for leader)
+      let photoUrl: string | null = null
+      if (assignPhoto) {
+        photoUrl = await uploadPhotoToStorage(assignPhoto, `assign/${targetEmail}`)
+        if (!photoUrl) {
+          setAssignError('Photo upload failed. Please try again.')
+          setAssigning(false)
+          return
+        }
+      }
+
+      // Try with all columns first; fall back without progress/replies/photo_url if column doesn't exist
       let result = await supabase.from('tech_work_updates').insert({
         email: targetEmail,
         name: member?.name || targetEmail,
@@ -278,9 +359,21 @@ export default function TechTeamPage() {
         work_date: today(),
         progress: 0,
         replies: [],
+        photo_url: photoUrl,
       })
+      if (result.error?.message?.includes('photo_url')) {
+        result = await supabase.from('tech_work_updates').insert({
+          email: targetEmail,
+          name: member?.name || targetEmail,
+          update_text: `[ASSIGNED BY LEADER:${assignedByName}] ${assignText.trim()}`,
+          project: assignProject,
+          status: 'in-progress',
+          work_date: today(),
+          progress: 0,
+          replies: [],
+        })
+      }
       if (result.error?.message?.includes('column') || result.error?.message?.includes('replies') || result.error?.message?.includes('progress')) {
-        // Columns not yet added — insert without them
         result = await supabase.from('tech_work_updates').insert({
           email: targetEmail,
           name: member?.name || targetEmail,
@@ -298,6 +391,7 @@ export default function TechTeamPage() {
       setAssignText('')
       setAssignTo('')
       setCustomAssignTo('')
+      clearPhoto(true)
       setAssignSuccess(`Task assigned to ${member?.name || targetEmail}!`)
       setTimeout(() => setAssignSuccess(null), 4000)
       await fetchUpdates()
@@ -451,6 +545,47 @@ export default function TechTeamPage() {
               <textarea value={updateText} onChange={e => setUpdateText(e.target.value)}
                 placeholder="What did you work on today? Be specific..."
                 rows={3} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+
+              {/* ── Photo upload ── */}
+              <div className="mt-3">
+                <p className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2 flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5" />
+                  {isTech ? (
+                    <><span>Work Screenshot / Photo</span><span className="text-red-500 font-bold ml-1">* Required</span></>
+                  ) : (
+                    <span>Work Screenshot / Photo <span className="text-gray-400 font-normal">(optional)</span></span>
+                  )}
+                </p>
+
+                {updatePhotoPreview ? (
+                  <div className="relative inline-block">
+                    <img src={updatePhotoPreview} alt="Preview" className="h-32 w-auto max-w-full rounded-xl border border-gray-200 dark:border-gray-700 object-cover shadow-sm" />
+                    <button onClick={() => clearPhoto(false)}
+                      className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow-md transition-colors">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <p className="text-[11px] text-green-600 mt-1.5 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Photo ready
+                    </p>
+                  </div>
+                ) : (
+                  <label className={cn(
+                    "flex flex-col items-center justify-center w-full h-24 border-2 border-dashed rounded-xl cursor-pointer transition-colors",
+                    isTech
+                      ? "border-orange-300 bg-orange-50/50 hover:bg-orange-50 dark:border-orange-700 dark:bg-orange-900/10"
+                      : "border-gray-300 bg-gray-50 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800"
+                  )}>
+                    <input type="file" className="hidden" accept="image/*"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) handlePhotoSelect(f, false) }} />
+                    <ImagePlus className={cn("w-6 h-6 mb-1", isTech ? "text-orange-400" : "text-gray-400")} />
+                    <p className={cn("text-xs font-medium", isTech ? "text-orange-600" : "text-gray-500")}>
+                      {isTech ? 'Click to upload proof of work' : 'Click to attach a photo'}
+                    </p>
+                    <p className="text-[10px] text-gray-400 mt-0.5">PNG, JPG, WEBP up to 10MB</p>
+                  </label>
+                )}
+              </div>
+
               <div className="flex flex-col sm:flex-row gap-3 mt-3">
                 <select value={updateProject} onChange={e => setUpdateProject(e.target.value)}
                   className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
@@ -462,12 +597,26 @@ export default function TechTeamPage() {
                   <option value="completed">Completed</option>
                   <option value="blocked">Blocked</option>
                 </select>
-                <Button onClick={submitUpdate} disabled={submitting || !updateText.trim()}
-                  className="bg-orange-500 hover:bg-orange-600 text-white gap-2 px-5">
-                  {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Post
+                <Button
+                  onClick={submitUpdate}
+                  disabled={submitting || uploadingPhoto || !updateText.trim() || (isTech && !updatePhoto)}
+                  className={cn(
+                    "gap-2 px-5 text-white",
+                    isTech && !updatePhoto
+                      ? "bg-gray-300 dark:bg-gray-700 cursor-not-allowed"
+                      : "bg-orange-500 hover:bg-orange-600"
+                  )}
+                  title={isTech && !updatePhoto ? 'Please upload a photo to submit' : undefined}
+                >
+                  {(submitting || uploadingPhoto) ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  {uploadingPhoto ? 'Uploading…' : 'Post'}
                 </Button>
               </div>
+              {isTech && !updatePhoto && updateText.trim() && (
+                <p className="mt-2 text-xs text-orange-600 flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5" /> Upload a photo to enable the Post button
+                </p>
+              )}
               {submitError && (
                 <div className="mt-3 flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-2">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -537,6 +686,13 @@ export default function TechTeamPage() {
                                 <p className={cn("text-sm leading-relaxed", isAssigned ? "text-orange-600 font-medium" : "text-gray-700 dark:text-gray-300")}>
                                   {isAssigned ? getTaskText(u.update_text) : u.update_text}
                                 </p>
+                                {/* Photo proof / reference */}
+                                {u.photo_url && (
+                                  <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
+                                    <img src={u.photo_url} alt="Work proof" className="h-24 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                                    <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> {isAssigned ? 'Reference' : 'Work proof'}</p>
+                                  </a>
+                                )}
                                 {/* Progress bar for assigned tasks */}
                                 {isAssigned && (u.progress || 0) > 0 && (
                                   <div className="mt-2">
@@ -625,6 +781,13 @@ export default function TechTeamPage() {
                             <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                           </div>
                           <p className="text-sm text-orange-700 dark:text-orange-400 font-medium">{getTaskText(u.update_text)}</p>
+                          {/* Reference photo from leader */}
+                          {u.photo_url && (
+                            <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
+                              <img src={u.photo_url} alt="Reference" className="h-24 w-auto rounded-lg border border-orange-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                              <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image</p>
+                            </a>
+                          )}
                           {(u.progress || 0) > 0 && (
                             <div className="mt-2">
                               <div className="flex items-center justify-between mb-1">
@@ -666,6 +829,12 @@ export default function TechTeamPage() {
                             <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                           </div>
                           <p className="text-sm text-gray-700 dark:text-gray-300">{u.update_text}</p>
+                          {u.photo_url && (
+                            <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
+                              <img src={u.photo_url} alt="Work proof" className="h-24 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
+                              <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Work proof</p>
+                            </a>
+                          )}
                         </div>
                       ))}
                     </>
@@ -717,6 +886,34 @@ export default function TechTeamPage() {
               <textarea value={assignText} onChange={e => setAssignText(e.target.value)}
                 placeholder="Describe the task or message for the team member..."
                 rows={3} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+
+              {/* ── Optional photo for leader ── */}
+              <div>
+                <p className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2 flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5" />
+                  Reference Image / Screenshot <span className="text-gray-400 font-normal ml-1">(optional)</span>
+                </p>
+                {assignPhotoPreview ? (
+                  <div className="relative inline-block">
+                    <img src={assignPhotoPreview} alt="Preview" className="h-28 w-auto max-w-full rounded-xl border border-gray-200 dark:border-gray-700 object-cover shadow-sm" />
+                    <button onClick={() => clearPhoto(true)}
+                      className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow-md transition-colors">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <p className="text-[11px] text-green-600 mt-1.5 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Image attached
+                    </p>
+                  </div>
+                ) : (
+                  <label className="flex items-center gap-3 px-4 py-3 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer transition-colors w-fit">
+                    <input type="file" className="hidden" accept="image/*"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) handlePhotoSelect(f, true) }} />
+                    <ImagePlus className="w-5 h-5 text-gray-400" />
+                    <span className="text-sm text-gray-500">Attach reference image</span>
+                  </label>
+                )}
+              </div>
+
               <div className="flex gap-3">
                 <select value={assignProject} onChange={e => setAssignProject(e.target.value)}
                   className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
@@ -761,6 +958,13 @@ export default function TechTeamPage() {
                         <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300">{getTaskText(u.update_text)}</p>
+                      {/* Reference photo from leader */}
+                      {u.photo_url && (
+                        <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block">
+                          <img src={u.photo_url} alt="Reference" className="h-24 w-auto rounded-lg border border-orange-200 object-cover shadow-sm hover:opacity-90 transition-opacity" />
+                          <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image</p>
+                        </a>
+                      )}
                       {/* Show progress if member updated it */}
                       {(u.progress || 0) > 0 && (
                         <div className="mt-2">
@@ -1118,6 +1322,7 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
   const [replyText, setReplyText] = useState('')
   const [showProgress, setShowProgress] = useState(false)
   const [prog, setProg] = useState(u.progress || 0)
+  const [lightbox, setLightbox] = useState(false)
   const isAssigned = u.update_text.startsWith('[ASSIGNED')
   const assignedBy = getAssignedBy(u.update_text)
   const replies = u.replies || []
@@ -1158,6 +1363,36 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
           </button>
         )}
       </div>
+
+      {/* Attached photo */}
+      {u.photo_url && (
+        <div className="mt-3">
+          <button onClick={() => setLightbox(true)} className="relative group block">
+            <img
+              src={u.photo_url} alt="Work proof"
+              className="h-36 w-auto max-w-full rounded-xl border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity"
+            />
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+              <span className="bg-black/50 text-white text-[10px] px-2 py-1 rounded-lg">View full</span>
+            </span>
+          </button>
+          <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
+            <Image className="w-3 h-3" /> {isAssigned ? 'Reference image' : 'Work proof'}
+          </p>
+          {/* Lightbox */}
+          {lightbox && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setLightbox(false)}>
+              <div className="relative max-w-4xl w-full" onClick={e => e.stopPropagation()}>
+                <button onClick={() => setLightbox(false)}
+                  className="absolute -top-3 -right-3 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg hover:bg-gray-100 z-10">
+                  <X className="w-4 h-4 text-gray-700" />
+                </button>
+                <img src={u.photo_url} alt="Work proof" className="w-full h-auto rounded-xl shadow-2xl max-h-[85vh] object-contain" />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Progress bar (for assigned tasks) */}
       {isAssigned && (

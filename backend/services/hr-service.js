@@ -288,9 +288,22 @@ async function getDashboard(prisma) {
   const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
   const weekAhead = new Date(now.getTime() + 7 * 86400000)
 
-  const totalEmployees = await prisma.user.count({ where: employeeWhere() })
-  const activeEmployees = await prisma.user.count({ where: { ...employeeWhere(), isActive: true } })
-  const newHiresThisMonth = await prisma.user.count({
+  // Run all independent queries in parallel — was sequential (8 round-trips → 1)
+  const [
+    totalEmployees,
+    activeEmployees,
+    newHiresThisMonth,
+    openPositions,
+    pendingLeaves,
+    attendance,
+    profiles,
+    topPerformers,
+    pendingLeaveRows,
+    recentUsers,
+  ] = await Promise.all([
+    prisma.user.count({ where: employeeWhere() }),
+    prisma.user.count({ where: { ...employeeWhere(), isActive: true } }),
+    prisma.user.count({
       where: {
         ...employeeWhere(),
         OR: [
@@ -298,30 +311,30 @@ async function getDashboard(prisma) {
           { joiningDate: null, createdAt: { gte: monthStart, lt: monthEnd } },
         ],
       },
-    })
-  const openPositions = await prisma.jobOpening.count({ where: { status: 'OPEN' } })
-  const pendingLeaves = await prisma.leaveRequest.count({ where: { status: 'PENDING' } })
-  const attendance = await prisma.attendanceRecord.groupBy({
+    }),
+    prisma.jobOpening.count({ where: { status: 'OPEN' } }),
+    prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
+    prisma.attendanceRecord.groupBy({
       by: ['status'],
       where: { date: { gte: monthStart, lt: monthEnd } },
       _count: true,
-    })
-  const profiles = await prisma.employeeProfile.findMany({
+    }),
+    prisma.employeeProfile.findMany({
       where: { dateOfBirth: { not: null }, User: { isActive: true, role: { in: EMPLOYEE_ROLES } } },
       select: { dateOfBirth: true },
-    })
-  const topPerformers = await prisma.performanceReview.findMany({
+    }),
+    prisma.performanceReview.findMany({
       include: { user: { include: { EmployeeProfile: true } } },
       orderBy: [{ overallScore: 'desc' }, { createdAt: 'desc' }],
       take: 5,
-    })
-  const pendingLeaveRows = await prisma.leaveRequest.findMany({
+    }),
+    prisma.leaveRequest.findMany({
       where: { status: 'PENDING' },
       include: { user: true },
       orderBy: { createdAt: 'asc' },
       take: 6,
-    })
-  const recentUsers = await prisma.user.findMany({
+    }),
+    prisma.user.findMany({
       where: employeeWhere(),
       include: {
         EmployeeProfile: true,
@@ -330,7 +343,8 @@ async function getDashboard(prisma) {
       },
       orderBy: [{ joiningDate: 'desc' }, { createdAt: 'desc' }],
       take: 6,
-    })
+    }),
+  ])
 
   const attendanceTotal = attendance.reduce((sum, item) => sum + item._count, 0)
   const attended = attendance.reduce((sum, item) => {
@@ -420,7 +434,7 @@ async function saveAttendance(prisma, input) {
 
   const record = await prisma.attendanceRecord.upsert({
     where: { userId_date: { userId, date } },
-    create: { userId, date, status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
+    create: { id: crypto.randomUUID(), userId, date, status, checkIn, checkOut, workMinutes, notes: optional(input.notes), updatedAt: new Date() },
     update: { status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
     include: { User: { include: { EmployeeProfile: true } } },
   })
@@ -446,6 +460,7 @@ async function getLeaves(prisma) {
   const rows = await prisma.leaveRequest.findMany({
     include: { user: true, reviewer: true },
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+    take: 500,
   })
   return {
     success: true,
@@ -670,6 +685,7 @@ async function getDocuments(prisma) {
   const rows = await prisma.employeeDocument.findMany({
     include: { User: true },
     orderBy: { createdAt: 'desc' },
+    take: 1000,
   })
   return {
     success: true,

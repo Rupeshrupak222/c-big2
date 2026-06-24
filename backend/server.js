@@ -121,12 +121,59 @@ const {
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
-function sendJson(res, statusCode, data) {
+// ── Simple in-memory rate limiter ─────────────────────────────────────────────
+// Prevents unauthenticated endpoint abuse and brute-force attempts.
+// Limits: 200 req/min per IP for general APIs, 10 req/min for auth endpoints.
+const _rateLimitStore = new Map() // ip → { count, resetAt }
+const RATE_LIMIT_WINDOW_MS = 60_000
+const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX || 200)
+const RATE_LIMIT_AUTH_MAX = Number(process.env.RATE_LIMIT_AUTH_MAX || 10)
+
+function checkRateLimit(req, res) {
+  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'
+  const path = new URL(req.url, 'http://localhost').pathname
+  const isAuthPath = path === '/api/cashfree/verify-payment' || path.startsWith('/api/cashfree/create-order')
+  const max = isAuthPath ? RATE_LIMIT_AUTH_MAX : RATE_LIMIT_MAX
+  const key = `${ip}:${isAuthPath ? 'auth' : 'general'}`
+  const now = Date.now()
+  const entry = _rateLimitStore.get(key)
+  if (!entry || now > entry.resetAt) {
+    _rateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
+    return false
+  }
+  entry.count++
+  if (entry.count > max) {
+    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '60', 'Access-Control-Allow-Origin': '*' })
+    res.end(JSON.stringify({ success: false, message: 'Too many requests. Please try again later.' }))
+    return true
+  }
+  return false
+}
+
+// Clean up expired entries every 5 minutes to prevent memory growth
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, entry] of _rateLimitStore) {
+    if (now > entry.resetAt) _rateLimitStore.delete(key)
+  }
+}, 5 * 60_000).unref()
+
+// Allowed CORS origins — in production restrict to your domain
+const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || '*'
+
+function getCorsOrigin(req) {
+  if (CORS_ORIGIN === '*') return '*'
+  const origin = req?.headers?.origin || ''
+  return CORS_ORIGIN.split(',').map(o => o.trim()).includes(origin) ? origin : CORS_ORIGIN.split(',')[0].trim()
+}
+
+function sendJson(res, statusCode, data, req = null) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': getCorsOrigin(req),
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+    'Vary': 'Origin',
   })
   res.end(JSON.stringify(data))
 }
@@ -360,22 +407,26 @@ async function routeRequest(req, res) {
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': getCorsOrigin(req),
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+      'Vary': 'Origin',
     })
     res.end()
     return
   }
+
+  // Rate limiting — skip for webhooks (Cashfree has its own signature verification)
+  if (path !== '/api/cashfree/webhook' && checkRateLimit(req, res)) return
 
   let allowedRoles = null
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR']
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR']
+  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']

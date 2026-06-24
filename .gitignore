@@ -8,55 +8,63 @@ node_modules/
 out/
 build/
 
-# Environment files
+# Environment files — all variants, all directories
 .env
 .env.local
+.env.development
 .env.development.local
+.env.test
 .env.test.local
+.env.production
 .env.production.local
+.env.staging
+**/.env
+**/.env.local
+**/.env.development
+**/.env.development.local
+**/.env.test
+**/.env.test.local
+**/.env.production
+**/.env.production.local
+**/.env.staging
+
+# Credential / secret files
 *.credentials.local.csv
 *.credentials.local.xlsx
+*.pem
+*.key
+*.p12
+*.pfx
+*.cert
+*.crt
+service-account*.json
+*-service-account.json
+firebase-adminsdk*.json
+google-credentials*.json
+secrets.json
+secrets.yaml
+secrets.yml
 
 # ── Sensitive employee data scripts ──────────────────────────────────────────
 # These scripts contain personal employee data (mobile numbers, bank details,
 # Aadhar/PAN card links, passport photos, DOB, addresses, credentials).
 # Kept locally for reference — must NEVER be pushed to GitHub.
 
-# One-time data migration / fix scripts
-backend/scripts/sync-hr-documents.js
-backend/scripts/sync-hr-employees.js
-backend/scripts/seed-real-employees.js
-backend/scripts/seed-hr.js
-backend/scripts/resync-auth-users.js
-backend/scripts/upload-employee-photos.js
-backend/scripts/add-june-2026-employees.js
-backend/scripts/add-rani-sharma.js
-backend/scripts/add-rupesh-team-leader.js
-backend/scripts/add-tech-logins.js
-backend/scripts/create-tech-auth.js
-backend/scripts/fix-harry.js
-backend/scripts/fix-rupesh.js
-backend/scripts/fix-jagadeesh-role.js
-backend/scripts/fix-team-assignments.js
-backend/scripts/fix-team-names2.js
-backend/scripts/rename-teams.js
-backend/scripts/move-ishan-to-hr.js
-backend/scripts/remove-stale-members.js
-backend/scripts/delete-fake-students.js
-backend/scripts/delete-test-enrollments.js
-backend/scripts/delete-test-students.js
-backend/scripts/delete-wrong-leads.js
-backend/scripts/get-tech-dates.js
+# All scripts in backend/scripts/ are excluded — they contain PII and DB credentials
+backend/scripts/
 
-# Debug / check scripts (contain employee names, IDs, emails)
-backend/scripts/_fix-*.js
-backend/scripts/_check-*.js
-
-# Admin / password setup scripts
+# Admin / password setup / test scripts at backend root
 backend/create-test-employee.js
+backend/test-db.js
+backend/test-user.js
+
+# Root-level one-off scripts
+scripts/create-test-bulk.js
+scripts/dev.js
 
 # Credentials and employee data files
 backend/data/
+frontend/data/team-lead-data.ts
 
 # Debug logs
 npm-debug.log*
@@ -64,6 +72,8 @@ yarn-debug.log*
 yarn-error.log*
 *.out.log
 *.err.log
+*.log
+logs/
 
 # PM2 runtime logs (keep the folder, ignore log files)
 backend/logs/*.log
@@ -72,17 +82,41 @@ backend/logs/*.log
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # Editor
 .vscode/
 .idea/
+*.swp
+*.swo
 
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Build output
+.next/
+out/
+build/
+dist/
+
+# Uploaded / generated files
+backend/uploads/
+frontend/public/uploads/
+uploads/generated-certificates/
+
+# PM2 / process manager (may contain server paths and env references)
+ecosystem.config.js
+pm2.config.js
+.pm2/
 
 # Local development files and logs
 .*-process-id
 .*-output.log
 .*-error.log
 test-template.pdf
+
+# Coverage and test artifacts
+coverage/
+.nyc_output/
+*.lcov
