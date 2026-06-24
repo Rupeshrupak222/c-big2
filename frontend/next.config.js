@@ -12,6 +12,29 @@ const nextConfig = {
       { protocol: 'https', hostname: '*.supabase.in' },
     ],
   },
+  async headers() {
+    // framer-motion and recharts/d3 use new Function() / eval internally.
+    // The Cashfree SDK also requires eval. 'unsafe-eval' is required for these to work.
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://sdk.cashfree.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.cashfree.com https://sandbox.cashfree.com",
+      "frame-src 'none'",
+      "object-src 'none'",
+    ].join('; ')
+
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: csp },
+        ],
+      },
+    ]
+  },
   async rewrites() {
     const backendApiUrl = (
       process.env.BACKEND_API_URL || 'http://127.0.0.1:4000/api'
