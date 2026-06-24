@@ -451,9 +451,11 @@ export default function TechTeamPage() {
     fetchUpdates()
   }
 
-  async function handleProgress(updateId: string, progress: number, newStatus: string) {
+  async function handleProgress(updateId: string, progress: number, newStatus: string, photoUrl?: string) {
     const supabase = createClient()
-    await supabase.from('tech_work_updates').update({ progress, status: newStatus }).eq('id', updateId)
+    const updateData: Record<string, unknown> = { progress, status: newStatus }
+    if (photoUrl) updateData.photo_url = photoUrl
+    await supabase.from('tech_work_updates').update(updateData).eq('id', updateId)
     fetchUpdates()
   }
 
@@ -1316,16 +1318,36 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
   u: WorkUpdate; profile: { name: string; email: string }; isLeader: boolean
   onDelete: (id: string) => void
   onReply: (id: string, text: string) => void
-  onProgress: (id: string, progress: number, status: string) => void
+  onProgress: (id: string, progress: number, status: string, photoUrl?: string) => void
 }) {
   const [showReply, setShowReply] = useState(false)
   const [replyText, setReplyText] = useState('')
   const [showProgress, setShowProgress] = useState(false)
   const [prog, setProg] = useState(u.progress || 0)
   const [lightbox, setLightbox] = useState(false)
+
+  // Progress photo — mandatory when saving progress or marking done
+  const [progressPhoto, setProgressPhoto] = useState<File | null>(null)
+  const [progressPhotoPreview, setProgressPhotoPreview] = useState<string | null>(null)
+  const [uploadingProgressPhoto, setUploadingProgressPhoto] = useState(false)
+  const [progressPhotoError, setProgressPhotoError] = useState<string | null>(null)
+
   const isAssigned = u.update_text.startsWith('[ASSIGNED')
   const assignedBy = getAssignedBy(u.update_text)
   const replies = u.replies || []
+
+  function handleProgressPhotoSelect(file: File) {
+    if (progressPhotoPreview) URL.revokeObjectURL(progressPhotoPreview)
+    setProgressPhoto(file)
+    setProgressPhotoPreview(URL.createObjectURL(file))
+    setProgressPhotoError(null)
+  }
+
+  function clearProgressPhoto() {
+    setProgressPhoto(null)
+    if (progressPhotoPreview) URL.revokeObjectURL(progressPhotoPreview)
+    setProgressPhotoPreview(null)
+  }
 
   function submitReply() {
     if (!replyText.trim()) return
@@ -1334,10 +1356,37 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
     setShowReply(false)
   }
 
-  function submitProgress() {
-    const status = prog >= 100 ? 'completed' : prog > 0 ? 'in-progress' : u.status
-    onProgress(u.id, prog, status)
-    setShowProgress(false)
+  async function submitProgress() {
+    if (!progressPhoto) {
+      setProgressPhotoError('Please upload a photo proof to save progress.')
+      return
+    }
+    setProgressPhotoError(null)
+    setUploadingProgressPhoto(true)
+    try {
+      const supabase = createClient()
+      const ext = progressPhoto.name.split('.').pop() || 'jpg'
+      const path = `progress/${u.id}/${Date.now()}.${ext}`
+      const { data, error } = await supabase.storage
+        .from('tech-work-photos')
+        .upload(path, progressPhoto, { cacheControl: '3600', upsert: true })
+      if (error) { setProgressPhotoError('Photo upload failed. Try again.'); return }
+      const { data: urlData } = supabase.storage.from('tech-work-photos').getPublicUrl(data.path)
+      const status = prog >= 100 ? 'completed' : prog > 0 ? 'in-progress' : u.status
+      onProgress(u.id, prog, status, urlData.publicUrl)
+      setShowProgress(false)
+      clearProgressPhoto()
+    } catch {
+      setProgressPhotoError('Unexpected error. Please try again.')
+    } finally {
+      setUploadingProgressPhoto(false)
+    }
+  }
+
+  function openProgressPanel(defaultProg?: number) {
+    if (defaultProg !== undefined) setProg(defaultProg)
+    setShowProgress(true)
+    setShowReply(false)
   }
 
   return (
@@ -1425,18 +1474,18 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
       {/* Action buttons */}
       {isAssigned && (
         <div className="flex gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-          <button onClick={() => setShowReply(!showReply)}
+          <button onClick={() => { setShowReply(!showReply); setShowProgress(false) }}
             className={cn("flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
               showReply ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-blue-600")}>
             <MessageSquare className="w-3 h-3" /> Reply
           </button>
-          <button onClick={() => setShowProgress(!showProgress)}
+          <button onClick={() => openProgressPanel()}
             className={cn("flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
               showProgress ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600 hover:bg-green-50 hover:text-green-600")}>
             <CheckCircle2 className="w-3 h-3" /> Update Progress
           </button>
           {(u.progress || 0) < 100 && (
-            <button onClick={() => onProgress(u.id, 100, 'completed')}
+            <button onClick={() => openProgressPanel(100)}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-green-100 hover:text-green-700 transition-colors">
               <Zap className="w-3 h-3" /> Mark Done
             </button>
@@ -1457,15 +1506,72 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
         </div>
       )}
 
-      {/* Progress update form */}
+      {/* Progress update form — with mandatory photo */}
       {showProgress && (
-        <div className="mt-3 flex items-center gap-3">
-          <input type="range" min={0} max={100} step={10} value={prog} onChange={e => setProg(Number(e.target.value))}
-            className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-500" />
-          <span className="text-sm font-bold text-gray-700 dark:text-gray-300 w-10 text-right">{prog}%</span>
-          <Button onClick={submitProgress} size="sm" className="bg-green-500 hover:bg-green-600 text-white px-3">
-            Save
-          </Button>
+        <div className="mt-3 space-y-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+          {/* Slider */}
+          <div className="flex items-center gap-3">
+            <input type="range" min={0} max={100} step={10} value={prog}
+              onChange={e => setProg(Number(e.target.value))}
+              className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-500" />
+            <span className="text-sm font-bold text-gray-700 dark:text-gray-300 w-10 text-right">{prog}%</span>
+          </div>
+
+          {/* Mandatory photo upload */}
+          <div>
+            <p className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2 flex items-center gap-1">
+              <Camera className="w-3.5 h-3.5" />
+              Progress Screenshot <span className="text-red-500 font-bold ml-1">* Required</span>
+            </p>
+            {progressPhotoPreview ? (
+              <div className="relative inline-block">
+                <img src={progressPhotoPreview} alt="Preview"
+                  className="h-24 w-auto max-w-full rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm" />
+                <button onClick={clearProgressPhoto}
+                  className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow transition-colors">
+                  <X className="w-3 h-3" />
+                </button>
+                <p className="text-[11px] text-green-600 mt-1 flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" /> Photo ready
+                </p>
+              </div>
+            ) : (
+              <label className="flex items-center gap-3 px-4 py-2.5 border-2 border-dashed border-orange-300 dark:border-orange-700 rounded-xl bg-orange-50/50 dark:bg-orange-900/10 hover:bg-orange-50 cursor-pointer transition-colors w-fit">
+                <input type="file" className="hidden" accept="image/*"
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleProgressPhotoSelect(f) }} />
+                <ImagePlus className="w-5 h-5 text-orange-400" />
+                <span className="text-sm text-orange-600 font-medium">Upload proof of progress</span>
+              </label>
+            )}
+            {progressPhotoError && (
+              <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5" /> {progressPhotoError}
+              </p>
+            )}
+          </div>
+
+          {/* Save button — disabled until photo attached */}
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={submitProgress}
+              disabled={uploadingProgressPhoto || !progressPhoto}
+              size="sm"
+              className={cn(
+                "gap-1.5 text-white",
+                !progressPhoto ? "bg-gray-300 dark:bg-gray-600 cursor-not-allowed" : "bg-green-500 hover:bg-green-600"
+              )}
+              title={!progressPhoto ? 'Upload a photo to save' : undefined}
+            >
+              {uploadingProgressPhoto
+                ? <><RefreshCw className="w-3 h-3 animate-spin" /> Uploading…</>
+                : <><CheckCircle2 className="w-3 h-3" /> Save Progress</>
+              }
+            </Button>
+            <button onClick={() => { setShowProgress(false); clearProgressPhoto(); setProgressPhotoError(null) }}
+              className="text-xs text-gray-400 hover:text-gray-600 transition-colors px-2 py-1">
+              Cancel
+            </button>
+          </div>
         </div>
       )}
     </div>
