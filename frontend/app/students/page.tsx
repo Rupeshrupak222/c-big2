@@ -31,8 +31,7 @@ import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLStudents } from '@/components/tl'
 
 export default function StudentsPage() {
-  if (getAuthRole() === 'teamlead') return <TLStudents />
-  if (getAuthRole() === 'teammember') return <TLStudents fetchEndpoint="/sales/my-students" addEndpoint="/sales/students/manual" />
+  const role = getAuthRole()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [students, setStudents] = useState<Student[]>([])
@@ -85,6 +84,9 @@ export default function StudentsPage() {
     }
     fetchStudents()
   }, [])
+
+  if (role === 'teamlead') return <TLStudents />
+  if (role === 'teammember') return <TLStudents fetchEndpoint="/sales/my-students" addEndpoint="/sales/students/manual" />
 
   const filtered = students.filter(s => {
     const matchSearch = s.name.toLowerCase().includes(searchQuery.toLowerCase()) || s.email.toLowerCase().includes(searchQuery.toLowerCase())

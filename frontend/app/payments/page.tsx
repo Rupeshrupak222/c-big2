@@ -26,7 +26,7 @@ import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLPayments } from '@/components/tl'
 
 export default function PaymentsPage() {
-  if (getAuthRole() === 'teamlead') return <TLPayments />
+  const role = getAuthRole()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [payments, setPayments] = useState<Payment[]>([])
@@ -58,6 +58,8 @@ export default function PaymentsPage() {
     }
     fetchPayments()
   }, [])
+
+  if (role === 'teamlead') return <TLPayments />
 
   const filtered = payments.filter(p => {
     const matchSearch = p.student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

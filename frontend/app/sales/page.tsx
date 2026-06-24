@@ -165,8 +165,7 @@ function CourseChart({ data }: { data: { name: string; revenue: number; fill: st
 const CHART_COLORS = ['#7C3AED', '#3B82F6', '#10B981', '#F59E0B', '#f97316', '#EF4444', '#06B6D4', '#8B5CF6']
 
 export default function SalesPage() {
-  if (getAuthRole() === 'teamlead') return <TLSales />
-  if (getAuthRole() === 'teammember') return <EmployeeSales />
+  const role = getAuthRole()
 
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -186,6 +185,9 @@ export default function SalesPage() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  if (role === 'teamlead') return <TLSales />
+  if (role === 'teammember') return <EmployeeSales />
 
   const s = dashboard?.summary
   const totalSales = s?.totalSales ?? 0
