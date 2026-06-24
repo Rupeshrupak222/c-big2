@@ -62,7 +62,7 @@ export default function EmployeesPage() {
 
   const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
   const [query, setQuery] = useState('')
-  const [status, setStatus] = useState('ALL')
+  const [status, setStatus] = useState('ACTIVE')
   const [open, setOpen] = useState(false)
   const [viewing, setViewing] = useState<Employee | null>(null)
   const [editing, setEditing] = useState<Employee | null>(null)
@@ -77,6 +77,9 @@ export default function EmployeesPage() {
 
     return data.employees
       .filter(employee => {
+        // Never show admin/super-admin system accounts in the employee list
+        if (employee.role === 'ADMIN' || employee.role === 'SUPER_ADMIN') return false
+
         const matchesQuery = !needle || [
           employee.name,
           employee.email,

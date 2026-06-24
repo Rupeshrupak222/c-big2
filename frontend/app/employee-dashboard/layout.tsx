@@ -23,7 +23,15 @@ export default function EmployeeDashboardLayout({
       // Background verify against server
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || verified.role !== 'teammember') {
+      if (!verified) {
+        // Network blip — keep user if cached role is valid
+        const stillCached = getAuthRole()
+        if (stillCached === 'teammember') { setReady(true); return }
+        await logout()
+        router.replace('/login')
+        return
+      }
+      if (verified.role !== 'teammember') {
         await logout()
         router.replace('/login')
         return

@@ -49,7 +49,6 @@ const TECH_TEAM: TechMember[] = [
   { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',    email:'shweta7424@gmail.com',      phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
   { id:'tm-11',name:'Ritesh Kumar',       role:'Full Stack Intern',     email:'riteshkr7578@gmail.com',    phone:'', skills:['Full Stack','Web Development'],                          status:'active', joinedAt:'2026-06-25' },
   { id:'tm-12',name:'Rishu Kumar',        role:'Full Stack Intern',     email:'rrishuraj12345678@gmail.com',phone:'', skills:['Full Stack','Web Development'],                         status:'active', joinedAt:'2026-06-25' },
-  { id:'tm-13',name:'N Ganesh',           role:'Full Stack Dev Intern', email:'nasarapuganesh@gmail.com',   phone:'', skills:['Full Stack','Web Development'],                         status:'active', joinedAt:'2026-06-22' },
 ]
 
 const PROJECTS: Project[] = [

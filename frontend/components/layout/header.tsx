@@ -285,9 +285,32 @@ export function Header({ onMenuClick }: HeaderProps) {
                 )}
                 <div className="py-1">
                   {[
-                    { label: 'Profile', href: isHr ? '/hr/settings' : isTeamLead ? '/team-leads' : (role === 'tech' || role === 'tech_lead') ? '/settings' : '/admin/settings' },
-                    { label: 'Settings', href: isHr ? '/hr/settings' : (role === 'tech' || role === 'tech_lead') ? '/settings' : '/admin/settings' },
-                    { label: isHr ? 'Announcements' : (role === 'tech' || role === 'tech_lead') ? 'Team Updates' : 'Support', href: isHr ? '/hr/announcements' : (role === 'tech' || role === 'tech_lead') ? '/tech-team?tab=updates' : '/admin/notifications' },
+                    {
+                      label: 'Profile',
+                      href: role === 'hr' ? '/hr/profile'
+                          : role === 'teamlead' ? '/team-leads/profile'
+                          : role === 'teammember' ? '/employee-dashboard/profile'
+                          : (role === 'tech' || role === 'tech_lead') ? '/tech-team'
+                          : '/admin/profile',
+                    },
+                    {
+                      label: 'Settings',
+                      href: role === 'hr' ? '/hr/settings'
+                          : (role === 'tech' || role === 'tech_lead') ? '/settings'
+                          : role === 'teamlead' ? '/settings'
+                          : role === 'teammember' ? '/settings'
+                          : '/admin/settings',
+                    },
+                    {
+                      label: role === 'hr' ? 'Announcements'
+                           : (role === 'tech' || role === 'tech_lead') ? 'Team Updates'
+                           : role === 'teamlead' ? 'Announcements'
+                           : 'Notifications',
+                      href: role === 'hr' ? '/hr/announcements'
+                          : (role === 'tech' || role === 'tech_lead') ? '/tech-team'
+                          : role === 'teamlead' ? '/announcements'
+                          : '/admin/notifications',
+                    },
                   ].map(item => (
                     <DropdownMenuItem key={item.label}
                       className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"

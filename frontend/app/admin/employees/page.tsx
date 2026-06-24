@@ -55,6 +55,10 @@ export default function AdminEmployeesPage() {
   const [formError, setFormError] = useState('')
 
   const rows = useMemo(() => data.employees.filter(e => {
+    // Never show admin/super-admin accounts in the employee list
+    if (e.role === 'ADMIN' || e.role === 'SUPER_ADMIN') return false
+    // Only show active employees by default
+    if (!e.isActive) return false
     const needle = query.trim().toLowerCase()
     const q = !needle || [e.name, e.email, e.mobile, e.employeeId, e.department, e.designation].some(v => v?.toLowerCase().includes(needle))
     const r = roleFilter === 'ALL' || e.role === roleFilter

@@ -135,7 +135,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       // Background verify — correct if stale
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || !['admin', 'superadmin'].includes(verified.role)) {
+      if (!verified) {
+        // Network blip — keep user if cached role is valid
+        const stillCached = getAuthRole()
+        if (stillCached && ['admin', 'superadmin'].includes(stillCached)) {
+          setReady(true)
+          return
+        }
+        router.replace('/login')
+        return
+      }
+      if (!['admin', 'superadmin'].includes(verified.role)) {
         router.replace('/login')
         return
       }

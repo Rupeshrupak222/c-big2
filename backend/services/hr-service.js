@@ -78,7 +78,9 @@ function enumValue(value, allowed, field, fallback) {
 }
 
 function employeeWhere() {
-  return { role: { in: EMPLOYEE_ROLES } }
+  // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
+  // not staff members, and should not appear in HR/employee views.
+  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH'] } }
 }
 
 function employeeShape(user) {

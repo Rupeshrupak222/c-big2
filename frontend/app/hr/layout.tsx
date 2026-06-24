@@ -29,26 +29,26 @@ import { cn } from '@/lib/utils'
 import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
 
 const hrMenuItems = [
-  { icon: LayoutDashboard, label: 'Dashboard', href: '/hr/dashboard' },
-  { icon: Users, label: 'Employees', href: '/hr/employees' },
-  { icon: Briefcase, label: 'Recruitment', href: '/hr/recruitment' },
-  { icon: Calendar, label: 'Attendance', href: '/hr/attendance' },
-  { icon: Clock, label: 'Leaves', href: '/hr/leaves' },
-  { icon: FileText, label: 'Documents', href: '/hr/documents' },
+  { icon: LayoutDashboard, label: 'Dashboard',     href: '/hr/dashboard' },
+  { icon: Users,           label: 'Employees',     href: '/hr/employees' },
+  { icon: Briefcase,       label: 'Recruitment',   href: '/hr/recruitment' },
+  { icon: Calendar,        label: 'Attendance',    href: '/hr/attendance' },
+  { icon: Clock,           label: 'Leaves',        href: '/hr/leaves' },
+  { icon: FileText,        label: 'Documents',     href: '/hr/documents' },
   {
     icon: FileBadge,
     label: 'Certification',
     children: [
-      { label: 'Templates', href: '/hr/certificates/templates' },
-      { label: 'Issued Certificates', href: '/hr/certificates' },
-      { label: 'Bulk Certificates', href: '/hr/certificates/bulk' },
+      { label: 'Templates',            href: '/hr/certificates/templates' },
+      { label: 'Issued Certificates',  href: '/hr/certificates' },
+      { label: 'Bulk Certificates',    href: '/hr/certificates/bulk' },
     ],
   },
-  { icon: Award, label: 'Performance', href: '/hr/performance' },
-  { icon: Bell, label: 'Announcements', href: '/hr/announcements' },
-  { icon: Users, label: 'Team Leaders', href: '/hr/team-leaders' },
-  { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
-  { icon: Settings, label: 'Settings', href: '/hr/settings' },
+  { icon: Award,           label: 'Performance',   href: '/hr/performance' },
+  { icon: Bell,            label: 'Announcements', href: '/hr/announcements' },
+  { icon: Users,           label: 'Team Leaders',  href: '/hr/team-leaders' },
+  { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
+  { icon: Settings,        label: 'Settings',      href: '/hr/settings' },
 ]
 
 function HRSidebar({
@@ -285,16 +285,23 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true
     async function check() {
-      // Always verify with backend — don't trust localStorage alone
-      // Fast path: if already verified this session, trust cache
+      // Fast path: trust localStorage for instant render
       const cachedRole = getAuthRole()
+      if (cachedRole && ['hr', 'admin', 'superadmin'].includes(cachedRole)) {
+        setReady(true)
+      }
       const verified = await getVerifiedAuth()
       if (!active) return
-      if (!verified || (verified.role !== 'hr' && verified.role !== 'admin' && verified.role !== 'superadmin')) {
+      if (!verified) {
+        // Network blip — keep user if cached role is valid
+        const stillCached = getAuthRole()
+        if (stillCached && ['hr', 'admin', 'superadmin'].includes(stillCached)) {
+          setReady(true)
+          return
+        }
         router.replace('/login')
         return
       }
-      // Admin users can view HR portal too (they have full access)
       if (verified.role !== 'hr' && verified.role !== 'admin' && verified.role !== 'superadmin') {
         router.replace('/login')
         return
