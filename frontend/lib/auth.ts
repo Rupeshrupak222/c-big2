@@ -14,12 +14,12 @@ type VerifiedAuth = {
   user: any
 }
 
-// Cache verified auth for 14 minutes to avoid repeated network calls on page navigation
+// Cache verified auth for 55 minutes to avoid repeated network calls on page navigation
 let _authCache: { data: VerifiedAuth; expiry: number } | null = null
-const AUTH_CACHE_TTL = 14 * 60_000 // 14 minutes
+const AUTH_CACHE_TTL = 55 * 60_000 // 55 minutes
 
-// ── Inactivity session timeout (15 minutes) ──────────────────────────────────
-const INACTIVITY_TIMEOUT_MS = 15 * 60_000 // 15 minutes
+// ── Inactivity session timeout (60 minutes) ──────────────────────────────────
+const INACTIVITY_TIMEOUT_MS = 60 * 60_000 // 60 minutes
 let _inactivityTimer: ReturnType<typeof setTimeout> | null = null
 
 function resetInactivityTimer(): void {
@@ -234,52 +234,13 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   const token = data.session.access_token
 
-  // ── Fast path: decode role from the JWT app_metadata (no extra network call) ──
-  // The JWT payload is base64url-encoded — safe to read client-side (it's not secret)
-  let fastRole: LoginRole | null = null
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    const metaRole = String(payload?.app_metadata?.role || '').toLowerCase()
-    if (metaRole) {
-      const mapped = normalizeDbRole(metaRole.toUpperCase())
-      if (mapped) fastRole = mapped
-    }
-  } catch {
-    // JWT decode failed — fall through to backend call
-  }
-
-  // If we couldn't get the role from JWT, fall back to backend call
+  // Always call the backend to get the authoritative role and profile.
+  // The JWT app_metadata approach was removed because it silently bypasses
+  // database-level role validation (e.g. deactivated accounts still get roles from JWT).
   let verified: VerifiedAuth
   try {
-    // Try to read role from Supabase user object first (already in memory, no extra call)
-    const supaUser = data.session.user
-    const appMetaRole = String(supaUser?.app_metadata?.role || '').toLowerCase()
-    // A browser-decoded claim is never sufficient to establish an application role.
-    // Keep the verified backend path mandatory at sign-in time.
-    const mappedMeta: LoginRole | null = null
-
-    if (mappedMeta) {
-      // We have the role from Supabase metadata — build a minimal verified object
-      // and sync the full profile from backend in the background
-      verified = {
-        role: mappedMeta,
-        user: {
-          id: supaUser.id,
-          name: supaUser.user_metadata?.name || email.split('@')[0],
-          email,
-          role: appMetaRole.toUpperCase(),
-        },
-      }
-      // Background sync — don't block login
-      fetchCurrentProfile(token).then(full => {
-        saveDbUserProfile({ user: full.user }, email)
-        _authCache = { data: full, expiry: Date.now() + AUTH_CACHE_TTL }
-      }).catch(() => {})
-    } else {
-      // No metadata role — must call backend (first login or metadata not set)
-      verified = await fetchCurrentProfile(token)
-      saveDbUserProfile({ user: verified.user }, email)
-    }
+    verified = await fetchCurrentProfile(token)
+    saveDbUserProfile({ user: verified.user }, email)
 
     // Cache immediately so post-login redirect doesn't re-fetch
     _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }

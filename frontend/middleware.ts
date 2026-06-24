@@ -1,75 +1,89 @@
-/**
- * Next.js Edge Middleware — server-side route protection.
- * Runs before any page is served; checks for a Supabase session cookie.
- * This is a lightweight guard — full role verification still happens
- * client-side and backend-side. This just prevents unauthenticated
- * cold-loads of protected pages (avoids brief flash of protected content).
- */
-import { type NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { NextResponse, type NextRequest } from 'next/server'
 
-// Routes that require authentication
+/**
+ * Next.js middleware — server-side route protection.
+ *
+ * Runs on every matched request BEFORE the page renders.
+ * If the user has no valid Supabase session, they are redirected to /login.
+ *
+ * This is a first line of defence. The client-side AppLayout also performs
+ * role-based verification via the backend /auth/me endpoint.
+ */
+
+// Routes that require an authenticated session
 const PROTECTED_PREFIXES = [
   '/admin',
   '/hr',
   '/team-leads',
   '/team-members',
-  '/leads',
+  '/employee-dashboard',
+  '/tech-team',
+  '/dashboard',
   '/students',
   '/courses',
   '/sales',
   '/payments',
+  '/leads',
   '/reports',
   '/notifications',
+  '/attendance',
+  '/leaves',
+  '/payroll',
+  '/documents',
+  '/announcements',
   '/settings',
-  '/employee-dashboard',
-  '/tech-team',
+  '/pay',
 ]
 
-// Routes always allowed without auth
-const PUBLIC_PATHS = ['/login', '/pay', '/verify', '/api/public', '/api/health', '/_next', '/favicon', '/newlogo']
+function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(prefix + '/'))
+}
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
+  const pathname = request.nextUrl.pathname
 
-  // Always allow public paths
-  if (PUBLIC_PATHS.some(p => pathname.startsWith(p)) || pathname === '/') {
+  // Skip middleware for public routes, static files, and API proxied routes
+  if (
+    !isProtectedPath(pathname) ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/api') ||
+    pathname.includes('.')
+  ) {
     return NextResponse.next()
   }
 
-  // Only guard protected paths
-  const isProtected = PROTECTED_PREFIXES.some(p => pathname.startsWith(p))
-  if (!isProtected) return NextResponse.next()
-
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
-  // If Supabase isn't configured, allow through (dev mode)
-  if (!supabaseUrl || !supabaseKey) return NextResponse.next()
+  // If Supabase is not configured, fall through to client-side auth
+  if (!supabaseUrl || !supabaseKey) {
+    return NextResponse.next()
+  }
 
-  const response = NextResponse.next()
+  let response = NextResponse.next({ request })
 
-  try {
-    const supabase = createServerClient(supabaseUrl, supabaseKey, {
-      cookies: {
-        getAll() { return request.cookies.getAll() },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options)
-          })
-        },
+  const supabase = createServerClient(supabaseUrl, supabaseKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll()
       },
-    })
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+        response = NextResponse.next({ request })
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options)
+        )
+      },
+    },
+  })
 
-    const { data: { session } } = await supabase.auth.getSession()
+  // Refresh session if expired — required for Server Components
+  const { data: { session } } = await supabase.auth.getSession()
 
-    if (!session) {
-      const loginUrl = new URL('/login', request.url)
-      return NextResponse.redirect(loginUrl)
-    }
-  } catch {
-    // If session check fails, allow through — client-side will handle it
-    return response
+  if (!session) {
+    const loginUrl = new URL('/login', request.url)
+    return NextResponse.redirect(loginUrl)
   }
 
   return response
@@ -77,6 +91,14 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|newlogo.png|login_background.png).*)',
+    /*
+     * Match all request paths except:
+     * - _next/static (static files)
+     * - _next/image (image optimization)
+     * - favicon.ico, public files with extensions
+     * - /api routes (proxied to backend)
+     * - /login (auth page itself)
+     */
+    '/((?!_next/static|_next/image|favicon|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)|api|login).*)',
   ],
 }

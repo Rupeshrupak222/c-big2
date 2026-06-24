@@ -617,11 +617,20 @@ async function verifyAndRecordCashfreePayment(prisma, input) {
 
 async function handleCashfreeWebhook(prisma, { rawBody, timestamp, signature }) {
   const secret = process.env.CASHFREE_WEBHOOK_SECRET
-  const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret })
 
-  if (!valid) {
-    const error = new Error('Invalid Cashfree webhook signature')
-    error.statusCode = 400
+  // In production, require webhook secret. In sandbox/dev, allow unsigned webhooks
+  // only if CASHFREE_WEBHOOK_SECRET is explicitly left empty.
+  if (secret) {
+    const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret })
+    if (!valid) {
+      const error = new Error('Invalid Cashfree webhook signature')
+      error.statusCode = 400
+      throw error
+    }
+  } else if (isCashfreeProduction()) {
+    // Production must always have a webhook secret configured
+    const error = new Error('Webhook secret is not configured. Cannot process webhook in production.')
+    error.statusCode = 503
     throw error
   }
 
@@ -685,7 +694,7 @@ async function markPaymentFailed(prisma, { order = {}, payment = {}, tags = {} }
     if (!enrollment) return { success: true, ignored: true, reason: 'missing_enrollment' }
 
     const successfulPayment = await tx.payment.findFirst({
-      where: { enrollmentId, paymentStatus: 'SUCCESS' },
+      where: { enrollmentId, paymentStatus: 'PAID' },
       select: { id: true },
     })
     if (successfulPayment) {
