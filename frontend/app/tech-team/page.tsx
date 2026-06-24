@@ -770,7 +770,7 @@ export default function TechTeamPage() {
                 </div>
               )}
 
-              {/* ─ Admin view: see tech leader's updates + all assigned tasks + member updates ─ */}
+              {/* ─ Admin view: see tech leader's updates only ─ */}
               {isAdmin && (
                 <div className="space-y-3">
                   <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Tech Leader Updates</h3>
@@ -792,94 +792,6 @@ export default function TechTeamPage() {
                       <FileText className="w-10 h-10 mx-auto mb-3 text-gray-300" />
                       <p className="text-sm text-gray-500">No leader updates for {fmtDate(selectedDate)}</p>
                     </div>
-                  )}
-
-                  {/* Assigned tasks section — tasks assigned by leader to members */}
-                  {memberUpdates.filter(u => u.update_text.startsWith('[ASSIGNED')).length > 0 && (
-                    <>
-                      <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mt-6 flex items-center gap-2">
-                        <MessageSquare className="w-4 h-4 text-orange-500" /> Assigned Tasks &amp; Progress
-                      </h3>
-                      {memberUpdates.filter(u => u.update_text.startsWith('[ASSIGNED')).map(u => (
-                        <div key={u.id} className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 shadow-sm">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <span className="text-xs font-bold text-orange-700">→ {u.name}</span>
-                            <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
-                            <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
-                            <span className="text-[10px] text-gray-400">Assigned by {getAssignedBy(u.update_text)}</span>
-                            <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
-                          </div>
-                          <p className="text-sm text-orange-700 dark:text-orange-400 font-medium">{getTaskText(u.update_text)}</p>
-                          {/* Reference photo from leader */}
-                          {u.photo_url && (
-                            <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
-                              <img src={u.photo_url} alt="Reference" className="h-24 w-auto rounded-lg border border-orange-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                              <p className="text-[10px] text-orange-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Reference image (by leader)</p>
-                            </a>
-                          )}
-                          {/* Progress proof from member */}
-                          {u.progress_photo_url && (
-                            <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group ml-2">
-                              <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                              <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof (by member)</p>
-                            </a>
-                          )}
-                          {(u.progress || 0) > 0 && (
-                            <div className="mt-2">
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="text-[10px] text-gray-500">Member progress</span>
-                                <span className="text-[10px] font-bold text-gray-700">{u.progress}%</span>
-                              </div>
-                              <div className="h-1.5 bg-orange-100 rounded-full overflow-hidden">
-                                <div className={cn("h-full rounded-full", (u.progress||0)>=100?"bg-green-500":(u.progress||0)>=50?"bg-blue-500":"bg-orange-400")}
-                                  style={{width:`${u.progress}%`}} />
-                              </div>
-                            </div>
-                          )}
-                          {(u.replies || []).length > 0 && (
-                            <div className="mt-2 space-y-1 pl-3 border-l-2 border-orange-200">
-                              {(u.replies || []).map((r: Reply, i: number) => (
-                                <div key={i} className="text-xs">
-                                  <span className="font-bold text-gray-700">{r.by}</span>
-                                  <span className="text-gray-400 ml-1">{fmtTime(r.at)}</span>
-                                  <p className="text-gray-600 mt-0.5">{r.text}</p>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </>
-                  )}
-
-                  {/* Also show all member own updates for admin */}
-                  {memberUpdates.filter(u => !u.update_text.startsWith('[ASSIGNED')).length > 0 && (
-                    <>
-                      <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mt-6">All Member Updates</h3>
-                      {memberUpdates.filter(u => !u.update_text.startsWith('[ASSIGNED')).map(u => (
-                        <div key={u.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 shadow-sm">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <span className="text-xs font-bold text-gray-700">{u.name}</span>
-                            <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
-                            <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
-                            <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
-                          </div>
-                          <p className="text-sm text-gray-700 dark:text-gray-300">{u.update_text}</p>
-                          {u.photo_url && (
-                            <a href={u.photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group">
-                              <img src={u.photo_url} alt="Work proof" className="h-24 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                              <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Work proof</p>
-                            </a>
-                          )}
-                          {u.progress_photo_url && (
-                            <a href={u.progress_photo_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block group ml-2">
-                              <img src={u.progress_photo_url} alt="Progress proof" className="h-24 w-auto rounded-lg border border-green-200 object-cover shadow-sm group-hover:opacity-90 transition-opacity" />
-                              <p className="text-[10px] text-green-600 mt-1 flex items-center gap-0.5"><Image className="w-3 h-3" /> Progress proof</p>
-                            </a>
-                          )}
-                        </div>
-                      ))}
-                    </>
                   )}
                 </div>
               )}
