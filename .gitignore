@@ -77,6 +77,10 @@ scripts/dev.js
 backend/data/
 frontend/data/team-lead-data.ts
 
+# AWS deployment shell scripts (contain server IPs, key paths)
+backend/scripts/aws-deploy.sh
+backend/scripts/aws-setup.sh
+
 # Debug logs
 npm-debug.log*
 yarn-debug.log*
