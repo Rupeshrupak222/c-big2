@@ -250,7 +250,7 @@ export default function TechTeamPage() {
     }
   }
 
-  async function uploadPhotoToStorage(file: File, prefix: string): Promise<string | null> {
+  async function uploadPhotoToStorage(file: File, prefix: string): Promise<{ url: string | null; error: string | null }> {
     try {
       const supabase = createClient()
       const ext = file.name.split('.').pop() || 'jpg'
@@ -258,10 +258,20 @@ export default function TechTeamPage() {
       const { data, error } = await supabase.storage
         .from('tech-work-photos')
         .upload(path, file, { cacheControl: '3600', upsert: false })
-      if (error) { console.error('Photo upload error:', error); return null }
+      if (error) {
+        console.error('Photo upload error:', error)
+        // Bucket doesn't exist — give actionable message
+        if (error.message?.includes('Bucket not found') || error.message?.includes('bucket') || error.statusCode === 404 || (error as any)?.error === 'Bucket not found') {
+          return { url: null, error: 'Storage bucket not set up. Ask admin to run the SQL migration: add-photo-url-to-tech-updates.sql' }
+        }
+        return { url: null, error: error.message || 'Upload failed' }
+      }
       const { data: urlData } = supabase.storage.from('tech-work-photos').getPublicUrl(data.path)
-      return urlData.publicUrl
-    } catch (e) { console.error('Photo upload exception:', e); return null }
+      return { url: urlData.publicUrl, error: null }
+    } catch (e: any) {
+      console.error('Photo upload exception:', e)
+      return { url: null, error: e?.message || 'Unexpected upload error' }
+    }
   }
 
   async function submitUpdate() {
@@ -276,13 +286,14 @@ export default function TechTeamPage() {
       let photoUrl: string | null = null
       if (updatePhoto) {
         setUploadingPhoto(true)
-        photoUrl = await uploadPhotoToStorage(updatePhoto, `updates/${profile.email}`)
+        const result = await uploadPhotoToStorage(updatePhoto, `updates/${profile.email}`)
         setUploadingPhoto(false)
-        if (!photoUrl) {
-          setSubmitError('Photo upload failed. Please try again.')
+        if (!result.url) {
+          setSubmitError(result.error || 'Photo upload failed. Please try again.')
           setSubmitting(false)
           return
         }
+        photoUrl = result.url
       }
 
       // Try with all columns first; fall back without progress/replies/photo_url if column doesn't exist
@@ -338,14 +349,16 @@ export default function TechTeamPage() {
       const assignedByName = profile?.name || 'Leader'
       const supabase = createClient()
 
-      // Upload photo if provided (optional for leader)
+      // Upload photo if provided (optional for leader — if it fails, proceed without it)
       let photoUrl: string | null = null
       if (assignPhoto) {
-        photoUrl = await uploadPhotoToStorage(assignPhoto, `assign/${targetEmail}`)
-        if (!photoUrl) {
-          setAssignError('Photo upload failed. Please try again.')
-          setAssigning(false)
-          return
+        const result = await uploadPhotoToStorage(assignPhoto, `assign/${targetEmail}`)
+        if (!result.url) {
+          // Non-blocking for leader: warn but still assign the work
+          setAssignError(`Note: Reference image could not be uploaded (${result.error}). Task will be assigned without it.`)
+          // Don't return — continue assigning without photo
+        } else {
+          photoUrl = result.url
         }
       }
 
@@ -1370,7 +1383,13 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
       const { data, error } = await supabase.storage
         .from('tech-work-photos')
         .upload(path, progressPhoto, { cacheControl: '3600', upsert: true })
-      if (error) { setProgressPhotoError('Photo upload failed. Try again.'); return }
+      if (error) {
+        const msg = error.message?.includes('Bucket not found') || error.message?.includes('bucket')
+          ? 'Storage bucket not set up. Ask admin to run the SQL migration.'
+          : (error.message || 'Photo upload failed. Try again.')
+        setProgressPhotoError(msg)
+        return
+      }
       const { data: urlData } = supabase.storage.from('tech-work-photos').getPublicUrl(data.path)
       const status = prog >= 100 ? 'completed' : prog > 0 ? 'in-progress' : u.status
       onProgress(u.id, prog, status, urlData.publicUrl)
