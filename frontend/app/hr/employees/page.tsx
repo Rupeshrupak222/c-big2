@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Building2, Calendar, CreditCard, Eye, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -56,7 +56,7 @@ const emptyForm = {
   isActive: true,
 }
 
-export default function EmployeesPage() {
+function EmployeesPageInner() {
   const searchParams = useSearchParams()
   const birthdayFilter = searchParams.get('filter') === 'birthday'
 
@@ -420,5 +420,13 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
       <span className="shrink-0 text-xs text-gray-400">{label}</span>
       <span className="text-right text-xs font-semibold text-gray-800 dark:text-gray-200">{value || '—'}</span>
     </div>
+  )
+}
+
+export default function EmployeesPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" /></div>}>
+      <EmployeesPageInner />
+    </Suspense>
   )
 }
