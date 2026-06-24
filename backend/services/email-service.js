@@ -151,7 +151,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
           </div>
           <div class="footer">
             &copy; ${new Date().getFullYear()} Adyapan. All rights reserved.<br>
-            For verification or questions, visit <a href="http://localhost:3000">Adyapan Hub</a>.
+            For verification or questions, visit <a href="${process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://adyapan.com'}">Adyapan Hub</a>.
           </div>
         </div>
       </div>

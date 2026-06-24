@@ -1,0 +1,52 @@
+# Dependencies (rebuilt in Docker)
+node_modules/
+
+# Environment files (injected via AWS Secrets/Env at runtime)
+.env
+.env.*
+!.env.example
+
+# Dev/debug logs
+*.log
+*.out.log
+*.err.log
+
+# Local scripts with sensitive data
+scripts/sync-hr-*.js
+scripts/seed-real-*.js
+scripts/seed-hr.js
+scripts/resync-*.js
+scripts/upload-*.js
+scripts/add-*.js
+scripts/fix-*.js
+scripts/delete-*.js
+scripts/move-*.js
+scripts/remove-stale-*.js
+scripts/rename-*.js
+scripts/get-*.js
+scripts/create-test-*.js
+scripts/_fix-*.js
+scripts/_check-*.js
+
+# Local data
+data/
+
+# Git
+.git/
+.gitignore
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test files
+tests/
+*.test.js
+
+# PDF templates (large binary files — store on S3 or Supabase Storage)
+# Uncomment below if you move templates to cloud storage:
+# uploads/

@@ -65,6 +65,10 @@ yarn-error.log*
 *.out.log
 *.err.log
 
+# PM2 runtime logs (keep the folder, ignore log files)
+backend/logs/*.log
+!backend/logs/.gitkeep
+
 # OS
 .DS_Store
 Thumbs.db
