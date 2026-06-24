@@ -7,7 +7,7 @@ export type Employee = {
   designation: string | null
   specialization: string | null
   joiningDate: string | null
-  role: 'TEAM_LEADER' | 'SALES_MEMBER'
+  role: 'TEAM_LEADER' | 'SALES_MEMBER' | 'ADMIN' | 'SUPER_ADMIN' | 'HR' | 'TECH' | 'TECH_LEAD' | 'EMPLOYEE' | 'HR_MANAGER'
   teamId: string | null
   teamName: string
   reportingManager: string
