@@ -226,6 +226,13 @@ export default function LoginPage() {
                   <Lock className="w-3 h-3 text-gray-300" />
                   <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
                 </div>
+                <div className="flex items-center justify-center gap-3 mt-3">
+                  <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
+                  <span className="text-gray-300 text-[10px]">·</span>
+                  <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
+                  <span className="text-gray-300 text-[10px]">·</span>
+                  <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
+                </div>
               </div>
             </motion.div>
           )}
@@ -315,6 +322,13 @@ export default function LoginPage() {
                 <div className="flex items-center justify-center gap-2 mt-5">
                   <Lock className="w-3 h-3 text-gray-300" />
                   <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
+                </div>
+                <div className="flex items-center justify-center gap-3 mt-3">
+                  <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
+                  <span className="text-gray-300 text-[10px]">·</span>
+                  <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
+                  <span className="text-gray-300 text-[10px]">·</span>
+                  <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>
               </div>
             </motion.div>
