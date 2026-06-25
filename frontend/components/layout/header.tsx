@@ -88,6 +88,7 @@ export function Header({ onMenuClick }: HeaderProps) {
   const role = getAuthRole()
   const isTeamLead = role === 'teamlead'
   const isHr = role === 'hr'
+  const isTech = role === 'tech' || role === 'tech_lead'
   const quickAddOptions = isHr ? hrQuickAddOptions : isTeamLead ? teamLeadQuickAddOptions : adminQuickAddOptions
   const searchRoutes = isHr ? hrSearchRoutes : isTeamLead ? teamLeadSearchRoutes : adminSearchRoutes
   const { notifications, unreadCount } = useNotifications()
@@ -171,20 +172,24 @@ export function Header({ onMenuClick }: HeaderProps) {
               <Search className="h-4 w-4" />
             </Button>
 
-            {/* Quick Action Section */}
-            <div className="flex items-center px-1 sm:px-2">
-              <Button
-                size="sm"
-                className="h-9 px-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
-                onClick={() => setQuickAddOpen(true)}
-              >
-                <Plus className="h-4 w-4 sm:mr-1.5" />
-                <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
-              </Button>
-            </div>
+            {/* Quick Action Section — hidden for tech/tech_lead */}
+            {!isTech && (
+              <>
+                <div className="flex items-center px-1 sm:px-2">
+                  <Button
+                    size="sm"
+                    className="h-9 px-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
+                    onClick={() => setQuickAddOpen(true)}
+                  >
+                    <Plus className="h-4 w-4 sm:mr-1.5" />
+                    <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
+                  </Button>
+                </div>
 
-            {/* Separator */}
-            <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+                {/* Separator */}
+                <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+              </>
+            )}
 
             {/* Theme Section */}
             <div className="flex items-center px-1">
