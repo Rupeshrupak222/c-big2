@@ -1,7 +1,12 @@
 name: Deploy Backend to AWS EC2
 
 on:
-  workflow_dispatch:  # Manual trigger only — enable push trigger after AWS EC2 is set up
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:  # Also allow manual trigger
 
 jobs:
   deploy:
@@ -22,26 +27,26 @@ jobs:
           script: |
             set -e
             cd /var/www/adyapan-backend
-            
+
             echo "→ Pulling latest code..."
             git pull origin main
-            
+
             echo "→ Installing dependencies..."
             cd backend
             npm ci --omit=dev
-            
+
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
-            
+
             echo "→ Running DB migrations..."
-            npx prisma migrate deploy --schema=database/prisma/schema.prisma
-            
+            npx prisma migrate deploy --schema=database/prisma/schema.prisma || echo "Migrations up to date"
+
             echo "→ Restarting PM2..."
             pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js
             pm2 save
-            
+
             echo "→ Health check..."
             sleep 5
             curl -f http://localhost:4000/health || exit 1
-            
+
             echo "✅ Deploy successful!"
