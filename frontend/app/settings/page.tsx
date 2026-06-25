@@ -132,14 +132,14 @@ export default function SettingsPage() {
     .slice(0, 2)
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Settings</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Settings</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage your account settings and preferences.</p>
         </div>
-        <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving}>
+        <Button className="bg-orange-500 hover:bg-orange-600 text-white flex-shrink-0" onClick={handleSave} disabled={saving}>
           {saving
             ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />Saving...</>
             : <><Save className="h-4 w-4 mr-2" />Save Changes</>
@@ -151,7 +151,7 @@ export default function SettingsPage() {
       <Card className="border-0 shadow-sm bg-white">
         <CardHeader><CardTitle className="text-lg font-semibold">Profile Information</CardTitle></CardHeader>
         <CardContent>
-          <div className="flex items-start gap-8">
+          <div className="flex flex-col sm:flex-row items-start gap-6 sm:gap-8">
 
             {/* ── Avatar section ── */}
             <div className="flex flex-col items-center gap-3 flex-shrink-0">

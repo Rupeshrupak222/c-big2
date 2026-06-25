@@ -118,19 +118,19 @@ export function TLStudents({
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
           <p className="text-sm text-gray-500 mt-0.5">Students enrolled by your team after payment.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button className="bg-orange-500 hover:bg-orange-600 text-white" size="sm" onClick={() => setAddOpen(true)}>
-            <Plus className="h-4 w-4 mr-1" />Add Student
+            <Plus className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Add Student</span>
           </Button>
-          <Button variant="outline" size="sm" onClick={fetchStudents}><RefreshCw className="h-4 w-4 mr-1" />Refresh</Button>
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 mr-1" />Export CSV</Button>
+          <Button variant="outline" size="sm" onClick={fetchStudents}><RefreshCw className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Refresh</span></Button>
+          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Export CSV</span></Button>
         </div>
       </div>
 

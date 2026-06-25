@@ -94,6 +94,7 @@ export function Header({ onMenuClick }: HeaderProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
   const initials = profile.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
@@ -106,6 +107,7 @@ export function Header({ onMenuClick }: HeaderProps) {
     router.push(href)
     setSearchQuery('')
     setSearchFocused(false)
+    setMobileSearchOpen(false)
   }
 
   async function handleLogout() {
@@ -127,7 +129,7 @@ export function Header({ onMenuClick }: HeaderProps) {
             <Menu className="h-5 w-5" />
           </Button>
 
-          {/* Search */}
+          {/* Search — desktop */}
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-xs md:max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 z-10" />
             <Input
@@ -158,11 +160,22 @@ export function Header({ onMenuClick }: HeaderProps) {
 
           {/* Actions */}
           <div className="ml-auto flex min-w-0 items-center gap-0">
+
+            {/* Mobile search toggle */}
+            <Button
+              variant="ghost" size="icon"
+              className="h-9 w-9 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 sm:hidden"
+              onClick={() => setMobileSearchOpen(v => !v)}
+              aria-label="Search"
+            >
+              <Search className="h-4 w-4" />
+            </Button>
+
             {/* Quick Action Section */}
-            <div className="flex items-center px-2">
+            <div className="flex items-center px-1 sm:px-2">
               <Button
                 size="sm"
-                className="h-9 px-3 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
+                className="h-9 px-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
                 onClick={() => setQuickAddOpen(true)}
               >
                 <Plus className="h-4 w-4 sm:mr-1.5" />
@@ -329,6 +342,40 @@ export function Header({ onMenuClick }: HeaderProps) {
           </div>
         </div>
       </header>
+
+      {/* Mobile search bar — expands below header on small screens */}
+      {mobileSearchOpen && (
+        <div className="sm:hidden bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-3 py-2 relative z-40">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 z-10" />
+            <Input
+              autoFocus
+              placeholder="Search..."
+              className="pl-9 pr-9 h-9 text-sm bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-lg focus-visible:ring-1 focus-visible:ring-orange-500 w-full"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => { setSearchFocused(false) }, 200)}
+            />
+            {searchQuery && (
+              <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {searchFocused && searchResults.length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 shadow-lg z-50 overflow-hidden">
+              {searchResults.map(r => (
+                <button key={r.href} onClick={() => handleSearchNav(r.href, r.label)}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 text-left border-b border-gray-100 dark:border-gray-800 last:border-b-0 transition-colors">
+                  <span className="text-base">{r.icon}</span>
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{r.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Quick Add Modal */}
       <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title={isHr ? 'HR Actions' : isTeamLead ? 'Team Actions' : 'Quick Add'} size="sm">

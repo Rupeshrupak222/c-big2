@@ -103,7 +103,7 @@ export function HRTable({ children }: { children: React.ReactNode }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px]">{children}</table>
+        <table className="w-full min-w-[560px]">{children}</table>
       </div>
     </div>
   )

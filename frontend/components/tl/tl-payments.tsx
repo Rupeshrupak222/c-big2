@@ -312,10 +312,10 @@ export function TLPayments() {
   const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
-      <div className="flex items-center justify-between gap-4">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Team-related payment tracking.</p>
         </div>
         <Button variant="outline" onClick={handleRefresh} disabled={loadingOptions}>

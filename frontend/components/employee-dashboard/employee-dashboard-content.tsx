@@ -68,11 +68,11 @@ export function EmployeeDashboardContent() {
   const firstName = data.salesperson.name.split(' ')[0]
 
   return (
-    <div className="p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6 sm:mb-8">
         <div>
-          <motion.h1 initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-bold text-gray-900 dark:text-white">
+          <motion.h1 initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
             Hello, {firstName}!
           </motion.h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1">

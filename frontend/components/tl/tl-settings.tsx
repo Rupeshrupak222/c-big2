@@ -39,14 +39,14 @@ export function TLSettings() {
   }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900 tracking-tight">Settings</h1><p className="text-sm text-gray-500 mt-0.5">Update your profile and preferences.</p></div>
-        <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving}><Save className="h-4 w-4 mr-2" />{saving ? 'Saving...' : 'Save'}</Button>
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Settings</h1><p className="text-sm text-gray-500 mt-0.5">Update your profile and preferences.</p></div>
+        <Button className="bg-orange-500 hover:bg-orange-600 text-white flex-shrink-0" onClick={handleSave} disabled={saving}><Save className="h-4 w-4 mr-2" />{saving ? 'Saving...' : 'Save'}</Button>
       </div>
 
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"><CardHeader><CardTitle>Profile</CardTitle></CardHeader><CardContent>
-        <div className="flex items-start gap-8">
+        <div className="flex flex-col sm:flex-row items-start gap-6 sm:gap-8">
           <div className="flex flex-col items-center gap-3">
             <div className="relative cursor-pointer group" onClick={() => fileRef.current?.click()}>
               <Avatar className="h-24 w-24 border-4 border-orange-100"><AvatarImage src={avatar} className="object-cover" /><AvatarFallback className="bg-orange-50 text-orange-700 font-bold text-2xl">MV</AvatarFallback></Avatar>

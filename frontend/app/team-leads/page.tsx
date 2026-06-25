@@ -887,7 +887,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         {/* Header */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Team Leaders</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Team Leaders</h1>
             <p className="mt-1 text-sm text-gray-500">{leaders.length} team leaders · {activeLeaders} active</p>
           </div>
           <div className="flex items-center gap-3">
@@ -1167,7 +1167,7 @@ function TeamLeadDashboard() {
   const profile = useProfile()
 
   return (
-    <div className="min-h-screen space-y-6 bg-gray-50 p-6">
+    <div className="min-h-screen space-y-6 bg-gray-50 p-4 sm:p-6">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">Team Dashboard</h1>

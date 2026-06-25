@@ -92,40 +92,40 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden flex" data-theme="light">
+    <div className="relative min-h-screen w-full overflow-hidden flex flex-col md:flex-row" data-theme="light">
       <Image src="/login_background.png" alt="" fill className="object-cover object-center" priority />
-      <div className="absolute inset-0 bg-gradient-to-r from-black/15 via-black/5 to-white/40" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-white/30 md:bg-gradient-to-r md:from-black/15 md:via-black/5 md:to-white/40" />
 
-      {/* LEFT — Branding */}
-      <div className="relative z-10 w-[40%] flex flex-col items-center justify-center text-center px-10">
+      {/* TOP / LEFT — Branding */}
+      <div className="relative z-10 w-full md:w-[40%] flex flex-col items-center justify-center text-center px-6 py-10 md:py-0 md:px-10">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
           className="flex flex-col items-center"
         >
-          <p className="text-white/90 text-lg font-medium mb-6 tracking-wide">Welcome to</p>
-          <div className="relative mb-6">
-            <Image src="/newlogo.png" alt="Adyapan Logo" width={130} height={130} className="rounded-full" />
+          <p className="text-white/90 text-base md:text-lg font-medium mb-4 md:mb-6 tracking-wide">Welcome to</p>
+          <div className="relative mb-4 md:mb-6">
+            <Image src="/newlogo.png" alt="Adyapan Logo" width={100} height={100} className="rounded-full w-20 h-20 md:w-[130px] md:h-[130px]" />
           </div>
-          <h1 className="text-white text-4xl font-black mb-3" style={{ letterSpacing: '8px', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>ADYAPAN</h1>
-          <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-orange-400 to-transparent mb-4" />
-          <p className="text-white/80 text-sm font-medium leading-relaxed max-w-xs">
+          <h1 className="text-white text-3xl md:text-4xl font-black mb-2 md:mb-3" style={{ letterSpacing: '8px', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>ADYAPAN</h1>
+          <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-orange-400 to-transparent mb-3 md:mb-4" />
+          <p className="text-white/80 text-sm font-medium leading-relaxed max-w-xs hidden sm:block">
             Hub for Smarter Connections,<br />Stronger Relationships, Better Results.
           </p>
         </motion.div>
       </div>
 
-      {/* RIGHT — Login panel */}
-      <div className="relative z-10 flex-1 flex items-center justify-center px-8 pl-16">
+      {/* BOTTOM / RIGHT — Login panel */}
+      <div className="relative z-10 flex-1 flex items-center justify-center px-4 pb-8 md:pb-0 sm:px-8 md:pl-8 lg:pl-16">
         <AnimatePresence mode="wait">
 
           {/* STEP 1 — Select role */}
           {mode === null && (
             <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-[520px]">
-              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
-                <div className="text-center mb-8">
-                  <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
+              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-5 sm:p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
+                <div className="text-center mb-6 sm:mb-8">
+                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Welcome Back</h2>
                   <p className="text-gray-500 text-sm mt-1">Choose your portal to sign in</p>
                 </div>
 
@@ -136,7 +136,7 @@ export default function LoginPage() {
                 )}
 
                 {/* Hub Layout */}
-                <div className="relative w-full aspect-square max-w-[380px] mx-auto">
+                <div className="relative w-full aspect-square max-w-[280px] sm:max-w-[380px] mx-auto">
                   {/* Outer ring */}
                   <div className="absolute inset-4 rounded-full border-2 border-dashed border-orange-200 animate-[spin_60s_linear_infinite]" />
                   <div className="absolute inset-10 rounded-full border border-orange-100" />
@@ -240,7 +240,7 @@ export default function LoginPage() {
           {/* STEP 2 — Login form */}
           {mode !== null && (
             <motion.div key="form" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-md">
-              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
+              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-5 sm:p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
                 <button type="button" onClick={goBack} className="flex items-center gap-1.5 text-gray-400 hover:text-orange-500 text-sm font-medium mb-6 transition-colors group">
                   <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
                   Back

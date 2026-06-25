@@ -146,30 +146,30 @@ export default function StudentsPage() {
   function handleMessage(s: Student) { addToast({ title: 'Message Sent', description: `Message sent to ${s.name}.`, type: 'success' }) }
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Students</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage and track all student enrollments and payments.</p>
         </div>
-        <div className="flex items-center space-x-3">
-          <Button variant="outline" onClick={handleExport}><Download className="h-4 w-4 mr-2" />Export</Button>
-          <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => { setForm(emptyStudent); setAddOpen(true) }}><Plus className="h-4 w-4 mr-2" />Add Student</Button>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Export</span></Button>
+          <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => { setForm(emptyStudent); setAddOpen(true) }}><Plus className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Add Student</span></Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((stat, i) => (
           <motion.div key={stat.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
             <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md transition-shadow">
-              <CardContent className="p-6">
+              <CardContent className="p-4 sm:p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-600">{stat.title}</p>
-                    <p className="text-2xl font-bold text-gray-900 mt-2">{stat.value}</p>
-                    <Badge variant="success" className="mt-2 text-xs">{stat.change} from last month</Badge>
+                    <p className="text-xs sm:text-sm font-medium text-gray-600">{stat.title}</p>
+                    <p className="text-lg sm:text-2xl font-bold text-gray-900 mt-1 sm:mt-2">{stat.value}</p>
+                    <Badge variant="success" className="mt-1 sm:mt-2 text-xs">{stat.change} from last month</Badge>
                   </div>
-                  <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}><stat.icon className="h-6 w-6 text-white" /></div>
+                  <div className={`p-2 sm:p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg`}><stat.icon className="h-4 w-4 sm:h-6 sm:w-6 text-white" /></div>
                 </div>
               </CardContent>
             </Card>
@@ -184,12 +184,12 @@ export default function StudentsPage() {
               <span>All Students</span><Badge variant="outline" className="ml-2">{filtered.length}</Badge>
             </CardTitle>
           </div>
-          <div className="flex items-center space-x-3 mt-4">
-            <div className="relative flex-1 max-w-sm">
+          <div className="flex flex-wrap items-center gap-3 mt-4">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input placeholder="Search students..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
             </div>
-            <div className="flex space-x-2">
+            <div className="flex flex-wrap gap-2">
               {['all', 'active', 'inactive', 'pending'].map(s => (
                 <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
               ))}

@@ -78,12 +78,12 @@ export default function MessagesPage() {
     .sort((a, b) => new Date(b.publishedAt || b.createdAt).getTime() - new Date(a.publishedAt || a.createdAt).getTime())
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
-            <MessageSquare className="h-6 w-6 text-orange-500" />
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
+            <MessageSquare className="h-5 w-5 sm:h-6 sm:w-6 text-orange-500" />
             Messages
           </h1>
           <div className="flex items-center gap-2 mt-1">

@@ -132,10 +132,10 @@ export default function ReportsPage() {
   ]
 
   return (
-    <div className="p-6 space-y-6 min-h-screen">
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Reports & Analytics</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Reports & Analytics</h1>
           <p className="text-sm text-gray-500 mt-0.5">Live data from Supabase — generate and export CSV reports.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
