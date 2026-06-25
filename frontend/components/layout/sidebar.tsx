@@ -7,7 +7,7 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -37,6 +37,7 @@ const adminMenuItems = [
   { icon: Megaphone,       label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
+  { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },
   { icon: Settings,        label: 'Settings',      href: '/admin/settings' },
 ]

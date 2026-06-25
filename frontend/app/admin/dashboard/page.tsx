@@ -2,8 +2,9 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, MessageSquare, Megaphone, Settings } from 'lucide-react'
+import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, MessageSquare, Megaphone, Settings, Globe } from 'lucide-react'
 import { useAdminLiveData } from '@/lib/use-admin-live-data'
+import { useVisitorStats } from '@/lib/use-visitor-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
 
@@ -25,6 +26,7 @@ function StatCard({ title, value, icon: Icon, color, href }: { title: string; va
 
 export default function AdminDashboardPage() {
   const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData()
+  const { stats: visitorStats, loading: visitorLoading } = useVisitorStats()
   const s = dashboard?.summary
 
   const stats = [
@@ -38,6 +40,7 @@ export default function AdminDashboardPage() {
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
     { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
     { title: 'Overdue',         value: loading ? '…' : formatCurrency(s?.overdueAmount ?? 0),         icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        href: '/payments' },
+    { title: 'Visitors',        value: visitorLoading ? '…' : (visitorStats?.totalVisitors ?? 0).toLocaleString(), icon: Globe, color: 'bg-gradient-to-r from-cyan-400 to-cyan-500', href: '/admin/visitors' },
   ]
 
   return (
@@ -63,8 +66,8 @@ export default function AdminDashboardPage() {
 
       {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-      {/* Stats — 2 rows of 5 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      {/* Stats — 2 rows of 5/6 */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4">
         {stats.map((s, i) => (
           <motion.div key={s.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <StatCard {...s} />
@@ -97,6 +100,7 @@ export default function AdminDashboardPage() {
         <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Access</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
           {[
+            { label: 'Visitors',      href: '/admin/visitors',      icon: Globe,          bg: 'bg-cyan-50 dark:bg-cyan-900/20',    color: 'text-cyan-600' },
             { label: 'Employees',     href: '/admin/employees',     icon: Users,          bg: 'bg-blue-50 dark:bg-blue-900/20',    color: 'text-blue-600' },
             { label: 'Attendance',    href: '/admin/attendance',    icon: CalendarDays,   bg: 'bg-indigo-50 dark:bg-indigo-900/20', color: 'text-indigo-600' },
             { label: 'Leaves',        href: '/admin/leaves',        icon: Leaf,           bg: 'bg-emerald-50 dark:bg-emerald-900/20', color: 'text-emerald-600' },

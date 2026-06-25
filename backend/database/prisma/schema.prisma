@@ -603,3 +603,30 @@ enum PayrollStatus {
   PAID
   FAILED
 }
+
+model VisitorLog {
+  id            String   @id @default(cuid())
+  sessionId     String
+  name          String?
+  email         String?
+  phone         String?
+  page          String
+  referrer      String?
+  sourceWebsite String?  // domain the visitor came from e.g. adyapanschool.com, adyapan.com
+  userAgent     String?
+  ipAddress     String?
+  country       String?
+  city          String?
+  deviceType    String?
+  browser       String?
+  os            String?
+  duration      Int?     @default(0)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([sessionId])
+  @@index([page])
+  @@index([email])
+  @@index([phone])
+  @@index([sourceWebsite])
+}

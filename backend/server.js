@@ -81,6 +81,13 @@ const {
   changePasswordFromMobile,
 } = require('./services/password-sync-service')
 const {
+  trackPageView,
+  getVisitorStats,
+  getVisitors,
+  getVisitorDetail,
+  getVisitorFilterOptions,
+} = require('./services/visitor-service')
+const {
   createAnnouncement,
   createApplication,
   createDocument,
@@ -421,7 +428,10 @@ async function routeRequest(req, res) {
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
       'Access-Control-Max-Age': '86400',
     }
-    if (corsOrigin) {
+    // Public track endpoint — always allow any origin for OPTIONS
+    if (path === '/api/public/track') {
+      headers['Access-Control-Allow-Origin'] = '*'
+    } else if (corsOrigin) {
       headers['Access-Control-Allow-Origin'] = corsOrigin
       if (corsOrigin !== '*') headers['Vary'] = 'Origin'
     }
@@ -462,6 +472,27 @@ async function routeRequest(req, res) {
       service: 'Adyapan CRM backend',
       timestamp: new Date().toISOString(),
     })
+    return
+  }
+
+  // ── Serve tracker.js for external sites (adyapanschool.com, adyapan.com etc.) ──
+  // Usage: <script src="https://api.adyapan.com/tracker.js" async></script>
+  if (req.method === 'GET' && path === '/tracker.js') {
+    const trackerPath = require('path').join(__dirname, '..', 'frontend', 'public', 'tracker.js')
+    const trackerFallbackPath = require('path').join(__dirname, 'tracker.js')
+    const resolvedPath = fs.existsSync(trackerPath) ? trackerPath : trackerFallbackPath
+    if (fs.existsSync(resolvedPath)) {
+      const corsOrigin = getCorsOrigin(req.headers)
+      const headers = {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*',
+      }
+      res.writeHead(200, headers)
+      fs.createReadStream(resolvedPath).pipe(res)
+    } else {
+      sendJson(res, 404, { message: 'tracker.js not found' })
+    }
     return
   }
 
@@ -2213,6 +2244,49 @@ async function routeRequest(req, res) {
     }
 
     sendJson(res, 404, { success: false, message: 'Mobile route not found' })
+    return
+  }
+
+  // ══════════════════════ VISITOR TRACKING ══════════════════════
+  // Public: track a page view (no auth required so unauthenticated visitors are captured)
+  // Always allow cross-origin so adyapanschool.com and other sites can call this
+  if (req.method === 'POST' && path === '/api/public/track') {
+    const body = await readJsonBody(req)
+    const result = await trackPageView(prisma, body, req)
+    // Use wildcard CORS for this public endpoint so any domain (adyapanschool.com etc.) can call it
+    const headers = {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    }
+    res.writeHead(200, headers)
+    res.end(JSON.stringify(result))
+    return
+  }
+
+  // Admin only: visitor stats (KPI)
+  if (req.method === 'GET' && path === '/api/admin/visitors/stats') {
+    sendJson(res, 200, await getVisitorStats(prisma), req.headers)
+    return
+  }
+
+  // Admin only: visitor list with pagination + filters
+  if (req.method === 'GET' && path === '/api/admin/visitors') {
+    sendJson(res, 200, await getVisitors(prisma, Object.fromEntries(url.searchParams.entries())), req.headers)
+    return
+  }
+
+  // Admin only: visitor filter options (countries, devices, browsers)
+  if (req.method === 'GET' && path === '/api/admin/visitors/filter-options') {
+    sendJson(res, 200, await getVisitorFilterOptions(prisma), req.headers)
+    return
+  }
+
+  // Admin only: visitor detail (single session)
+  const visitorDetailMatch = path.match(/^\/api\/admin\/visitors\/([^/]+)$/)
+  if (req.method === 'GET' && visitorDetailMatch) {
+    sendJson(res, 200, await getVisitorDetail(prisma, decodeURIComponent(visitorDetailMatch[1])), req.headers)
     return
   }
 
