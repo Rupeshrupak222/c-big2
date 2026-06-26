@@ -34,6 +34,29 @@ export default function HrAttendancePage() {
   const canManage = ['admin', 'hr'].includes(getAuthRole() || '')
   const activeEmployees = useMemo(() => employeesData.data.employees.filter(employee => employee.status === 'ACTIVE'), [employeesData.data.employees])
 
+  // Merge attendance records with all active employees so everyone shows up,
+  // not just those with records on the selected date.
+  const fullAttendanceList = useMemo(() => {
+    const recordMap = new Map(data.attendance.map(row => [row.employeeId, row]))
+    const withoutRecord = activeEmployees
+      .filter(emp => !recordMap.has(emp.id))
+      .map(emp => ({
+        id: `virtual-${emp.id}`,
+        employeeId: emp.id,
+        employeeName: emp.name,
+        employeeCode: emp.employeeCode || '',
+        department: emp.department || '',
+        date: date,
+        status: 'NOT_MARKED' as string,
+        checkInTime: null,
+        checkOutTime: null,
+        workingHours: 0,
+        checkInSource: null,
+        checkOutSource: null,
+      }))
+    return [...data.attendance, ...withoutRecord]
+  }, [data.attendance, activeEmployees, date])
+
   function openAction(value: 'check-in' | 'check-out', targetEmployeeId = '') {
     setAction(value)
     setEmployeeId(targetEmployeeId)
@@ -79,17 +102,35 @@ export default function HrAttendancePage() {
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{cards.map(([label, value]) => <div key={label} className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm"><p className="text-xs font-semibold uppercase text-gray-400">{label}</p><p className="mt-1 text-2xl font-bold text-gray-900">{value}</p></div>)}</div>
 
-      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={data.attendance.length === 0} emptyLabel="No employees are available in this access scope." onRetry={reload}>
+      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={fullAttendanceList.length === 0} emptyLabel="No employees are available in this access scope." onRetry={reload}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Date</HRTh><HRTh>Check In</HRTh><HRTh>Check Out</HRTh><HRTh>Hours</HRTh><HRTh>Source</HRTh><HRTh>Status</HRTh><HRTh>Action</HRTh></tr></thead>
-          <tbody>{data.attendance.map(row => (
-            <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50">
-              <HRTd><p className="font-semibold text-gray-900">{row.employeeName}</p><p className="text-xs text-gray-400">{row.employeeCode} - {row.department}</p></HRTd>
-              <HRTd>{formatDate(row.date)}</HRTd><HRTd>{formatTime(row.checkInTime)}</HRTd><HRTd>{formatTime(row.checkOutTime)}</HRTd>
-              <HRTd>{row.workingHours ? `${row.workingHours.toFixed(2)}h` : '-'}</HRTd><HRTd>{row.checkInSource || '-'}</HRTd><HRTd><HRStatus value={row.status} /></HRTd>
-              <HRTd><div className="flex gap-1">{!row.checkInTime && <Button size="sm" variant="outline" onClick={() => openAction('check-in', row.employeeId)}>In</Button>}{row.checkInTime && !row.checkOutTime && <Button size="sm" variant="outline" onClick={() => openAction('check-out', row.employeeId)}>Out</Button>}</div></HRTd>
-            </tr>
-          ))}</tbody>
+          <tbody>{fullAttendanceList.map(row => {
+            const isVirtual = row.id.startsWith('virtual-')
+            return (
+              <tr key={row.id} className={`border-t border-gray-100 hover:bg-gray-50 ${isVirtual ? 'opacity-60' : ''}`}>
+                <HRTd><p className="font-semibold text-gray-900">{row.employeeName}</p><p className="text-xs text-gray-400">{row.employeeCode} - {row.department}</p></HRTd>
+                <HRTd>{formatDate(row.date)}</HRTd>
+                <HRTd>{isVirtual ? '-' : formatTime(row.checkInTime)}</HRTd>
+                <HRTd>{isVirtual ? '-' : formatTime(row.checkOutTime)}</HRTd>
+                <HRTd>{!isVirtual && row.workingHours ? `${row.workingHours.toFixed(2)}h` : '-'}</HRTd>
+                <HRTd>{isVirtual ? '-' : (row.checkInSource || '-')}</HRTd>
+                <HRTd>
+                  {isVirtual
+                    ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400">Not marked</span>
+                    : <HRStatus value={row.status} />
+                  }
+                </HRTd>
+                <HRTd>
+                  <div className="flex gap-1">
+                    {!isVirtual && !row.checkInTime && <Button size="sm" variant="outline" onClick={() => openAction('check-in', row.employeeId)}>In</Button>}
+                    {!isVirtual && row.checkInTime && !row.checkOutTime && <Button size="sm" variant="outline" onClick={() => openAction('check-out', row.employeeId)}>Out</Button>}
+                    {isVirtual && <Button size="sm" variant="outline" onClick={() => openAction('check-in', row.employeeId)}>In</Button>}
+                  </div>
+                </HRTd>
+              </tr>
+            )
+          })}</tbody>
         </HRTable>
       </HRDataState>
 

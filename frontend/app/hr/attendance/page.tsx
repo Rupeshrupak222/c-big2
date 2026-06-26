@@ -130,6 +130,32 @@ export default function AttendancePage() {
   }, [date, reload])
 
   const activeEmployees = useMemo(() => employeesData.data.employees.filter(employee => employee.isActive), [employeesData.data.employees])
+
+  // Build a complete list: all active employees, merged with any attendance record for the selected date.
+  // Employees with no record on the selected date appear at the bottom with status "—".
+  const fullAttendanceList = useMemo(() => {
+    const recordMap = new Map(data.attendance.map(row => [row.userId, row]))
+    const withRecord = data.attendance
+    const withoutRecord = activeEmployees
+      .filter(emp => !recordMap.has(emp.id))
+      .map(emp => ({
+        id: `virtual-${emp.id}`,
+        userId: emp.id,
+        employeeName: emp.name,
+        employeeCode: emp.employeeId || '',
+        department: emp.specialization || '',
+        date: `${date}T00:00:00.000Z`,
+        status: 'NOT_MARKED' as string,
+        checkIn: null,
+        checkOut: null,
+        workMinutes: 0,
+        notes: null,
+        checkInSelfie: null,
+        checkOutSelfie: null,
+      }))
+    return [...withRecord, ...withoutRecord]
+  }, [data.attendance, activeEmployees, date])
+
   const totals = useMemo(() => data.attendance.reduce<Record<string, number>>((result, row) => {
     result[row.status] = (result[row.status] || 0) + 1
     return result
@@ -204,47 +230,66 @@ export default function AttendancePage() {
         </div>
       </div>
 
-      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={data.attendance.length === 0} emptyLabel={`No attendance has been recorded for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={fullAttendanceList.length === 0} emptyLabel={`No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Date</HRTh><HRTh>Check in</HRTh><HRTh>Check out</HRTh><HRTh>Hours</HRTh><HRTh>Status</HRTh><HRTh>Notes</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {data.attendance.map(row => (
-              <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+            {fullAttendanceList.map(row => {
+              const isVirtual = row.id.startsWith('virtual-')
+              return (
+              <tr key={row.id} className={`border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40 ${isVirtual ? 'opacity-60' : ''}`}>
                 <HRTd><p className="font-semibold text-gray-900 dark:text-gray-100">{row.employeeName}</p><p className="text-xs text-gray-400">{row.employeeCode || row.department}</p></HRTd>
                 <HRTd>{formatDate(row.date)}</HRTd>
-                <HRTd>{formatTime(row.checkIn)}</HRTd>
-                <HRTd>{formatTime(row.checkOut)}</HRTd>
-                <HRTd>{row.workMinutes ? `${Math.floor(row.workMinutes / 60)}h ${row.workMinutes % 60}m` : '-'}</HRTd>
-                <HRTd><HRStatus value={row.status} /></HRTd>
+                <HRTd>{isVirtual ? '-' : formatTime(row.checkIn)}</HRTd>
+                <HRTd>{isVirtual ? '-' : formatTime(row.checkOut)}</HRTd>
+                <HRTd>{!isVirtual && row.workMinutes ? `${Math.floor(row.workMinutes / 60)}h ${row.workMinutes % 60}m` : '-'}</HRTd>
+                <HRTd>
+                  {isVirtual
+                    ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400 dark:bg-gray-800">Not marked</span>
+                    : <HRStatus value={row.status} />
+                  }
+                </HRTd>
                 <HRTd>
                   <div className="flex min-w-36 flex-wrap items-center gap-2">
                     {row.checkInSelfie && (
-                      <button
-                        type="button"
-                        onClick={() => setPreview({ title: `${row.employeeName} login selfie`, src: selfieSrc(row.checkInSelfie) })}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" />
-                        Login
+                      <button type="button" onClick={() => setPreview({ title: `${row.employeeName} login selfie`, src: selfieSrc(row.checkInSelfie) })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                        <ImageIcon className="h-3.5 w-3.5" />Login
                       </button>
                     )}
                     {row.checkOutSelfie && (
-                      <button
-                        type="button"
-                        onClick={() => setPreview({ title: `${row.employeeName} logout selfie`, src: selfieSrc(row.checkOutSelfie) })}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" />
-                        Logout
+                      <button type="button" onClick={() => setPreview({ title: `${row.employeeName} logout selfie`, src: selfieSrc(row.checkOutSelfie) })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 transition hover:border-orange-300 hover:text-orange-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                        <ImageIcon className="h-3.5 w-3.5" />Logout
                       </button>
                     )}
                     {row.notes && <span className="max-w-44 truncate text-xs text-gray-500">{row.notes}</span>}
                     {!row.checkInSelfie && !row.checkOutSelfie && !row.notes && '-'}
                   </div>
                 </HRTd>
-                <HRTd><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Edit attendance for ${row.employeeName}`} onClick={() => openEdit(row)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete attendance for ${row.employeeName}`} className="text-red-500" onClick={() => void remove(row)}><Trash2 className="h-4 w-4" /></Button></div></HRTd>
+                <HRTd>
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="icon" aria-label={`${isVirtual ? 'Mark' : 'Edit'} attendance for ${row.employeeName}`}
+                      onClick={() => {
+                        if (isVirtual) {
+                          setForm({ ...blankForm, userId: row.userId, date })
+                        } else {
+                          openEdit(row as Attendance)
+                        }
+                        setFormError('')
+                        setOpen(true)
+                      }}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    {!isVirtual && (
+                      <Button variant="ghost" size="icon" aria-label={`Delete attendance for ${row.employeeName}`} className="text-red-500" onClick={() => void remove(row as Attendance)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </HRTd>
               </tr>
-            ))}
+            )})}
           </tbody>
         </HRTable>
       </HRDataState>

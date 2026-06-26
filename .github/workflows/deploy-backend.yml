@@ -6,7 +6,7 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/deploy-backend.yml'
-  workflow_dispatch:  # Also allow manual trigger
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -27,6 +27,18 @@ jobs:
           script: |
             set -e
             cd /var/www/adyapan-backend
+
+            echo "→ Updating DATABASE_URL in .env..."
+            NEW_DB_URL='DATABASE_URL="postgresql://postgres.jcmzfwweoinfpjfumlda:eclipse%40Rupesh21@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?schema=public&connection_limit=5&pool_timeout=30"'
+            if [ -f .env ]; then
+              if grep -q "^DATABASE_URL=" .env; then
+                sed -i "s|^DATABASE_URL=.*|$NEW_DB_URL|" .env
+              else
+                echo "$NEW_DB_URL" >> .env
+              fi
+            else
+              echo "$NEW_DB_URL" > .env
+            fi
 
             echo "→ Pulling latest code..."
             git pull origin main

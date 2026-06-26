@@ -53,24 +53,45 @@ async function getAuthenticatedActor(prisma, req) {
   // but still verify the user exists and is active in the DB
   const supabaseRole = String(authUser.app_metadata?.role || '').toLowerCase()
   if (supabaseRole === 'tech' || supabaseRole === 'tech_lead') {
-    const dbUser = await prisma.user.findUnique({ where: { email } })
-    if (dbUser && !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
-    return {
-      id: dbUser?.id || authUser.id,
-      name: dbUser?.name || authUser.user_metadata?.name || email.split('@')[0],
-      email,
-      role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
-      isActive: true,
-      teamId: dbUser?.teamId || null,
-      employeeId: dbUser?.employeeId || null,
-      designation: dbUser?.designation || null,
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { email } })
+      if (dbUser && !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
+      return {
+        id: dbUser?.id || authUser.id,
+        name: dbUser?.name || authUser.user_metadata?.name || email.split('@')[0],
+        email,
+        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        isActive: true,
+        teamId: dbUser?.teamId || null,
+        employeeId: dbUser?.employeeId || null,
+        designation: dbUser?.designation || null,
+      }
+    } catch (err) {
+      if (err.statusCode) throw err // rethrow our own errors
+      // DB unreachable — fall back to Supabase-only auth for tech roles
+      console.error('[auth-service] DB lookup failed for tech user, using Supabase auth only:', err.message)
+      return {
+        id: authUser.id,
+        name: authUser.user_metadata?.name || email.split('@')[0],
+        email,
+        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        isActive: true,
+        teamId: null,
+        employeeId: null,
+        designation: null,
+      }
     }
   }
 
-  const actor = await prisma.user.findUnique({ where: { email } })
-  if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
-
-  return actor
+  try {
+    const actor = await prisma.user.findUnique({ where: { email } })
+    if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
+    return actor
+  } catch (err) {
+    if (err.statusCode) throw err // rethrow our own errors
+    console.error('[auth-service] DB connection error during login:', err.message)
+    throw authError('Database connection error. Please try again in a moment.', 503)
+  }
 }
 
 async function requireAuthenticatedActor(prisma, req, allowedRoles) {
