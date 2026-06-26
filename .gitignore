@@ -75,7 +75,6 @@ scripts/dev.js
 
 # Credentials and employee data files
 backend/data/
-frontend/data/team-lead-data.ts
 
 # AWS deployment shell scripts (contain server IPs, key paths)
 backend/scripts/aws-deploy.sh
