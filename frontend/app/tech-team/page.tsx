@@ -643,8 +643,6 @@ export default function TechTeamPage() {
     m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
   )
 
-<<<<<<< Updated upstream
-  const tabs = [
   const tabs: { key: TechTab; label: string; icon: React.ElementType }[] = [
     { key: 'updates' as const, label: isAdmin ? 'Leader Updates' : 'Daily Updates', icon: FileText },
     ...(isLeader ? [{ key: 'assign' as const, label: 'Assign Work', icon: MessageSquare }] : []),
