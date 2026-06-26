@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Building2, Calendar, CreditCard, Eye, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
+import { Building2, Calendar, CreditCard, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -22,7 +22,7 @@ import {
 } from '@/components/hr/hr-ui'
 import { hrApi, jsonBody } from '@/lib/hr-api'
 import { useHrData } from '@/lib/use-hr-data'
-import type { Employee, TeamOption } from '@/types/hr'
+import type { Employee, EmployeeDocument, TeamOption } from '@/types/hr'
 
 type EmployeesPayload = { success: boolean; employees: Employee[]; teams: TeamOption[] }
 
@@ -65,6 +65,8 @@ function EmployeesPageInner() {
   const [status, setStatus] = useState('ACTIVE')
   const [open, setOpen] = useState(false)
   const [viewing, setViewing] = useState<Employee | null>(null)
+  const [viewingDocs, setViewingDocs] = useState<EmployeeDocument[]>([])
+  const [viewingDocsLoading, setViewingDocsLoading] = useState(false)
   const [editing, setEditing] = useState<Employee | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
@@ -214,7 +216,37 @@ function EmployeesPageInner() {
               <tr
                 key={employee.id}
                 className="cursor-pointer border-t border-gray-100 hover:bg-orange-50/40 dark:border-gray-800 dark:hover:bg-orange-950/10"
-                onClick={() => setViewing(employee)}
+                onClick={() => {
+                  setViewing(employee)
+                  setViewingDocs([])
+                  setViewingDocsLoading(true)
+                  Promise.all([
+                    hrApi('/documents').then((res: any) => {
+                      const allDocs: EmployeeDocument[] = res.documents || []
+                      return allDocs.filter((d: EmployeeDocument) => d.userId === employee.id)
+                    }).catch(() => [] as EmployeeDocument[]),
+                    hrApi(`/employee-uploads?employeeId=${employee.employeeId || ''}`).then((res: any) => {
+                      const uploads: any[] = res.uploads || []
+                      // Map Firebase uploads to EmployeeDocument shape
+                      return uploads.map((u: any): EmployeeDocument => ({
+                        id: u.id,
+                        userId: employee.id,
+                        employeeName: employee.name,
+                        employeeCode: employee.employeeId || null,
+                        name: u.documentName || u.documentType || 'Document',
+                        documentType: u.documentType || 'OTHER',
+                        fileUrl: u.fileUrl || '',
+                        issuedAt: u.uploadedAt || null,
+                        expiresAt: null,
+                        status: u.status || 'ACTIVE',
+                        notes: u.notes || null,
+                      }))
+                    }).catch(() => [] as EmployeeDocument[]),
+                  ]).then(([dbDocs, firebaseDocs]) => {
+                    // Merge both sources, db docs first
+                    setViewingDocs([...dbDocs, ...firebaseDocs])
+                  }).finally(() => setViewingDocsLoading(false))
+                }}
               >
                 <HRTd>
                   <div className="flex items-center gap-3">
@@ -324,6 +356,34 @@ function EmployeesPageInner() {
                   <p className="text-sm text-gray-600 dark:text-gray-400 whitespace-pre-line">{viewing.notes}</p>
                 </Section>
               )}
+
+              {/* Documents */}
+              <Section title="Documents & Certificates" icon={<FileText className="h-4 w-4 text-blue-500" />} className="sm:col-span-2">
+                {viewingDocsLoading ? (
+                  <p className="text-xs text-gray-400">Loading documents...</p>
+                ) : viewingDocs.length === 0 ? (
+                  <p className="text-xs text-gray-400">No documents uploaded for this employee.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {viewingDocs.map(doc => (
+                      <div key={doc.id} className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-gray-800 dark:text-gray-100">{doc.name}</p>
+                          <p className="text-xs text-gray-400">{doc.documentType} {doc.issuedAt ? `· ${formatDate(doc.issuedAt)}` : ''}</p>
+                        </div>
+                        <a
+                          href={doc.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 rounded-lg bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-600 hover:bg-orange-100 dark:bg-orange-950/30 dark:text-orange-400 flex items-center gap-1"
+                        >
+                          <ExternalLink className="h-3 w-3" /> Open
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Section>
             </div>
           </div>
         )}
