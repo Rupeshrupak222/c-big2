@@ -134,14 +134,8 @@ const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .filter(Boolean)
 
 function getCorsOrigin(reqHeaders) {
-  const origin = String(reqHeaders.origin || '')
-  if (!origin) return '*'
-  // If explicit allow-list is configured, enforce it strictly
-  if (ALLOWED_ORIGINS.length > 0) {
-    return ALLOWED_ORIGINS.includes(origin) ? origin : null
-  }
-  // In development (no list configured), allow all — production should set CORS_ALLOWED_ORIGINS
-  return origin
+  // CORS is fully handled by Nginx — backend returns no CORS headers
+  return null
 }
 
 function sendJson(res, statusCode, data, reqHeaders = {}) {
