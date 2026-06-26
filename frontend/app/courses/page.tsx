@@ -51,8 +51,7 @@ async function fetchCourses(): Promise<Course[]> {
 }
 
 export default function CoursesPage() {
-  if (getAuthRole() === 'teamlead') return <TLCourses />
-
+  const role = getAuthRole()
   const [courses, setCourses] = useState<Course[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -63,6 +62,7 @@ export default function CoursesPage() {
   const [showFilters, setShowFilters] = useState(false)
 
   const load = useCallback(async () => {
+    if (role === 'teamlead') return // skip fetch — TLCourses handles its own data
     setLoading(true)
     setError('')
     try {
@@ -72,7 +72,7 @@ export default function CoursesPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [role])
 
   useEffect(() => { void load() }, [load])
 
@@ -88,6 +88,9 @@ export default function CoursesPage() {
     else if (priceRange === 'above-5000') matchPrice = c.price > 5000
     return matchSearch && matchCat && matchPrice
   }), [courses, searchQuery, categoryFilter, priceRange])
+
+  // Role check AFTER all hooks
+  if (role === 'teamlead') return <TLCourses />
 
   const activeFiltersCount = [categoryFilter !== 'all', priceRange !== 'all'].filter(Boolean).length
   const avgPrice = courses.length > 0 ? courses.reduce((s, c) => s + c.price, 0) / courses.length : 0

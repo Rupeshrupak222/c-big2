@@ -310,6 +310,8 @@ export function TLPayments() {
 
   const collected = TL_PAYMENTS.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
   const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
+  const formatPaymentDate = (date: string | Date) =>
+    date instanceof Date ? date.toLocaleDateString() : new Date(date).toLocaleDateString()
 
   return (
     <div className="p-4 sm:p-6 space-y-6 min-h-screen">
@@ -485,8 +487,8 @@ export function TLPayments() {
                     <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
                     <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>
                     <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : p.status === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>{p.status}</Badge></td>
-                    <td className="py-3 px-4 text-xs text-gray-400">{p.date.toLocaleDateString()}</td>
-                    <td className="py-3 px-4 text-sm text-gray-600">{p.member}</td>
+                    <td className="py-3 px-4 text-xs text-gray-400">{formatPaymentDate(p.date)}</td>
+                    <td className="py-3 px-4 text-sm text-gray-600">{p.member || '-'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -19,6 +19,7 @@ import { createClient } from '@/lib/supabase/client'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Reply { by: string; text: string; at: string }
+type TechTab = 'updates' | 'assign' | 'projects' | 'team' | 'messages'
 interface WorkUpdate {
   id: string; email: string; name: string; update_text: string
   project: string; status: string; work_date: string; created_at: string
@@ -173,7 +174,7 @@ export default function TechTeamPage() {
   const role = getAuthRole() as any
   const [profile, setProfile] = useState<{ name: string; email: string } | null>(null)
   const [greeting, setGreeting] = useState('Good day')
-  const [activeTab, setActiveTab] = useState<'updates'|'assign'|'projects'|'team'|'messages'>(() => {
+  const [activeTab, setActiveTab] = useState<TechTab>(() => {
     const t = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null
     if (t === 'assign' || t === 'projects' || t === 'team' || t === 'messages') return t
     return 'updates'
@@ -642,7 +643,9 @@ export default function TechTeamPage() {
     m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
   )
 
+<<<<<<< Updated upstream
   const tabs = [
+  const tabs: { key: TechTab; label: string; icon: React.ElementType }[] = [
     { key: 'updates' as const, label: isAdmin ? 'Leader Updates' : 'Daily Updates', icon: FileText },
     ...(isLeader ? [{ key: 'assign' as const, label: 'Assign Work', icon: MessageSquare }] : []),
     { key: 'messages' as const, label: 'Messages', icon: Mail },
