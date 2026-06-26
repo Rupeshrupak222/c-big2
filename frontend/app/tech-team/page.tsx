@@ -37,10 +37,10 @@ interface Project {
 const TECH_TEAM: TechMember[] = [
   { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Software Developer (Team Leader)', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2026-03-09' },
   { id:'tm-1', name:'Vinay Kumar',        role:'Software Developer Intern', email:'vinaykumar@adyapan.com',    phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'], status:'active', joinedAt:'2026-03-25' },
-  { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gulshan@adyapan.com',       phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2026-03-25' },
+  { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gushan76542@gmail.com',     phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2026-03-25' },
   { id:'tm-3', name:'Kapish Bagde',       role:'Java Developer',       email:'kapish@adyapan.com',        phone:'', skills:['Adyapan App (iOS)','Adyapan School App (iOS)'],         status:'active', joinedAt:'2026-02-15' },
   { id:'tm-4', name:'Daiwaik',            role:'Cyber Security',      email:'daiwaik@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
-  { id:'tm-5', name:'Saimani',            role:'Cyber Security',      email:'saimani@adyapan.com',       phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
+  { id:'tm-5', name:'Saimani',            role:'Cyber Security',      email:'sathymani@adyapan.com',     phone:'', skills:['Security Features for All Projects'],                    status:'active', joinedAt:'2024-03-01' },
   { id:'tm-6', name:'Chello Sailesh Sai', role:'Software Developer',  email:'saileshsai@adyapan.com',    phone:'', skills:['Documentation for All Projects'],                        status:'active', joinedAt:'2026-03-25' },
   { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2026-03-25' },
   { id:'tm-8', name:'Poojitha Kunchala',  role:'Data Analyst Intern',   email:'poojitha@adyapan.com',      phone:'', skills:['Data Analysis','Tech'],                                  status:'active', joinedAt:'2026-01-19' },
@@ -964,6 +964,59 @@ export default function TechTeamPage() {
       {/* ═══ PROJECTS TAB ═══ */}
       {activeTab === 'projects' && (
         <div className="space-y-5">
+          {/* Assigned Tasks for tech members */}
+          {isTech && (
+            <div>
+              <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mb-3">📋 Tasks Assigned to Me</h3>
+              {updates.filter(u => u.update_text?.startsWith('[ASSIGNED BY LEADER')).length === 0 ? (
+                <div className="text-center py-8 bg-white dark:bg-gray-900 border border-dashed border-gray-200 dark:border-gray-700 rounded-2xl">
+                  <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                  <p className="text-sm text-gray-500">No tasks assigned for {selectedDate}</p>
+                  <p className="text-xs text-gray-400 mt-1">Use the date picker below to check other days</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {updates.filter(u => u.update_text?.startsWith('[ASSIGNED BY LEADER')).map(u => (
+                    <div key={u.id} className="bg-orange-50 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800/40 rounded-2xl p-4">
+                      <div className="flex items-start justify-between gap-3 mb-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center flex-shrink-0">
+                            <Zap className="w-3.5 h-3.5 text-white" />
+                          </div>
+                          <div>
+                            <span className="text-xs font-bold text-orange-600 dark:text-orange-400">Assigned by Leader</span>
+                            <span className="ml-2 text-xs text-gray-400">{u.work_date}</span>
+                          </div>
+                        </div>
+                        <Badge className={cn('text-[10px] border-0', u.status === 'completed' ? 'bg-green-100 text-green-700' : u.status === 'in-progress' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600')}>
+                          {u.status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-gray-800 dark:text-gray-200 leading-relaxed pl-9">
+                        {u.update_text.replace(/^\[ASSIGNED BY LEADER:[^\]]*\]\s*/, '')}
+                      </p>
+                      <div className="flex items-center gap-3 mt-2 pl-9">
+                        <span className="text-xs text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">{u.project}</span>
+                        {typeof u.progress === 'number' && (
+                          <span className="text-xs text-gray-400">{u.progress}% done</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {/* Date picker for tasks */}
+              <div className="flex items-center gap-2 mt-3">
+                <CalendarDays className="w-4 h-4 text-gray-400" />
+                <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)}
+                  className="text-xs border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300" />
+                <Button variant="ghost" size="sm" onClick={fetchUpdates} className="h-7 text-xs gap-1">
+                  <RefreshCw className="w-3 h-3" /> Refresh
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Header with Add Project button (leader only) */}
           {isLeader && (
             <div className="flex items-center justify-between">
