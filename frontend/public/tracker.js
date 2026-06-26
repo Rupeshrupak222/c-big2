@@ -24,7 +24,7 @@
 ;(function () {
   'use strict'
 
-  var API_URL = 'http://65.0.18.59/api/public/track'
+  var API_URL = 'https://api.adyapan.com/api/public/track'
   var GEO_API  = 'https://ipapi.co/json/'
   var SESSION_KEY  = 'adyapan_vsid'
   var GEO_KEY      = 'adyapan_vgeo'

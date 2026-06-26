@@ -4,7 +4,7 @@
 | Layer | Service |
 |-------|---------|
 | Frontend | Vercel |
-| Backend | AWS EC2 — `http://65.0.18.59` (Node.js + PM2 + Nginx) |
+| Backend | AWS EC2 — `https://api.adyapan.com` (Node.js + PM2 + Nginx + SSL) |
 | Database | Supabase (PostgreSQL) |
 | Auth | Supabase Auth |
 | File Storage | Firebase + Supabase Storage |
@@ -122,7 +122,7 @@ Add all of these for **Production** environment:
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `eyJhbGci...` |
 | `NEXT_PUBLIC_API_URL` | `/api` |
 | `NEXT_PUBLIC_CASHFREE_ENV` | `production` |
-| `BACKEND_API_URL` | `http://65.0.18.59/api` ← your AWS EC2 backend |
+| `BACKEND_API_URL` | `https://api.adyapan.com/api` |
 | `DATABASE_URL` | Supabase connection string |
 
 ### 2.3 Point Your Frontend Domain
