@@ -8,7 +8,7 @@ import {
   Eye, EyeOff, ArrowLeft, Lock,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, clearLocalSession, getAuthRole } from '@/lib/auth'
+import { signInWithPassword, clearLocalSession } from '@/lib/auth'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
 
