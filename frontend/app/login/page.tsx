@@ -79,12 +79,8 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, mode)
-      const authedRole = getAuthRole()
       if (mode === 'teamlead')        router.replace('/team-leads')
-      else if (mode === 'teammember') {
-        if (authedRole === 'operations') router.replace('/operations')
-        else router.replace('/employee-dashboard')
-      }
+      else if (mode === 'teammember') router.replace('/employee-dashboard')
       else if (mode === 'hr')         router.replace('/hr/dashboard')
       else if (mode === 'tech')       router.replace('/tech-team')
       else                            router.replace('/admin/dashboard')
