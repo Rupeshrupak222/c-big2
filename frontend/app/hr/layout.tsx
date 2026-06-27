@@ -15,7 +15,6 @@ import {
   ChevronRight,
   Clock,
   FileText,
-  FileBadge,
   LayoutDashboard,
   LogOut,
   Monitor,
@@ -35,15 +34,6 @@ const hrMenuItems = [
   { icon: Calendar,        label: 'Attendance',    href: '/hr/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/hr/leaves' },
   { icon: FileText,        label: 'Documents',     href: '/hr/documents' },
-  {
-    icon: FileBadge,
-    label: 'Certification',
-    children: [
-      { label: 'Templates',            href: '/hr/certificates/templates' },
-      { label: 'Issued Certificates',  href: '/hr/certificates' },
-      { label: 'Bulk Certificates',    href: '/hr/certificates/bulk' },
-    ],
-  },
   { icon: Award,           label: 'Performance',   href: '/hr/performance' },
   { icon: Bell,            label: 'Announcements', href: '/hr/announcements' },
   { icon: Users,           label: 'Team Leaders',  href: '/hr/team-leaders' },

@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead'
+export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead' | 'operations'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -120,6 +120,7 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   if (role === 'HR') return 'hr'
   if (role === 'TECH_LEAD') return 'tech_lead'
   if (role === 'TECH') return 'tech'
+  if (role === 'OPERATIONS') return 'operations'
   return null
 }
 
@@ -259,12 +260,14 @@ export async function signInWithPassword(email: string, password: string, role: 
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
-    !(normalized === 'teamlead' && role === 'tech')
+    !(normalized === 'teamlead' && role === 'tech') &&
+    !(normalized === 'operations' && role === 'teammember')
   ) {
     await supabase.auth.signOut()
     const labels: Record<string, string> = {
       superadmin: 'Super Admin', admin: 'Admin', teamlead: 'Team Leader',
       hr: 'HR', tech: 'Tech Team', tech_lead: 'Tech Team Leader', teammember: 'Team Member',
+      operations: 'Operations',
     }
     throw new Error(
       `This account is registered as ${labels[normalized] ?? normalized} and cannot sign in as ${labels[role] ?? role}.`
@@ -273,7 +276,11 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   // When a TEAM_LEADER account signs in via the Tech portal, treat them as tech_lead
   // so the tech-team page grants full leader access.
-  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  // When an OPERATIONS account signs in via the Employee portal, preserve operations role.
+  const effectiveRole =
+    (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' :
+    (normalized === 'operations' && role === 'teammember') ? 'operations' :
+    verified.role
   setAuthRole(effectiveRole)
   // Cache immediately so post-login redirect doesn't re-fetch
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }

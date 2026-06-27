@@ -125,6 +125,12 @@ const {
   updateSettings,
 } = require('./services/hr-service')
 
+const {
+  getOperationsDashboard,
+  getOperationsEnrollments,
+  getOperationsReminders,
+} = require('./services/operations-service')
+
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
@@ -440,12 +446,13 @@ async function routeRequest(req, res) {
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN', 'OPERATIONS']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN', 'OPERATIONS']
+  else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONS', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
-  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONS']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONS']
   else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -453,7 +460,7 @@ async function routeRequest(req, res) {
   if (allowedRoles) {
     try {
       actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
-      if (['HR', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) hrActor = actor
+      if (['HR', 'ADMIN', 'SUPER_ADMIN', 'OPERATIONS'].includes(actor.role)) hrActor = actor
     } catch (err) {
       sendError(res, err)
       return
@@ -579,6 +586,35 @@ async function routeRequest(req, res) {
     sendJson(res, 200, await getAdminEnrollments(prisma))
     return
   }
+
+  // ── OPERATIONS ROUTES ────────────────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/operations/dashboard') {
+    if (!actor || !['OPERATIONS', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) {
+      sendJson(res, 403, { success: false, message: 'Forbidden' })
+      return
+    }
+    sendJson(res, 200, await getOperationsDashboard(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/operations/enrollments') {
+    if (!actor || !['OPERATIONS', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) {
+      sendJson(res, 403, { success: false, message: 'Forbidden' })
+      return
+    }
+    sendJson(res, 200, await getOperationsEnrollments(prisma))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/operations/reminders') {
+    if (!actor || !['OPERATIONS', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) {
+      sendJson(res, 403, { success: false, message: 'Forbidden' })
+      return
+    }
+    sendJson(res, 200, await getOperationsReminders(prisma))
+    return
+  }
+  // ── END OPERATIONS ROUTES ─────────────────────────────────────────────────
 
   if (req.method === 'GET' && path === '/api/admin/team-leaders') {
     sendJson(res, 200, await listTeamLeaders(prisma))

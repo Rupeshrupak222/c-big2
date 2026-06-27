@@ -506,6 +506,7 @@ enum UserRole {
   TECH
   TECH_LEAD
   SUPER_ADMIN
+  OPERATIONS
 }
 
 enum LeadStatus {
