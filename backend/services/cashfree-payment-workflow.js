@@ -618,19 +618,17 @@ async function verifyAndRecordCashfreePayment(prisma, input) {
 async function handleCashfreeWebhook(prisma, { rawBody, timestamp, signature }) {
   const secret = process.env.CASHFREE_WEBHOOK_SECRET
 
-  // In production, require webhook secret. In sandbox/dev, allow unsigned webhooks
-  // only if CASHFREE_WEBHOOK_SECRET is explicitly left empty.
-  if (secret) {
-    const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret })
-    if (!valid) {
-      const error = new Error('Invalid Cashfree webhook signature')
-      error.statusCode = 400
-      throw error
-    }
-  } else if (isCashfreeProduction()) {
-    // Production must always have a webhook secret configured
-    const error = new Error('Webhook secret is not configured. Cannot process webhook in production.')
+  // Always require webhook signature verification — reject if secret is not configured
+  if (!secret) {
+    const error = new Error('CASHFREE_WEBHOOK_SECRET is not configured. Cannot process webhooks securely.')
     error.statusCode = 503
+    throw error
+  }
+
+  const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secret })
+  if (!valid) {
+    const error = new Error('Invalid Cashfree webhook signature')
+    error.statusCode = 400
     throw error
   }
 

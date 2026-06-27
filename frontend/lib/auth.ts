@@ -6,6 +6,7 @@ export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
+const SESSION_ID_KEY = 'crm_session_id'
 const DEMO_SESSION_KEY = 'crm_demo_session'
 export const AUTH_STATE_CHANGED = 'auth-state-changed'
 
@@ -14,13 +15,17 @@ type VerifiedAuth = {
   user: any
 }
 
-// Cache verified auth for 55 minutes to avoid repeated network calls on page navigation
+// Cache verified auth for 5 minutes to avoid repeated network calls on page navigation
 let _authCache: { data: VerifiedAuth; expiry: number } | null = null
-const AUTH_CACHE_TTL = 55 * 60_000 // 55 minutes
+const AUTH_CACHE_TTL = 5 * 60_000 // 5 minutes — ensures deactivated users lose access quickly
 
 // ── Inactivity session timeout (60 minutes) ──────────────────────────────────
 const INACTIVITY_TIMEOUT_MS = 60 * 60_000 // 60 minutes
 let _inactivityTimer: ReturnType<typeof setTimeout> | null = null
+
+// ── Session heartbeat: checks if session is still valid every few seconds ────
+let _heartbeatInterval: ReturnType<typeof setInterval> | null = null
+const HEARTBEAT_INTERVAL_MS = 10_000 // Check every 10 seconds
 
 function resetInactivityTimer(): void {
   if (typeof window === 'undefined') return
@@ -44,6 +49,40 @@ export function ensureInactivityWatcher(): void {
   if (_inactivityWatcherStarted) return
   _inactivityWatcherStarted = true
   startInactivityWatcher()
+  startSessionHeartbeat()
+}
+
+function startSessionHeartbeat(): void {
+  if (typeof window === 'undefined' || _heartbeatInterval) return
+  _heartbeatInterval = setInterval(async () => {
+    const sessionId = localStorage.getItem(SESSION_ID_KEY)
+    if (!sessionId) return // Not logged in yet
+
+    try {
+      const supabase = createClient()
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (!token) return
+
+      const res = await fetch(apiUrl('/auth/session-check'), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Session-Id': sessionId,
+        },
+        cache: 'no-store',
+      })
+
+      if (res.status === 401) {
+        // Session was taken over — instant logout
+        if (_heartbeatInterval) clearInterval(_heartbeatInterval)
+        _heartbeatInterval = null
+        clearLocalSession()
+        window.location.replace('/login?reason=other_device')
+      }
+    } catch {
+      // Network error — ignore, try again next interval
+    }
+  }, HEARTBEAT_INTERVAL_MS)
 }
 
 // Deduplication: if a verification is already in-flight, reuse it
@@ -93,6 +132,7 @@ export function clearLocalSession(): void {
   if (typeof window === 'undefined') return
   localStorage.removeItem(ROLE_KEY)
   localStorage.removeItem(USER_ID_KEY)
+  localStorage.removeItem(SESSION_ID_KEY)
   localStorage.removeItem(DEMO_SESSION_KEY)
   _authCache = null
 }
@@ -124,14 +164,41 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   return null
 }
 
-async function fetchCurrentProfile(token: string): Promise<VerifiedAuth> {
-  const response = await fetch(apiUrl('/auth/me'), {
-    headers: { Authorization: `Bearer ${token}` },
+async function fetchCurrentProfile(token: string, force = false): Promise<VerifiedAuth> {
+  const sessionId = typeof window !== 'undefined' ? localStorage.getItem(SESSION_ID_KEY) || '' : ''
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  if (sessionId) headers['X-Session-Id'] = sessionId
+
+  const url = force ? apiUrl('/auth/me?force=true') : apiUrl('/auth/me')
+  const response = await fetch(url, {
+    headers,
     cache: 'no-store',
   })
   const profile = await response.json().catch(() => ({}))
+
+  // Active session on another device — throw specific error for UI to handle
+  if (response.status === 409 && profile.code === 'ACTIVE_SESSION_EXISTS') {
+    const err = new Error(profile.message || 'Active session detected on another device.')
+    ;(err as any).code = 'ACTIVE_SESSION_EXISTS'
+    throw err
+  }
+
+  if (response.status === 401 && profile.message?.includes('another device')) {
+    // Session was replaced by login from another device — force logout
+    clearLocalSession()
+    if (typeof window !== 'undefined') {
+      window.location.replace('/login?reason=other_device')
+    }
+    throw new Error('Session ended: logged in from another device.')
+  }
+
   if (!response.ok || !profile.success || !profile.user) {
     throw new Error(profile.message || 'Your login is not authorized for this portal.')
+  }
+
+  // Store new session ID if backend returned one (first login)
+  if (profile.sessionId && typeof window !== 'undefined') {
+    localStorage.setItem(SESSION_ID_KEY, profile.sessionId)
   }
 
   const role = normalizeDbRole(profile.user.role)
@@ -204,6 +271,53 @@ export async function forceRefreshProfile(): Promise<void> {
   await getVerifiedAuth()
 }
 
+/**
+ * Force login — clears previous session on other device and creates new session.
+ * Called when user confirms "Clear Previous Sessions & Login" in the dialog.
+ */
+export async function forceSignIn(email: string, password: string, role: LoginRole): Promise<void> {
+  if (!hasSupabaseConfig()) {
+    throw new Error('Supabase is not configured.')
+  }
+
+  clearLocalSession()
+
+  const supabase = createClient()
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+
+  if (error || !data.session?.access_token) {
+    throw new Error(error?.message || 'Unable to create a secure login session.')
+  }
+
+  const token = data.session.access_token
+
+  let verified: VerifiedAuth
+  try {
+    verified = await fetchCurrentProfile(token, true) // force=true
+    saveDbUserProfile({ user: verified.user }, email)
+    _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
+    ensureInactivityWatcher()
+  } catch (err) {
+    try { await supabase.auth.signOut() } catch {}
+    throw err
+  }
+
+  const normalized = verified.role
+  if (
+    normalized !== role &&
+    !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'tech_lead' && role === 'tech') &&
+    !(normalized === 'teamlead' && role === 'tech')
+  ) {
+    await supabase.auth.signOut()
+    throw new Error('Role mismatch.')
+  }
+
+  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  setAuthRole(effectiveRole)
+  _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
+}
+
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const supabase = createClient()
   const { data, error } = await supabase.auth.getSession()
@@ -212,20 +326,37 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
+  const sessionId = localStorage.getItem(SESSION_ID_KEY)
+  if (sessionId) headers.set('X-Session-Id', sessionId)
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
   if (init.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
-  return fetch(apiUrl(path), {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers,
     cache: init.cache || 'no-store',
   })
+
+  // If session was invalidated (another device logged in), force logout
+  if (response.status === 401) {
+    const clone = response.clone()
+    const body = await clone.json().catch(() => ({}))
+    if (body.message?.includes('another device')) {
+      clearLocalSession()
+      window.location.replace('/login?reason=other_device')
+    }
+  }
+
+  return response
 }
 
 export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
   if (!hasSupabaseConfig()) {
     throw new Error('Supabase is not configured. Demo login has been disabled. Please configure Supabase Auth.')
   }
+
+  // Clear any existing session before new login (enforces single-account-per-browser)
+  clearLocalSession()
 
   const supabase = createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -292,6 +423,7 @@ export async function logout(): Promise<void> {
   // Clear local state immediately so UI reflects logout right away
   clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
+  localStorage.removeItem(SESSION_ID_KEY)
   _authCache = null
 
   if (hasSupabaseConfig()) {
