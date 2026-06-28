@@ -546,7 +546,7 @@ export default function OperationsDashboard() {
                   <div className="flex items-center justify-between mt-0.5">
                     <span className="text-[9px] italic font-medium opacity-85 truncate max-w-[130px]">{reminder.label}</span>
                     <Button
-                      size="xs"
+                      size="sm"
                       onClick={() => handleCallCompleted(reminder)}
                       className="bg-white border text-gray-800 hover:bg-gray-100 rounded-md text-[9px] font-bold px-1.5 py-0.5 h-6"
                     >
@@ -800,7 +800,7 @@ export default function OperationsDashboard() {
                       </td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right whitespace-nowrap">
                         <Button
-                          size="xs"
+                          size="sm"
                           variant="outline"
                           onClick={() => {
                             setViewEnrollment(item)
@@ -919,7 +919,7 @@ export default function OperationsDashboard() {
                     <CalendarCheck className="h-4 w-4 text-orange-500" />
                     <span className="font-medium text-gray-700">Course Start Schedule: <span className="font-bold text-gray-900">{formatDate(viewEnrollment.courseStartDate)}</span></span>
                   </div>
-                  <Button size="xs" variant="outline" onClick={() => setEditDateMode(true)} className="border-orange-200 hover:bg-orange-50 text-orange-600 font-bold h-7">
+                  <Button size="sm" variant="outline" onClick={() => setEditDateMode(true)} className="border-orange-200 hover:bg-orange-50 text-orange-600 font-bold h-7">
                     Reschedule Start
                   </Button>
                 </div>
@@ -936,10 +936,10 @@ export default function OperationsDashboard() {
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Button type="button" size="xs" variant="outline" onClick={() => setEditDateMode(false)} className="h-7 text-xs font-semibold">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setEditDateMode(false)} className="h-7 text-xs font-semibold">
                       Cancel
                     </Button>
-                    <Button type="submit" size="xs" disabled={savingReschedule} className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-7 text-xs">
+                    <Button type="submit" size="sm" disabled={savingReschedule} className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-7 text-xs">
                       {savingReschedule ? 'Saving...' : 'Confirm Date'}
                     </Button>
                   </div>
@@ -1018,10 +1018,10 @@ export default function OperationsDashboard() {
                     </div>
                     
                     <div className="flex justify-end gap-1.5 pt-1">
-                      <Button type="button" size="xs" variant="outline" onClick={() => setShowCollectForm(false)} className="h-7 text-xs font-semibold">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setShowCollectForm(false)} className="h-7 text-xs font-semibold">
                         Cancel
                       </Button>
-                      <Button type="submit" size="xs" disabled={submittingPayment} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs">
+                      <Button type="submit" size="sm" disabled={submittingPayment} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs">
                         {submittingPayment ? 'Logging...' : 'Confirm Payment'}
                       </Button>
                     </div>
