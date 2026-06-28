@@ -103,6 +103,7 @@ model Enrollment {
   courseDurationDays Int
   accessValidTill    DateTime
   enrollmentDate     DateTime                @default(now())
+  lastCalledAt       DateTime?
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
@@ -507,6 +508,7 @@ enum UserRole {
   TECH
   TECH_LEAD
   SUPER_ADMIN
+  OPERATIONAL_HEAD
 }
 
 enum LeadStatus {

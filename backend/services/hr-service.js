@@ -1,8 +1,8 @@
-﻿const { provisionLogin } = require('./user-management-service')
+const { provisionLogin } = require('./user-management-service')
 const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 
-const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH']
+const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
 const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']
 const JOB_STATUSES = ['OPEN', 'PAUSED', 'CLOSED']
@@ -80,7 +80,7 @@ function enumValue(value, allowed, field, fallback) {
 function employeeWhere() {
   // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
   // not staff members, and should not appear in HR/employee views.
-  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH'] } }
+  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] } }
 }
 
 function employeeShape(user) {

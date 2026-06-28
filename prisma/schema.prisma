@@ -19,6 +19,7 @@ enum UserRole {
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
+  OPERATIONAL_HEAD
 }
 
 enum LeadStatus {
@@ -512,6 +513,7 @@ model Enrollment {
   courseDurationDays Int
   accessValidTill    DateTime
   enrollmentDate     DateTime                @default(now())
+  lastCalledAt       DateTime?
   payments           Payment[]
   sales              Sale[]
   createdAt          DateTime                @default(now())
