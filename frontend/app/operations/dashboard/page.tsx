@@ -1,0 +1,1083 @@
+'use client'
+
+import React, { useEffect, useMemo, useState } from 'react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Banknote,
+  Calendar,
+  CheckCircle,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  Filter,
+  Mail,
+  Phone,
+  PlusCircle,
+  Search,
+  Send,
+  TrendingUp,
+  Upload,
+  User,
+  Users,
+  X,
+  Eye,
+  CalendarCheck,
+} from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
+import { ToastContainer, useToast } from '@/components/ui/toast'
+import { authFetch } from '@/lib/auth'
+import { formatCurrency, formatDate } from '@/lib/utils'
+
+type EnrollmentPayment = {
+  id: string
+  amountPaid: number
+  paymentMode: string
+  paymentStatus: string
+  paidAt: string
+}
+
+type Enrollment = {
+  id: string
+  date: string
+  courseStartDate: string
+  studentName: string
+  studentEmail: string
+  studentMobile: string
+  courseName: string
+  totalCourseFee: number
+  paidAmount: number
+  pendingAmount: number
+  batch: string
+  poc: string
+  status: 'PAID' | 'ACTIVE' | 'REMINDER_DUE' | 'OVERDUE' | 'HOLD'
+  channel: 'Online' | 'Offline'
+  daysElapsed: number
+  lastCalledAt?: string | null
+  payments?: EnrollmentPayment[]
+}
+
+type CallReminder = {
+  enrollment: Enrollment
+  daysElapsed: number
+  type: '5th' | '7th' | '10th' | 'Hold'
+  label: string
+  color: string
+}
+
+export default function OperationsDashboard() {
+  const [data, setData] = useState<Enrollment[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [batchFilter, setBatchFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [channelFilter, setChannelFilter] = useState('ALL')
+  const [shortcutFilter, setShortcutFilter] = useState<'ALL' | '5th' | '7th' | '10th' | 'Hold'>('ALL')
+
+  // Payment states (rendered inside View Modal)
+  const [showCollectForm, setShowCollectForm] = useState(false)
+  const [payAmount, setPayAmount] = useState('')
+  const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER'>('CASH')
+  const [payNotes, setPayNotes] = useState('')
+  const [submittingPayment, setSubmittingPayment] = useState(false)
+
+  // View Details drawer modal state
+  const [viewModalOpen, setViewModalOpen] = useState(false)
+  const [viewEnrollment, setViewEnrollment] = useState<Enrollment | null>(null)
+  
+  // Date Rescheduling state (Option 1)
+  const [editDateMode, setEditDateMode] = useState(false)
+  const [rescheduleDate, setRescheduleDate] = useState('')
+  const [savingReschedule, setSavingReschedule] = useState(false)
+
+  // Import modal state
+  const [importModalOpen, setImportModalOpen] = useState(false)
+  const [csvFile, setCsvFile] = useState<File | null>(null)
+  const [importedRows, setImportedRows] = useState<any[]>([])
+  const [importErrors, setImportErrors] = useState<string[]>([])
+  const [importing, setImporting] = useState(false)
+
+  // Dismissed alerts tracking (manual call logging)
+  const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
+
+  const { toasts, addToast, removeToast } = useToast()
+
+  async function fetchDashboardData() {
+    setLoading(true)
+    try {
+      const res = await authFetch('/operations/dashboard')
+      const result = await res.json()
+      if (result.success && result.data) {
+        setData(result.data)
+      } else {
+        addToast({ title: 'Fetch Failed', description: result.message || 'Could not load data.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Network error loading dashboard data.', type: 'error' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void fetchDashboardData()
+  }, [])
+
+  // Dynamic filter lists
+  const uniqueBatches = useMemo(() => {
+    const batches = data.map(item => item.batch)
+    return Array.from(new Set(batches)).sort()
+  }, [data])
+
+  // Filtered dataset combining search, selectors, and shortcut filters
+  const filteredData = useMemo(() => {
+    return data.filter(item => {
+      const matchesSearch =
+        item.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.studentEmail.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.studentMobile.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.courseName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.poc.toLowerCase().includes(searchQuery.toLowerCase())
+
+      const matchesBatch = batchFilter === 'ALL' || item.batch === batchFilter
+      const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter
+      const matchesChannel = channelFilter === 'ALL' || item.channel === channelFilter
+
+      // Shortcut Filters (Option 4)
+      let matchesShortcut = true
+      if (shortcutFilter === '5th') {
+        matchesShortcut = item.pendingAmount > 0 && item.daysElapsed === 5
+      } else if (shortcutFilter === '7th') {
+        matchesShortcut = item.pendingAmount > 0 && item.daysElapsed === 7
+      } else if (shortcutFilter === '10th') {
+        matchesShortcut = item.pendingAmount > 0 && item.daysElapsed === 10
+      } else if (shortcutFilter === 'Hold') {
+        matchesShortcut = item.pendingAmount > 0 && item.daysElapsed > 10
+      }
+
+      return matchesSearch && matchesBatch && matchesStatus && matchesChannel && matchesShortcut
+    })
+  }, [data, searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+
+  // Aggregate pending call alerts for the banner
+  const callReminders = useMemo((): CallReminder[] => {
+    const alerts: CallReminder[] = []
+    const now = new Date()
+
+    data.forEach(item => {
+      // Auto-remove when paid, or manual-remove when dismissed
+      if (item.pendingAmount <= 0 || dismissedAlerts.includes(item.id)) return
+
+      // Permanent check: if they were contacted today, hide the reminder alert from UI
+      if (item.lastCalledAt) {
+        const lastCalled = new Date(item.lastCalledAt)
+        const isToday =
+          lastCalled.getDate() === now.getDate() &&
+          lastCalled.getMonth() === now.getMonth() &&
+          lastCalled.getFullYear() === now.getFullYear()
+        if (isToday) return
+      }
+
+      const daysElapsed = item.daysElapsed
+
+      if (daysElapsed === 5) {
+        alerts.push({
+          enrollment: item,
+          daysElapsed,
+          type: '5th',
+          label: '5th Day Call: First Reminder due',
+          color: 'bg-blue-50 text-blue-700 border-blue-200',
+        })
+      } else if (daysElapsed === 7) {
+        alerts.push({
+          enrollment: item,
+          daysElapsed,
+          type: '7th',
+          label: '7th Day Call: Balance payment due',
+          color: 'bg-amber-50 text-amber-700 border-amber-200',
+        })
+      } else if (daysElapsed === 10) {
+        alerts.push({
+          enrollment: item,
+          daysElapsed,
+          type: '10th',
+          label: '10th Day Call: Extended warning',
+          color: 'bg-orange-50 text-orange-700 border-orange-200',
+        })
+      } else if (daysElapsed > 10) {
+        alerts.push({
+          enrollment: item,
+          daysElapsed,
+          type: 'Hold',
+          label: `Hold: Payment overdue by ${daysElapsed} days`,
+          color: 'bg-red-50 text-red-700 border-red-200',
+        })
+      }
+    })
+    return alerts
+  }, [data, dismissedAlerts])
+
+  // Aggregated metrics counts
+  const metrics = useMemo(() => {
+    const totalSalesCount = data.length
+    const totalCollected = data.reduce((sum, item) => sum + item.paidAmount, 0)
+    const totalPending = data.reduce((sum, item) => sum + item.pendingAmount, 0)
+    const holdAccountsCount = data.filter(item => item.status === 'HOLD').length
+
+    // Active counts for shortcut filter counts
+    const count5th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 5).length
+    const count7th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 7).length
+    const count10th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 10).length
+    const countHold = data.filter(item => item.pendingAmount > 0 && item.daysElapsed > 10).length
+
+    return {
+      totalSalesCount,
+      totalCollected,
+      totalPending,
+      holdAccountsCount,
+      count5th,
+      count7th,
+      count10th,
+      countHold,
+    }
+  }, [data])
+
+  // Export as CSV
+  function handleExport() {
+    const headers = [
+      'S.NO',
+      'ENROLLMENT DATE',
+      'START DATE',
+      'NAME',
+      'MAIL ID',
+      'PHONE NO',
+      'COURSE DETAILS',
+      'TOTAL AMOUNT',
+      'PRE REGISTRATION (PAID)',
+      'POST REGISTRATION (DUE)',
+      'BATCH',
+      'POC',
+      'STATUS',
+      'CHANNEL',
+    ]
+    const rows = filteredData.map((item, idx) => [
+      idx + 1,
+      item.date,
+      item.courseStartDate,
+      item.studentName,
+      item.studentEmail,
+      item.studentMobile,
+      item.courseName,
+      item.totalCourseFee,
+      item.paidAmount,
+      item.pendingAmount,
+      item.batch,
+      item.poc,
+      item.status,
+      item.channel,
+    ])
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.join(','), ...rows.map(e => e.map(val => `"${val}"`).join(','))].join('\n')
+
+    const encodedUri = encodeURI(csvContent)
+    const link = document.createElement('a')
+    link.setAttribute('href', encodedUri)
+    link.setAttribute('download', `operations_sales_report_${new Date().toISOString().slice(0, 10)}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+
+    addToast({ title: 'Export Successful', description: 'Operations report downloaded.', type: 'success' })
+  }
+
+  // Submit Collect Payment (Option 1 and 2 inside Modal)
+  async function handlePaymentSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!viewEnrollment) return
+    const amount = Number(payAmount)
+    if (isNaN(amount) || amount <= 0) {
+      addToast({ title: 'Invalid Amount', description: 'Please enter a valid payment amount.', type: 'error' })
+      return
+    }
+    if (amount > viewEnrollment.pendingAmount) {
+      addToast({ title: 'Amount Exceeded', description: 'Payment amount cannot exceed the pending due amount.', type: 'error' })
+      return
+    }
+
+    setSubmittingPayment(true)
+    try {
+      const res = await authFetch('/operations/payments/collect', {
+        method: 'POST',
+        body: JSON.stringify({
+          enrollmentId: viewEnrollment.id,
+          amountPaid: amount,
+          paymentMode: payMode,
+          notes: payNotes,
+        }),
+      })
+      const result = await res.json()
+      if (result.success) {
+        addToast({ title: 'Payment Recorded', description: 'The payment has been successfully logged.', type: 'success' })
+        
+        // Append payment to list in View Details Modal to update UI dynamically
+        const newPayment: EnrollmentPayment = {
+          id: result.payment?.id || 'pay_' + Math.random().toString(36).substr(2, 9),
+          amountPaid: amount,
+          paymentMode: payMode,
+          paymentStatus: 'PAID',
+          paidAt: new Date().toISOString().slice(0, 10),
+        }
+
+        const updatedPayments = viewEnrollment.payments ? [newPayment, ...viewEnrollment.payments] : [newPayment]
+        const remainingDues = Math.max(viewEnrollment.pendingAmount - amount, 0)
+        
+        setViewEnrollment({
+          ...viewEnrollment,
+          paidAmount: viewEnrollment.paidAmount + amount,
+          pendingAmount: remainingDues,
+          status: remainingDues === 0 ? 'PAID' : viewEnrollment.status,
+          payments: updatedPayments,
+        })
+
+        setShowCollectForm(false)
+        setPayAmount('')
+        setPayNotes('')
+        
+        void fetchDashboardData()
+      } else {
+        addToast({ title: 'Payment Failed', description: result.message || 'Failed to record payment.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Network error submitting payment.', type: 'error' })
+    } finally {
+      setSubmittingPayment(false)
+    }
+  }
+
+  // Submit Reschedule (Option 1)
+  async function handleRescheduleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!viewEnrollment || !rescheduleDate) return
+    setSavingReschedule(true)
+    try {
+      const res = await authFetch('/operations/reschedule', {
+        method: 'POST',
+        body: JSON.stringify({
+          enrollmentId: viewEnrollment.id,
+          courseStartDate: rescheduleDate,
+        })
+      })
+      const result = await res.json()
+      if (result.success) {
+        addToast({ title: 'Rescheduled', description: 'Student batch start date has been updated.', type: 'success' })
+        setViewEnrollment({
+          ...viewEnrollment,
+          courseStartDate: rescheduleDate,
+        })
+        setEditDateMode(false)
+        void fetchDashboardData()
+      } else {
+        addToast({ title: 'Reschedule Failed', description: result.message || 'Could not update start date.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Network error updating batch start date.', type: 'error' })
+    } finally {
+      setSavingReschedule(false)
+    }
+  }
+
+  // Handle local CSV reading & parsing
+  function handleCsvFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setCsvFile(file)
+    setImportErrors([])
+
+    const reader = new FileReader()
+    reader.onload = event => {
+      try {
+        const text = event.target?.result as string
+        if (!text) return
+
+        const lines = text.split(/\r?\n/)
+        if (lines.length < 2) {
+          setImportErrors(['CSV file has no data rows.'])
+          return
+        }
+
+        const rawHeaders = lines[0].split(',').map(h => h.trim().replace(/^["']|["']$/g, ''))
+        const rowsParsed: any[] = []
+
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim()
+          if (!line) continue
+
+          const splitValues = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+
+          const rowData: Record<string, string> = {}
+          rawHeaders.forEach((header, idx) => {
+            const rawVal = splitValues[idx] || ''
+            rowData[header] = rawVal.replace(/^["']|["']$/g, '').trim()
+          })
+          rowsParsed.push(rowData)
+        }
+
+        setImportedRows(rowsParsed)
+      } catch (err) {
+        setImportErrors([`Failed to parse CSV file: ${(err as Error).message}`])
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  // Trigger Import Upload
+  async function executeImport() {
+    if (importedRows.length === 0) return
+    setImporting(true)
+    try {
+      const res = await authFetch('/operations/import-sales', {
+        method: 'POST',
+        body: JSON.stringify({ rows: importedRows }),
+      })
+      const result = await res.json()
+      if (result.success) {
+        addToast({
+          title: 'Import Complete',
+          description: `Successfully imported ${result.importedCount} sales records.`,
+          type: 'success',
+        })
+        if (result.errors && result.errors.length > 0) {
+          setImportErrors(result.errors)
+        } else {
+          setImportModalOpen(false)
+          setCsvFile(null)
+          setImportedRows([])
+        }
+        void fetchDashboardData()
+      } else {
+        addToast({ title: 'Import Failed', description: result.message || 'Error occurred during import.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Network error uploading sales data.', type: 'error' })
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  // Log physical call and persist to DB (Option 2)
+  async function handleCallCompleted(reminder: CallReminder) {
+    setDismissedAlerts(prev => [...prev, reminder.enrollment.id])
+    try {
+      const res = await authFetch('/operations/call-log', {
+        method: 'POST',
+        body: JSON.stringify({ enrollmentId: reminder.enrollment.id }),
+      })
+      const result = await res.json()
+      if (result.success) {
+        addToast({
+          title: 'Call Logged in DB',
+          description: `Physical call log registered for ${reminder.enrollment.studentName}.`,
+          type: 'success',
+        })
+        void fetchDashboardData()
+      } else {
+        addToast({ title: 'Logging Failed', description: result.message || 'Could not log call to DB.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Connection error while saving call log.', type: 'error' })
+    }
+  }
+
+  return (
+    <div className="p-4 sm:p-5 space-y-5 min-h-screen">
+      <ToastContainer toasts={toasts} onClose={removeToast} />
+      
+      {/* Page Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-black text-gray-900 tracking-tight">Operations Dashboard</h1>
+          <p className="text-xs text-gray-500 mt-0.5">Manage post-sales conversions, record payments, and process batch operations.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="default" onClick={() => setImportModalOpen(true)} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 px-4 rounded-xl shadow-sm transition-all duration-150 text-xs">
+            <Upload className="mr-1.5 h-3.5 w-3.5" /> Import Sales CSV
+          </Button>
+          <Button variant="outline" onClick={handleExport} className="border border-gray-200 text-gray-700 hover:bg-gray-50 hover:text-gray-900 hover:border-gray-300 bg-white font-bold h-8 px-4 rounded-xl shadow-xs transition-all duration-150 text-xs">
+            <Download className="mr-1.5 h-3.5 w-3.5" /> Export Report
+          </Button>
+        </div>
+      </div>
+
+      {/* Physical Calls Reminder Alerts Banner */}
+      {callReminders.length > 0 && (
+        <Card className="border border-orange-200 bg-orange-50/20 shadow-sm rounded-xl">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2.5">
+              <AlertTriangle className="h-4 w-4 text-orange-500 animate-pulse" />
+              <h2 className="text-xs font-bold text-gray-900">Pending Physical Dues Call Reminders ({callReminders.length})</h2>
+            </div>
+            
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-40 overflow-y-auto pr-1">
+              {callReminders.map((reminder, idx) => (
+                <div key={idx} className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 shadow-xs ${reminder.color}`}>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-[9px] uppercase tracking-wider">{reminder.type} Day Alert</span>
+                      <span className="text-[9px] opacity-75 font-semibold">Dues: {formatCurrency(reminder.enrollment.pendingAmount)}</span>
+                    </div>
+                    <p className="font-bold text-xs mt-0.5 text-gray-900">{reminder.enrollment.studentName}</p>
+                    <div className="flex items-center gap-1 text-[10px] text-gray-500 mt-0.5 font-medium">
+                      <Phone className="h-2.5 w-2.5" />
+                      <span>{reminder.enrollment.studentMobile}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between mt-0.5">
+                    <span className="text-[9px] italic font-medium opacity-85 truncate max-w-[130px]">{reminder.label}</span>
+                    <Button
+                      size="sm"
+                      onClick={() => handleCallCompleted(reminder)}
+                      className="bg-white border text-gray-800 hover:bg-gray-100 rounded-md text-[9px] font-bold px-1.5 py-0.5 h-6"
+                    >
+                      Logged Call
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Metrics Cards - Minimized Layout */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card className="border border-gray-150 bg-white shadow-xs">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Post-Sales</p>
+              <p className="text-lg font-black text-gray-800 mt-0.5">{loading ? '...' : metrics.totalSalesCount}</p>
+              <Badge variant="secondary" className="mt-1 text-[9px] bg-blue-50 text-blue-600 border border-blue-100 py-0 px-1 font-bold">Conversions</Badge>
+            </div>
+            <div className="p-2.5 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 shadow-xs"><Users className="h-4 w-4 text-white" /></div>
+          </CardContent>
+        </Card>
+
+        <Card className="border border-gray-150 bg-white shadow-xs">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Revenue Collected</p>
+              <p className="text-lg font-black text-gray-800 mt-0.5">{loading ? '...' : formatCurrency(metrics.totalCollected)}</p>
+              <Badge variant="secondary" className="mt-1 text-[9px] bg-green-50 text-green-600 border border-green-100 py-0 px-1 font-bold">Received</Badge>
+            </div>
+            <div className="p-2.5 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 shadow-xs"><TrendingUp className="h-4 w-4 text-white" /></div>
+          </CardContent>
+        </Card>
+
+        <Card className="border border-gray-150 bg-white shadow-xs">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Outstanding Dues</p>
+              <p className="text-lg font-black text-gray-800 mt-0.5">{loading ? '...' : formatCurrency(metrics.totalPending)}</p>
+              <Badge variant="secondary" className="mt-1 text-[9px] bg-amber-50 text-amber-600 border border-amber-100 py-0 px-1 font-bold">Receivables</Badge>
+            </div>
+            <div className="p-2.5 rounded-lg bg-gradient-to-br from-orange-500 to-red-500 shadow-xs"><Banknote className="h-4 w-4 text-white" /></div>
+          </CardContent>
+        </Card>
+
+        <Card className="border border-gray-150 bg-white shadow-xs">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Accounts on Hold</p>
+              <p className="text-lg font-black text-red-600 mt-0.5">{loading ? '...' : metrics.holdAccountsCount}</p>
+              <Badge variant="secondary" className="mt-1 text-[9px] bg-red-50 text-red-600 border border-red-100 py-0 px-1 font-bold">Overdue &gt;10d</Badge>
+            </div>
+            <div className="p-2.5 rounded-lg bg-gradient-to-br from-red-500 to-rose-600 shadow-xs"><AlertTriangle className="h-4 w-4 text-white" /></div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Call Reminder Quick Filters Shortcuts Bar */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-orange-50/20 p-2 rounded-xl border border-orange-100">
+        <span className="text-[10px] font-black text-orange-600 uppercase tracking-wider px-2">Reminders:</span>
+        <button
+          onClick={() => setShortcutFilter('ALL')}
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+            shortcutFilter === 'ALL'
+              ? 'bg-orange-500 text-white shadow-xs'
+              : 'bg-white hover:bg-gray-100 text-gray-600 border border-gray-200'
+          }`}
+        >
+          All Converted ({metrics.totalSalesCount})
+        </button>
+        <button
+          onClick={() => setShortcutFilter('5th')}
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            shortcutFilter === '5th'
+              ? 'bg-blue-500 text-white shadow-xs'
+              : 'bg-white hover:bg-blue-50 text-blue-600 border border-blue-200'
+          }`}
+        >
+          <Clock className="h-3 w-3" /> Needs 5th Day Call ({metrics.count5th})
+        </button>
+        <button
+          onClick={() => setShortcutFilter('7th')}
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            shortcutFilter === '7th'
+              ? 'bg-amber-500 text-white shadow-xs'
+              : 'bg-white hover:bg-amber-50 text-amber-600 border border-amber-200'
+          }`}
+        >
+          <AlertCircle className="h-3 w-3" /> Needs 7th Day Call ({metrics.count7th})
+        </button>
+        <button
+          onClick={() => setShortcutFilter('10th')}
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            shortcutFilter === '10th'
+              ? 'bg-orange-500 text-white shadow-xs'
+              : 'bg-white hover:bg-orange-50 text-orange-600 border border-orange-200'
+          }`}
+        >
+          <AlertTriangle className="h-3 w-3" /> Needs 10th Day Call ({metrics.count10th})
+        </button>
+        <button
+          onClick={() => setShortcutFilter('Hold')}
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            shortcutFilter === 'Hold'
+              ? 'bg-red-500 text-white shadow-xs'
+              : 'bg-white hover:bg-red-50 text-red-600 border border-red-200'
+          }`}
+        >
+          <AlertTriangle className="h-3 w-3" /> Overdue on Hold ({metrics.countHold})
+        </button>
+      </div>
+
+      {/* Filters Section - Minimized */}
+      <Card className="border border-gray-150 bg-white shadow-xs">
+        <CardContent className="p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+              <Input
+                placeholder="Search student, course, POC..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="pl-8 pr-3 py-1.5 h-8 border border-gray-200 rounded-lg text-xs bg-gray-50/50 focus:ring-orange-500 focus:border-orange-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Batch Filter */}
+            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
+              <span className="text-[10px] font-bold text-gray-400">Batch:</span>
+              <select
+                value={batchFilter}
+                onChange={e => setBatchFilter(e.target.value)}
+                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
+              >
+                <option value="ALL">All</option>
+                {uniqueBatches.map(b => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
+              <span className="text-[10px] font-bold text-gray-400">Status:</span>
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
+              >
+                <option value="ALL">All Status</option>
+                <option value="PAID">Paid</option>
+                <option value="ACTIVE">Active</option>
+                <option value="REMINDER_DUE">Reminder Due</option>
+                <option value="OVERDUE">Overdue</option>
+                <option value="HOLD">On Hold</option>
+              </select>
+            </div>
+
+            {/* Channel Filter */}
+            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
+              <span className="text-[10px] font-bold text-gray-400">Chan:</span>
+              <select
+                value={channelFilter}
+                onChange={e => setChannelFilter(e.target.value)}
+                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
+              >
+                <option value="ALL">All</option>
+                <option value="Online">Online</option>
+                <option value="Offline">Offline</option>
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Main Table - View Action only */}
+      <Card className="border border-gray-150 bg-white shadow-xs overflow-hidden">
+        <div className="overflow-x-auto min-w-full">
+          <table className="min-w-full divide-y divide-gray-100 text-left border-collapse">
+            <thead>
+              <tr className="bg-gray-50 text-[10px] font-black uppercase text-gray-400 tracking-wider">
+                <th className="px-3 py-2.5 border-b border-gray-100">S.N</th>
+                <th className="px-3 py-2.5 border-b border-gray-100">ENROLL DATE</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 font-bold">NAME</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 font-bold">START DATE</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">PHONE NO</th>
+                <th className="px-3 py-2.5 border-b border-gray-100">COURSE DETAILS</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 text-right">TOTAL</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 text-right">PAID</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 text-right">DUE</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">BATCH</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">POC</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 text-center">STATUS</th>
+                <th className="px-3 py-2.5 border-b border-gray-100 text-right">ACTION</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-[11px] text-gray-700 bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={13} className="text-center py-8">
+                    <div className="flex flex-col items-center justify-center gap-1.5">
+                      <div className="h-4.5 w-4.5 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
+                      <p className="text-gray-400 text-xs font-semibold">Loading records...</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredData.length === 0 ? (
+                <tr>
+                  <td colSpan={13} className="text-center py-8 text-gray-400 font-semibold">No records match filters.</td>
+                </tr>
+              ) : (
+                filteredData.map((item, index) => {
+                  return (
+                    <tr key={item.id} className="hover:bg-orange-50/10 transition-colors">
+                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{index + 1}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{formatDate(item.date)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-semibold text-gray-600">{formatDate(item.courseStartDate)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-semibold">{item.batch}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-medium">{item.poc}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-center">
+                        {item.status === 'PAID' && (
+                          <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[10px] py-0 px-1.5 font-bold">Paid</Badge>
+                        )}
+                        {item.status === 'ACTIVE' && (
+                          <Badge className="bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-[10px] py-0 px-1.5 font-bold">Active (Day {item.daysElapsed})</Badge>
+                        )}
+                        {item.status === 'REMINDER_DUE' && (
+                          <Badge className="bg-amber-50 text-amber-700 border border-amber-200 rounded-md text-[10px] py-0 px-1.5 font-bold flex items-center justify-center gap-0.5 mx-auto max-w-[125px]">
+                            <Clock className="h-2.5 w-2.5" /> Reminder ({item.daysElapsed}d)
+                          </Badge>
+                        )}
+                        {item.status === 'OVERDUE' && (
+                          <Badge className="bg-orange-50 text-orange-700 border border-orange-200 rounded-md text-[10px] py-0 px-1.5 font-bold">Overdue ({item.daysElapsed}d)</Badge>
+                        )}
+                        {item.status === 'HOLD' && (
+                          <Badge className="bg-red-50 text-red-700 border border-red-200 rounded-md text-[10px] py-0 px-1.5 font-bold flex items-center justify-center gap-0.5 mx-auto max-w-[125px]">
+                            <AlertTriangle className="h-2.5 w-2.5" /> HOLD ({item.daysElapsed}d)
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right whitespace-nowrap">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setViewEnrollment(item)
+                            setRescheduleDate(item.courseStartDate)
+                            setEditDateMode(false)
+                            setShowCollectForm(false)
+                            setViewModalOpen(true)
+                          }}
+                          className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                        >
+                          <Eye className="h-3 w-3 mr-1" /> View Details
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* View Student Sales Profile Details Modal */}
+      <Modal open={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Student Sales Profile" size="lg">
+        {viewEnrollment && (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between border-b pb-3 gap-4">
+              <div>
+                <h3 className="font-black text-gray-900 text-base">{viewEnrollment.studentName}</h3>
+                <span className="text-xs text-gray-400 block mt-0.5 font-medium">System Reference ID: {viewEnrollment.id}</span>
+              </div>
+              <div className="text-right">
+                {viewEnrollment.status === 'PAID' && (
+                  <Badge className="bg-green-100 text-green-800 border-green-200 text-xs px-2.5 py-0.5 font-bold">Fully Settled</Badge>
+                )}
+                {viewEnrollment.status !== 'PAID' && (
+                  <Badge className="bg-red-100 text-red-800 border-red-200 text-xs px-2.5 py-0.5 font-bold">Dues Outstanding ({viewEnrollment.daysElapsed} days)</Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Box 1: Contact Details */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200/50">
+                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-2">Student Profile</span>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 text-gray-800 font-semibold">
+                    <User className="h-3.5 w-3.5 text-gray-400" />
+                    <span>{viewEnrollment.studentName}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-gray-600 font-medium">
+                    <Mail className="h-3.5 w-3.5 text-gray-400" />
+                    <span className="truncate">{viewEnrollment.studentEmail}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-gray-600 font-medium">
+                    <Phone className="h-3.5 w-3.5 text-gray-400" />
+                    <span>{viewEnrollment.studentMobile}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Box 2: Enrollment Info */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200/50">
+                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-2">Enrollment details</span>
+                <div className="space-y-1.5 text-xs text-gray-700 font-medium">
+                  <div>Course: <span className="font-bold text-gray-900">{viewEnrollment.courseName}</span></div>
+                  <div>Batch: <span className="font-bold text-gray-900">{viewEnrollment.batch}</span></div>
+                  <div>Salesperson (POC): <span className="font-bold text-gray-900">{viewEnrollment.poc}</span></div>
+                  <div>Channel: <span className="font-bold text-gray-900">{viewEnrollment.channel}</span></div>
+                </div>
+              </div>
+
+              {/* Box 3: Timeline & Contact Audit Trail */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200/50">
+                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-2">Operational Timeline</span>
+                <div className="space-y-1.5 text-xs text-gray-700 font-medium">
+                  <div className="flex items-center justify-between">
+                    <span>Enrolled On:</span>
+                    <span className="font-bold text-gray-900">{formatDate(viewEnrollment.date)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Target Start:</span>
+                    <span className="font-bold text-gray-900">{formatDate(viewEnrollment.courseStartDate)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t pt-1 mt-1 border-gray-200">
+                    <span>Last Call Logged:</span>
+                    <span className="font-bold text-gray-900">
+                      {viewEnrollment.lastCalledAt ? formatDate(viewEnrollment.lastCalledAt) : <span className="text-gray-400 font-medium italic">Never</span>}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Financial Status Summary */}
+            <div className="grid grid-cols-3 gap-3 p-3.5 bg-gray-900 text-white rounded-xl text-center">
+              <div>
+                <span className="text-[9px] font-bold opacity-60 uppercase block">Total Course Fee</span>
+                <span className="text-base font-black tracking-tight">{formatCurrency(viewEnrollment.totalCourseFee)}</span>
+              </div>
+              <div className="border-x border-white/10">
+                <span className="text-[9px] font-bold opacity-60 uppercase block">Amount Collected</span>
+                <span className="text-base font-black text-emerald-400 tracking-tight">{formatCurrency(viewEnrollment.paidAmount)}</span>
+              </div>
+              <div>
+                <span className="text-[9px] font-bold opacity-60 uppercase block">Outstanding Balance</span>
+                <span className="text-base font-black text-orange-400 tracking-tight">{formatCurrency(viewEnrollment.pendingAmount)}</span>
+              </div>
+            </div>
+
+            {/* Reschedule Start Date UI */}
+            <div className="p-3 bg-orange-50/30 border border-orange-100 rounded-xl">
+              {!editDateMode ? (
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs">
+                    <CalendarCheck className="h-4 w-4 text-orange-500" />
+                    <span className="font-medium text-gray-700">Course Start Schedule: <span className="font-bold text-gray-900">{formatDate(viewEnrollment.courseStartDate)}</span></span>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => setEditDateMode(true)} className="border-orange-200 hover:bg-orange-50 text-orange-600 font-bold h-7">
+                    Reschedule Start
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleRescheduleSubmit} className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold text-gray-700">Change Start Date:</label>
+                    <Input
+                      type="date"
+                      required
+                      value={rescheduleDate}
+                      onChange={e => setRescheduleDate(e.target.value)}
+                      className="h-8 py-1 rounded-lg border text-xs w-36 bg-white"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setEditDateMode(false)} className="h-7 text-xs font-semibold">
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" disabled={savingReschedule} className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-7 text-xs">
+                      {savingReschedule ? 'Saving...' : 'Confirm Date'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* In-Modal Payment Collection Form (Requested Update) */}
+            {viewEnrollment.pendingAmount > 0 && (
+              <div className="border border-emerald-100 bg-emerald-50/10 p-3.5 rounded-xl space-y-3">
+                {!showCollectForm ? (
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-bold text-emerald-800">Unpaid Outstanding Dues Available</h4>
+                      <p className="text-[10px] text-gray-500 mt-0.5">Offline or physical payments can be directly collected and registered below.</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setPayAmount(String(viewEnrollment.pendingAmount))
+                        setPayMode('CASH')
+                        setPayNotes('')
+                        setShowCollectForm(true)
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-xs"
+                    >
+                      Collect Dues ({formatCurrency(viewEnrollment.pendingAmount)})
+                    </Button>
+                  </div>
+                ) : (
+                  <form onSubmit={handlePaymentSubmit} className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between border-b pb-1.5">
+                      <span className="font-bold text-emerald-800 flex items-center gap-1">
+                        <Banknote className="h-4 w-4" /> Record Offline Payment Log
+                      </span>
+                      <button type="button" onClick={() => setShowCollectForm(false)} className="text-gray-400 hover:text-gray-600">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount to Collect (INR)</label>
+                        <Input
+                          type="number"
+                          required
+                          min="1"
+                          max={viewEnrollment.pendingAmount}
+                          value={payAmount}
+                          onChange={e => setPayAmount(e.target.value)}
+                          className="h-8 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Payment Mode</label>
+                        <select
+                          value={payMode}
+                          onChange={e => setPayMode(e.target.value as any)}
+                          className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 h-8 text-xs focus:outline-none focus:ring-1 focus:ring-orange-400"
+                        >
+                          <option value="CASH">Cash</option>
+                          <option value="UPI">UPI Transfer</option>
+                          <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
+                        </select>
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Internal Reference / Transaction ID</label>
+                      <Input
+                        placeholder="Receipt ID, transaction number, NEFT ref etc..."
+                        value={payNotes}
+                        onChange={e => setPayNotes(e.target.value)}
+                        className="h-8 rounded-lg bg-white placeholder:text-gray-300"
+                      />
+                    </div>
+                    
+                    <div className="flex justify-end gap-1.5 pt-1">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setShowCollectForm(false)} className="h-7 text-xs font-semibold">
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" disabled={submittingPayment} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs">
+                        {submittingPayment ? 'Logging...' : 'Confirm Payment'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Sub-Section: Payment Transaction History Logs */}
+            <div className="space-y-2.5">
+              <div className="border-b pb-1">
+                <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-gray-400" /> Payment Logs & Transaction History
+                </span>
+              </div>
+
+              <div className="border rounded-xl overflow-hidden text-[11px] bg-white max-h-40 overflow-y-auto">
+                <table className="min-w-full divide-y text-left">
+                  <thead className="bg-gray-50 text-[10px] uppercase font-bold text-gray-500">
+                    <tr>
+                      <th className="p-2 border-b">Paid Date</th>
+                      <th className="p-2 border-b">Transaction ID</th>
+                      <th className="p-2 border-b">Method</th>
+                      <th className="p-2 border-b text-right">Amount Received</th>
+                      <th className="p-2 border-b text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y text-gray-700">
+                    {viewEnrollment.payments && viewEnrollment.payments.length > 0 ? (
+                      viewEnrollment.payments.map((pm, idx) => (
+                        <tr key={pm.id} className="hover:bg-gray-50">
+                          <td className="p-2 whitespace-nowrap font-medium text-gray-500">{formatDate(pm.paidAt)}</td>
+                          <td className="p-2 font-mono text-[10px] text-gray-400">{pm.id}</td>
+                          <td className="p-2 font-semibold">{pm.paymentMode}</td>
+                          <td className="p-2 text-right font-bold text-emerald-600">{formatCurrency(pm.amountPaid)}</td>
+                          <td className="p-2 text-center">
+                            <span className="bg-green-50 text-green-700 border border-green-100 rounded px-1 text-[9px] font-black uppercase">PAID</span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="p-4 text-center text-gray-400 italic">No previous payments logged.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t">
+              <Button type="button" variant="outline" onClick={() => setViewModalOpen(false)}>Close Details</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}
