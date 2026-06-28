@@ -53,12 +53,13 @@ async function seed() {
           role: user.role,
           joiningDate: new Date(),
           isActive: true,
-          employeeProfile: {
+          EmployeeProfile: {
             create: {
               id: crypto.randomUUID(),
               department: user.department,
               employmentType: 'FULL_TIME',
               baseSalary: user.baseSalary,
+              updatedAt: new Date(),
             }
           }
         }
