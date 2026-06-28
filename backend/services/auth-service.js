@@ -1,3 +1,5 @@
+const crypto = require('crypto')
+
 function authError(message, statusCode) {
   const error = new Error(message)
   error.statusCode = statusCode
@@ -9,6 +11,10 @@ function getBearerToken(req) {
   const match = authorization.match(/^Bearer\s+(.+)$/i)
   if (!match?.[1]) throw authError('A valid login session is required', 401)
   return match[1]
+}
+
+function getSessionId(req) {
+  return req.headers['x-session-id'] || null
 }
 
 function getSupabaseAuthConfig() {
@@ -28,6 +34,20 @@ function getSupabaseAuthConfig() {
     throw authError('Supabase Auth is not configured on the backend', 500)
   }
   return { supabaseUrl, publishableKey: apiKey }
+}
+
+async function validateActiveSession(actor, req, prisma) {
+  const sessionId = getSessionId(req)
+  if (!sessionId) return // No session ID sent — skip validation
+  try {
+    const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+    if (user && user.activeSessionId && user.activeSessionId !== sessionId) {
+      throw authError('Session terminated from another device', 401)
+    }
+  } catch (err) {
+    if (err.statusCode) throw err
+    // Column may not exist yet — ignore
+  }
 }
 
 async function getAuthenticatedActor(prisma, req) {
@@ -65,6 +85,7 @@ async function getAuthenticatedActor(prisma, req) {
         teamId: dbUser?.teamId || null,
         employeeId: dbUser?.employeeId || null,
         designation: dbUser?.designation || null,
+        activeSessionId: dbUser?.activeSessionId || null,
       }
     } catch (err) {
       if (err.statusCode) throw err // rethrow our own errors
@@ -79,6 +100,7 @@ async function getAuthenticatedActor(prisma, req) {
         teamId: null,
         employeeId: null,
         designation: null,
+        activeSessionId: null,
       }
     }
   }
@@ -99,10 +121,24 @@ async function requireAuthenticatedActor(prisma, req, allowedRoles) {
   if (allowedRoles?.length && !allowedRoles.includes(actor.role)) {
     throw authError('Forbidden: this login cannot access this portal', 403)
   }
+  // Validate active session if X-Session-Id header is present
+  await validateActiveSession(actor, req, prisma)
   return actor
+}
+
+async function activateNewSession(prisma, userId) {
+  const sessionId = crypto.randomBytes(24).toString('hex')
+  await prisma.user.update({
+    where: { id: userId },
+    data: { activeSessionId: sessionId },
+  })
+  return sessionId
 }
 
 module.exports = {
   getAuthenticatedActor,
   requireAuthenticatedActor,
+  getSessionId,
+  validateActiveSession,
+  activateNewSession,
 }
