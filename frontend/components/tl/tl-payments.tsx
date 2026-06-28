@@ -486,7 +486,7 @@ export function TLPayments() {
               <tbody className="divide-y divide-gray-50">
                 {filtered.map(p => (
                   <tr key={p.id} className="hover:bg-gray-50/50">
-                    <td className="py-3 px-4 text-sm font-mono font-semibold text-orange-600">{p.studentCode || '—'}</td>
+                    <td className="py-3 px-4 text-xs font-mono font-bold text-orange-600">{(p as any).studentCode || '—'}</td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
                     <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>
