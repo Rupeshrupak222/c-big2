@@ -14,6 +14,7 @@ const {
   handleCashfreeWebhook,
   recordManualPayment,
   verifyAndRecordCashfreePayment,
+  buildRegisterPaymentUrl,
 } = require('./services/cashfree-payment-workflow')
 const {
   getAdminDashboard,
@@ -661,6 +662,50 @@ async function routeRequest(req, res) {
       })
 
       sendJson(res, 200, { success: true, lastCalledAt: updated.lastCalledAt })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/generate-payment-link') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, amount, paymentBaseUrl } = body
+      if (!enrollmentId || !amount) {
+        sendJson(res, 400, { success: false, message: 'Missing enrollmentId or amount' })
+        return
+      }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true, salesperson: true }
+      })
+
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      const order = await createCashfreeOrderWithEnrollment(prisma, {
+        studentId: enrollment.studentId,
+        courseId: enrollment.courseId,
+        salespersonId: enrollment.salespersonId,
+        feeType: 'PENDING_FEE',
+        amount: Number(amount),
+        returnUrl: body.returnUrl,
+        notifyUrl: body.notifyUrl,
+      })
+
+      const paymentLink = buildRegisterPaymentUrl(paymentBaseUrl, order)
+
+      sendJson(res, 200, {
+        success: true,
+        paymentLink,
+        amount: Number(amount),
+        studentName: enrollment.student.name,
+        courseName: enrollment.course.name,
+      })
     } catch (err) {
       sendError(res, err)
     }
