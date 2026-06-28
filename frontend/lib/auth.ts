@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead'
+export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead' | 'operational_head'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -160,6 +160,7 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   if (role === 'HR') return 'hr'
   if (role === 'TECH_LEAD') return 'tech_lead'
   if (role === 'TECH') return 'tech'
+  if (role === 'OPERATIONAL_HEAD') return 'operational_head'
   return null
 }
 
@@ -396,6 +397,7 @@ export async function signInWithPassword(email: string, password: string, role: 
     const labels: Record<string, string> = {
       superadmin: 'Super Admin', admin: 'Admin', teamlead: 'Team Leader',
       hr: 'HR', tech: 'Tech Team', tech_lead: 'Tech Team Leader', teammember: 'Team Member',
+      operational_head: 'Operational Head',
     }
     throw new Error(
       `This account is registered as ${labels[normalized] ?? normalized} and cannot sign in as ${labels[role] ?? role}.`

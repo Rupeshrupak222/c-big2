@@ -12,6 +12,7 @@ const {
   createCashfreeOrderWithEnrollment,
   createTeamLeaderRegistrationPaymentLink,
   handleCashfreeWebhook,
+  recordManualPayment,
   verifyAndRecordCashfreePayment,
 } = require('./services/cashfree-payment-workflow')
 const {
@@ -440,15 +441,16 @@ async function routeRequest(req, res) {
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
-  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'ADMIN']
-  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'ADMIN']
+  else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['HR', 'OPERATIONAL_HEAD', 'ADMIN']
+  else if (path.startsWith('/api/certificates')) allowedRoles = ['HR', 'OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
-  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD']
+  else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
-  else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
-  else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
+  else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
 
   if (allowedRoles) {
     try {
@@ -557,6 +559,334 @@ async function routeRequest(req, res) {
     const timestamp = req.headers['x-webhook-timestamp']
     const result = await handleCashfreeWebhook(prisma, { rawBody, signature, timestamp })
     sendJson(res, 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/operations/dashboard') {
+    try {
+      const enrollments = await prisma.enrollment.findMany({
+        include: {
+          student: true,
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
+          payments: {
+            select: {
+              id: true,
+              amountPaid: true,
+              paymentMode: true,
+              paymentStatus: true,
+              paidAt: true,
+            },
+            orderBy: { paidAt: 'desc' },
+          },
+        },
+        orderBy: { enrollmentDate: 'desc' },
+      })
+
+      const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+      const data = enrollments.map(e => {
+        const date = new Date(e.enrollmentDate)
+        const batch = `${monthNames[date.getMonth()]} ${date.getFullYear()}`
+        
+        let status = 'PAID'
+        const pendingAmount = Number(e.pendingAmount)
+        const enrollmentDateStr = e.enrollmentDate ? e.enrollmentDate.toISOString().slice(0, 10) : ''
+        
+        let daysElapsed = 0
+        if (pendingAmount > 0) {
+          daysElapsed = Math.floor((new Date() - new Date(e.enrollmentDate)) / (1000 * 60 * 60 * 24))
+          if (daysElapsed < 5) {
+            status = 'ACTIVE'
+          } else if (daysElapsed >= 5 && daysElapsed < 7) {
+            status = 'REMINDER_DUE'
+          } else if (daysElapsed >= 7 && daysElapsed <= 10) {
+            status = 'OVERDUE'
+          } else {
+            status = 'HOLD'
+          }
+        }
+
+        const isOnline = e.payments.some(p => p.paymentMode === 'CASHFREE')
+        const channel = isOnline ? 'Online' : 'Offline'
+
+        return {
+          id: e.id,
+          date: enrollmentDateStr,
+          courseStartDate: e.courseStartDate ? e.courseStartDate.toISOString().slice(0, 10) : '',
+          studentName: e.student?.name || 'Unknown',
+          studentEmail: e.student?.email || 'Unknown',
+          studentMobile: e.student?.mobile || 'Unknown',
+          courseName: e.course?.name || 'Unknown',
+          totalCourseFee: Number(e.totalCourseFee),
+          paidAmount: Number(e.paidAmount),
+          pendingAmount: Number(e.pendingAmount),
+          batch,
+          poc: e.salesperson?.name || 'Unknown',
+          status,
+          channel,
+          daysElapsed,
+          lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
+          payments: e.payments.map(p => ({
+            id: p.id,
+            amountPaid: Number(p.amountPaid),
+            paymentMode: p.paymentMode,
+            paymentStatus: p.paymentStatus,
+            paidAt: p.paidAt ? p.paidAt.toISOString().slice(0, 10) : '',
+          })),
+        }
+      })
+
+      sendJson(res, 200, { success: true, data })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/call-log') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId } = body
+      if (!enrollmentId) {
+        sendJson(res, 400, { success: false, message: 'Missing enrollmentId' })
+        return
+      }
+
+      const updated = await prisma.enrollment.update({
+        where: { id: enrollmentId },
+        data: { lastCalledAt: new Date() }
+      })
+
+      sendJson(res, 200, { success: true, lastCalledAt: updated.lastCalledAt })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/reschedule') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, courseStartDate } = body
+      if (!enrollmentId || !courseStartDate) {
+        sendJson(res, 400, { success: false, message: 'Missing enrollmentId or courseStartDate' })
+        return
+      }
+
+      const startDateObj = new Date(courseStartDate)
+      if (isNaN(startDateObj.getTime())) {
+        sendJson(res, 400, { success: false, message: 'Invalid start date format' })
+        return
+      }
+
+      const endDateObj = new Date(startDateObj)
+      endDateObj.setDate(endDateObj.getDate() + 90) // Automatically extend 90 days
+
+      await prisma.enrollment.update({
+        where: { id: enrollmentId },
+        data: {
+          courseStartDate: startDateObj,
+          courseEndDate: endDateObj,
+          accessValidTill: endDateObj,
+        }
+      })
+
+      sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/import-sales') {
+    try {
+      const body = await readJsonBody(req)
+      const rows = body.rows
+      if (!Array.isArray(rows)) {
+        sendJson(res, 400, { success: false, message: 'Invalid data format. Expected rows array.' })
+        return
+      }
+
+      let importedCount = 0
+      let errors = []
+
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
+        try {
+          const email = (row['MAIL ID'] || row.email || '').trim().toLowerCase()
+          const name = (row['NAME'] || row.name || '').trim()
+          const mobile = String(row['PHONE NO'] || row.mobile || '').trim().replace(/\D/g, '')
+          const courseDetails = (row['COURSE DETAILS'] || row.courseName || '').trim()
+          const totalAmount = Number(row['TOTAL AMOUNT'] || row.totalCourseFee || 0)
+          const preRegistration = Number(row['PRE REGISTRATION'] || row.paidAmount || 0)
+          const postRegistration = Number(row['POST REGISTRATION (DUE)'] || row.pendingAmount || 0)
+          const pocName = (row['POC'] || row.poc || '').trim()
+          
+          let dateVal = row['DATE'] || row.date
+          let startDateVal = row.courseStartDate || dateVal
+
+          const enrollmentDate = dateVal ? new Date(dateVal) : new Date()
+          const courseStartDate = startDateVal ? new Date(startDateVal) : new Date()
+
+          if (isNaN(enrollmentDate.getTime()) || isNaN(courseStartDate.getTime())) {
+            throw new Error('Invalid date formatting.')
+          }
+
+          if (!email || !name || !mobile) {
+            errors.push(`Row ${i + 1}: Missing student email, name, or phone number.`)
+            continue
+          }
+
+          // 1. Find or create Student
+          let student = await prisma.student.findUnique({ where: { email } })
+          if (!student) {
+            student = await prisma.student.create({
+              data: {
+                name,
+                email,
+                mobile,
+              }
+            })
+          }
+
+          // 2. Find or create Course
+          let course = await prisma.course.findFirst({
+            where: { name: { equals: courseDetails, mode: 'insensitive' } }
+          })
+          if (!course) {
+            course = await prisma.course.create({
+              data: {
+                name: courseDetails || 'General Course',
+                category: 'Imported',
+                price: totalAmount,
+                durationDays: 90,
+                instructorName: 'TBD',
+              }
+            })
+          }
+
+          // 3. Find or create User (Salesperson POC)
+          let salesperson = null
+          if (pocName) {
+            salesperson = await prisma.user.findFirst({
+              where: {
+                OR: [
+                  { name: { equals: pocName, mode: 'insensitive' } },
+                  { email: { equals: pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com', mode: 'insensitive' } }
+                ]
+              }
+            })
+          }
+
+          if (!salesperson && pocName) {
+            const email = pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com'
+            const randomMobile = '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
+            salesperson = await prisma.user.create({
+              data: {
+                name: pocName,
+                email,
+                mobile: randomMobile,
+                role: 'SALES_MEMBER',
+              }
+            })
+          }
+
+          if (!salesperson) {
+            salesperson = await prisma.user.findFirst({
+              where: { role: 'SALES_MEMBER' }
+            })
+          }
+          if (!salesperson) {
+            salesperson = await prisma.user.findFirst({
+              where: { role: 'ADMIN' }
+            })
+          }
+
+          if (!salesperson) {
+            throw new Error('No user found to assign as salesperson/POC.')
+          }
+
+          const courseEndDate = new Date(courseStartDate)
+          courseEndDate.setDate(courseEndDate.getDate() + 90)
+
+          // 4. Create Enrollment
+          const enrollment = await prisma.enrollment.create({
+            data: {
+              studentId: student.id,
+              courseId: course.id,
+              salespersonId: salesperson.id,
+              totalCourseFee: totalAmount,
+              paidAmount: preRegistration,
+              pendingAmount: postRegistration,
+              paymentStatus: postRegistration === 0 ? 'PAID' : (preRegistration > 0 ? 'PARTIAL' : 'PENDING'),
+              enrollmentDate,
+              courseStartDate,
+              courseEndDate,
+              courseDurationDays: 90,
+              accessValidTill: courseEndDate,
+            }
+          })
+
+          // 5. Create Payment record if paid amount > 0
+          if (preRegistration > 0) {
+            const payment = await prisma.payment.create({
+              data: {
+                enrollmentId: enrollment.id,
+                studentId: student.id,
+                courseId: course.id,
+                salespersonId: salesperson.id,
+                amountPaid: preRegistration,
+                paymentMode: 'CASH',
+                paymentStatus: 'PAID',
+                dueAmount: postRegistration,
+                paidAt: enrollmentDate,
+              }
+            })
+
+            // Also create corresponding Sale record
+            await prisma.sale.create({
+              data: {
+                enrollmentId: enrollment.id,
+                studentId: student.id,
+                courseId: course.id,
+                salespersonId: salesperson.id,
+                teamId: salesperson.teamId || null,
+                amount: preRegistration,
+                saleStatus: 'SUCCESS',
+                paymentId: payment.id,
+              }
+            })
+          }
+
+          importedCount++
+        } catch (err) {
+          errors.push(`Row ${i + 1} (${row.name || 'No Name'}): ${err.message}`)
+        }
+      }
+
+      sendJson(res, 200, { success: true, importedCount, errors })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/payments/collect') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await recordManualPayment(prisma, {
+        enrollmentId: body.enrollmentId,
+        amountPaid: Number(body.amountPaid),
+        paymentMode: body.paymentMode,
+        paidAt: body.paidAt,
+        notes: body.notes,
+      })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 

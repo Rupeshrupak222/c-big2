@@ -724,6 +724,86 @@ async function markPaymentFailed(prisma, { order = {}, payment = {}, tags = {} }
   })
 }
 
+async function recordManualPayment(prisma, input) {
+  const enrollmentId = requireString(input.enrollmentId, 'enrollmentId')
+  const amountPaid = requireAmount(input.amountPaid, 'amountPaid')
+  const paymentMode = requireString(input.paymentMode, 'paymentMode')
+  const paidAt = input.paidAt ? new Date(input.paidAt) : new Date()
+  const notes = input.notes || null
+
+  const allowedModes = ['CASH', 'UPI', 'BANK_TRANSFER']
+  if (!allowedModes.includes(paymentMode)) {
+    const error = new Error('Invalid payment mode for manual payment. Allowed: CASH, UPI, BANK_TRANSFER')
+    error.statusCode = 400
+    throw error
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const enrollment = await tx.enrollment.findUnique({
+      where: { id: enrollmentId },
+      include: { salesperson: true, course: true },
+    })
+
+    if (!enrollment) {
+      const error = new Error('Enrollment not found')
+      error.statusCode = 404
+      throw error
+    }
+
+    const teamId = enrollment.salesperson?.teamId || enrollment.teamId || null
+    const newPaidAmount = toNumber(enrollment.paidAmount) + amountPaid
+    const totalCourseFee = toNumber(enrollment.totalCourseFee)
+    const newPendingAmount = Math.max(totalCourseFee - newPaidAmount, 0)
+
+    const paymentStatus = calculateEnrollmentPaymentStatus({
+      paidAmount: newPaidAmount,
+      totalCourseFee,
+    })
+
+    // Update enrollment
+    await tx.enrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        paidAmount: newPaidAmount,
+        pendingAmount: newPendingAmount,
+        paymentStatus,
+      },
+    })
+
+    // Create payment record
+    const payment = await tx.payment.create({
+      data: {
+        enrollmentId: enrollment.id,
+        studentId: enrollment.studentId,
+        courseId: enrollment.courseId,
+        salespersonId: enrollment.salespersonId,
+        teamId,
+        amountPaid,
+        paymentMode,
+        paymentStatus: 'PAID',
+        dueAmount: newPendingAmount,
+        paidAt,
+      },
+    })
+
+    // Create sale record
+    const sale = await tx.sale.create({
+      data: {
+        enrollmentId: enrollment.id,
+        studentId: enrollment.studentId,
+        courseId: enrollment.courseId,
+        salespersonId: enrollment.salespersonId,
+        teamId,
+        amount: amountPaid,
+        saleStatus: calculateSaleStatus({ paidAmount: newPaidAmount, totalCourseFee }),
+        paymentId: payment.id,
+      },
+    })
+
+    return { success: true, payment, sale }
+  })
+}
+
 module.exports = {
   addDays,
   assertOrderMatchesEnrollment,
@@ -734,6 +814,7 @@ module.exports = {
   getRegistrationFeeForCoursePrice,
   handleCashfreeWebhook,
   recordSuccessfulPayment,
+  recordManualPayment,
   verifyAndRecordCashfreePayment,
   verifyCashfreeWebhookSignature,
 }
