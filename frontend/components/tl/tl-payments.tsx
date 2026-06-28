@@ -112,8 +112,8 @@ export function TLPayments() {
   const [studentMobile, setStudentMobile] = useState('')
   const [courseId, setCourseId] = useState('')
   const [salespersonId, setSalespersonId] = useState('')
-  const [deliveryType, setDeliveryType] = useState('online')
-  const [duration, setDuration] = useState('1')
+  const [deliveryType, setDeliveryType] = useState('')
+  const [duration, setDuration] = useState('')
   const [customPrice, setCustomPrice] = useState('')
   const [generatedLink, setGeneratedLink] = useState('')
   const [generatedAmount, setGeneratedAmount] = useState(0)
@@ -162,7 +162,7 @@ export function TLPayments() {
 
       const activeCourses = (coursesData.courses || []) as CourseOption[]
       setCourses(activeCourses)
-      setCourseId(current => current || activeCourses[0]?.id || '')
+      setCourseId(current => current || '')
 
       if (!userId) {
         setMembers([])
@@ -395,6 +395,7 @@ export function TLPayments() {
               ))}
             </select>
 
+           {/* Online / Offline + Duration + Amount */}
            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
              <select
                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -406,7 +407,7 @@ export function TLPayments() {
                <option value="offline">Offline</option>
              </select>
              <select
-               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               className={`h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ${deliveryType === 'offline' ? 'appearance-none bg-gray-100 cursor-not-allowed' : ''}`}
                value={duration}
                onChange={event => setDuration(event.target.value)}
                disabled={deliveryType === 'offline'}
@@ -427,7 +428,9 @@ export function TLPayments() {
                type="number"
                placeholder="Price amount"
                value={customPrice}
-               onChange={event => setCustomPrice(event.target.value)}
+               readOnly
+               tabIndex={-1}
+               className="bg-gray-100 cursor-not-allowed font-semibold focus:ring-0 focus:border-gray-200"
                min="0"
              />
            </div>
@@ -478,11 +481,12 @@ export function TLPayments() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50">
-                <tr>{['Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
+                <tr>{['ID','Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {filtered.map(p => (
                   <tr key={p.id} className="hover:bg-gray-50/50">
+                    <td className="py-3 px-4 text-sm font-mono font-semibold text-orange-600">{p.studentCode || '—'}</td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
                     <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>

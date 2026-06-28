@@ -19,6 +19,7 @@ import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
+import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 const operationsMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/operations/dashboard' },
@@ -259,6 +260,7 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
   const [ready, setReady] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -282,6 +284,8 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
         router.replace('/login')
         return
       }
+      // Show T&C for operational head, not admins
+      if (verified.role === 'operational_head' && !useTermsAccepted()) setShowTerms(true)
       setReady(true)
     }
     void check()
@@ -305,6 +309,7 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
 
   return (
     <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+      {showTerms && <TermsModal onAccept={() => setShowTerms(false)} />}
       <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
         <motion.aside
           animate={{ width: collapsed ? 64 : 256 }}

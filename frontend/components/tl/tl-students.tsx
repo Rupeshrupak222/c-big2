@@ -39,9 +39,18 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline' })
   const [addSubmitting, setAddSubmitting] = useState(false)
+  const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const { toasts, addToast, removeToast } = useToast()
+
+  // Fetch courses for dropdown
+  useEffect(() => {
+    authFetch('/courses').then(r => r.json()).then(data => {
+      if (data.success && data.courses) setCourses(data.courses)
+      else if (Array.isArray(data)) setCourses(data)
+    }).catch(() => {})
+  }, [])
 
   async function fetchStudents() {
     setLoading(true)
@@ -94,8 +103,8 @@ export function TLStudents({
   }
 
   async function handleManualAdd() {
-    if (!addForm.name.trim() || !addForm.phone.trim() || !addForm.courseName.trim()) {
-      addToast({ title: 'Error', description: 'Name, Phone and Course are required.', type: 'error' })
+    if (!addForm.name.trim() || !addForm.phone.trim() || !addForm.courseName.trim() || !addForm.program.trim() || !addForm.duration.trim() || !addForm.amount.trim()) {
+      addToast({ title: 'Error', description: 'Name, Phone, Course, Program, Duration and Amount are required.', type: 'error' })
       return
     }
     setAddSubmitting(true)
@@ -107,7 +116,7 @@ export function TLStudents({
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' })
         setAddOpen(false)
         fetchStudents()
       } else {
@@ -177,7 +186,7 @@ export function TLStudents({
               <table className="w-full min-w-[1000px]">
                 <thead className="bg-gray-50">
                   <tr>
-                    {['Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount'].map(h => (
+                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount'].map(h => (
                       <th key={h} className="py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase text-left whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -185,6 +194,7 @@ export function TLStudents({
                 <tbody className="divide-y divide-gray-50">
                   {filtered.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
+                      <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">{(s as any).studentCode || '—'}</td>
                       <td className="py-3 px-3 text-sm font-medium text-gray-900">{s.name}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.email}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.phone}</td>
@@ -269,7 +279,7 @@ export function TLStudents({
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAddOpen(false)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto">
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg">
             <div className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-lg font-bold text-gray-900">Add Student Manually</h2>
@@ -279,9 +289,18 @@ export function TLStudents({
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course Name *</label><Input value={addForm.courseName} onChange={e => setAddForm({...addForm, courseName: e.target.value})} placeholder="Course name" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days)</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value})} placeholder="e.g. 90" type="number" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
+                  <select value={addForm.courseName} onChange={e => {
+                    const selected = courses.find(c => c.name === e.target.value)
+                    setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
+                  }}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
+                    <option value="">Select course</option>
+                    {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
+                  </select>
+                </div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days) *</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 90" inputMode="numeric" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program *</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Place</label><Input value={addForm.place} onChange={e => setAddForm({...addForm, place: e.target.value})} placeholder="City / Place" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">College Name</label><Input value={addForm.collegeName} onChange={e => setAddForm({...addForm, collegeName: e.target.value})} placeholder="College name" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Semester</label>
@@ -293,7 +312,21 @@ export function TLStudents({
                     ))}
                   </select>
                 </div>
-                <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Amount (₹)</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value})} placeholder="e.g. 15000" type="number" /></div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">Course Mode *</label>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setAddForm({...addForm, paymentMode: 'online'})}
+                      className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'online' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+                      Online
+                    </button>
+                    <button type="button" onClick={() => setAddForm({...addForm, paymentMode: 'offline'})}
+                      className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'offline' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+                      Offline
+                    </button>
+                  </div>
+                </div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Amount (₹) *</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value.replace(/\D/g, '')})} placeholder="Enter amount" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Pending Amount (₹)</label><Input value={addForm.pendingAmount} onChange={e => setAddForm({...addForm, pendingAmount: e.target.value.replace(/\D/g, '')})} placeholder="Pending amount" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
               </div>
               <div className="flex gap-3 mt-5">
                 <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>

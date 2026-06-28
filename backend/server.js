@@ -141,6 +141,24 @@ function getCorsOrigin(reqHeaders) {
   return null
 }
 
+// Generate unique 6-char student code: 3 uppercase letters + 3 numbers (e.g. ADY001)
+async function generateStudentCode(prisma) {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const digits = '0123456789'
+  let code = ''
+  let attempts = 0
+  while (attempts < 50) {
+    code = ''
+    for (let i = 0; i < 3; i++) code += letters[Math.floor(Math.random() * 26)]
+    for (let i = 0; i < 3; i++) code += digits[Math.floor(Math.random() * 10)]
+    const existing = await prisma.student.findFirst({ where: { studentCode: code } })
+    if (!existing) return code
+    attempts++
+  }
+  const count = await prisma.student.count()
+  return `ADY${String(count + 1).padStart(3, '0')}`
+}
+
 function sendJson(res, statusCode, data, reqHeaders = {}) {
   const corsOrigin = getCorsOrigin(reqHeaders)
   const headers = {
@@ -788,11 +806,13 @@ async function routeRequest(req, res) {
           // 1. Find or create Student
           let student = await prisma.student.findUnique({ where: { email } })
           if (!student) {
+            const studentCode = await generateStudentCode(prisma)
             student = await prisma.student.create({
               data: {
                 name,
                 email,
                 mobile,
+                studentCode,
               }
             })
           }
@@ -1555,6 +1575,7 @@ async function routeRequest(req, res) {
     })
     const students = enrollments.map(e => ({
       id: e.id,
+      studentCode: e.student.studentCode || null,
       name: e.student.name,
       email: e.student.email,
       phone: e.student.mobile,
@@ -1586,8 +1607,9 @@ async function routeRequest(req, res) {
     // Find or create student
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
+      const studentCode = await generateStudentCode(prisma)
       student = await prisma.student.create({
-        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
       })
     }
 
@@ -1681,8 +1703,9 @@ async function routeRequest(req, res) {
 
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
+      const studentCode = await generateStudentCode(prisma)
       student = await prisma.student.create({
-        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+        data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
       })
     }
 
