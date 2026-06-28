@@ -738,8 +738,8 @@ function startFirebaseAttendanceAutoSync(prisma) {
     Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || DEFAULT_ATTENDANCE_INTERVAL_MS),
   )
 
-  // Leads sync every 30 minutes = 30 ticks of 60 seconds
-  const LEADS_EVERY_N_TICKS = 30
+  // Leads sync every 5 minutes = 5 ticks of 60 seconds (faster sync for real-time accuracy)
+  const LEADS_EVERY_N_TICKS = 5
 
   let tickCount = 0
 

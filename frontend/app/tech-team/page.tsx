@@ -652,52 +652,52 @@ export default function TechTeamPage() {
   ]
 
   return (
-    <div className="p-5 sm:p-8 space-y-6 min-h-screen max-w-[1400px] mx-auto">
+    <div className="p-4 sm:p-5 md:p-8 space-y-6 min-h-screen max-w-[1400px] mx-auto">
       {/* Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-gray-900 via-blue-950 to-indigo-900 p-6 shadow-xl">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-gray-900 via-blue-950 to-indigo-900 p-4 sm:p-6 shadow-xl">
         <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full -translate-y-1/2 translate-x-1/2" />
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className={cn("w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg flex-shrink-0",
+          <div className={cn("w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shadow-lg flex-shrink-0",
             isLeader ? "bg-gradient-to-br from-orange-500 to-red-500 shadow-orange-500/30" : "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/30")}>
-            <Code className="w-7 h-7 text-white" />
+            <Code className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <p className="text-blue-300 text-sm font-medium">{greeting},</p>
-            <h1 className="text-2xl font-bold text-white mt-0.5">{profile.name.split(' ')[0]} 👋</h1>
-            <p className="text-gray-400 text-sm mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold text-white mt-0.5">{profile.name.split(' ')[0]} 👋</h1>
+            <p className="text-gray-400 text-xs sm:text-sm mt-0.5">
               {isLeader ? 'Tech Team Leader — manage team, assign work, review updates.' :
                isAdmin ? 'View tech team progress and leader updates.' :
                'Post your daily work update. Your leader will review it.'}
             </p>
           </div>
-          <div className="flex gap-3 flex-shrink-0">
-            {isLeader && <div className="text-center bg-white/10 rounded-xl px-4 py-2">
-              <p className="text-2xl font-bold text-green-400">{membersSubmitted.length}</p>
-              <p className="text-[11px] text-gray-400 uppercase">Submitted</p>
+          <div className="flex flex-wrap gap-2 sm:gap-3 flex-shrink-0">
+            {isLeader && <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
+              <p className="text-lg sm:text-2xl font-bold text-green-400">{membersSubmitted.length}</p>
+              <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Submitted</p>
             </div>}
-            {isLeader && <div className="text-center bg-white/10 rounded-xl px-4 py-2">
-              <p className="text-2xl font-bold text-red-400">{membersPending.length}</p>
-              <p className="text-[11px] text-gray-400 uppercase">Pending</p>
+            {isLeader && <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
+              <p className="text-lg sm:text-2xl font-bold text-red-400">{membersPending.length}</p>
+              <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Pending</p>
             </div>}
-            <div className="text-center bg-white/10 rounded-xl px-4 py-2">
-              <p className="text-2xl font-bold text-white">{TECH_TEAM.length}</p>
-              <p className="text-[11px] text-gray-400 uppercase">Team</p>
+            <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
+              <p className="text-lg sm:text-2xl font-bold text-white">{TECH_TEAM.length}</p>
+              <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Team</p>
             </div>
-            <div className="text-center bg-white/10 rounded-xl px-4 py-2">
-              <p className="text-2xl font-bold text-white">{PROJECTS.length}</p>
-              <p className="text-[11px] text-gray-400 uppercase">Projects</p>
+            <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
+              <p className="text-lg sm:text-2xl font-bold text-white">{PROJECTS.length}</p>
+              <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Projects</p>
             </div>
           </div>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+      <div className="flex gap-0.5 sm:gap-1 border-b border-gray-200 dark:border-gray-800 overflow-x-auto scrollbar-hide -mx-5 px-5 sm:mx-0 sm:px-0">
         {tabs.map(tab => {
           const Icon = tab.icon
           return (
             <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-              className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
+              className={cn('flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap flex-shrink-0',
                 activeTab === tab.key ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-900')}>
               <Icon className="w-4 h-4" />{tab.label}
             </button>

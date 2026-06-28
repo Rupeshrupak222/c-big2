@@ -17,7 +17,7 @@ import {
   XCircle, Clock, X, Download,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getAuthRole, authFetch } from '@/lib/auth'
+import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
 
 interface LeadData {
@@ -54,6 +54,14 @@ export default function LeadsPage() {
   const isAdmin = role === 'admin'
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
+
+  // Current user's own ID — needed for team leader to detect "held by me" leads
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCurrentUserId(getAuthUserId())
+    }
+  }, [])
 
   const [leads, setLeads] = useState<LeadData[]>([])
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
@@ -267,10 +275,20 @@ export default function LeadsPage() {
     if (!count || count <= 0 || !distributeTarget) return
     setDistributing(true)
     try {
-      // Only pick leads that are NOT already assigned to anyone
-      const unassigned = leads.filter(l => !l.assignedTo)
-      const toAssign = unassigned.slice(0, count)
-      if (toAssign.length === 0) { alert('No unassigned leads available to distribute. All leads are already assigned.'); setDistributing(false); return }
+      // Admin: distribute truly unassigned leads
+      // Team Leader: distribute leads that are still held by them (assignedTo = self), not yet forwarded to a member
+      const available = isTeamLead
+        ? leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId)
+        : leads.filter(l => !l.assignedTo)
+
+      const toAssign = available.slice(0, count)
+      if (toAssign.length === 0) {
+        alert(isTeamLead
+          ? 'No leads available to distribute. All your leads are already assigned to team members.'
+          : 'No unassigned leads available to distribute. All leads are already assigned.')
+        setDistributing(false)
+        return
+      }
       const leadIds = toAssign.map(l => l.id)
       const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
       const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
@@ -283,6 +301,8 @@ export default function LeadsPage() {
         ))
         setDistributeCount('')
         setDistributeTarget('')
+      } else {
+        alert(data.message || 'Failed to distribute leads')
       }
     } catch (err) { console.error('Distribute failed:', err) }
     finally { setDistributing(false) }
@@ -326,8 +346,15 @@ export default function LeadsPage() {
 
   const stats = [
     { label: 'Total Leads', value: leads.length, icon: Target, color: 'text-blue-600 bg-blue-100 dark:bg-blue-900/40' },
-    { label: 'Unassigned', value: leads.filter(l => !l.assignedTo).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
-    { label: 'Assigned', value: leads.filter(l => l.assignedTo).length, icon: UserPlus, color: 'text-purple-600 bg-purple-100 dark:bg-purple-900/40' },
+    // For team leader: "With Me" = leads still held by them, not forwarded to a member yet
+    // For admin: "Unassigned" = leads not assigned to anyone
+    ...(isTeamLead ? [
+      { label: 'With Me', value: leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
+      { label: 'Sent to Members', value: leads.filter(l => l.assignedTo && l.assignedTo.id !== currentUserId).length, icon: UserPlus, color: 'text-purple-600 bg-purple-100 dark:bg-purple-900/40' },
+    ] : [
+      { label: 'Unassigned', value: leads.filter(l => !l.assignedTo).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
+      { label: 'Assigned', value: leads.filter(l => l.assignedTo).length, icon: UserPlus, color: 'text-purple-600 bg-purple-100 dark:bg-purple-900/40' },
+    ]),
     { label: 'Converted', value: leads.filter(l => l.status === 'CONVERTED').length, icon: CheckCircle2, color: 'text-green-600 bg-green-100 dark:bg-green-900/40' },
   ]
 
@@ -430,7 +457,9 @@ export default function LeadsPage() {
               <div>
                 <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute Existing Leads</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Send a specific number of leads from your portal to a {isAdmin ? 'Team Leader' : 'Team Member'}
+                  {isTeamLead
+                    ? `Send leads from your pool to a Team Member (${leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId).length} available with you)`
+                    : `Send a specific number of leads from your portal to a Team Leader`}
                 </p>
               </div>
             </div>
@@ -556,8 +585,14 @@ export default function LeadsPage() {
                       <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
                       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
                         {lead.assignedTo ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 font-medium">
-                            <UserPlus className="h-3 w-3" />{lead.assignedTo.name}
+                          <span className={cn(
+                            "inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium",
+                            isTeamLead && lead.assignedTo.id === currentUserId
+                              ? "bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-400"
+                              : "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400"
+                          )}>
+                            <UserPlus className="h-3 w-3" />
+                            {isTeamLead && lead.assignedTo.id === currentUserId ? 'With Me' : lead.assignedTo.name}
                           </span>
                         ) : (
                           <span className="text-gray-400 italic">Unassigned</span>

@@ -45,6 +45,7 @@ const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
   getFirebaseAttendanceSyncStatus,
   startFirebaseAttendanceAutoSync,
+  startRealtimeLeadsListener,
   syncFirebaseAttendance,
   syncFirebaseAnnouncements,
   syncFirebaseLeads,
@@ -1100,6 +1101,57 @@ async function routeRequest(req, res) {
   }
   if (req.method === 'DELETE' && teamMemberMatch) {
     sendJson(res, 200, await deleteTeamMember(prisma, actor.id, teamMemberMatch[1]))
+    return
+  }
+
+  // Team Leader: Get leads assigned to a specific member
+  const memberLeadsMatch = path.match(/^\/api\/team-leader\/members\/([^/]+)\/leads$/)
+  if (req.method === 'GET' && memberLeadsMatch) {
+    const memberId = memberLeadsMatch[1]
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
+    const member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
+    if (!member) { sendJson(res, 403, { success: false, message: 'Member not in your team' }); return }
+    // Include ALL leads (CRM + Firebase mobile leads) assigned to this member
+    const leads = await prisma.lead.findMany({
+      where: { assignedToId: memberId },
+      include: { courseInterested: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    const stats = {
+      total: leads.length,
+      connected: leads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      interested: leads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      demoScheduled: leads.filter(l => l.status === 'DEMO_SCHEDULED').length,
+      converted: leads.filter(l => l.status === 'CONVERTED').length,
+      lost: leads.filter(l => l.status === 'LOST').length,
+    }
+    sendJson(res, 200, { success: true, leads, stats, member: { id: member.id, name: member.name, email: member.email } })
+    return
+  }
+
+  // Team Leader: Update a lead status for any member in their team
+  const memberLeadUpdateMatch = path.match(/^\/api\/team-leader\/members\/([^/]+)\/leads\/([^/]+)$/)
+  if (req.method === 'PATCH' && memberLeadUpdateMatch) {
+    const [, memberId, leadId] = memberLeadUpdateMatch
+    const body = await readJsonBody(req)
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, assignedToId: memberId, OR: [{ teamId: team.id }, { assignedToId: { not: null } }] },
+    })
+    if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
+    const updated = await prisma.lead.update({
+      where: { id: leadId },
+      data: {
+        ...(body.status && { status: body.status }),
+        ...(body.name && { name: body.name }),
+        ...(body.mobile && { mobile: body.mobile }),
+        ...(body.email !== undefined && { email: body.email || null }),
+      },
+      include: { courseInterested: true },
+    })
+    sendJson(res, 200, { success: true, lead: updated })
     return
   }
 
@@ -2307,4 +2359,5 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
   startFirebaseAttendanceAutoSync(prisma)
+  startRealtimeLeadsListener(prisma)
 })

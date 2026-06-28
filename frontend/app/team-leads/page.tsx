@@ -69,10 +69,76 @@ type TeamMemberRaw = {
   conversionRate?: number
 }
 
+// ─── Lead status config ──────────────────────────────────────────────────────
+const LEAD_STATUS_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
+  NEW:            { label: 'New',          color: 'bg-blue-100 text-blue-700',    dot: 'bg-blue-500' },
+  CONNECTED:      { label: 'Connected',    color: 'bg-teal-100 text-teal-700',    dot: 'bg-teal-500' },
+  INTERESTED:     { label: 'Interested',   color: 'bg-purple-100 text-purple-700', dot: 'bg-purple-500' },
+  DEMO_SCHEDULED: { label: 'Demo',         color: 'bg-cyan-100 text-cyan-700',    dot: 'bg-cyan-500' },
+  CONVERTED:      { label: 'Converted ✓', color: 'bg-green-100 text-green-700',  dot: 'bg-green-500' },
+  LOST:           { label: 'Lost',         color: 'bg-gray-100 text-gray-500',    dot: 'bg-gray-400' },
+}
+
 // ─── 360° Member Profile Panel ──────────────────────────────────────────────
 function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: () => void }) {
   const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
   const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
+  const [activeTab, setActiveTab] = useState<'overview' | 'leads'>('overview')
+  const [leads, setLeads] = useState<any[]>([])
+  const [leadStats, setLeadStats] = useState({ total: 0, connected: 0, interested: 0, demoScheduled: 0, converted: 0, lost: 0 })
+  const [leadsLoading, setLeadsLoading] = useState(false)
+  const [leadsError, setLeadsError] = useState('')
+  const [leadSearch, setLeadSearch] = useState('')
+  const [leadFilter, setLeadFilter] = useState('all')
+  const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null)
+
+  async function fetchLeads() {
+    setLeadsLoading(true); setLeadsError('')
+    try {
+      const res = await authFetch(`/team-leader/members/${member.id}/leads`)
+      const data = await res.json()
+      if (data.success) { setLeads(data.leads || []); setLeadStats(data.stats || leadStats) }
+      else setLeadsError(data.message || 'Failed to load leads')
+    } catch { setLeadsError('Failed to load leads') }
+    finally { setLeadsLoading(false) }
+  }
+
+  // Fetch leads immediately on mount so header stats show without clicking tab
+  useEffect(() => { fetchLeads() }, [])
+
+  async function updateLeadStatus(leadId: string, status: string) {
+    const prev = leads.find(l => l.id === leadId)?.status
+    setLeads(p => p.map(l => l.id === leadId ? { ...l, status } : l))
+    setUpdatingLeadId(leadId)
+    try {
+      const res = await authFetch(`/team-leader/members/${member.id}/leads/${leadId}`, {
+        method: 'PATCH', body: JSON.stringify({ status }),
+      })
+      const data = await res.json()
+      if (!data.success) setLeads(p => p.map(l => l.id === leadId ? { ...l, status: prev } : l))
+      else {
+        setLeadStats(s => {
+          const n = { ...s }
+          if (prev === 'CONNECTED') n.connected = Math.max(0, n.connected - 1)
+          if (prev === 'INTERESTED') n.interested = Math.max(0, n.interested - 1)
+          if (prev === 'DEMO_SCHEDULED') n.demoScheduled = Math.max(0, n.demoScheduled - 1)
+          if (prev === 'CONVERTED') n.converted = Math.max(0, n.converted - 1)
+          if (status === 'CONNECTED') n.connected += 1
+          if (status === 'INTERESTED') n.interested += 1
+          if (status === 'DEMO_SCHEDULED') n.demoScheduled += 1
+          if (status === 'CONVERTED') n.converted += 1
+          return n
+        })
+      }
+    } catch { setLeads(p => p.map(l => l.id === leadId ? { ...l, status: prev } : l)) }
+    finally { setUpdatingLeadId(null) }
+  }
+
+  const filteredLeads = leads.filter(l =>
+    (!leadSearch || l.name?.toLowerCase().includes(leadSearch.toLowerCase()) || l.mobile?.includes(leadSearch)) &&
+    (leadFilter === 'all' || l.status === leadFilter)
+  )
+
   const salesStats = [
     { label: 'Revenue', value: formatCurrency(member.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
     { label: 'Pending', value: formatCurrency(member.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
@@ -84,104 +150,179 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 40 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 40 }}
+      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }}
       transition={{ duration: 0.22 }}
       className="fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-white shadow-2xl flex flex-col overflow-hidden border-l border-gray-200"
     >
       {/* Header */}
-      <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-6 text-white">
-        <div className="flex items-start justify-between mb-4">
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
+      <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-5 text-white flex-shrink-0">
+        <div className="flex items-start justify-between mb-3">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors"><X className="w-5 h-5" /></button>
           <Badge className={cn('border-0 text-xs', member.status === 'active' ? 'bg-emerald-400/30 text-white' : 'bg-red-400/30 text-white')}>
             {member.status === 'active' ? 'Active' : 'Inactive'}
           </Badge>
         </div>
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-2xl font-bold text-white border-2 border-white/30">
-            {initials}
-          </div>
-          <div>
-            <h2 className="text-xl font-bold">{member.name}</h2>
+          <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center text-xl font-bold text-white border-2 border-white/30 flex-shrink-0">{initials}</div>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold truncate">{member.name}</h2>
             <p className="text-orange-100 text-sm">{member.designation || member.role || 'Sales Executive'}</p>
             {member.employeeId && <p className="text-orange-200 text-xs mt-0.5">ID: {member.employeeId}</p>}
           </div>
         </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6 space-y-5">
-        {/* Contact Info */}
-        <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Contact</h3>
-          <div className="flex items-center gap-3 text-sm text-gray-700">
-            <Mail className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <span className="truncate">{member.email}</span>
-          </div>
-          <div className="flex items-center gap-3 text-sm text-gray-700">
-            <Phone className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <span>{member.phone || '—'}</span>
-          </div>
-          <div className="flex items-center gap-3 text-sm text-gray-700">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <span>Joined {member.joinedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-          </div>
-        </div>
-
-        {/* Performance Stats Grid */}
-        <div>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">
-            {isNonSales ? 'Work Info' : 'Performance'}
-          </h3>
-          {isNonSales ? (
-            <div className="space-y-3">
-              <div className="bg-blue-50 rounded-xl p-4">
-                <p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Designation</p>
-                <p className="text-sm font-bold text-blue-800">{member.designation || member.role || '—'}</p>
-              </div>
-              {member.specialization && (
-                <div className="bg-indigo-50 rounded-xl p-4">
-                  <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">
-                    {member.dbRole === 'HR' ? 'HR Function' : 'Projects / Skills'}
-                  </p>
-                  <p className="text-sm font-bold text-indigo-800">{member.specialization}</p>
-                </div>
-              )}
-            </div>
-          ) : (
-          <div className="grid grid-cols-3 gap-3">
-            {salesStats.map(s => (
-              <div key={s.label} className={cn('rounded-xl p-3 text-center', s.bg)}>
-                <div className={cn('w-8 h-8 rounded-lg flex items-center justify-center mx-auto mb-1.5', s.bg)}>
-                  <s.icon className={cn('w-4 h-4', s.color)} />
-                </div>
-                <p className="text-lg font-bold text-gray-900 leading-none">{s.value}</p>
-                <p className="text-[10px] text-gray-500 mt-0.5 font-medium">{s.label}</p>
+        {!isNonSales && (
+          <div className="grid grid-cols-4 gap-2 mt-4">
+            {[
+              { label: 'Leads', value: leadStats.total || member.performance.leadsTotal },
+              { label: 'Connected', value: leadStats.connected },
+              { label: 'Interested', value: leadStats.interested },
+              { label: 'Converted', value: leadStats.converted || member.performance.leadsConverted },
+            ].map(s => (
+              <div key={s.label} className="bg-white/15 rounded-xl p-2 text-center">
+                <p className="text-lg font-bold leading-none">{s.value}</p>
+                <p className="text-[10px] text-orange-200 mt-0.5">{s.label}</p>
               </div>
             ))}
           </div>
-          )}
-        </div>
+        )}
+      </div>
 
-        {/* Conversion Rate — sales only */}
-        {!isNonSales && (
-        <div className="bg-gray-50 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400">Conversion Rate</h3>
-            <span className="text-lg font-bold text-gray-900">{member.performance.conversionRate}%</span>
-          </div>
-          <Progress value={member.performance.conversionRate} className="h-2" />
-          <p className="text-xs text-gray-500 mt-1.5">{member.performance.leadsConverted} converted out of {member.performance.leadsTotal} leads</p>
+      {/* Tabs */}
+      {!isNonSales && (
+        <div className="flex border-b border-gray-100 bg-white flex-shrink-0">
+          {(['overview', 'leads'] as const).map(tab => (
+            <button key={tab} onClick={() => { setActiveTab(tab); if (tab === 'leads' && leads.length === 0 && !leadsLoading) fetchLeads() }}
+              className={cn('flex-1 py-3 text-sm font-semibold transition-colors border-b-2',
+                activeTab === tab ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-800')}>
+              {tab === 'overview' ? 'Overview' : `Leads${leadStats.total ? ` (${leadStats.total})` : ''}`}
+            </button>
+          ))}
         </div>
+      )}
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto">
+        {/* ── OVERVIEW ── */}
+        {(activeTab === 'overview' || isNonSales) && (
+          <div className="p-5 space-y-4">
+            <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Contact</h3>
+              <div className="flex items-center gap-3 text-sm text-gray-700"><Mail className="w-4 h-4 text-gray-400 flex-shrink-0" /><span className="truncate">{member.email}</span></div>
+              <div className="flex items-center gap-3 text-sm text-gray-700"><Phone className="w-4 h-4 text-gray-400 flex-shrink-0" /><span>{member.phone || '—'}</span></div>
+              <div className="flex items-center gap-3 text-sm text-gray-700"><Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" /><span>Joined {member.joinedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+            </div>
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">{isNonSales ? 'Work Info' : 'Performance'}</h3>
+              {isNonSales ? (
+                <div className="space-y-3">
+                  <div className="bg-blue-50 rounded-xl p-4"><p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Designation</p><p className="text-sm font-bold text-blue-800">{member.designation || member.role || '—'}</p></div>
+                  {member.specialization && <div className="bg-indigo-50 rounded-xl p-4"><p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">{member.dbRole === 'HR' ? 'HR Function' : 'Projects / Skills'}</p><p className="text-sm font-bold text-indigo-800">{member.specialization}</p></div>}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-3">
+                  {salesStats.map(s => (
+                    <div key={s.label} className={cn('rounded-xl p-3 text-center', s.bg)}>
+                      <div className={cn('w-8 h-8 rounded-lg flex items-center justify-center mx-auto mb-1.5', s.bg)}><s.icon className={cn('w-4 h-4', s.color)} /></div>
+                      <p className="text-lg font-bold text-gray-900 leading-none">{s.value}</p>
+                      <p className="text-[10px] text-gray-500 mt-0.5 font-medium">{s.label}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {!isNonSales && (
+              <div className="bg-gray-50 rounded-2xl p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400">Conversion Rate</h3>
+                  <span className="text-lg font-bold text-gray-900">{member.performance.conversionRate}%</span>
+                </div>
+                <Progress value={member.performance.conversionRate} className="h-2" />
+                <p className="text-xs text-gray-500 mt-1.5">{member.performance.leadsConverted} converted out of {member.performance.leadsTotal} leads</p>
+              </div>
+            )}
+            {!isNonSales && member.specialization && (
+              <div className="bg-blue-50 rounded-2xl p-4"><h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3><p className="text-sm font-semibold text-blue-700">{member.specialization}</p></div>
+            )}
+            {!isNonSales && (
+              <button onClick={() => { setActiveTab('leads'); if (leads.length === 0 && !leadsLoading) fetchLeads() }}
+                className="w-full bg-orange-500 hover:bg-orange-600 text-white rounded-2xl py-3 font-semibold text-sm flex items-center justify-center gap-2 transition-colors">
+                <Target className="w-4 h-4" /> View Call Logs &amp; Leads
+              </button>
+            )}
+          </div>
         )}
 
-        {/* Specialization — sales only (non-sales shows it above) */}
-        {!isNonSales && member.specialization && (
-          <div className="bg-blue-50 rounded-2xl p-4">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3>
-            <p className="text-sm font-semibold text-blue-700">{member.specialization}</p>
+        {/* ── LEADS TAB ── */}
+        {activeTab === 'leads' && !isNonSales && (
+          <div className="flex flex-col">
+            <div className="grid grid-cols-5 gap-px bg-gray-100 border-b border-gray-100">
+              {[
+                { label: 'Total', value: leadStats.total, color: 'text-gray-700' },
+                { label: 'Connected', value: leadStats.connected, color: 'text-teal-600' },
+                { label: 'Interested', value: leadStats.interested, color: 'text-purple-600' },
+                { label: 'Demo', value: leadStats.demoScheduled, color: 'text-cyan-600' },
+                { label: 'Converted', value: leadStats.converted, color: 'text-green-600' },
+              ].map(s => (
+                <div key={s.label} className="bg-white py-3 text-center">
+                  <p className={cn('text-base font-bold', s.color)}>{s.value}</p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <div className="p-3 border-b border-gray-100 space-y-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+                <input value={leadSearch} onChange={e => setLeadSearch(e.target.value)} placeholder="Search name or phone..."
+                  className="w-full pl-8 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50" />
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto scrollbar-hide">
+                {['all','NEW','CONNECTED','INTERESTED','DEMO_SCHEDULED','CONVERTED','LOST'].map(s => (
+                  <button key={s} onClick={() => setLeadFilter(s)}
+                    className={cn('px-2.5 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap flex-shrink-0 transition-colors',
+                      leadFilter === s ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200')}>
+                    {s === 'all' ? 'All' : (LEAD_STATUS_CONFIG[s]?.label || s)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {leadsLoading && <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>}
+            {!leadsLoading && leadsError && <div className="p-4 text-sm text-red-500 text-center">{leadsError}<button onClick={fetchLeads} className="block mx-auto mt-2 text-orange-500 text-xs underline">Retry</button></div>}
+            {!leadsLoading && !leadsError && filteredLeads.length === 0 && <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-10 h-10 mb-2 opacity-30" /><p className="text-sm">No leads found</p></div>}
+            {!leadsLoading && !leadsError && filteredLeads.map(lead => {
+              const cfg = LEAD_STATUS_CONFIG[lead.status] || LEAD_STATUS_CONFIG.NEW
+              return (
+                <div key={lead.id} className="px-4 py-3 border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                  <div className="flex items-start gap-3">
+                    <span className={cn('w-2 h-2 rounded-full block mt-2 flex-shrink-0', cfg.dot)} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-gray-900 truncate">{lead.name}</p>
+                        <Badge className={cn('text-[9px] border-0 flex-shrink-0', cfg.color)}>{cfg.label}</Badge>
+                      </div>
+                      <div className="flex items-center gap-3 mt-0.5">
+                        <span className="text-xs text-gray-500 flex items-center gap-1"><Phone className="w-3 h-3" />{lead.mobile || '—'}</span>
+                        {lead.courseInterested && <span className="text-[10px] text-indigo-500 font-medium truncate">{lead.courseInterested.name}</span>}
+                      </div>
+                      <p className="text-[10px] text-gray-400 mt-0.5">{lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</p>
+                    </div>
+                    <div className="flex-shrink-0">
+                      {updatingLeadId === lead.id
+                        ? <div className="w-4 h-4 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
+                        : <select value={lead.status} onChange={e => updateLeadStatus(lead.id, e.target.value)}
+                            className="text-[10px] border border-gray-200 rounded-lg px-1.5 py-1 bg-white text-gray-700 cursor-pointer focus:outline-none focus:ring-1 focus:ring-orange-400">
+                            <option value="NEW">New</option>
+                            <option value="CONNECTED">Connected</option>
+                            <option value="INTERESTED">Interested</option>
+                            <option value="DEMO_SCHEDULED">Demo</option>
+                            <option value="CONVERTED">✓ Sale</option>
+                            <option value="LOST">Lost</option>
+                          </select>
+                      }
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

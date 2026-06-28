@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getAuthRole, getVerifiedAuth, logout, ensureInactivityWatcher } from '@/lib/auth'
+import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 export default function TeamLeadsLayout({
   children,
@@ -11,24 +12,21 @@ export default function TeamLeadsLayout({
 }) {
   const router = useRouter()
   const [ready, setReady] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
 
   useEffect(() => {
     let active = true
     async function check() {
-      // Fast path: trust localStorage for instant render
       const cachedRole = getAuthRole()
-      if (cachedRole && ['teamlead', 'admin', 'superadmin'].includes(cachedRole)) {
-        setReady(true)
-      }
-      // Background verify against server
+      if (cachedRole && ['teamlead', 'admin', 'superadmin'].includes(cachedRole)) setReady(true)
       const verified = await getVerifiedAuth()
       if (!active) return
       if (!verified || !['teamlead', 'admin', 'superadmin'].includes(verified.role)) {
-        await logout()
-        router.replace('/login')
-        return
+        await logout(); router.replace('/login'); return
       }
       ensureInactivityWatcher()
+      // Show T&C only for team leaders, not admins
+      if (verified.role === 'teamlead' && !useTermsAccepted()) setShowTerms(true)
       setReady(true)
     }
     void check()
@@ -43,5 +41,10 @@ export default function TeamLeadsLayout({
     )
   }
 
-  return <>{children}</>
+  return (
+    <>
+      {showTerms && <TermsModal onAccept={() => setShowTerms(false)} />}
+      {children}
+    </>
+  )
 }

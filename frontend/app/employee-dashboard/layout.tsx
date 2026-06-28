@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getAuthRole, getVerifiedAuth, logout, ensureInactivityWatcher } from '@/lib/auth'
+import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 export default function EmployeeDashboardLayout({
   children,
@@ -11,32 +12,28 @@ export default function EmployeeDashboardLayout({
 }) {
   const router = useRouter()
   const [ready, setReady] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
 
   useEffect(() => {
     let active = true
     async function check() {
-      // Fast path: trust localStorage for instant render
       const cachedRole = getAuthRole()
-      if (cachedRole === 'teammember') {
-        setReady(true)
-      }
-      // Background verify against server
+      if (cachedRole === 'teammember') setReady(true)
       const verified = await getVerifiedAuth()
       if (!active) return
       if (!verified) {
-        // Network blip — keep user if cached role is valid
         const stillCached = getAuthRole()
-        if (stillCached === 'teammember') { setReady(true); return }
-        await logout()
-        router.replace('/login')
-        return
+        if (stillCached === 'teammember') {
+          if (!useTermsAccepted()) setShowTerms(true)
+          setReady(true); return
+        }
+        await logout(); router.replace('/login'); return
       }
       if (verified.role !== 'teammember') {
-        await logout()
-        router.replace('/login')
-        return
+        await logout(); router.replace('/login'); return
       }
       ensureInactivityWatcher()
+      if (!useTermsAccepted()) setShowTerms(true)
       setReady(true)
     }
     void check()
@@ -51,5 +48,10 @@ export default function EmployeeDashboardLayout({
     )
   }
 
-  return <>{children}</>
+  return (
+    <>
+      {showTerms && <TermsModal onAccept={() => setShowTerms(false)} />}
+      {children}
+    </>
+  )
 }

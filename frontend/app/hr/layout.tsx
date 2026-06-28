@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
+import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 import {
   Award,
   BadgeCheck,
@@ -281,6 +282,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -306,6 +308,8 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
         router.replace('/login')
         return
       }
+      // Show T&C for HR users, not admins
+      if (verified.role === 'hr' && !useTermsAccepted()) setShowTerms(true)
       setReady(true)
     }
     void check()
@@ -329,6 +333,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+      {showTerms && <TermsModal onAccept={() => setShowTerms(false)} />}
       <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
         <motion.aside
           animate={{ width: collapsed ? 64 : 256 }}

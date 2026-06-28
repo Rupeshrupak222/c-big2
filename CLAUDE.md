@@ -1,14 +1,5 @@
 # Claude Code — project context
 
-
-
-
-
-
-
-
-
-
 <!-- cloude-code-toolbox:mcp-skills-awareness-begin -->
 
 ### MCP & Skills awareness (Cloude Code ToolBox)
@@ -68,13 +59,6 @@ Context layers (read deeper files after foundations): **projectbrief** → **pro
 
 Do not delete these files; evolve them as the project changes.
 <!-- claude-code-memory-bank:end -->
-
-
-
-
-
-
-
 <!-- cloude-code-toolbox:token-optimization-begin -->
 
 ### Token Optimization (Claude Code ToolBox)

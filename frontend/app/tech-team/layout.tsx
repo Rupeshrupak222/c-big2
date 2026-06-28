@@ -3,49 +3,36 @@
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getAuthRole, getVerifiedAuth, logout, ensureInactivityWatcher } from '@/lib/auth'
+import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
-// Roles allowed to access the tech-team portal.
-// 'teamlead' included because Rupesh's DB role is TEAM_LEADER but he
-// signs in via the Tech portal and gets promoted to tech_lead in session.
 const ALLOWED_ROLES = ['tech', 'tech_lead', 'teamlead', 'admin', 'superadmin', 'hr']
+const NON_ADMIN_ROLES = ['tech', 'tech_lead', 'teamlead']
 
-export default function TechTeamLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function TechTeamLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const [ready, setReady] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
 
   useEffect(() => {
     let active = true
     async function check() {
-      // Fast path: trust localStorage for instant render
       const cachedRole = getAuthRole()
-      if (cachedRole && ALLOWED_ROLES.includes(cachedRole)) {
-        setReady(true)
-      }
-      // Background verify against server — only logout if no cached role either
+      if (cachedRole && ALLOWED_ROLES.includes(cachedRole)) setReady(true)
+
       const verified = await getVerifiedAuth()
       if (!active) return
       if (!verified) {
-        // Only force logout if we also have no cached role (full session loss)
         const stillCached = getAuthRole()
         if (!stillCached || !ALLOWED_ROLES.includes(stillCached)) {
-          await logout()
-          router.replace('/login')
-          return
+          await logout(); router.replace('/login'); return
         }
-        // Network blip — keep user logged in, they have a valid cached role
-        setReady(true)
-        return
+        setReady(true); return
       }
       if (!ALLOWED_ROLES.includes(verified.role)) {
-        await logout()
-        router.replace('/login')
-        return
+        await logout(); router.replace('/login'); return
       }
       ensureInactivityWatcher()
+      if (NON_ADMIN_ROLES.includes(verified.role) && !useTermsAccepted()) setShowTerms(true)
       setReady(true)
     }
     void check()
@@ -60,5 +47,10 @@ export default function TechTeamLayout({
     )
   }
 
-  return <>{children}</>
+  return (
+    <>
+      {showTerms && <TermsModal onAccept={() => setShowTerms(false)} />}
+      {children}
+    </>
+  )
 }
