@@ -817,4 +817,5 @@ module.exports = {
   recordManualPayment,
   verifyAndRecordCashfreePayment,
   verifyCashfreeWebhookSignature,
+  buildRegisterPaymentUrl,
 }

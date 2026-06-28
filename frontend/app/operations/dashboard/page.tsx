@@ -24,6 +24,7 @@ import {
   X,
   Eye,
   CalendarCheck,
+  Link2,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -101,6 +102,12 @@ export default function OperationsDashboard() {
   const [importedRows, setImportedRows] = useState<any[]>([])
   const [importErrors, setImportErrors] = useState<string[]>([])
   const [importing, setImporting] = useState(false)
+
+  // Payment link generation state
+  const [showLinkGenForm, setShowLinkGenForm] = useState(false)
+  const [linkGenAmount, setLinkGenAmount] = useState('')
+  const [generatingLink, setGeneratingLink] = useState(false)
+  const [generatedLink, setGeneratedLink] = useState('')
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
@@ -394,6 +401,65 @@ export default function OperationsDashboard() {
     } finally {
       setSavingReschedule(false)
     }
+  }
+
+  async function handleGeneratePaymentLink(e: React.FormEvent) {
+    e.preventDefault()
+    if (!viewEnrollment) return
+    const amount = Number(linkGenAmount)
+    if (isNaN(amount) || amount <= 0) {
+      addToast({ title: 'Invalid Amount', description: 'Please enter a valid amount.', type: 'error' })
+      return
+    }
+    if (amount > viewEnrollment.pendingAmount) {
+      addToast({ title: 'Amount Exceeded', description: 'Payment link amount cannot exceed the pending due amount.', type: 'error' })
+      return
+    }
+
+    setGeneratingLink(true)
+    setGeneratedLink('')
+    try {
+      const res = await authFetch('/operations/generate-payment-link', {
+        method: 'POST',
+        body: JSON.stringify({
+          enrollmentId: viewEnrollment.id,
+          amount,
+          paymentBaseUrl: window.location.origin,
+        }),
+      })
+      const result = await res.json()
+      if (result.success && result.paymentLink) {
+        setGeneratedLink(result.paymentLink)
+        addToast({ title: 'Payment Link Generated', description: 'Copy or share the link with the student.', type: 'success' })
+      } else {
+        addToast({ title: 'Generation Failed', description: result.message || 'Could not generate payment link.', type: 'error' })
+      }
+    } catch (err) {
+      console.error(err)
+      addToast({ title: 'Error', description: 'Network error generating payment link.', type: 'error' })
+    } finally {
+      setGeneratingLink(false)
+    }
+  }
+
+  async function handleCopyLink() {
+    if (!generatedLink) return
+    await navigator.clipboard.writeText(generatedLink)
+    addToast({ title: 'Link Copied', description: 'Copied to clipboard.', type: 'success' })
+  }
+
+  function handleWhatsappShare() {
+    if (!generatedLink || !viewEnrollment) return
+    const message = [
+      `Hi ${viewEnrollment.studentName},`,
+      `Adyapan payment link for course fee:`,
+      generatedLink,
+    ].join('\n')
+    let phone = viewEnrollment.studentMobile.trim().replace(/\D/g, '')
+    if (phone.length === 10) {
+      phone = '91' + phone
+    }
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
   // Handle local CSV reading & parsing
@@ -807,6 +873,9 @@ export default function OperationsDashboard() {
                             setRescheduleDate(item.courseStartDate)
                             setEditDateMode(false)
                             setShowCollectForm(false)
+                            setShowLinkGenForm(false)
+                            setLinkGenAmount('')
+                            setGeneratedLink('')
                             setViewModalOpen(true)
                           }}
                           className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
@@ -950,26 +1019,39 @@ export default function OperationsDashboard() {
             {/* In-Modal Payment Collection Form (Requested Update) */}
             {viewEnrollment.pendingAmount > 0 && (
               <div className="border border-emerald-100 bg-emerald-50/10 p-3.5 rounded-xl space-y-3">
-                {!showCollectForm ? (
-                  <div className="flex items-center justify-between">
+                {!showCollectForm && !showLinkGenForm ? (
+                  <div className="flex items-center justify-between flex-wrap gap-3">
                     <div>
                       <h4 className="text-xs font-bold text-emerald-800">Unpaid Outstanding Dues Available</h4>
-                      <p className="text-[10px] text-gray-500 mt-0.5">Offline or physical payments can be directly collected and registered below.</p>
+                      <p className="text-[10px] text-gray-500 mt-0.5">Offline/physical logs or online payment links can be created below.</p>
                     </div>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setPayAmount(String(viewEnrollment.pendingAmount))
-                        setPayMode('CASH')
-                        setPayNotes('')
-                        setShowCollectForm(true)
-                      }}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-xs"
-                    >
-                      Collect Dues ({formatCurrency(viewEnrollment.pendingAmount)})
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setPayAmount(String(viewEnrollment.pendingAmount))
+                          setPayMode('CASH')
+                          setPayNotes('')
+                          setShowCollectForm(true)
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-sm"
+                      >
+                        Collect Offline
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setLinkGenAmount(String(viewEnrollment.pendingAmount))
+                          setGeneratedLink('')
+                          setShowLinkGenForm(true)
+                        }}
+                        className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 text-xs shadow-sm"
+                      >
+                        Generate Payment Link
+                      </Button>
+                    </div>
                   </div>
-                ) : (
+                ) : showCollectForm ? (
                   <form onSubmit={handlePaymentSubmit} className="space-y-3 text-xs">
                     <div className="flex items-center justify-between border-b pb-1.5">
                       <span className="font-bold text-emerald-800 flex items-center gap-1">
@@ -1026,6 +1108,94 @@ export default function OperationsDashboard() {
                       </Button>
                     </div>
                   </form>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between border-b pb-1.5">
+                      <span className="font-bold text-orange-850 flex items-center gap-1">
+                        <Link2 className="h-4 w-4 text-orange-650" /> Generate Cashfree Payment Link
+                      </span>
+                      <button type="button" onClick={() => setShowLinkGenForm(false)} className="text-gray-400 hover:text-gray-600">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {!generatedLink ? (
+                      <form onSubmit={handleGeneratePaymentLink} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-500 mb-1">Link Amount (INR)</label>
+                            <Input
+                              type="number"
+                              required
+                              min="1"
+                              max={viewEnrollment.pendingAmount}
+                              value={linkGenAmount}
+                              onChange={e => setLinkGenAmount(e.target.value)}
+                              className="h-8 rounded-lg bg-white"
+                            />
+                          </div>
+                          <div className="flex flex-col justify-end">
+                            <span className="text-[10px] text-gray-400 font-semibold block mb-1">Remaining Dues after payment:</span>
+                            <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
+                              {formatCurrency(Math.max(viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0), 0))}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end gap-1.5 pt-1">
+                          <Button type="button" size="sm" variant="outline" onClick={() => setShowLinkGenForm(false)} className="h-7 text-xs font-semibold">
+                            Cancel
+                          </Button>
+                          <Button type="submit" size="sm" disabled={generatingLink} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs">
+                            {generatingLink ? 'Generating...' : 'Confirm Generate'}
+                          </Button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="space-y-3 bg-white p-3 rounded-lg border border-orange-100">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-orange-650">Payment Link Generated Successfully!</span>
+                          <div className="flex gap-2">
+                            <Input
+                              readOnly
+                              value={generatedLink}
+                              className="h-8 bg-gray-50 border-orange-200 select-all font-mono text-[10px]"
+                            />
+                            <Button
+                              size="sm"
+                              onClick={handleCopyLink}
+                              className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 text-xs shrink-0"
+                            >
+                              Copy Link
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-1.5 border-t border-gray-100">
+                          <Button
+                            size="sm"
+                            type="button"
+                            onClick={handleWhatsappShare}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs flex items-center gap-1.5"
+                          >
+                            <Send className="h-3.5 w-3.5" /> Share on WhatsApp
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => {
+                              setGeneratedLink('')
+                              setShowLinkGenForm(false)
+                            }}
+                            className="h-8 text-xs font-semibold ml-auto"
+                          >
+                            Done
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -1077,6 +1247,137 @@ export default function OperationsDashboard() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Import Sales CSV Modal */}
+      <Modal open={importModalOpen} onClose={() => {
+        setImportModalOpen(false)
+        setCsvFile(null)
+        setImportedRows([])
+        setImportErrors([])
+      }} title="Import Sales CSV" size="lg">
+        <div className="space-y-4 text-xs">
+          <div>
+            <h4 className="font-bold text-gray-900 mb-1">CSV Template Columns Required:</h4>
+            <p className="text-gray-500 font-medium leading-relaxed">
+              Ensure your CSV file contains the following column headers. Names must match exactly:
+            </p>
+            <div className="mt-2 p-2 bg-gray-50 rounded-lg font-mono text-[10px] text-gray-600 border border-gray-150 select-all overflow-x-auto whitespace-nowrap">
+              DATE,NAME,MAIL ID,PHONE NO,COURSE DETAILS,TOTAL AMOUNT,PRE REGISTRATION,POST REGISTRATION (DUE),POC
+            </div>
+            <p className="text-[10px] text-orange-600 font-semibold mt-1.5 flex items-center gap-1">
+              <AlertCircle className="h-3 w-3 text-orange-500" /> Note: pre-registration is the amount paid, post-registration is the pending amount.
+            </p>
+          </div>
+
+          {/* Upload Area */}
+          {!csvFile ? (
+            <div className="relative flex flex-col items-center justify-center border-2 border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100/50 rounded-xl p-6 text-center cursor-pointer transition-colors duration-150">
+              <input
+                type="file"
+                accept=".csv"
+                onChange={handleCsvFileSelect}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+              <Upload className="h-8 w-8 text-gray-400 mb-2" />
+              <p className="font-bold text-gray-700">Drag and drop your CSV file here</p>
+              <p className="text-gray-400 text-[10px] mt-0.5">or click to browse from files (.csv)</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3 bg-orange-50/50 border border-orange-200/50 rounded-xl">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="h-5 w-5 text-orange-500 flex-shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-bold text-gray-800 block truncate text-[11px]">{csvFile.name}</span>
+                    <span className="text-[10px] text-gray-400 font-medium">{(csvFile.size / 1024).toFixed(1)} KB • {importedRows.length} rows parsed</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCsvFile(null)
+                    setImportedRows([])
+                    setImportErrors([])
+                  }}
+                  className="p-1 rounded-full hover:bg-orange-100 text-gray-500 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Data Preview */}
+              {importedRows.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="font-bold text-gray-900 block">Parsed Records Preview (First 3 rows)</span>
+                  <div className="border border-gray-150 rounded-lg overflow-hidden bg-white">
+                    <table className="min-w-full text-left divide-y">
+                      <thead className="bg-gray-50 text-[9px] font-bold text-gray-500 uppercase">
+                        <tr>
+                          <th className="p-1.5">Name</th>
+                          <th className="p-1.5">Email</th>
+                          <th className="p-1.5">Phone</th>
+                          <th className="p-1.5">Course Details</th>
+                          <th className="p-1.5 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y text-gray-700 text-[10px]">
+                        {importedRows.slice(0, 3).map((row, idx) => (
+                          <tr key={idx} className="hover:bg-gray-50">
+                            <td className="p-1.5 font-bold truncate max-w-[110px]">{row['NAME'] || row.name || '-'}</td>
+                            <td className="p-1.5 truncate max-w-[110px] text-gray-500">{row['MAIL ID'] || row.email || '-'}</td>
+                            <td className="p-1.5">{row['PHONE NO'] || row.mobile || '-'}</td>
+                            <td className="p-1.5 truncate max-w-[130px] font-semibold">{row['COURSE DETAILS'] || row.courseName || '-'}</td>
+                            <td className="p-1.5 text-right font-bold text-gray-900">{formatCurrency(Number(row['TOTAL AMOUNT'] || row.totalCourseFee || 0))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Warnings & Errors */}
+          {importErrors.length > 0 && (
+            <div className="p-3 bg-red-50 text-red-700 rounded-xl border border-red-200 space-y-1">
+              <span className="font-bold text-red-800 flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5" /> Validation / Import Issues ({importErrors.length})
+              </span>
+              <div className="max-h-24 overflow-y-auto text-[10px] font-medium divide-y divide-red-150/40 pr-1">
+                {importErrors.map((err, idx) => (
+                  <div key={idx} className="py-1">{err}</div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex justify-end gap-1.5 pt-2 border-t">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setImportModalOpen(false)
+                setCsvFile(null)
+                setImportedRows([])
+                setImportErrors([])
+              }}
+              className="text-xs h-8"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={importedRows.length === 0 || importing}
+              onClick={executeImport}
+              className="bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs h-8"
+            >
+              {importing ? 'Importing...' : `Confirm Import (${importedRows.length} Rows)`}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   )
