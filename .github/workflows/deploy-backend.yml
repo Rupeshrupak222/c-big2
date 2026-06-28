@@ -52,4 +52,4 @@ jobs:
             sleep 5
             curl -sf http://localhost:4000/health || echo "Health check skipped"
 
-            echo "✅ Deploy successful!"
+            echo "✅ Deploy successful! $(date)"
