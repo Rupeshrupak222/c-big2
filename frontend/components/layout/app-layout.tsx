@@ -15,23 +15,23 @@ const PROTECTED = [
   '/team-leads', '/team-members', '/leads', '/reports',
   '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
   '/admin', '/attendance', '/leaves', '/payroll', '/documents',
-  '/announcements', '/pay',
+  '/announcements', '/pay', '/terms-acceptance',
 ]
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
   '/sales', '/payments', '/leads', '/settings', '/notifications',
-  '/attendance', '/leaves', '/pay',
+  '/attendance', '/leaves', '/pay', '/terms-acceptance',
 ]
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
   '/sales', '/payments', '/leads', '/settings',
-  '/attendance', '/leaves', '/notifications',
+  '/attendance', '/leaves', '/notifications', '/terms-acceptance',
 ]
 
 const TECH_ALLOWED = [
-  '/tech-team', '/settings', '/notifications',
+  '/tech-team', '/settings', '/notifications', '/terms-acceptance',
 ]
 
 export function AppLayout({ children }: AppLayoutProps) {

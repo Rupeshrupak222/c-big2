@@ -24,6 +24,7 @@ interface TermsModalProps {
 export function TermsModal({ onAccept }: TermsModalProps) {
   const [checked, setChecked] = useState(false)
   const [scrolledToBottom, setScrolledToBottom] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   function handleScroll(e: React.UIEvent<HTMLDivElement>) {
     const el = e.currentTarget
@@ -31,9 +32,16 @@ export function TermsModal({ onAccept }: TermsModalProps) {
     if (atBottom) setScrolledToBottom(true)
   }
 
-  function handleAccept() {
+  async function handleAccept() {
     if (!checked || !scrolledToBottom) return
+    setSubmitting(true)
+    try {
+      // Record acceptance in backend
+      const { authFetch } = await import('@/lib/auth')
+      await authFetch('/terms/accept', { method: 'POST' })
+    } catch { /* still mark locally even if backend fails */ }
     markTermsAccepted()
+    setSubmitting(false)
     onAccept()
   }
 
@@ -138,15 +146,15 @@ export function TermsModal({ onAccept }: TermsModalProps) {
 
           <button
             onClick={handleAccept}
-            disabled={!checked || !scrolledToBottom}
+            disabled={!checked || !scrolledToBottom || submitting}
             className={cn(
               'w-full py-3 rounded-xl font-bold text-sm transition-all',
-              checked && scrolledToBottom
+              checked && scrolledToBottom && !submitting
                 ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-md shadow-orange-500/20'
                 : 'bg-gray-200 text-gray-400 cursor-not-allowed'
             )}
           >
-            {checked && scrolledToBottom ? (
+            {submitting ? 'Processing...' : checked && scrolledToBottom ? (
               <span className="flex items-center justify-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> I Accept — Enter CRM
               </span>

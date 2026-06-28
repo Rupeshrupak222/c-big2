@@ -7,7 +7,7 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,7 @@ const adminMenuItems = [
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
   { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
+  { icon: Shield,          label: 'T&C Accepted',  href: '/terms-acceptance' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },
   { icon: Settings,        label: 'Settings',      href: '/admin/settings' },
 ]
@@ -50,6 +51,7 @@ const teamLeadMenuItems = [
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
   { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: UserCheck, label: 'Team Members', href: '/team-members' },
+  { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
@@ -60,11 +62,13 @@ const teamMemberMenuItems = [
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
   { icon: CreditCard, label: 'Payments', href: '/payments' },
+  { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 
 const techMenuItems = [
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
+  { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
 

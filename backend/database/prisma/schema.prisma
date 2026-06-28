@@ -609,6 +609,21 @@ enum PayrollStatus {
   FAILED
 }
 
+model TermsAcceptance {
+  id        String   @id @default(cuid())
+  userId    String
+  userName  String
+  userEmail String
+  userRole  String
+  acceptedAt DateTime @default(now())
+  ipAddress String?
+  userAgent String?
+
+  @@unique([userId])
+  @@index([acceptedAt])
+  @@index([userRole])
+}
+
 model VisitorLog {
   id            String   @id @default(cuid())
   sessionId     String

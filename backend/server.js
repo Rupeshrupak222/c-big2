@@ -468,6 +468,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
@@ -1434,6 +1435,44 @@ async function routeRequest(req, res) {
 
     const result = await changePasswordFromMobile(mobileActor.email, newPassword)
     sendJson(res, 200, { success: true, message: 'Password synced to CRM', details: result })
+    return
+  }
+
+  // ═══════════════ TERMS & CONDITIONS ACCEPTANCE ═══════════════
+  // POST /api/terms/accept — record T&C acceptance
+  if (req.method === 'POST' && path === '/api/terms/accept') {
+    const existing = await prisma.termsAcceptance.findUnique({ where: { userId: actor.id } })
+    if (existing) {
+      sendJson(res, 200, { success: true, message: 'Already accepted', acceptance: existing })
+      return
+    }
+    const acceptance = await prisma.termsAcceptance.create({
+      data: {
+        userId: actor.id,
+        userName: actor.name,
+        userEmail: actor.email,
+        userRole: actor.role,
+        ipAddress: req.headers['x-forwarded-for'] || req.socket?.remoteAddress || null,
+        userAgent: req.headers['user-agent'] || null,
+      },
+    })
+    sendJson(res, 201, { success: true, acceptance })
+    return
+  }
+
+  // GET /api/terms/my-acceptance — get own acceptance record
+  if (req.method === 'GET' && path === '/api/terms/my-acceptance') {
+    const acceptance = await prisma.termsAcceptance.findUnique({ where: { userId: actor.id } })
+    sendJson(res, 200, { success: true, acceptance })
+    return
+  }
+
+  // GET /api/admin/terms-acceptances — admin: get all acceptances
+  if (req.method === 'GET' && path === '/api/admin/terms-acceptances') {
+    const acceptances = await prisma.termsAcceptance.findMany({
+      orderBy: { acceptedAt: 'desc' },
+    })
+    sendJson(res, 200, { success: true, acceptances })
     return
   }
 
