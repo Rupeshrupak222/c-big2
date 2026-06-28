@@ -28,3 +28,5 @@ module.exports = {
     restart_delay: 4000,  // Wait 4s before restart after crash
   }],
 }
+
+// deploy trigger
