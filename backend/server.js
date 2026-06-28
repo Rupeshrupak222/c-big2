@@ -443,9 +443,9 @@ async function routeRequest(req, res) {
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
       'Access-Control-Max-Age': '86400',
     }
-    // Public track endpoint — always allow any origin for OPTIONS
+    // Public track endpoint — CORS handled by Nginx
     if (path === '/api/public/track') {
-      headers['Access-Control-Allow-Origin'] = '*'
+      // Don't add CORS headers — Nginx adds them
     } else if (corsOrigin) {
       headers['Access-Control-Allow-Origin'] = corsOrigin
       if (corsOrigin !== '*') headers['Vary'] = 'Origin'
@@ -503,7 +503,6 @@ async function routeRequest(req, res) {
       const headers = {
         'Content-Type': 'application/javascript; charset=utf-8',
         'Cache-Control': 'public, max-age=3600',
-        'Access-Control-Allow-Origin': '*',
       }
       res.writeHead(200, headers)
       fs.createReadStream(resolvedPath).pipe(res)
@@ -2736,14 +2735,8 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/public/track') {
     const body = await readJsonBody(req)
     const result = await trackPageView(prisma, body, req)
-    // Use wildcard CORS for this public endpoint so any domain (adyapanschool.com etc.) can call it
-    const headers = {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    }
-    res.writeHead(200, headers)
+    // CORS handled by Nginx — don't add duplicate headers
+    res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(result))
     return
   }
