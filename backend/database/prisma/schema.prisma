@@ -24,6 +24,7 @@ model User {
   joiningDate    DateTime?
   firebaseUid    String?   @unique
   avatarUrl      String?
+  activeSessionId String?
 
   team        Team?    @relation("User_teamIdToTeam", fields: [teamId], references: [id])
   leadingTeam Team?    @relation("Team_teamLeaderIdToUser")
