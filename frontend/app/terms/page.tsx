@@ -172,6 +172,8 @@ export default function TermsPage() {
           <div className="flex items-center gap-4 text-xs text-gray-400">
             <Link href="/privacy" className="hover:text-orange-500 transition-colors">Privacy Policy</Link>
             <span>·</span>
+            <Link href="/refund" className="hover:text-orange-500 transition-colors">Refund Policy</Link>
+            <span>·</span>
             <Link href="/contact" className="hover:text-orange-500 transition-colors">Contact Support</Link>
           </div>
         </div>

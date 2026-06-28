@@ -143,6 +143,7 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
     SUPER_ADMIN: 'admin',
     TECH: 'tech',
     TECH_LEAD: 'tech_lead',
+    OPERATIONAL_HEAD: 'operational_head',
   }
   const authRole = roleMap[role] || 'sales_member'
 
