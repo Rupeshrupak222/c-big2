@@ -386,6 +386,37 @@ async function readFirebaseLeads() {
 // ─── Real-time lead listener ─────────────────────────────────────────────────
 // Listens to rtdb_leads/{uid}/{leadId} for any add/change and syncs immediately.
 
+// A simple concurrency-controlled queue to process async tasks without exhausting DB connections
+class TaskQueue {
+  constructor(concurrency = 2) {
+    this.concurrency = concurrency
+    this.queue = []
+    this.activeCount = 0
+  }
+
+  push(task) {
+    this.queue.push(task)
+    this.next()
+  }
+
+  next() {
+    if (this.activeCount >= this.concurrency || this.queue.length === 0) {
+      return
+    }
+    const task = this.queue.shift()
+    this.activeCount++
+    task().finally(() => {
+      this.activeCount--
+      this.next()
+    })
+  }
+}
+
+// Keep queue concurrency at or slightly below the Prisma connection limit (min 1, max 5)
+const connectionLimit = parseInt(process.env.PRISMA_CONNECTION_LIMIT || '10', 10)
+const queueConcurrency = Math.max(1, Math.min(connectionLimit, 5))
+const leadSyncQueue = new TaskQueue(queueConcurrency)
+
 let realtimeLeadListener = null
 let realtimePrisma = null
 
@@ -458,7 +489,7 @@ function startRealtimeLeadsListener(prisma) {
       const uid = userSnap.key
       const userLeads = userSnap.val() || {}
       for (const [leadId, lead] of Object.entries(userLeads)) {
-        void upsertSingleLead(prisma, uid, leadId, lead)
+        leadSyncQueue.push(() => upsertSingleLead(prisma, uid, leadId, lead))
       }
     }
 
@@ -466,7 +497,7 @@ function startRealtimeLeadsListener(prisma) {
     ref.on('child_changed', onUserChanged, e => console.warn('RTDB leads child_changed error:', e.message))
 
     realtimeLeadListener = ref
-    console.log('🔴 Firebase realtime leads listener active on rtdb_leads')
+    console.log('🔴 Firebase realtime leads listener active on rtdb_leads (queue concurrency:', queueConcurrency, ')')
   } catch (e) {
     console.warn('Failed to start realtime leads listener:', e.message)
   }
