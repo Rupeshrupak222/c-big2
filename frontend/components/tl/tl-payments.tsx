@@ -162,6 +162,7 @@ export function TLPayments() {
 
       const activeCourses = (coursesData.courses || []) as CourseOption[]
       setCourses(activeCourses)
+      setCourseId(current => current || activeCourses[0]?.id || '')
 
       if (!userId) {
         setMembers([])

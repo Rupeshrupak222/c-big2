@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Deploy to EC2 via SSH
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USERNAME }}
@@ -27,6 +27,18 @@ jobs:
           script: |
             set -e
             cd /var/www/adyapan-backend
+
+            echo "→ Updating DATABASE_URL in .env..."
+            NEW_DB_URL='DATABASE_URL="postgresql://postgres.jcmzfwweoinfpjfumlda:eclipse%40Rupesh21@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?schema=public&connection_limit=5&pool_timeout=30"'
+            if [ -f .env ]; then
+              if grep -q "^DATABASE_URL=" .env; then
+                sed -i "s|^DATABASE_URL=.*|$NEW_DB_URL|" .env
+              else
+                echo "$NEW_DB_URL" >> .env
+              fi
+            else
+              echo "$NEW_DB_URL" > .env
+            fi
 
             echo "→ Pulling latest code..."
             git pull origin main
@@ -40,9 +52,6 @@ jobs:
 
             echo "→ Running DB migrations..."
             npx prisma migrate deploy --schema=database/prisma/schema.prisma || echo "Migrations up to date"
-
-            echo "→ Running session column migration..."
-            node scripts/add-active-session-column.js || echo "Column already exists"
 
             echo "→ Restarting PM2..."
             pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js

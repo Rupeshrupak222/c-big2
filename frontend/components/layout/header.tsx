@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import React, { useState } from 'react'
 import { Search, Bell, Plus, Moon, Sun, Menu, X } from 'lucide-react'
@@ -171,6 +171,25 @@ export function Header({ onMenuClick }: HeaderProps) {
             >
               <Search className="h-4 w-4" />
             </Button>
+
+            {/* Quick Action Section — hidden for tech/tech_lead */}
+            {!isTech && (
+              <>
+                <div className="flex items-center px-1 sm:px-2">
+                  <Button
+                    size="sm"
+                    className="h-9 px-2 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white rounded-lg shadow-sm transition-all sm:px-4"
+                    onClick={() => setQuickAddOpen(true)}
+                  >
+                    <Plus className="h-4 w-4 sm:mr-1.5" />
+                    <span className="hidden sm:inline">{isHr ? 'HR Action' : isTeamLead ? 'Team Action' : 'Quick Add'}</span>
+                  </Button>
+                </div>
+
+                {/* Separator */}
+                <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+              </>
+            )}
 
             {/* Theme Section */}
             <div className="flex items-center px-1">
@@ -363,7 +382,22 @@ export function Header({ onMenuClick }: HeaderProps) {
         </div>
       )}
 
-
+      {/* Quick Add Modal */}
+      <Modal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} title={isHr ? 'HR Actions' : isTeamLead ? 'Team Actions' : 'Quick Add'} size="sm">
+        <div className="space-y-2">
+          <p className="text-sm text-gray-500 mb-3">
+            {isHr ? 'Open a live HR workspace to add or update records' : isTeamLead ? 'Open team work areas for follow-ups and sales updates' : 'Navigate to a section to add new records'}
+          </p>
+          {quickAddOptions.map(opt => (
+            <button key={opt.href} onClick={() => { router.push(opt.href); setQuickAddOpen(false) }}
+              className="w-full flex items-center gap-3 p-3 bg-gray-50 hover:bg-orange-50 border border-gray-200 hover:border-orange-200 rounded-lg transition-all text-left group">
+              <span className="text-xl">{opt.icon}</span>
+              <span className="text-sm font-medium text-gray-700 group-hover:text-orange-700">{opt.label}</span>
+              <span className="ml-auto text-gray-400 group-hover:text-orange-500 text-xs">→</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </>

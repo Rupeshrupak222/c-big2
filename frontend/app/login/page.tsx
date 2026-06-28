@@ -9,7 +9,6 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword, clearLocalSession } from '@/lib/auth'
-import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
 
@@ -32,7 +31,6 @@ const ROLE_CARDS = [
 export default function LoginPage() {
   const router = useRouter()
   const [mode, setMode]         = useState<Mode>(null)
-  const [subRole, setSubRole]   = useState<'admin' | 'operational_head'>('admin')
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw]     = useState(false)
@@ -49,9 +47,8 @@ export default function LoginPage() {
     }
   }, [])
 
-  function selectMode(m: Mode) {
+  function selectMode(m: 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech') {
     setMode(m)
-    setSubRole('admin')
     setEmail('')
     setPassword('')
     setError('')
@@ -79,17 +76,14 @@ export default function LoginPage() {
       return
     }
 
-    const activeRole = mode === 'admin' ? subRole : mode
-
     setLoading(true)
     try {
-      await signInWithPassword(trimEmail, trimPass, activeRole)
-      if (activeRole === 'teamlead')              router.replace('/team-leads')
-      else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
-      else if (activeRole === 'hr')              router.replace('/hr/dashboard')
-      else if (activeRole === 'tech')            router.replace('/tech-team')
-      else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
-      else                                       router.replace('/admin/dashboard')
+      await signInWithPassword(trimEmail, trimPass, mode)
+      if (mode === 'teamlead')        router.replace('/team-leads')
+      else if (mode === 'teammember') router.replace('/employee-dashboard')
+      else if (mode === 'hr')         router.replace('/hr/dashboard')
+      else if (mode === 'tech')       router.replace('/tech-team')
+      else                            router.replace('/admin/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
     } finally {
@@ -237,8 +231,6 @@ export default function LoginPage() {
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
                   <span className="text-gray-300 text-[10px]">·</span>
-                  <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
-                  <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>
               </div>
@@ -257,46 +249,17 @@ export default function LoginPage() {
                 {/* Role header */}
                 <div className="flex items-center gap-3 mb-6">
                   <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-100 to-orange-50 border-2 border-orange-200 flex items-center justify-center">
-                    {mode === 'admin'            && <Shield    className="w-5 h-5 text-orange-500" />}
-                    {mode === 'teamlead'         && <Users     className="w-5 h-5 text-orange-500" />}
-                    {mode === 'teammember'       && <UserCheck className="w-5 h-5 text-orange-500" />}
-                    {mode === 'hr'               && <Briefcase className="w-5 h-5 text-orange-500" />}
-                    {mode === 'tech'             && <Monitor   className="w-5 h-5 text-orange-500" />}
+                    {mode === 'admin'      && <Shield    className="w-5 h-5 text-orange-500" />}
+                    {mode === 'teamlead'   && <Users     className="w-5 h-5 text-orange-500" />}
+                    {mode === 'teammember' && <UserCheck className="w-5 h-5 text-orange-500" />}
+                    {mode === 'hr'         && <Briefcase className="w-5 h-5 text-orange-500" />}
+                    {mode === 'tech'       && <Monitor   className="w-5 h-5 text-orange-500" />}
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold text-gray-900">{mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : MODE_LABELS[mode]} Login</h2>
+                    <h2 className="text-xl font-bold text-gray-900">{MODE_LABELS[mode]} Login</h2>
                     <p className="text-gray-400 text-xs">Enter your credentials</p>
                   </div>
                 </div>
-
-                {mode === 'admin' && (
-                  <div className="flex bg-gray-100 dark:bg-gray-800 rounded-xl p-1 mb-6 gap-1 border border-gray-200/50">
-                    <button
-                      type="button"
-                      onClick={() => setSubRole('admin')}
-                      className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-lg transition-all",
-                        subRole === 'admin'
-                          ? "bg-white dark:bg-gray-700 text-orange-600 dark:text-orange-400 shadow-sm"
-                          : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      )}
-                    >
-                      Admin
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSubRole('operational_head')}
-                      className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-lg transition-all",
-                        subRole === 'operational_head'
-                          ? "bg-white dark:bg-gray-700 text-orange-600 dark:text-orange-400 shadow-sm"
-                          : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      )}
-                    >
-                      Operational Head
-                    </button>
-                  </div>
-                )}
 
                 <form onSubmit={handleLogin} noValidate className="space-y-4">
 
@@ -351,7 +314,7 @@ export default function LoginPage() {
                     {loading ? (
                       <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Signing in…</>
                     ) : (
-                      `Sign in as ${mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : MODE_LABELS[mode]}`
+                      `Sign in as ${MODE_LABELS[mode]}`
                     )}
                   </button>
                 </form>
@@ -364,8 +327,6 @@ export default function LoginPage() {
                   <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
-                  <span className="text-gray-300 text-[10px]">·</span>
-                  <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>

@@ -134,7 +134,3 @@ test-template.pdf
 coverage/
 .nyc_output/
 *.lcov
-
-# Rate-limit persistence (generated at runtime)
-.auth-blocks.json
-backend/.auth-blocks.json
