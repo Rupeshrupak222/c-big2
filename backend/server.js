@@ -782,134 +782,222 @@ async function routeRequest(req, res) {
       let importedCount = 0
       let errors = []
 
+      // Helper to parse numeric fields
+      const parseNumeric = (val) => {
+        if (val === undefined || val === null || String(val).trim() === '') return 0
+        const cleaned = String(val).replace(/[^\d.-]/g, '')
+        const num = Number(cleaned)
+        return isNaN(num) ? 0 : num
+      }
+
+      // Helper to extract fields based on variations of column names
+      const extractRowFields = (row) => {
+        const norm = {}
+        for (const [key, val] of Object.entries(row || {})) {
+          const cleanKey = String(key).toUpperCase().replace(/[^A-Z0-9]/g, '')
+          norm[cleanKey] = val
+        }
+        
+        const getField = (keys) => {
+          for (const k of keys) {
+            if (norm[k] !== undefined && norm[k] !== null && String(norm[k]).trim() !== '') {
+              return String(norm[k]).trim()
+            }
+          }
+          return ''
+        }
+
+        const email = getField(['MAILID', 'EMAIL', 'MAIL'])
+        const name = getField(['NAME', 'STUDENTNAME'])
+        const mobile = getField(['PHONENO', 'PHONE', 'MOBILENO', 'MOBILE']).replace(/\D/g, '')
+        const courseDetails = getField(['COURSEDETAILS', 'COURSENAME', 'COURSE'])
+        const totalAmount = parseNumeric(getField(['TOTALAMOUNT', 'TOTALCOURSEFEE', 'TOTAL']))
+        const preRegistration = parseNumeric(getField(['PREREGISTRATION', 'PAIDAMOUNT', 'PAID']))
+        const postRegistration = parseNumeric(getField(['POSTREGISTRATIONDUE', 'PENDINGAMOUNT', 'PENDING']))
+        const pocName = getField(['POC'])
+        
+        let dateVal = getField(['DATE'])
+        let startDateVal = getField(['COURSESTARTDATE']) || dateVal
+
+        return {
+          email, name, mobile, courseDetails, totalAmount, preRegistration, postRegistration, pocName, dateVal, startDateVal
+        }
+      }
+
+      // --- PHASE 1: PRE-FETCH & CACHE ---
+      
+      // Get all emails represented in the CSV to batch-query existing students
+      const emailsList = rows.map(r => {
+        const fields = extractRowFields(r)
+        return fields.email.toLowerCase()
+      }).filter(Boolean)
+
+      // 1. Fetch existing students by emails list in a single query
+      const existingStudentsList = await prisma.student.findMany({
+        where: { email: { in: emailsList } }
+      })
+      const studentCacheMap = new Map()
+      existingStudentsList.forEach(s => studentCacheMap.set(s.email.toLowerCase(), s))
+
+      // 2. Fetch all existing courses
+      const existingCoursesList = await prisma.course.findMany()
+      const courseCacheMap = new Map()
+      existingCoursesList.forEach(c => courseCacheMap.set(c.name.toLowerCase(), c))
+
+      // 3. Fetch all existing users (salespersons)
+      const existingUsersList = await prisma.user.findMany()
+      const userCacheMap = new Map()
+      existingUsersList.forEach(u => {
+        userCacheMap.set(u.name.toLowerCase(), u)
+        userCacheMap.set(u.email.toLowerCase(), u)
+      })
+
+      // 4. Load all existing student codes to generate new ones offline
+      const studentCodesList = await prisma.student.findMany({
+        select: { studentCode: true }
+      })
+      const existingStudentCodesSet = new Set(studentCodesList.map(s => s.studentCode).filter(Boolean))
+
+      // Offline Student Code Generator (Zero DB calls!)
+      const generateStudentCodeOffline = () => {
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        const digits = '0123456789'
+        let code = ''
+        let attempts = 0
+        while (attempts < 100) {
+          code = ''
+          for (let i = 0; i < 3; i++) code += letters[Math.floor(Math.random() * 26)]
+          for (let i = 0; i < 3; i++) code += digits[Math.floor(Math.random() * 10)]
+          if (!existingStudentCodesSet.has(code)) {
+            existingStudentCodesSet.add(code)
+            return code
+          }
+          attempts++
+        }
+        const fallback = 'ADY' + Math.floor(100 + Math.random() * 900) + Math.floor(100 + Math.random() * 900)
+        existingStudentCodesSet.add(fallback)
+        return fallback
+      }
+
+      // --- PHASE 2: SEQUENTIAL ENTITY RESOLUTION (Saves latency, prevents race conditions) ---
+      const insertPayloads = []
+
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]
         try {
-          // Normalize row keys (case-insensitive, ignores non-alphanumeric chars)
-          const norm = {}
-          for (const [key, val] of Object.entries(row || {})) {
-            const cleanKey = String(key).toUpperCase().replace(/[^A-Z0-9]/g, '')
-            norm[cleanKey] = val
-          }
+          const fields = extractRowFields(row)
           
-          const getField = (keys) => {
-            for (const k of keys) {
-              if (norm[k] !== undefined && norm[k] !== null && String(norm[k]).trim() !== '') {
-                return String(norm[k]).trim()
-              }
-            }
-            return ''
-          }
+          let email = fields.email || 'missing_email_' + Math.random().toString(36).substring(2, 15) + '@adyapan.com'
+          let name = fields.name || 'Unknown Student'
+          let mobile = fields.mobile || '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
+          let courseDetails = fields.courseDetails || 'General Course'
+          let totalAmount = fields.totalAmount
+          let preRegistration = fields.preRegistration
+          let postRegistration = fields.postRegistration
+          let pocName = fields.pocName
 
-          const email = getField(['MAILID', 'EMAIL', 'MAIL']) || 'missing_email_' + Math.random().toString(36).substring(2, 15) + '@adyapan.com'
-          const name = getField(['NAME', 'STUDENTNAME']) || 'Unknown Student'
-          const mobile = getField(['PHONENO', 'PHONE', 'MOBILENO', 'MOBILE']).replace(/\D/g, '') || '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
-          const courseDetails = getField(['COURSEDETAILS', 'COURSENAME', 'COURSE']) || 'General Course'
-          const parseNumeric = (val) => {
-            if (val === undefined || val === null || String(val).trim() === '') return 0
-            const cleaned = String(val).replace(/[^\d.-]/g, '')
-            const num = Number(cleaned)
-            return isNaN(num) ? 0 : num
-          }
+          let enrollmentDate = fields.dateVal ? new Date(fields.dateVal) : new Date()
+          let courseStartDate = fields.startDateVal ? new Date(fields.startDateVal) : new Date()
 
-          const totalAmount = parseNumeric(getField(['TOTALAMOUNT', 'TOTALCOURSEFEE', 'TOTAL']))
-          const preRegistration = parseNumeric(getField(['PREREGISTRATION', 'PAIDAMOUNT', 'PAID']))
-          const postRegistration = parseNumeric(getField(['POSTREGISTRATIONDUE', 'PENDINGAMOUNT', 'PENDING']))
-          const pocName = getField(['POC'])
-          
-          let dateVal = getField(['DATE'])
-          let startDateVal = getField(['COURSESTARTDATE']) || dateVal
+          if (isNaN(enrollmentDate.getTime())) enrollmentDate = new Date()
+          if (isNaN(courseStartDate.getTime())) courseStartDate = new Date()
 
-          let enrollmentDate = dateVal ? new Date(dateVal) : new Date()
-          let courseStartDate = startDateVal ? new Date(startDateVal) : new Date()
-
-          if (isNaN(enrollmentDate.getTime())) {
-            enrollmentDate = new Date()
-          }
-          if (isNaN(courseStartDate.getTime())) {
-            courseStartDate = new Date()
-          }
-
-          // 1. Find or create Student
-          let student = await prisma.student.findUnique({ where: { email } })
+          // 1. Get or create Student (Sequential database writes ONLY for completely new entities)
+          let student = studentCacheMap.get(email.toLowerCase())
           if (!student) {
-            const studentCode = await generateStudentCode(prisma)
+            const studentCode = generateStudentCodeOffline()
             try {
               student = await prisma.student.create({
-                data: {
-                  name,
-                  email,
-                  mobile,
-                  studentCode,
-                }
+                data: { name, email, mobile, studentCode }
               })
             } catch (createErr) {
-              // If studentCode argument is unknown/not supported, fallback to omitting it
-              if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
-                student = await prisma.student.create({
-                  data: {
-                    name,
-                    email,
-                    mobile,
+              const isUniqueConstraintErr = createErr.code === 'P2002' || createErr.message.includes('Unique constraint') || createErr.message.includes('unique constraint')
+              
+              if (isUniqueConstraintErr) {
+                // Fetch the existing student to resolve the duplication conflict
+                student = await prisma.student.findFirst({
+                  where: {
+                    OR: [
+                      { email: { equals: email, mode: 'insensitive' } },
+                      { mobile: { equals: mobile } }
+                    ]
                   }
                 })
+              } else if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
+                try {
+                  student = await prisma.student.create({
+                    data: { name, email, mobile }
+                  })
+                } catch (retryErr) {
+                  const isRetryUniqueErr = retryErr.code === 'P2002' || retryErr.message.includes('Unique constraint') || retryErr.message.includes('unique constraint')
+                  if (isRetryUniqueErr) {
+                    student = await prisma.student.findFirst({
+                      where: {
+                        OR: [
+                          { email: { equals: email, mode: 'insensitive' } },
+                          { mobile: { equals: mobile } }
+                        ]
+                      }
+                    })
+                  } else {
+                    throw retryErr
+                  }
+                }
               } else {
                 throw createErr
               }
             }
+            
+            // If fallback query also returned nothing, throw an error
+            if (!student) {
+              throw new Error(`Failed to resolve student record for ${email}.`)
+            }
+            
+            studentCacheMap.set(email.toLowerCase(), student)
           }
 
-          // 2. Find or create Course
-          let course = await prisma.course.findFirst({
-            where: { name: { equals: courseDetails, mode: 'insensitive' } }
-          })
+          // 2. Get or create Course
+          let course = courseCacheMap.get(courseDetails.toLowerCase())
           if (!course) {
             course = await prisma.course.create({
               data: {
-                name: courseDetails || 'General Course',
+                name: courseDetails,
                 category: 'Imported',
                 price: totalAmount,
                 durationDays: 90,
-                instructorName: 'TBD',
+                instructorName: 'TBD'
               }
             })
+            courseCacheMap.set(courseDetails.toLowerCase(), course)
           }
 
-          // 3. Find or create User (Salesperson POC)
+          // 3. Get or create Salesperson User
           let salesperson = null
           if (pocName) {
-            salesperson = await prisma.user.findFirst({
-              where: {
-                OR: [
-                  { name: { equals: pocName, mode: 'insensitive' } },
-                  { email: { equals: pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com', mode: 'insensitive' } }
-                ]
-              }
-            })
+            salesperson = userCacheMap.get(pocName.toLowerCase()) || userCacheMap.get(pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com')
           }
-
           if (!salesperson && pocName) {
-            const email = pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com'
+            const userEmail = pocName.toLowerCase().replace(/\s+/g, '') + '@adyapan.com'
             const randomMobile = '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
             salesperson = await prisma.user.create({
               data: {
                 name: pocName,
-                email,
+                email: userEmail,
                 mobile: randomMobile,
-                role: 'SALES_MEMBER',
+                role: 'SALES_MEMBER'
               }
             })
+            userCacheMap.set(pocName.toLowerCase(), salesperson)
+            userCacheMap.set(userEmail.toLowerCase(), salesperson)
           }
 
           if (!salesperson) {
-            salesperson = await prisma.user.findFirst({
-              where: { role: 'SALES_MEMBER' }
-            })
+            // Find any Sales Member in cache
+            salesperson = Array.from(userCacheMap.values()).find(u => u.role === 'SALES_MEMBER')
           }
           if (!salesperson) {
-            salesperson = await prisma.user.findFirst({
-              where: { role: 'ADMIN' }
-            })
+            // Find any Admin in cache
+            salesperson = Array.from(userCacheMap.values()).find(u => u.role === 'ADMIN')
           }
 
           if (!salesperson) {
@@ -919,9 +1007,11 @@ async function routeRequest(req, res) {
           const courseEndDate = new Date(courseStartDate)
           courseEndDate.setDate(courseEndDate.getDate() + 90)
 
-          // 4. Create Enrollment
-          const enrollment = await prisma.enrollment.create({
-            data: {
+          // Queue payloads for Phase 3 batch writes
+          insertPayloads.push({
+            rowIdx: i + 1,
+            rowName: fields.name || 'No Name',
+            enrollmentData: {
               studentId: student.id,
               courseId: course.id,
               salespersonId: salesperson.id,
@@ -933,45 +1023,68 @@ async function routeRequest(req, res) {
               courseStartDate,
               courseEndDate,
               courseDurationDays: 90,
-              accessValidTill: courseEndDate,
-            }
+              accessValidTill: courseEndDate
+            },
+            preRegistration,
+            postRegistration,
+            studentId: student.id,
+            courseId: course.id,
+            salespersonId: salesperson.id,
+            teamId: salesperson.teamId || null,
+            enrollmentDate
           })
 
-          // 5. Create Payment record if paid amount > 0
-          if (preRegistration > 0) {
-            const payment = await prisma.payment.create({
-              data: {
-                enrollmentId: enrollment.id,
-                studentId: student.id,
-                courseId: course.id,
-                salespersonId: salesperson.id,
-                amountPaid: preRegistration,
-                paymentMode: 'CASH',
-                paymentStatus: 'PAID',
-                dueAmount: postRegistration,
-                paidAt: enrollmentDate,
-              }
-            })
-
-            // Also create corresponding Sale record
-            await prisma.sale.create({
-              data: {
-                enrollmentId: enrollment.id,
-                studentId: student.id,
-                courseId: course.id,
-                salespersonId: salesperson.id,
-                teamId: salesperson.teamId || null,
-                amount: preRegistration,
-                saleStatus: 'SUCCESS',
-                paymentId: payment.id,
-              }
-            })
-          }
-
-          importedCount++
         } catch (err) {
           errors.push(`Row ${i + 1} (${row.name || 'No Name'}): ${err.message}`)
         }
+      }
+
+      // --- PHASE 3: CONCURRENT BATCH INSERTION (Enrollments, Payments, Sales) ---
+      const batchSize = 10
+      for (let i = 0; i < insertPayloads.length; i += batchSize) {
+        const chunk = insertPayloads.slice(i, i + batchSize)
+        await Promise.all(chunk.map(async (item) => {
+          try {
+            // Create Enrollment
+            const enrollment = await prisma.enrollment.create({
+              data: item.enrollmentData
+            })
+
+            // Create Payment record if paid amount > 0
+            if (item.preRegistration > 0) {
+              const payment = await prisma.payment.create({
+                data: {
+                  enrollmentId: enrollment.id,
+                  studentId: item.studentId,
+                  courseId: item.courseId,
+                  salespersonId: item.salespersonId,
+                  amountPaid: item.preRegistration,
+                  paymentMode: 'CASH',
+                  paymentStatus: 'PAID',
+                  dueAmount: item.postRegistration,
+                  paidAt: item.enrollmentDate
+                }
+              })
+
+              // Also create corresponding Sale record
+              await prisma.sale.create({
+                data: {
+                  enrollmentId: enrollment.id,
+                  studentId: item.studentId,
+                  courseId: item.courseId,
+                  salespersonId: item.salespersonId,
+                  teamId: item.teamId,
+                  amount: item.preRegistration,
+                  saleStatus: 'SUCCESS',
+                  paymentId: payment.id
+                }
+              })
+            }
+            importedCount++
+          } catch (batchErr) {
+            errors.push(`Row ${item.rowIdx} (${item.rowName}): Database save error - ${batchErr.message}`)
+          }
+        }))
       }
 
       sendJson(res, 200, { success: true, importedCount, errors })
@@ -980,7 +1093,6 @@ async function routeRequest(req, res) {
     }
     return
   }
-
   if (req.method === 'POST' && path === '/api/operations/payments/collect') {
     try {
       const body = await readJsonBody(req)
