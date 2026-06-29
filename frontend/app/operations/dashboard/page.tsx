@@ -536,8 +536,19 @@ export default function OperationsDashboard() {
 
           const parseNumeric = (val: string) => {
             if (!val) return '0'
-            const cleaned = val.replace(/[^\d.-]/g, '')
-            return isNaN(Number(cleaned)) ? '0' : cleaned
+            let str = val.trim()
+            if (str.includes('-')) {
+              const parts = str.split('-')
+              str = parts[parts.length - 1].trim()
+            }
+            let multiplier = 1
+            if (/k/i.test(str)) {
+              multiplier = 1000
+              str = str.replace(/k/gi, '')
+            }
+            const cleaned = str.replace(/[^\d.]/g, '')
+            const num = Number(cleaned)
+            return isNaN(num) ? '0' : String(num * multiplier)
           }
 
           const rawTotal = findValue(rowData, ['TOTALAMOUNT', 'TOTALCOURSEFEE', 'TOTAL'])

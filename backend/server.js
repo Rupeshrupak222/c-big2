@@ -785,9 +785,24 @@ async function routeRequest(req, res) {
       // Helper to parse numeric fields
       const parseNumeric = (val) => {
         if (val === undefined || val === null || String(val).trim() === '') return 0
-        const cleaned = String(val).replace(/[^\d.-]/g, '')
+        let str = String(val).trim()
+        
+        // If it contains a subtraction or formula like "13K - 6500", split and take the last part
+        if (str.includes('-')) {
+          const parts = str.split('-')
+          str = parts[parts.length - 1].trim()
+        }
+        
+        // Support 'k' or 'K' multiplier
+        let multiplier = 1
+        if (/k/i.test(str)) {
+          multiplier = 1000
+          str = str.replace(/k/gi, '')
+        }
+        
+        const cleaned = str.replace(/[^\d.]/g, '')
         const num = Number(cleaned)
-        return isNaN(num) ? 0 : num
+        return isNaN(num) ? 0 : num * multiplier
       }
 
       // Helper to parse DD-MM-YYYY or DD/MM/YYYY dates robustly
