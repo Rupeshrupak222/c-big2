@@ -1855,22 +1855,25 @@ async function routeRequest(req, res) {
       })
     }
 
-    const amount = Number(body.amount) || Number(course.price)
+    const totalFee = Number(body.amount) || Number(course.price)
+    const paidNow = Math.min(Number(body.paidAmount) || totalFee, totalFee)
+    const pendingNow = totalFee - paidNow
+    const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
     const now = new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
-    // Create enrollment + Payment + Sale so revenue is tracked
+    // Create enrollment so it appears in Op Head dashboard immediately
     const enrollment = await prisma.enrollment.create({
       data: {
         studentId: student.id,
         courseId: course.id,
         salespersonId: actor.id,
         teamId: team?.id || null,
-        totalCourseFee: amount,
-        paidAmount: amount,
-        pendingAmount: 0,
-        paymentStatus: 'PAID',
+        totalCourseFee: totalFee,
+        paidAmount: paidNow,
+        pendingAmount: pendingNow,
+        paymentStatus: payStatus,
         courseStartDate: now,
         courseEndDate: endDate,
         courseDurationDays: duration,
@@ -1885,10 +1888,10 @@ async function routeRequest(req, res) {
         courseId: course.id,
         salespersonId: actor.id,
         teamId: team?.id || null,
-        amountPaid: amount,
-        paymentMode: 'CASH',
-        paymentStatus: 'PAID',
-        dueAmount: 0,
+        amountPaid: paidNow,
+        paymentMode: body.paymentMode === 'online' ? 'ONLINE' : 'CASH',
+        paymentStatus: payStatus,
+        dueAmount: pendingNow,
         paidAt: now,
       },
     })
@@ -1900,7 +1903,7 @@ async function routeRequest(req, res) {
         courseId: course.id,
         salespersonId: actor.id,
         teamId: team?.id || null,
-        amount: amount,
+        amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
       },
@@ -1960,7 +1963,10 @@ async function routeRequest(req, res) {
       })
     }
 
-    const amount = Number(body.amount) || Number(course.price)
+    const totalFee = Number(body.amount) || Number(course.price)
+    const paidNow = Math.min(Number(body.paidAmount) || totalFee, totalFee)
+    const pendingNow = totalFee - paidNow
+    const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
     const now = new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
@@ -1971,10 +1977,10 @@ async function routeRequest(req, res) {
         courseId: course.id,
         salespersonId: actor.id,
         teamId: actor.teamId || null,
-        totalCourseFee: amount,
-        paidAmount: amount,
-        pendingAmount: 0,
-        paymentStatus: 'PAID',
+        totalCourseFee: totalFee,
+        paidAmount: paidNow,
+        pendingAmount: pendingNow,
+        paymentStatus: payStatus,
         courseStartDate: now,
         courseEndDate: endDate,
         courseDurationDays: duration,
@@ -1989,10 +1995,10 @@ async function routeRequest(req, res) {
         courseId: course.id,
         salespersonId: actor.id,
         teamId: actor.teamId || null,
-        amountPaid: amount,
-        paymentMode: 'CASH',
-        paymentStatus: 'PAID',
-        dueAmount: 0,
+        amountPaid: paidNow,
+        paymentMode: body.paymentMode === 'online' ? 'ONLINE' : 'CASH',
+        paymentStatus: payStatus,
+        dueAmount: pendingNow,
         paidAt: now,
       },
     })
