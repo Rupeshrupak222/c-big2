@@ -802,11 +802,12 @@ async function routeRequest(req, res) {
           
           if (part0 <= 31 && part1 <= 12) {
             const year = part2 < 100 ? 2000 + part2 : part2
-            return new Date(year, part1 - 1, part0)
+            return new Date(Date.UTC(year, part1 - 1, part0))
           }
         }
         const parsed = new Date(cleaned)
-        return isNaN(parsed.getTime()) ? new Date() : parsed
+        if (isNaN(parsed.getTime())) return new Date()
+        return new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()))
       }
 
       // Helper to extract fields based on variations of column names
