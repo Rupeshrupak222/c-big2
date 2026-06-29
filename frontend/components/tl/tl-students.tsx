@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 import React, { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -104,14 +104,16 @@ export function TLStudents({
 
   async function handleManualAdd() {
     if (!addForm.name.trim() || !addForm.phone.trim() || !addForm.courseName.trim() || !addForm.program.trim() || !addForm.duration.trim() || !addForm.amount.trim()) {
-      addToast({ title: 'Error', description: 'Name, Phone, Course, Program, Duration and Amount are required.', type: 'error' })
+      addToast({ title: 'Error', description: 'Name, Phone, Course, Program, Duration and Total Fee are required.', type: 'error' })
       return
     }
     setAddSubmitting(true)
     try {
+      // paidAmount defaults to full amount if not specified
+      const paidAmount = addForm.pendingAmount !== '' ? addForm.pendingAmount : addForm.amount
       const res = await authFetch(addEndpoint, {
         method: 'POST',
-        body: JSON.stringify(addForm),
+        body: JSON.stringify({ ...addForm, paidAmount }),
       })
       const data = await res.json()
       if (data.success) {
@@ -325,8 +327,11 @@ export function TLStudents({
                     </button>
                   </div>
                 </div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Amount (₹) *</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value.replace(/\D/g, '')})} placeholder="Enter amount" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Pending Amount (₹)</label><Input value={addForm.pendingAmount} onChange={e => setAddForm({...addForm, pendingAmount: e.target.value.replace(/\D/g, '')})} placeholder="Pending amount" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Total Course Fee (₹) *</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 15000" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">Paid Now (₹) <span className="text-gray-400 font-normal">— leave blank if full amount</span></label>
+                  <Input value={addForm.pendingAmount} onChange={e => setAddForm({...addForm, pendingAmount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 2000 (reg. fee)" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
+                </div>
               </div>
               <div className="flex gap-3 mt-5">
                 <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
