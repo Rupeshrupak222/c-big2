@@ -271,6 +271,14 @@ export default function LoginPage() {
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </motion.div>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.7 }}
+                  className="text-center mt-3"
+                >
+                  <p className="text-[10px] text-gray-400">© 2026 SR&apos;s Adyapan Edutech Pvt. Ltd. All rights reserved.</p>
+                </motion.div>
               </motion.div>
             </div>
           )}
@@ -399,6 +407,7 @@ export default function LoginPage() {
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>
+                <p className="text-[10px] text-gray-400 text-center mt-3">© 2026 SR&apos;s Adyapan Edutech Pvt. Ltd. All rights reserved.</p>
               </div>
             </motion.div>
           )}
