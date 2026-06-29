@@ -39,6 +39,7 @@ export default function LoginPage() {
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
   const [idleLogout, setIdleLogout] = useState(false)
+  const [hasInteracted, setHasInteracted] = useState(false) // true after user picks a role
 
   // Clear local session state instantly (no network call)
   useEffect(() => {
@@ -56,6 +57,7 @@ export default function LoginPage() {
     setPassword('')
     setError('')
     setShowPw(false)
+    setHasInteracted(true)
   }
 
   function goBack() {
@@ -102,24 +104,10 @@ export default function LoginPage() {
       <Image src="/login_background.png" alt="" fill className="object-cover object-center" priority />
       <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-white/30 md:bg-gradient-to-r md:from-black/15 md:via-black/5 md:to-white/40" />
 
-      {/* TOP / LEFT — Branding — fixed height on mobile so panel always fits */}
+      {/* TOP / LEFT — Branding — rendered by SplashScreen, kept here only for layout spacing */}
       <div className="relative z-10 w-full md:w-[40%] flex-shrink-0 flex flex-col items-center justify-center text-center px-6 py-3 md:py-0 md:px-10" style={{ flex: '0 0 auto' }}>
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="flex flex-col items-center"
-        >
-          <p className="text-white/90 text-xs md:text-lg font-medium mb-1 md:mb-6 tracking-wide">Welcome to</p>
-          <div className="relative mb-1 md:mb-6">
-            <Image src="/newlogo.png" alt="Adyapan Logo" width={200} height={200} className="rounded-full w-16 h-16 sm:w-24 sm:h-24 md:w-[200px] md:h-[200px] object-contain" />
-          </div>
-          <h1 className="text-white text-xl sm:text-3xl md:text-4xl font-black mb-0.5 md:mb-3" style={{ letterSpacing: '6px', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>ADYAPAN</h1>
-          <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-orange-400 to-transparent mb-1 md:mb-4" />
-          <p className="text-white/80 text-[11px] sm:text-sm font-medium leading-snug max-w-xs">
-            Hub for Smarter Connections,<br />Stronger Relationships, Better Results.
-          </p>
-        </motion.div>
+        {/* Logo placeholder — keeps layout but invisible, splash logo sits on top */}
+        <div style={{ width: 200, height: 200, visibility: 'hidden' }} />
       </div>
 
       {/* BOTTOM / RIGHT — Login panel — takes remaining height on mobile */}
@@ -128,12 +116,24 @@ export default function LoginPage() {
 
           {/* STEP 1 — Select role */}
           {mode === null && (
-            <motion.div key="roles" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }} className="w-full max-w-[520px]">
-              <div className="bg-white/75 backdrop-blur-2xl rounded-3xl p-4 sm:p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20">
-                <div className="text-center mb-4 sm:mb-8">
+            <div className="w-full max-w-[520px]">
+              <motion.div
+                className="bg-white/75 backdrop-blur-2xl rounded-3xl p-4 sm:p-8 shadow-[0_8px_48px_rgba(249,115,22,0.12)] border border-white/40 ring-1 ring-orange-100/20"
+                initial={{ opacity: 0, y: 30, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: hasInteracted ? 0.2 : 0.3, delay: hasInteracted ? 0 : 2.05, ease: [0.25, 0.46, 0.45, 0.94] }}
+              >
+
+                {/* Title — first element in */}
+                <motion.div
+                  initial={{ opacity: 0, y: -16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.15 }}
+                  className="text-center mb-4 sm:mb-8"
+                >
                   <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Welcome Back</h2>
                   <p className="text-gray-500 text-sm mt-1">Choose your portal to sign in</p>
-                </div>
+                </motion.div>
 
                 {idleLogout && (
                   <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-center">
@@ -142,7 +142,12 @@ export default function LoginPage() {
                 )}
 
                 {/* Hub Layout */}
-                <div className="relative w-full aspect-square max-w-[220px] sm:max-w-[380px] mx-auto">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.88 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: hasInteracted ? 0.2 : 0.3, delay: hasInteracted ? 0 : 2.2, ease: [0.34, 1.2, 0.64, 1] }}
+                  className="relative w-full aspect-square max-w-[220px] sm:max-w-[380px] mx-auto"
+                >
                   {/* Outer ring */}
                   <div className="absolute inset-4 rounded-full border-2 border-dashed border-orange-200 animate-[spin_60s_linear_infinite]" />
                   <div className="absolute inset-10 rounded-full border border-orange-100" />
@@ -168,43 +173,58 @@ export default function LoginPage() {
                   <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 rounded-full bg-orange-500/10 animate-ping" style={{animationDuration:'3s'}} />
 
                   {/* CENTER — Tech Team (big) */}
-                  <button type="button" onClick={() => selectMode('tech')}
-                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 group focus:outline-none">
-                    <motion.div whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.95 }}
-                      className="w-[88px] h-[88px] rounded-full bg-gradient-to-br from-orange-500 via-orange-600 to-red-500 flex items-center justify-center shadow-2xl shadow-orange-500/40 ring-[3px] ring-white ring-offset-2 ring-offset-orange-100">
-                      <Monitor className="w-9 h-9 text-white drop-shadow-md" strokeWidth={1.5} />
-                    </motion.div>
-                    <p className="text-center font-bold text-[13px] text-orange-600 mt-2.5 tracking-tight">Tech Team</p>
-                  </button>
+                  <motion.div
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: hasInteracted ? 0.15 : 0.3, delay: hasInteracted ? 0 : 2.25 }}
+                  >
+                    <button type="button" onClick={() => selectMode('tech')} className="group focus:outline-none">
+                      <motion.div
+                        whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.95 }}
+                        initial={{ scale: 0.4 }} animate={{ scale: 1 }}
+                        transition={{ duration: hasInteracted ? 0.15 : 0.3, delay: hasInteracted ? 0 : 2.25, ease: [0.34, 1.3, 0.64, 1] }}
+                        className="w-[88px] h-[88px] rounded-full bg-gradient-to-br from-orange-500 via-orange-600 to-red-500 flex items-center justify-center shadow-2xl shadow-orange-500/40 ring-[3px] ring-white ring-offset-2 ring-offset-orange-100">
+                        <Monitor className="w-9 h-9 text-white drop-shadow-md" strokeWidth={1.5} />
+                      </motion.div>
+                      <p className="text-center font-bold text-[13px] text-orange-600 mt-2.5 tracking-tight">Tech Team</p>
+                    </button>
+                  </motion.div>
 
-                  {/* Orbiting roles */}
+                  {/* Orbiting roles — each pops in with stagger */}
                   {[
-                    { key: 'admin' as const,      label: 'Admin',       icon: Shield,    angle: -45  },
-                    { key: 'teamlead' as const,   label: 'Team Leader', icon: Users,     angle: 45   },
-                    { key: 'hr' as const,         label: 'HR',          icon: Briefcase, angle: 135  },
-                    { key: 'teammember' as const, label: 'Employee',    icon: UserCheck, angle: 225  },
-                  ].map(({ key, label, icon: Icon, angle }) => {
+                    { key: 'admin' as const,      label: 'Admin',       icon: Shield,    angle: -45,  i: 0 },
+                    { key: 'teamlead' as const,   label: 'Team Leader', icon: Users,     angle: 45,   i: 1 },
+                    { key: 'hr' as const,         label: 'HR',          icon: Briefcase, angle: 135,  i: 2 },
+                    { key: 'teammember' as const, label: 'Employee',    icon: UserCheck, angle: 225,  i: 3 },
+                  ].map(({ key, label, icon: Icon, angle, i }) => {
                     const rad = (angle * Math.PI) / 180
-                    const radius = 42 // percentage from center
+                    const radius = 42
                     const x = 50 + radius * Math.cos(rad)
                     const y = 50 + radius * Math.sin(rad)
                     return (
-                      <button key={key} type="button" onClick={() => selectMode(key)}
-                        className="absolute z-10 group focus:outline-none -translate-x-1/2 -translate-y-1/2"
-                        style={{ left: `${x}%`, top: `${y}%` }}>
-                        {/* Connector line */}
-                        <svg className="absolute left-1/2 top-1/2 w-[200%] h-[200%] -translate-x-1/2 -translate-y-1/2 pointer-events-none -z-10" style={{overflow:'visible'}}>
-                          <line x1="50%" y1="50%" x2="50%" y2="50%"
-                            stroke="url(#lineGrad)" strokeWidth="2" opacity="0.3" />
-                        </svg>
-                        <motion.div whileHover={{ scale: 1.15, y: -4 }} whileTap={{ scale: 0.92 }}
-                          className="w-[62px] h-[62px] rounded-full bg-white border-2 border-gray-100 group-hover:border-orange-400 flex items-center justify-center shadow-xl group-hover:shadow-orange-500/25 transition-colors duration-200">
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-md shadow-orange-500/20 group-hover:shadow-lg">
-                            <Icon className="w-5 h-5 text-white" strokeWidth={1.8} />
-                          </div>
-                        </motion.div>
-                        <p className="text-center font-semibold text-[11px] text-gray-600 group-hover:text-orange-600 mt-1.5 transition-colors whitespace-nowrap">{label}</p>
-                      </button>
+                      <motion.div
+                        key={key}
+                        className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+                        style={{ left: `${x}%`, top: `${y}%` }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.3 + i * 0.05 }}
+                      >
+                        <button type="button" onClick={() => selectMode(key)}
+                          className="group focus:outline-none">
+                          <motion.div
+                            whileHover={{ scale: 1.15, y: -4 }} whileTap={{ scale: 0.92 }}
+                            initial={{ scale: 0.3 }} animate={{ scale: 1 }}
+                            transition={{ duration: hasInteracted ? 0.15 : 0.3, delay: hasInteracted ? 0 : 2.3 + i * 0.05, ease: [0.34, 1.3, 0.64, 1] }}
+                            className="w-[62px] h-[62px] rounded-full bg-white border-2 border-gray-100 group-hover:border-orange-400 flex items-center justify-center shadow-xl group-hover:shadow-orange-500/25 transition-colors duration-200">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-md shadow-orange-500/20 group-hover:shadow-lg">
+                              <Icon className="w-5 h-5 text-white" strokeWidth={1.8} />
+                            </div>
+                          </motion.div>
+                          <p className="text-center font-semibold text-[11px] text-gray-600 group-hover:text-orange-600 mt-1.5 transition-colors whitespace-nowrap">{label}</p>
+                        </button>
+                      </motion.div>
                     )
                   })}
 
@@ -226,13 +246,23 @@ export default function LoginPage() {
                       return <line key={i} x1="50" y1="50" x2={ex} y2={ey} stroke="url(#lineGrad)" strokeWidth="0.5" strokeDasharray="2 2" />
                     })}
                   </svg>
-                </div>
+                </motion.div>
 
-                <div className="flex items-center justify-center gap-2 mt-6">
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.5 }}
+                  className="flex items-center justify-center gap-2 mt-6"
+                >
                   <Lock className="w-3 h-3 text-gray-300" />
                   <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
-                </div>
-                <div className="flex items-center justify-center gap-3 mt-3">
+                </motion.div>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.55 }}
+                  className="flex items-center justify-center gap-3 mt-3"
+                >
                   <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
@@ -240,9 +270,9 @@ export default function LoginPage() {
                   <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
-                </div>
-              </div>
-            </motion.div>
+                </motion.div>
+              </motion.div>
+            </div>
           )}
 
           {/* STEP 2 — Login form */}

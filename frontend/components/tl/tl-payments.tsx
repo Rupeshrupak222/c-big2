@@ -11,6 +11,7 @@ import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { apiUrl } from '@/lib/api-base'
+import { TLPendingPayments } from './tl-pending-payments'
 
 type CourseOption = {
   id: string
@@ -119,6 +120,7 @@ export function TLPayments() {
   const [generatedAmount, setGeneratedAmount] = useState(0)
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [creatingLink, setCreatingLink] = useState(false)
+  const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
   const { toasts, addToast, removeToast } = useToast()
 
   const selectedCourse = useMemo(
@@ -326,6 +328,26 @@ export function TLPayments() {
         </Button>
       </div>
 
+      {/* Tab Switcher */}
+      <div className="flex gap-1 bg-gray-100 rounded-lg p-1 w-fit">
+        <button
+          onClick={() => setActiveView('registration')}
+          className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${activeView === 'registration' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+        >
+          Registration Links
+        </button>
+        <button
+          onClick={() => setActiveView('pending')}
+          className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${activeView === 'pending' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+        >
+          Pending / Balance Links
+        </button>
+      </div>
+
+      {activeView === 'pending' ? (
+        <TLPendingPayments />
+      ) : (
+      <>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)] gap-5">
         <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
           <CardContent className="p-5 space-y-4">
@@ -501,6 +523,8 @@ export function TLPayments() {
           {filtered.length === 0 && <div className="text-center py-12 text-gray-400">No payments found</div>}
         </CardContent>
       </Card>
+      </>
+      )}
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )

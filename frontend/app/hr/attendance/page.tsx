@@ -108,6 +108,7 @@ export default function AttendancePage() {
 
   useEffect(() => {
     setFirebaseSummary(undefined)
+    setStatusFilter(null)
   }, [date])
 
   useEffect(() => {
@@ -160,13 +161,30 @@ export default function AttendancePage() {
     result[row.status] = (result[row.status] || 0) + 1
     return result
   }, {}), [data.attendance])
-  const displayedTotals = firebaseSummary || {
+
+  // Count employees without any record as absent (matches mobile app logic)
+  const notMarkedCount = useMemo(() => {
+    const recordedUserIds = new Set(data.attendance.map(r => r.userId))
+    return activeEmployees.filter(emp => !recordedUserIds.has(emp.id)).length
+  }, [data.attendance, activeEmployees])
+
+  const displayedTotals = {
     present: (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0),
     late: totals.LATE || 0,
     halfDay: totals.HALF_DAY || 0,
-    absent: totals.ABSENT || 0,
-    leave: totals.LEAVE || 0,
+    absent: (totals.ABSENT || 0) + (totals.LEAVE || 0) + notMarkedCount,
+    leave: 0,
   }
+
+  const [statusFilter, setStatusFilter] = useState<string | null>(null)
+
+  // Filter the attendance list by selected status
+  const filteredAttendanceList = useMemo(() => {
+    if (!statusFilter) return fullAttendanceList
+    if (statusFilter === 'PRESENT') return fullAttendanceList.filter(r => r.status === 'PRESENT' || r.status === 'WORK_FROM_HOME')
+    if (statusFilter === 'ABSENT_LEAVE') return fullAttendanceList.filter(r => r.status === 'ABSENT' || r.status === 'LEAVE' || r.status === 'NOT_MARKED')
+    return fullAttendanceList.filter(r => r.status === statusFilter)
+  }, [fullAttendanceList, statusFilter])
 
   function openCreate() {
     setForm({ ...blankForm, date })
@@ -216,25 +234,37 @@ export default function AttendancePage() {
       <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[220px_1fr] dark:border-gray-800 dark:bg-gray-900">
         <HRField label="Attendance date"><input type="date" value={date} onChange={event => setDate(event.target.value)} className={hrInputClass} /></HRField>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[
-            ['Present', displayedTotals.present],
-            ['Late', displayedTotals.late],
-            ['Half day', displayedTotals.halfDay],
-            ['Absent / Leave', displayedTotals.absent + displayedTotals.leave],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800">
-              <p className="text-xs text-gray-400">{label}</p>
-              <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{value}</p>
-            </div>
+          {([
+            ['Present', displayedTotals.present, 'PRESENT', 'bg-green-50 ring-green-500 dark:bg-green-900/20', 'text-green-600'],
+            ['Late', displayedTotals.late, 'LATE', 'bg-orange-50 ring-orange-500 dark:bg-orange-900/20', 'text-orange-600'],
+            ['Half day', displayedTotals.halfDay, 'HALF_DAY', 'bg-blue-50 ring-blue-500 dark:bg-blue-900/20', 'text-blue-600'],
+            ['Absent / Leave', displayedTotals.absent, 'ABSENT_LEAVE', 'bg-red-50 ring-red-500 dark:bg-red-900/20', 'text-red-600'],
+          ] as [string, number, string, string, string][]).map(([label, value, filter, activeBg, activeText]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === filter ? null : filter)}
+              className={`rounded-xl px-3 py-2 text-left transition-all ${statusFilter === filter ? `${activeBg} ring-2` : 'bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700'}`}
+            >
+              <p className={`text-xs ${statusFilter === filter ? activeText : 'text-gray-400'}`}>{label}</p>
+              <p className={`text-lg font-bold ${statusFilter === filter ? activeText : 'text-gray-900 dark:text-gray-100'}`}>{value}</p>
+              {statusFilter === filter && <p className={`text-[10px] font-semibold mt-0.5 ${activeText}`}>Showing ▼</p>}
+            </button>
           ))}
         </div>
       </div>
 
-      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={fullAttendanceList.length === 0} emptyLabel={`No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+        {statusFilter && (
+          <div className="flex items-center gap-2 mb-3">
+            <p className="text-sm text-gray-500">Filtered by: <span className="font-semibold text-orange-600">{statusFilter.replace('_', ' ')}</span> — <span className="font-bold text-gray-900">{filteredAttendanceList.length} records</span></p>
+            <button type="button" onClick={() => setStatusFilter(null)} className="text-xs text-gray-400 hover:text-red-500 underline">Clear filter</button>
+          </div>
+        )}
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Date</HRTh><HRTh>Check in</HRTh><HRTh>Check out</HRTh><HRTh>Hours</HRTh><HRTh>Status</HRTh><HRTh>Notes</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {fullAttendanceList.map(row => {
+            {filteredAttendanceList.map(row => {
               const isVirtual = row.id.startsWith('virtual-')
               return (
               <tr key={row.id} className={`border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40 ${isVirtual ? 'opacity-60' : ''}`}>
