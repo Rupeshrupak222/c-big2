@@ -7,7 +7,33 @@ function sumDecimal(records, field) {
   return records.reduce((sum, record) => sum + toNumber(record[field]), 0)
 }
 
+// ── Simple in-memory cache to avoid repeated DB hits ─────────────────────────
+// Caches dashboard results for 30 seconds (prevents N+1 page refresh storms)
+const _cache = new Map() // key → { data, expiresAt }
+const CACHE_TTL_MS = 30 * 1000 // 30 seconds
+
+function getCached(key) {
+  const entry = _cache.get(key)
+  if (!entry) return null
+  if (Date.now() > entry.expiresAt) {
+    _cache.delete(key)
+    return null
+  }
+  return entry.data
+}
+
+function setCache(key, data) {
+  _cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS })
+  // Prevent unbounded cache growth
+  if (_cache.size > 50) {
+    const oldest = _cache.keys().next().value
+    _cache.delete(oldest)
+  }
+}
+
 async function getAdminDashboard(prisma) {
+  const cached = getCached('admin_dashboard')
+  if (cached) return cached
   // Split into sequential batches of ≤8 to respect PgBouncer pool_size=10
 
   // Batch 1 — lightweight counts and aggregates
@@ -116,7 +142,7 @@ async function getAdminDashboard(prisma) {
 
   const totalEnrollments = teamEnrollments.reduce((s, t) => s + (t._count?.id || 0), 0)
 
-  return {
+  const result = {
     success: true,
     summary: {
       totalRevenue:     paidAmount,
@@ -141,6 +167,8 @@ async function getAdminDashboard(prisma) {
     topPerformingTeam:        teamWiseRevenue[0] || null,
     topPerformingSalesMembers: topSalesMembers,
   }
+  setCache('admin_dashboard', result)
+  return result
 }
 
 async function getAdminTeamsPerformance(prisma) {
@@ -172,6 +200,10 @@ async function getAdminEnrollments(prisma) {
 }
 
 async function getTeamLeaderDashboard(prisma, teamLeaderId) {
+  const cacheKey = `tl_dashboard_${teamLeaderId}`
+  const cached = getCached(cacheKey)
+  if (cached) return cached
+
   const team = await prisma.team.findFirst({
     where: { teamLeaderId },
     include: { teamLeader: true, users: true },
@@ -196,7 +228,7 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
     }),
   ])
 
-  return {
+  const result = {
     success: true,
     team: {
       id: team.id,
@@ -223,6 +255,8 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
     recentTeamPayments: payments.map(formatPayment),
     studentEnrollmentList: enrollments.map(formatEnrollment),
   }
+  setCache(cacheKey, result)
+  return result
 }
 
 async function getTeamLeaderMembers(prisma, teamLeaderId) {

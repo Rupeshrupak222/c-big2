@@ -671,11 +671,17 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
-        include: {
-          student: true,
-          course: true,
-          salesperson: true,
-          team: { include: { teamLeader: true } },
+        select: {
+          id: true,
+          enrollmentDate: true,
+          courseStartDate: true,
+          totalCourseFee: true,
+          paidAmount: true,
+          pendingAmount: true,
+          lastCalledAt: true,
+          student: { select: { name: true, email: true, mobile: true } },
+          course: { select: { name: true } },
+          salesperson: { select: { name: true } },
           payments: {
             select: {
               id: true,
@@ -685,9 +691,11 @@ async function routeRequest(req, res) {
               paidAt: true,
             },
             orderBy: { paidAt: 'desc' },
+            take: 5,
           },
         },
         orderBy: { enrollmentDate: 'desc' },
+        take: 500,
       })
 
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
