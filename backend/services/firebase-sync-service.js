@@ -779,18 +779,14 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Realtime listener DISABLED — causes DB connection pool exhaustion
-  // ── Leads are synced in batch every 30 minutes instead (safer, more efficient)
-
-  // Attendance ticks every 60 seconds
+  // ── Sync interval: every 30 minutes (1800 seconds) ──
+  // Reduces DB and Firebase load while keeping data reasonably fresh
   const intervalMs = Math.max(
-    30 * 1000,
-    Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || DEFAULT_ATTENDANCE_INTERVAL_MS),
+    60 * 1000,
+    Number(process.env.FIREBASE_SYNC_INTERVAL_MS || 30 * 60 * 1000),
   )
 
-  // Leads sync every 5 minutes = 5 ticks of 60 seconds (faster sync for real-time accuracy)
-  const LEADS_EVERY_N_TICKS = 5
-
+  // Leads sync every tick (same 30-minute interval)
   let tickCount = 0
 
   const run = async () => {
@@ -798,14 +794,14 @@ function startFirebaseAttendanceAutoSync(prisma) {
     autoSyncRunning = true
     tickCount++
     try {
-      // Attendance + announcements — every tick
+      // Attendance + announcements — every tick (every 30 min)
       const results = await syncRecentFirebaseAttendance(prisma)
       const announcements = await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
 
-      // Leads — every 30 ticks = every 30 minutes (prevents DB pool exhaustion)
+      // Leads — every tick (every 30 min)
       let leadsMsg = ''
-      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && tickCount % LEADS_EVERY_N_TICKS === 0) {
+      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
         try {
           const leadsResult = await syncFirebaseLeads(prisma)
           leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
@@ -815,24 +811,26 @@ function startFirebaseAttendanceAutoSync(prisma) {
         }
       }
 
-      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg})`)
+      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [interval: ${Math.round(intervalMs / 60000)}min]`)
     } catch (error) {
       lastAttendanceSyncError = {
-        message: error.message || 'Firebase attendance auto-sync failed',
+        message: error.message || 'Firebase auto-sync failed',
         syncedAt: new Date().toISOString(),
       }
       lastAnnouncementSyncError = lastAttendanceSyncError
-      console.error('Firebase attendance auto-sync failed:', error.message || error)
+      console.error('Firebase auto-sync failed:', error.message || error)
     } finally {
       autoSyncRunning = false
     }
   }
 
-  const firstRunDelay = Math.max(1000, Number(process.env.FIREBASE_ATTENDANCE_SYNC_START_DELAY_MS || 5000))
+  const firstRunDelay = Math.max(1000, Number(process.env.FIREBASE_SYNC_START_DELAY_MS || 10000))
   const firstRunTimer = setTimeout(() => { void run() }, firstRunDelay)
   const interval = setInterval(() => { void run() }, intervalMs)
   firstRunTimer.unref?.()
   interval.unref?.()
+
+  console.log(`Firebase auto-sync scheduled: every ${Math.round(intervalMs / 60000)} minutes (attendance + announcements + leads)`)
 
   return { interval, run }
 }
