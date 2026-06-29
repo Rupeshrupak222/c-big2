@@ -995,6 +995,9 @@ async function routeRequest(req, res) {
           let totalAmount = fields.totalAmount
           let preRegistration = fields.preRegistration
           let postRegistration = fields.postRegistration
+          if (postRegistration === 0 && totalAmount > preRegistration) {
+            postRegistration = totalAmount - preRegistration
+          }
           let pocName = fields.pocName
 
           let enrollmentDate = parseDateDMY(fields.dateVal)
