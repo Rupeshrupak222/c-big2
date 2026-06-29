@@ -671,17 +671,14 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
-        select: {
-          id: true,
-          enrollmentDate: true,
-          courseStartDate: true,
-          totalCourseFee: true,
-          paidAmount: true,
-          pendingAmount: true,
-          lastCalledAt: true,
-          student: { select: { name: true, email: true, mobile: true } },
-          course: { select: { name: true } },
-          salesperson: { select: { name: true } },
+        where: {
+          paidAmount: { gt: 0 },  // Only show enrollments where TL has recorded a sale with some amount paid
+        },
+        include: {
+          student: true,
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
           payments: {
             select: {
               id: true,
@@ -703,11 +700,11 @@ async function routeRequest(req, res) {
       const data = enrollments.map(e => {
         const date = new Date(e.enrollmentDate)
         const batch = `${monthNames[date.getMonth()]} ${date.getFullYear()}`
-        
+
         let status = 'PAID'
         const pendingAmount = Number(e.pendingAmount)
         const enrollmentDateStr = e.enrollmentDate ? e.enrollmentDate.toISOString().slice(0, 10) : ''
-        
+
         let daysElapsed = 0
         if (pendingAmount > 0) {
           daysElapsed = Math.floor((new Date() - new Date(e.enrollmentDate)) / (1000 * 60 * 60 * 24))
@@ -855,20 +852,20 @@ async function routeRequest(req, res) {
       const parseNumeric = (val) => {
         if (val === undefined || val === null || String(val).trim() === '') return 0
         let str = String(val).trim()
-        
+
         // If it contains a subtraction or formula like "13K - 6500", split and take the last part
         if (str.includes('-')) {
           const parts = str.split('-')
           str = parts[parts.length - 1].trim()
         }
-        
+
         // Support 'k' or 'K' multiplier
         let multiplier = 1
         if (/k/i.test(str)) {
           multiplier = 1000
           str = str.replace(/k/gi, '')
         }
-        
+
         const cleaned = str.replace(/[^\d.]/g, '')
         const num = Number(cleaned)
         return isNaN(num) ? 0 : num * multiplier
@@ -883,7 +880,7 @@ async function routeRequest(req, res) {
           const part0 = parseInt(parts[0], 10)
           const part1 = parseInt(parts[1], 10)
           const part2 = parseInt(parts[2], 10)
-          
+
           if (part0 <= 31 && part1 <= 12) {
             const year = part2 < 100 ? 2000 + part2 : part2
             return new Date(Date.UTC(year, part1 - 1, part0))
@@ -901,7 +898,7 @@ async function routeRequest(req, res) {
           const cleanKey = String(key).toUpperCase().replace(/[^A-Z0-9]/g, '')
           norm[cleanKey] = val
         }
-        
+
         const getField = (keys) => {
           for (const k of keys) {
             if (norm[k] !== undefined && norm[k] !== null && String(norm[k]).trim() !== '') {
@@ -919,7 +916,7 @@ async function routeRequest(req, res) {
         const preRegistration = parseNumeric(getField(['PREREGISTRATION', 'PAIDAMOUNT', 'PAID']))
         const postRegistration = parseNumeric(getField(['POSTREGISTRATIONDUE', 'PENDINGAMOUNT', 'PENDING']))
         const pocName = getField(['POC'])
-        
+
         let dateVal = getField(['DATE'])
         let startDateVal = getField(['COURSESTARTDATE']) || dateVal
 
@@ -929,7 +926,7 @@ async function routeRequest(req, res) {
       }
 
       // --- PHASE 1: PRE-FETCH & CACHE ---
-      
+
       // Get all emails represented in the CSV to batch-query existing students
       const emailsList = rows.map(r => {
         const fields = extractRowFields(r)
@@ -990,7 +987,7 @@ async function routeRequest(req, res) {
         const row = rows[i]
         try {
           const fields = extractRowFields(row)
-          
+
           let email = fields.email || 'missing_email_' + Math.random().toString(36).substring(2, 15) + '@adyapan.com'
           let name = fields.name || 'Unknown Student'
           let mobile = fields.mobile || '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
@@ -1013,7 +1010,7 @@ async function routeRequest(req, res) {
               })
             } catch (createErr) {
               const isUniqueConstraintErr = createErr.code === 'P2002' || createErr.message.includes('Unique constraint') || createErr.message.includes('unique constraint')
-              
+
               if (isUniqueConstraintErr) {
                 // Fetch the existing student to resolve the duplication conflict
                 student = await prisma.student.findFirst({
@@ -1048,12 +1045,12 @@ async function routeRequest(req, res) {
                 throw createErr
               }
             }
-            
+
             // If fallback query also returned nothing, throw an error
             if (!student) {
               throw new Error(`Failed to resolve student record for ${email}.`)
             }
-            
+
             studentCacheMap.set(email.toLowerCase(), student)
           }
 
