@@ -25,6 +25,8 @@ import {
   Eye,
   CalendarCheck,
   Link2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -79,6 +81,10 @@ export default function OperationsDashboard() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [channelFilter, setChannelFilter] = useState('ALL')
   const [shortcutFilter, setShortcutFilter] = useState<'ALL' | '5th' | '7th' | '10th' | 'Hold'>('ALL')
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1)
+  const [rowsPerPage, setRowsPerPage] = useState(10)
 
   // Payment states (rendered inside View Modal)
   const [showCollectForm, setShowCollectForm] = useState(false)
@@ -171,6 +177,19 @@ export default function OperationsDashboard() {
       return matchesSearch && matchesBatch && matchesStatus && matchesChannel && matchesShortcut
     })
   }, [data, searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+
+  // Reset page to 1 on filter changes
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+
+  // Paginated dataset
+  const paginatedData = useMemo(() => {
+    const startIndex = (currentPage - 1) * rowsPerPage
+    return filteredData.slice(startIndex, startIndex + rowsPerPage)
+  }, [filteredData, currentPage, rowsPerPage])
+
+  const totalPages = Math.ceil(filteredData.length / rowsPerPage) || 1
 
   // Aggregate pending call alerts for the banner
   const callReminders = useMemo((): CallReminder[] => {
@@ -853,15 +872,16 @@ export default function OperationsDashboard() {
                     </div>
                   </td>
                 </tr>
-              ) : filteredData.length === 0 ? (
+              ) : paginatedData.length === 0 ? (
                 <tr>
                   <td colSpan={13} className="text-center py-8 text-gray-400 font-semibold">No records match filters.</td>
                 </tr>
               ) : (
-                filteredData.map((item, index) => {
+                paginatedData.map((item, index) => {
+                  const globalIndex = (currentPage - 1) * rowsPerPage + index + 1
                   return (
                     <tr key={item.id} className="hover:bg-orange-50/10 transition-colors">
-                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{index + 1}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{globalIndex}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{formatDate(item.date)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-semibold text-gray-600">{formatDate(item.courseStartDate)}</td>
@@ -918,6 +938,98 @@ export default function OperationsDashboard() {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 bg-gray-50/50 border-t border-gray-100 rounded-b-2xl text-xs text-gray-500">
+          <div className="flex items-center gap-1.5 font-medium text-[11px]">
+            Showing <span className="font-bold text-gray-900">{filteredData.length === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1}</span> to <span className="font-bold text-gray-900">{Math.min(currentPage * rowsPerPage, filteredData.length)}</span> of <span className="font-bold text-gray-900">{filteredData.length}</span> entries
+          </div>
+
+          <div className="flex items-center gap-4.5">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10.5px] font-semibold text-gray-400">Rows per page:</span>
+              <select
+                value={rowsPerPage}
+                onChange={(e) => {
+                  setRowsPerPage(Number(e.target.value))
+                  setCurrentPage(1)
+                }}
+                className="bg-white border border-gray-200 rounded-lg px-2 py-0.5 font-bold text-gray-700 focus:outline-none focus:border-orange-500 h-6.5 text-[11px] shadow-2xs transition-colors cursor-pointer"
+              >
+                {[10, 25, 50, 100].map(sz => (
+                  <option key={sz} value={sz}>{sz}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage(1)}
+                className="h-6.5 w-6.5 p-0 rounded-lg font-black bg-white shadow-2xs border-gray-150 hover:bg-gray-50 text-[10px] disabled:opacity-50 disabled:hover:bg-white"
+              >
+                &laquo;
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                className="h-6.5 w-6.5 p-0 rounded-lg font-black bg-white shadow-2xs border-gray-150 hover:bg-gray-50 text-[10px] disabled:opacity-50 disabled:hover:bg-white flex items-center justify-center"
+              >
+                <ChevronLeft className="h-3 w-3" />
+              </Button>
+
+              <div className="flex items-center gap-0.5">
+                {Array.from({ length: totalPages }).map((_, idx) => {
+                  const pg = idx + 1
+                  if (totalPages > 5 && pg !== 1 && pg !== totalPages && Math.abs(pg - currentPage) > 1) {
+                    if (pg === 2 || pg === totalPages - 1) {
+                      return <span key={pg} className="px-1 text-[10px] text-gray-300 font-bold select-none">...</span>
+                    }
+                    return null
+                  }
+                  return (
+                    <Button
+                      key={pg}
+                      size="sm"
+                      variant={currentPage === pg ? 'default' : 'outline'}
+                      onClick={() => setCurrentPage(pg)}
+                      className={`h-6.5 min-w-6.5 px-1.5 rounded-lg text-[10.5px] font-bold shadow-2xs transition-all ${
+                        currentPage === pg
+                          ? 'bg-orange-500 hover:bg-orange-600 text-white border-transparent'
+                          : 'bg-white border-gray-150 hover:bg-gray-50 text-gray-700'
+                      }`}
+                    >
+                      {pg}
+                    </Button>
+                  )
+                })}
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={currentPage === totalPages}
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                className="h-6.5 w-6.5 p-0 rounded-lg font-black bg-white shadow-2xs border-gray-150 hover:bg-gray-50 text-[10px] disabled:opacity-50 disabled:hover:bg-white flex items-center justify-center"
+              >
+                <ChevronRight className="h-3 w-3" />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={currentPage === totalPages}
+                onClick={() => setCurrentPage(totalPages)}
+                className="h-6.5 w-6.5 p-0 rounded-lg font-black bg-white shadow-2xs border-gray-150 hover:bg-gray-50 text-[10px] disabled:opacity-50 disabled:hover:bg-white"
+              >
+                &raquo;
+              </Button>
+            </div>
+          </div>
         </div>
       </Card>
 
