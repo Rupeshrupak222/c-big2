@@ -33,80 +33,138 @@ function formatPdfDate(dateString) {
   try {
     const date = new Date(dateString)
     if (Number.isNaN(date.getTime())) return '-'
-    return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(date)
+    const day = date.getDate()
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    const month = months[date.getMonth()]
+    const year = date.getFullYear()
+    return `${day} ${month} ${year}`
   } catch {
     return '-'
+  }
+}
+
+function formatWreathDate(dateString) {
+  if (!dateString) return ''
+  try {
+    const d = new Date(dateString)
+    if (Number.isNaN(d.getTime())) return ''
+    const day = String(d.getDate()).padStart(2, '0')
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const year = d.getFullYear()
+    return `${day}.${month}.${year}`
+  } catch {
+    return ''
   }
 }
 
 async function generateFilledCertificate(templatePath, row, outputPath) {
   const pdfBytes = fs.readFileSync(templatePath)
   const pdfDoc = await PDFDocument.load(pdfBytes)
-  
+
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica)
-  
+
   const page = pdfDoc.getPages()[0]
   const { width, height } = page.getSize()
-  
-  // 1. Student Name
+
   const studentName = String(row.studentName || '').trim()
-  const nameSize = 34
+  const startDateStr = formatPdfDate(row.startDate)
+  const endDateStr = formatPdfDate(row.endDate)
+  const issueDateStr = formatWreathDate(row.issueDate)
+  const courseName = String(row.courseName || '').trim()
+
+  let typeName = 'project'
+  let dynamicLabel = 'Project'
+
+  switch (row.certificateType) {
+    case 'Internship Completion':
+      typeName = 'internship'
+      dynamicLabel = 'Internship'
+      break
+    case 'Course Completion':
+      typeName = 'course'
+      dynamicLabel = 'Course'
+      break
+    case 'Project Completion':
+      typeName = 'project'
+      dynamicLabel = 'Project'
+      break
+    case 'Best Performer':
+      typeName = 'program'
+      dynamicLabel = 'Program'
+      break
+    default:
+      typeName = 'program'
+      dynamicLabel = 'Program'
+  }
+
+  // Draw Certificate ID at top right
+  const idText = `CERTIFICATE ID: ${row.certificateId}`
+  const idWidth = fontRegular.widthOfTextAtSize(idText, 8)
+  page.drawText(idText, {
+    x: width - 75 - idWidth,
+    y: 535,
+    size: 8,
+    font: fontRegular,
+    color: rgb(0.3, 0.3, 0.3)
+  })
+
+  // 1. Student Name (Centered above the template's line)
+  const nameSize = 32
   const nameWidth = fontBold.widthOfTextAtSize(studentName, nameSize)
   page.drawText(studentName, {
     x: (width - nameWidth) / 2,
-    y: 290,
+    y: 342,
     size: nameSize,
     font: fontBold,
     color: rgb(0.1, 0.1, 0.1)
   })
 
-  // 2. Course Name
-  const courseText = String(row.courseName || '').trim()
-  const courseSize = 22
-  const courseWidth = fontBold.widthOfTextAtSize(courseText, courseSize)
-  page.drawText(courseText, {
-    x: (width - courseWidth) / 2,
-    y: 215,
-    size: courseSize,
+  // 2. Paragraph (Centered and wrapped dynamically)
+  const paragraphText = `This is to certify that ${studentName} has successfully completed the ${courseName} ${dynamicLabel} at ADYAPAN from ${startDateStr} to ${endDateStr}. The participant demonstrated commitment, technical skills, and professionalism throughout the ${typeName} and successfully fulfilled all ${typeName} requirements. We wish them success in all their future endeavors.`
+
+  function wrapText(text, maxWidth, font, size) {
+    const words = text.split(' ')
+    const lines = []
+    let currentLine = words[0]
+
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i]
+      const w = font.widthOfTextAtSize(currentLine + ' ' + word, size)
+      if (w < maxWidth) {
+        currentLine += ' ' + word
+      } else {
+        lines.push(currentLine)
+        currentLine = word
+      }
+    }
+    lines.push(currentLine)
+    return lines
+  }
+
+  const lines = wrapText(paragraphText, 620, fontRegular, 15)
+  let startY = 255
+  const lineHeight = 22
+  for (const line of lines) {
+    const lineW = fontRegular.widthOfTextAtSize(line, 15)
+    page.drawText(line, {
+      x: (width - lineW) / 2,
+      y: startY,
+      size: 15,
+      font: fontRegular,
+      color: rgb(0.25, 0.25, 0.25)
+    })
+    startY -= lineHeight
+  }
+
+  // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line, shifted slightly right)
+  const issueW = fontBold.widthOfTextAtSize(issueDateStr, 10)
+  page.drawText(issueDateStr, {
+    x: (width - issueW) / 2 + 12,
+    y: 80,
+    size: 10,
     font: fontBold,
     color: rgb(0.15, 0.15, 0.15)
-  })
-
-  // 3. Duration Dates
-  const startDateStr = formatPdfDate(row.startDate)
-  const endDateStr = formatPdfDate(row.endDate)
-  const dateText = `from ${startDateStr} to ${endDateStr}`
-  const dateSize = 13
-  const dateWidth = fontRegular.widthOfTextAtSize(dateText, dateSize)
-  page.drawText(dateText, {
-    x: (width - dateWidth) / 2,
-    y: 180,
-    size: dateSize,
-    font: fontRegular,
-    color: rgb(0.3, 0.3, 0.3)
-  })
-
-  // 4. Certificate ID
-  const certIdText = `Certificate ID: ${row.certificateId}`
-  const certIdSize = 10
-  page.drawText(certIdText, {
-    x: 75,
-    y: 50,
-    size: certIdSize,
-    font: fontRegular,
-    color: rgb(0.45, 0.45, 0.45)
-  })
-
-  // 5. Issue Date
-  const issueDateText = `Date of Issue: ${formatPdfDate(row.issueDate)}`
-  const issueDateSize = 10
-  page.drawText(issueDateText, {
-    x: 640,
-    y: 50,
-    size: issueDateSize,
-    font: fontRegular,
-    color: rgb(0.45, 0.45, 0.45)
   })
 
   const outputBytes = await pdfDoc.save()
@@ -131,7 +189,7 @@ async function getCertificateDownload(prisma, certificateId, actorId = null) {
   // Generate the filled certificate dynamically in a separate generated folder
   const generatedFileName = `${row.certificateId}.pdf`
   const generatedFilePath = path.resolve(__dirname, '..', 'uploads', 'generated-certificates', generatedFileName)
-  
+
   await generateFilledCertificate(localTemplatePath, row, generatedFilePath)
 
   return {

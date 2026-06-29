@@ -451,7 +451,7 @@ model PerformanceReview {
 }
 
 model Template {
-  id              String   @id
+  id              String   @id @default(cuid())
   templateName    String
   certificateType String
   filePath        String
@@ -464,10 +464,11 @@ model Template {
 }
 
 model StudentCertificate {
-  id              String                @id
+  id              String                @id @default(cuid())
   certificateId   String                @unique
   studentName     String
   email           String
+  contactNumber   String?
   courseName      String
   duration        String
   startDate       DateTime
@@ -488,7 +489,7 @@ model StudentCertificate {
 }
 
 model CertificateAuditLog {
-  id            String             @id
+  id            String             @id @default(cuid())
   action        String
   userId        String
   certificateId String
