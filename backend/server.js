@@ -2409,9 +2409,12 @@ async function routeRequest(req, res) {
       return
     }
 
-    // POST /api/mobile/hr/attendance — HR marks attendance for any employee
+    // POST /api/mobile/hr/attendance — HR marks attendance for any employee (or self if no userId)
     if (req.method === 'POST' && path === '/api/mobile/hr/attendance') {
-      sendJson(res, 200, await saveAttendance(prisma, await readJsonBody(req)))
+      const body = await readJsonBody(req)
+      // If no userId specified, mark own attendance (HR self-service)
+      if (!body.userId) body.userId = mobileActor.id
+      sendJson(res, 200, await saveAttendance(prisma, body))
       return
     }
 

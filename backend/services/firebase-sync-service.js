@@ -207,18 +207,23 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
 async function readFirebaseAttendanceRoster() {
   initializeFirebase()
   const db = getFirestore()
-  const [usersSnapshot, adminsSnapshot] = await Promise.all([
+  const [usersSnapshot, adminsSnapshot, hrsSnapshot] = await Promise.all([
     db.collection('users').get(),
     db.collection('admins').get(),
+    db.collection('hrs').get(),
   ])
   const adminUids = new Set(adminsSnapshot.docs.map(doc => doc.id))
 
-  // Match the roster used by the mobile attendance screen: Firebase users,
+  // Match the roster used by the mobile attendance screen: Firebase users + hrs,
   // excluding Firebase admins. This prevents historical CRM-only accounts from
   // being reported as absent on the website.
-  return usersSnapshot.docs
+  const userUids = usersSnapshot.docs
     .filter(doc => !adminUids.has(doc.id))
     .map(doc => doc.id)
+  const hrUids = hrsSnapshot.docs.map(doc => doc.id)
+
+  // Merge without duplicates
+  return [...new Set([...userUids, ...hrUids])]
 }
 
 function summarizeFirebaseAttendance(rosterUids, attendance) {
@@ -253,10 +258,11 @@ function summarizeFirebaseAttendance(rosterUids, attendance) {
 async function syncFirebaseAttendance(prisma, options = {}) {
   const dateKey = cleanString(options.date) || todayInKolkata()
   const users = await prisma.user.findMany({
-    where: { firebaseUid: { not: null }, isActive: true },
-    select: { id: true, firebaseUid: true },
+    where: { isActive: true },
+    select: { id: true, email: true, firebaseUid: true },
   })
-  const userByFirebaseUid = new Map(users.map(user => [user.firebaseUid, user]))
+  const userByFirebaseUid = new Map(users.filter(u => u.firebaseUid).map(user => [user.firebaseUid, user]))
+  const userByEmail = new Map(users.map(user => [user.email.toLowerCase(), user]))
   const rosterUids = await readFirebaseAttendanceRoster()
   const attendance = await readFirebaseAttendance(dateKey, rosterUids)
   const result = {
@@ -269,7 +275,20 @@ async function syncFirebaseAttendance(prisma, options = {}) {
   }
 
   for (const row of attendance) {
-    const user = userByFirebaseUid.get(cleanString(row.uid))
+    const uid = cleanString(row.uid)
+    let user = userByFirebaseUid.get(uid)
+    // Fallback: match by email from Firebase record
+    if (!user && row.email) {
+      user = userByEmail.get(cleanString(row.email).toLowerCase())
+      // Auto-link firebaseUid if found by email
+      if (user && uid && !user.firebaseUid) {
+        try {
+          await prisma.user.update({ where: { id: user.id }, data: { firebaseUid: uid } })
+          user.firebaseUid = uid
+          userByFirebaseUid.set(uid, user)
+        } catch { /* ignore duplicate UID conflicts */ }
+      }
+    }
     const date = parseCalendarDate(row.date || row.dateId || dateKey)
     if (!user || !date) {
       result.skipped += 1
