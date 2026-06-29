@@ -785,9 +785,44 @@ async function routeRequest(req, res) {
       // Helper to parse numeric fields
       const parseNumeric = (val) => {
         if (val === undefined || val === null || String(val).trim() === '') return 0
-        const cleaned = String(val).replace(/[^\d.-]/g, '')
+        let str = String(val).trim()
+        
+        // If it contains a subtraction or formula like "13K - 6500", split and take the last part
+        if (str.includes('-')) {
+          const parts = str.split('-')
+          str = parts[parts.length - 1].trim()
+        }
+        
+        // Support 'k' or 'K' multiplier
+        let multiplier = 1
+        if (/k/i.test(str)) {
+          multiplier = 1000
+          str = str.replace(/k/gi, '')
+        }
+        
+        const cleaned = str.replace(/[^\d.]/g, '')
         const num = Number(cleaned)
-        return isNaN(num) ? 0 : num
+        return isNaN(num) ? 0 : num * multiplier
+      }
+
+      // Helper to parse DD-MM-YYYY or DD/MM/YYYY dates robustly
+      const parseDateDMY = (dateStr) => {
+        if (!dateStr) return new Date()
+        const cleaned = String(dateStr).trim()
+        const parts = cleaned.split(/[-/]/)
+        if (parts.length === 3) {
+          const part0 = parseInt(parts[0], 10)
+          const part1 = parseInt(parts[1], 10)
+          const part2 = parseInt(parts[2], 10)
+          
+          if (part0 <= 31 && part1 <= 12) {
+            const year = part2 < 100 ? 2000 + part2 : part2
+            return new Date(Date.UTC(year, part1 - 1, part0))
+          }
+        }
+        const parsed = new Date(cleaned)
+        if (isNaN(parsed.getTime())) return new Date()
+        return new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()))
       }
 
       // Helper to extract fields based on variations of column names
@@ -896,11 +931,8 @@ async function routeRequest(req, res) {
           let postRegistration = fields.postRegistration
           let pocName = fields.pocName
 
-          let enrollmentDate = fields.dateVal ? new Date(fields.dateVal) : new Date()
-          let courseStartDate = fields.startDateVal ? new Date(fields.startDateVal) : new Date()
-
-          if (isNaN(enrollmentDate.getTime())) enrollmentDate = new Date()
-          if (isNaN(courseStartDate.getTime())) courseStartDate = new Date()
+          let enrollmentDate = parseDateDMY(fields.dateVal)
+          let courseStartDate = parseDateDMY(fields.startDateVal)
 
           // 1. Get or create Student (Sequential database writes ONLY for completely new entities)
           let student = studentCacheMap.get(email.toLowerCase())

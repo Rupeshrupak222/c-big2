@@ -35,7 +35,17 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { formatCurrency } from '@/lib/utils'
+
+const formatDate = (date: Date | string | null | undefined): string => {
+  if (!date) return ''
+  const d = typeof date === 'string' ? new Date(date) : date
+  if (isNaN(d.getTime())) return ''
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const year = String(d.getUTCFullYear()).slice(-2)
+  return `${day}/${month}/${year}`
+}
 
 type EnrollmentPayment = {
   id: string
@@ -526,8 +536,19 @@ export default function OperationsDashboard() {
 
           const parseNumeric = (val: string) => {
             if (!val) return '0'
-            const cleaned = val.replace(/[^\d.-]/g, '')
-            return isNaN(Number(cleaned)) ? '0' : cleaned
+            let str = val.trim()
+            if (str.includes('-')) {
+              const parts = str.split('-')
+              str = parts[parts.length - 1].trim()
+            }
+            let multiplier = 1
+            if (/k/i.test(str)) {
+              multiplier = 1000
+              str = str.replace(/k/gi, '')
+            }
+            const cleaned = str.replace(/[^\d.]/g, '')
+            const num = Number(cleaned)
+            return isNaN(num) ? '0' : String(num * multiplier)
           }
 
           const rawTotal = findValue(rowData, ['TOTALAMOUNT', 'TOTALCOURSEFEE', 'TOTAL'])
