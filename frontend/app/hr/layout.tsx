@@ -29,22 +29,20 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
 
-const hrMenuItems = [
+interface MenuItem {
+  icon: React.ComponentType<any>
+  label: string
+  href?: string
+  children?: { label: string; href: string }[]
+}
+
+const hrMenuItems: MenuItem[] = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/hr/dashboard' },
   { icon: Users,           label: 'Employees',     href: '/hr/employees' },
   { icon: Briefcase,       label: 'Recruitment',   href: '/hr/recruitment' },
   { icon: Calendar,        label: 'Attendance',    href: '/hr/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/hr/leaves' },
   { icon: FileText,        label: 'Documents',     href: '/hr/documents' },
-  {
-    icon: FileBadge,
-    label: 'Certification',
-    children: [
-      { label: 'Templates',            href: '/hr/certificates/templates' },
-      { label: 'Issued Certificates',  href: '/hr/certificates' },
-      { label: 'Bulk Certificates',    href: '/hr/certificates/bulk' },
-    ],
-  },
   { icon: Award,           label: 'Performance',   href: '/hr/performance' },
   { icon: Bell,            label: 'Announcements', href: '/hr/announcements' },
   { icon: Users,           label: 'Team Leaders',  href: '/hr/team-leaders' },
@@ -177,9 +175,7 @@ function HRSidebar({
                         {item.label}
                       </div>
                       {item.children.map(child => {
-                        const childActive = child.href === '/hr/certificates'
-                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates') && !pathname.startsWith('/hr/certificates/bulk')))
-                          : (pathname === child.href || pathname.startsWith(`${child.href}/`))
+                        const childActive = pathname === child.href || pathname.startsWith(`${child.href}/`)
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
                             <div className={cn(
@@ -209,9 +205,7 @@ function HRSidebar({
                       className="overflow-hidden pl-11 space-y-0.5 mt-0.5 ml-3 border-l border-gray-100 dark:border-gray-800"
                     >
                       {item.children.map(child => {
-                        const childActive = child.href === '/hr/certificates'
-                          ? (pathname === '/hr/certificates' || (pathname.startsWith('/hr/certificates/') && !pathname.startsWith('/hr/certificates/templates') && !pathname.startsWith('/hr/certificates/bulk')))
-                          : (pathname === child.href || pathname.startsWith(`${child.href}/`))
+                        const childActive = pathname === child.href || pathname.startsWith(`${child.href}/`)
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
                             <div className={cn(
