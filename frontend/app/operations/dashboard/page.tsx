@@ -90,7 +90,7 @@ export default function OperationsDashboard() {
   // View Details drawer modal state
   const [viewModalOpen, setViewModalOpen] = useState(false)
   const [viewEnrollment, setViewEnrollment] = useState<Enrollment | null>(null)
-  
+
   // Date Rescheduling state (Option 1)
   const [editDateMode, setEditDateMode] = useState(false)
   const [rescheduleDate, setRescheduleDate] = useState('')
@@ -333,7 +333,7 @@ export default function OperationsDashboard() {
       const result = await res.json()
       if (result.success) {
         addToast({ title: 'Payment Recorded', description: 'The payment has been successfully logged.', type: 'success' })
-        
+
         // Append payment to list in View Details Modal to update UI dynamically
         const newPayment: EnrollmentPayment = {
           id: result.payment?.id || 'pay_' + Math.random().toString(36).substr(2, 9),
@@ -345,7 +345,7 @@ export default function OperationsDashboard() {
 
         const updatedPayments = viewEnrollment.payments ? [newPayment, ...viewEnrollment.payments] : [newPayment]
         const remainingDues = Math.max(viewEnrollment.pendingAmount - amount, 0)
-        
+
         setViewEnrollment({
           ...viewEnrollment,
           paidAmount: viewEnrollment.paidAmount + amount,
@@ -357,7 +357,7 @@ export default function OperationsDashboard() {
         setShowCollectForm(false)
         setPayAmount('')
         setPayNotes('')
-        
+
         void fetchDashboardData()
       } else {
         addToast({ title: 'Payment Failed', description: result.message || 'Failed to record payment.', type: 'error' })
@@ -484,6 +484,15 @@ export default function OperationsDashboard() {
         const rawHeaders = lines[0].split(',').map(h => h.trim().replace(/^["']|["']$/g, ''))
         const rowsParsed: any[] = []
 
+        // Helper to normalize header keys to match expected outputs
+        const findValue = (rowData: Record<string, string>, keys: string[]) => {
+          for (const key of Object.keys(rowData)) {
+            const cleanKey = key.toUpperCase().replace(/[^A-Z0-9]/g, '')
+            if (keys.includes(cleanKey)) return rowData[key]
+          }
+          return ''
+        }
+
         for (let i = 1; i < lines.length; i++) {
           const line = lines[i].trim()
           if (!line) continue
@@ -495,7 +504,32 @@ export default function OperationsDashboard() {
             const rawVal = splitValues[idx] || ''
             rowData[header] = rawVal.replace(/^["']|["']$/g, '').trim()
           })
-          rowsParsed.push(rowData)
+
+          const parseNumeric = (val: string) => {
+            if (!val) return '0'
+            const cleaned = val.replace(/[^\d.-]/g, '')
+            return isNaN(Number(cleaned)) ? '0' : cleaned
+          }
+
+          const rawTotal = findValue(rowData, ['TOTALAMOUNT', 'TOTALCOURSEFEE', 'TOTAL'])
+          const rawPaid = findValue(rowData, ['PREREGISTRATION', 'PAIDAMOUNT', 'PAID'])
+          const rawPending = findValue(rowData, ['POSTREGISTRATIONDUE', 'PENDINGAMOUNT', 'PENDING'])
+
+          // Populate standard alias fields to ensure preview matches and backend gets standardized names
+          const normalizedRow = {
+            ...rowData,
+            'DATE': findValue(rowData, ['DATE']),
+            'NAME': findValue(rowData, ['NAME', 'STUDENTNAME']),
+            'MAIL ID': findValue(rowData, ['MAILID', 'EMAIL', 'MAIL']),
+            'PHONE NO': findValue(rowData, ['PHONENO', 'PHONE', 'MOBILENO', 'MOBILE']),
+            'COURSE DETAILS': findValue(rowData, ['COURSEDETAILS', 'COURSENAME', 'COURSE']),
+            'TOTAL AMOUNT': parseNumeric(rawTotal),
+            'PRE REGISTRATION': parseNumeric(rawPaid),
+            'POST REGISTRATION (DUE)': parseNumeric(rawPending),
+            'POC': findValue(rowData, ['POC']),
+          }
+
+          rowsParsed.push(normalizedRow)
         }
 
         setImportedRows(rowsParsed)
@@ -569,7 +603,7 @@ export default function OperationsDashboard() {
   return (
     <div className="p-4 sm:p-5 space-y-5 min-h-screen">
       <ToastContainer toasts={toasts} onClose={removeToast} />
-      
+
       {/* Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -594,7 +628,7 @@ export default function OperationsDashboard() {
               <AlertTriangle className="h-4 w-4 text-orange-500 animate-pulse" />
               <h2 className="text-xs font-bold text-gray-900">Pending Physical Dues Call Reminders ({callReminders.length})</h2>
             </div>
-            
+
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-40 overflow-y-auto pr-1">
               {callReminders.map((reminder, idx) => (
                 <div key={idx} className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 shadow-xs ${reminder.color}`}>
@@ -678,51 +712,46 @@ export default function OperationsDashboard() {
         <span className="text-[10px] font-black text-orange-600 uppercase tracking-wider px-2">Reminders:</span>
         <button
           onClick={() => setShortcutFilter('ALL')}
-          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-            shortcutFilter === 'ALL'
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${shortcutFilter === 'ALL'
               ? 'bg-orange-500 text-white shadow-xs'
               : 'bg-white hover:bg-gray-100 text-gray-600 border border-gray-200'
-          }`}
+            }`}
         >
           All Converted ({metrics.totalSalesCount})
         </button>
         <button
           onClick={() => setShortcutFilter('5th')}
-          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            shortcutFilter === '5th'
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${shortcutFilter === '5th'
               ? 'bg-blue-500 text-white shadow-xs'
               : 'bg-white hover:bg-blue-50 text-blue-600 border border-blue-200'
-          }`}
+            }`}
         >
           <Clock className="h-3 w-3" /> Needs 5th Day Call ({metrics.count5th})
         </button>
         <button
           onClick={() => setShortcutFilter('7th')}
-          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            shortcutFilter === '7th'
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${shortcutFilter === '7th'
               ? 'bg-amber-500 text-white shadow-xs'
               : 'bg-white hover:bg-amber-50 text-amber-600 border border-amber-200'
-          }`}
+            }`}
         >
           <AlertCircle className="h-3 w-3" /> Needs 7th Day Call ({metrics.count7th})
         </button>
         <button
           onClick={() => setShortcutFilter('10th')}
-          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            shortcutFilter === '10th'
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${shortcutFilter === '10th'
               ? 'bg-orange-500 text-white shadow-xs'
               : 'bg-white hover:bg-orange-50 text-orange-600 border border-orange-200'
-          }`}
+            }`}
         >
           <AlertTriangle className="h-3 w-3" /> Needs 10th Day Call ({metrics.count10th})
         </button>
         <button
           onClick={() => setShortcutFilter('Hold')}
-          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            shortcutFilter === 'Hold'
+          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${shortcutFilter === 'Hold'
               ? 'bg-red-500 text-white shadow-xs'
               : 'bg-white hover:bg-red-50 text-red-600 border border-red-200'
-          }`}
+            }`}
         >
           <AlertTriangle className="h-3 w-3" /> Overdue on Hold ({metrics.countHold})
         </button>
@@ -1061,7 +1090,7 @@ export default function OperationsDashboard() {
                         <X className="h-4 w-4" />
                       </button>
                     </div>
-                    
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount to Collect (INR)</label>
@@ -1088,7 +1117,7 @@ export default function OperationsDashboard() {
                         </select>
                       </div>
                     </div>
-                    
+
                     <div>
                       <label className="block text-[10px] font-bold text-gray-500 mb-1">Internal Reference / Transaction ID</label>
                       <Input
@@ -1098,7 +1127,7 @@ export default function OperationsDashboard() {
                         className="h-8 rounded-lg bg-white placeholder:text-gray-300"
                       />
                     </div>
-                    
+
                     <div className="flex justify-end gap-1.5 pt-1">
                       <Button type="button" size="sm" variant="outline" onClick={() => setShowCollectForm(false)} className="h-7 text-xs font-semibold">
                         Cancel
