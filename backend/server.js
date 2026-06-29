@@ -3066,7 +3066,8 @@ async function routeRequest(req, res) {
 
   // Admin only: visitor list with pagination + filters
   if (req.method === 'GET' && path === '/api/admin/visitors') {
-    sendJson(res, 200, await getVisitors(prisma, Object.fromEntries(url.searchParams.entries())), req.headers)
+    const params = Object.fromEntries(url.searchParams.entries())
+    sendJson(res, 200, await getVisitors(prisma, params), req.headers)
     return
   }
 
