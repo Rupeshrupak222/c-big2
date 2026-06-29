@@ -591,6 +591,9 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
+        where: {
+          paidAmount: { gt: 0 },  // Only show enrollments where TL has recorded a sale with some amount paid
+        },
         include: {
           student: true,
           course: true,
