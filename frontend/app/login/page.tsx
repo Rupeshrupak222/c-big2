@@ -105,9 +105,10 @@ export default function LoginPage() {
       <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-white/30 md:bg-gradient-to-r md:from-black/15 md:via-black/5 md:to-white/40" />
 
       {/* TOP / LEFT — Branding — rendered by SplashScreen, kept here only for layout spacing */}
-      <div className="relative z-10 w-full md:w-[40%] flex-shrink-0 flex flex-col items-center justify-center text-center px-6 py-3 md:py-0 md:px-10" style={{ flex: '0 0 auto' }}>
+      <div className="relative z-10 w-full md:w-[40%] flex-shrink-0 flex flex-col items-center justify-center text-center px-6 py-2 md:py-0 md:px-10" style={{ flex: '0 0 auto' }}>
         {/* Logo placeholder — keeps layout but invisible, splash logo sits on top */}
-        <div style={{ width: 200, height: 200, visibility: 'hidden' }} />
+        <div className="hidden md:block" style={{ width: 200, height: 200, visibility: 'hidden' }} />
+        <div className="block md:hidden" style={{ width: 100, height: 160, visibility: 'hidden' }} />
       </div>
 
       {/* BOTTOM / RIGHT — Login panel — takes remaining height on mobile */}
