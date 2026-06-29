@@ -91,6 +91,16 @@ const {
   getVisitorFilterOptions,
 } = require('./services/visitor-service')
 const {
+  createPendingPaymentLink,
+  getPaymentLinkPublic,
+  getPaymentLinksForEnrollment,
+  listPendingPaymentLinks,
+  markPaymentLinkPaid,
+  cancelPaymentLink,
+  resendPaymentLink,
+  getStudentPaymentSummary,
+} = require('./services/pending-payment-service')
+const {
   createAnnouncement,
   createApplication,
   createDocument,
@@ -541,6 +551,18 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Public endpoint — Get payment link details for student to view and pay balance
+  if (req.method === 'GET' && /^\/api\/public\/payment-link\/[^/]+$/.test(path)) {
+    const linkId = path.split('/').pop()
+    try {
+      const result = await getPaymentLinkPublic(prisma, linkId)
+      sendJson(res, 200, result, req.headers)
+    } catch (err) {
+      sendError(res, err, req.headers)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/health/db') {
     await prisma.$queryRaw`SELECT 1`
     sendJson(res, 200, {
@@ -571,6 +593,54 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Team Leader: Pending Payment Link Management ─────────────────────────────
+  if (req.method === 'POST' && path === '/api/team-leader/pending-payment-link') {
+    const body = await readJsonBody(req)
+    await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
+    body.paymentBaseUrl = body.paymentBaseUrl || undefined
+    const result = await createPendingPaymentLink(prisma, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/team-leader/pending-payment-links') {
+    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const links = await listPendingPaymentLinks(prisma, { teamId: team?.id })
+    sendJson(res, 200, { success: true, links })
+    return
+  }
+
+  if (req.method === 'GET' && /^\/api\/team-leader\/enrollments\/[^/]+\/payment-links$/.test(path)) {
+    const enrollmentId = path.split('/')[4]
+    await requireEnrollmentAccess(actor, enrollmentId)
+    const links = await getPaymentLinksForEnrollment(prisma, enrollmentId)
+    sendJson(res, 200, { success: true, links })
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/team-leader\/payment-links\/[^/]+\/cancel$/.test(path)) {
+    const linkId = path.split('/')[4]
+    const result = await cancelPaymentLink(prisma, linkId)
+    sendJson(res, 200, { success: true, cancelled: true })
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/team-leader\/payment-links\/[^/]+\/resend$/.test(path)) {
+    const linkId = path.split('/')[4]
+    const body = await readJsonBody(req)
+    const result = await resendPaymentLink(prisma, linkId, body.sentVia || 'MANUAL')
+    sendJson(res, 200, result)
+    return
+  }
+
+  if (req.method === 'GET' && /^\/api\/team-leader\/students\/[^/]+\/payment-summary$/.test(path)) {
+    const studentId = path.split('/')[4]
+    await requireStudentAccess(actor, studentId)
+    const result = await getStudentPaymentSummary(prisma, studentId)
+    sendJson(res, 200, { success: true, ...result })
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
     const body = await readJsonBody(req)
     await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
@@ -584,6 +654,16 @@ async function routeRequest(req, res) {
     const signature = req.headers['x-webhook-signature'] || req.headers['x-cashfree-signature']
     const timestamp = req.headers['x-webhook-timestamp']
     const result = await handleCashfreeWebhook(prisma, { rawBody, signature, timestamp })
+
+    // If payment was successful, also mark any associated PaymentLink as PAID
+    if (result && result.success && !result.ignored && result.payment?.cashfreeOrderId) {
+      try {
+        await markPaymentLinkPaid(prisma, result.payment.cashfreeOrderId)
+      } catch (linkErr) {
+        console.error('[Webhook] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
     sendJson(res, 200, result)
     return
   }
@@ -701,35 +781,16 @@ async function routeRequest(req, res) {
         return
       }
 
-      const enrollment = await prisma.enrollment.findUnique({
-        where: { id: enrollmentId },
-        include: { student: true, course: true, salesperson: true }
-      })
-
-      if (!enrollment) {
-        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
-        return
-      }
-
-      const order = await createCashfreeOrderWithEnrollment(prisma, {
-        studentId: enrollment.studentId,
-        courseId: enrollment.courseId,
-        salespersonId: enrollment.salespersonId,
-        feeType: 'PENDING_FEE',
+      const result = await createPendingPaymentLink(prisma, {
+        enrollmentId,
         amount: Number(amount),
+        paymentBaseUrl: paymentBaseUrl || undefined,
+        sentVia: body.sentVia || 'MANUAL',
         returnUrl: body.returnUrl,
         notifyUrl: body.notifyUrl,
       })
 
-      const paymentLink = buildRegisterPaymentUrl(paymentBaseUrl, order)
-
-      sendJson(res, 200, {
-        success: true,
-        paymentLink,
-        amount: Number(amount),
-        studentName: enrollment.student.name,
-        courseName: enrollment.course.name,
-      })
+      sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
     }
@@ -1154,6 +1215,42 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/payments') {
     sendJson(res, 200, await getAdminPayments(prisma))
+    return
+  }
+
+  // ── Admin: Pending Payment Link Management ───────────────────────────────────
+  if (req.method === 'GET' && path === '/api/admin/pending-payment-links') {
+    const links = await listPendingPaymentLinks(prisma)
+    sendJson(res, 200, { success: true, links })
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/admin/pending-payment-link') {
+    const body = await readJsonBody(req)
+    const result = await createPendingPaymentLink(prisma, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  if (req.method === 'GET' && /^\/api\/admin\/students\/[^/]+\/payment-summary$/.test(path)) {
+    const studentId = path.split('/')[4]
+    const result = await getStudentPaymentSummary(prisma, studentId)
+    sendJson(res, 200, { success: true, ...result })
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/admin\/payment-links\/[^/]+\/cancel$/.test(path)) {
+    const linkId = path.split('/')[4]
+    await cancelPaymentLink(prisma, linkId)
+    sendJson(res, 200, { success: true, cancelled: true })
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/admin\/payment-links\/[^/]+\/resend$/.test(path)) {
+    const linkId = path.split('/')[4]
+    const body = await readJsonBody(req)
+    const result = await resendPaymentLink(prisma, linkId, body.sentVia || 'MANUAL')
+    sendJson(res, 200, result)
     return
   }
 
