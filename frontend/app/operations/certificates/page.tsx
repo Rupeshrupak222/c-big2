@@ -23,7 +23,6 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
-  'Intern Certificate',
 ]
 
 type AuditLog = {
