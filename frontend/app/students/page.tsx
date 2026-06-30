@@ -94,6 +94,15 @@ export default function StudentsPage() {
     return matchSearch && matchStatus
   })
 
+  // Pagination
+  const [studentsPage, setStudentsPage] = useState(1)
+  const STUDENTS_PER_PAGE = 25
+  const studentsPageCount = Math.ceil(filtered.length / STUDENTS_PER_PAGE)
+  const paginatedStudents = filtered.slice((studentsPage - 1) * STUDENTS_PER_PAGE, studentsPage * STUDENTS_PER_PAGE)
+
+  // Reset page on filter change
+  useEffect(() => { setStudentsPage(1) }, [searchQuery, statusFilter])
+
   const stats = [
     { title: 'Total Students', value: students.length.toString(), change: '0%', icon: Users, color: 'from-blue-500 to-indigo-600' },
     { title: 'Active Students', value: students.filter(s => s.status === 'active').length.toString(), change: '0%', icon: TrendingUp, color: 'from-green-500 to-teal-600' },
@@ -207,7 +216,7 @@ export default function StudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {filtered.map((student, i) => (
+                {paginatedStudents.map((student, i) => (
                   <motion.tr key={student.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-6">
                       <div className="flex items-center space-x-3">
@@ -259,6 +268,16 @@ export default function StudentsPage() {
             </table>
           </div>
           {filtered.length === 0 && <div className="text-center py-12"><Users className="mx-auto h-12 w-12 text-gray-400" /><p className="text-gray-500 mt-4">No students found</p></div>}
+          {filtered.length > STUDENTS_PER_PAGE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+              <span>Showing {(studentsPage - 1) * STUDENTS_PER_PAGE + 1} to {Math.min(studentsPage * STUDENTS_PER_PAGE, filtered.length)} of {filtered.length}</span>
+              <div className="flex gap-1">
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={studentsPage <= 1} onClick={() => setStudentsPage(p => p - 1)}>Prev</button>
+                <span className="px-3 py-1.5 text-gray-700 font-medium">{studentsPage} / {studentsPageCount}</span>
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={studentsPage >= studentsPageCount} onClick={() => setStudentsPage(p => p + 1)}>Next</button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

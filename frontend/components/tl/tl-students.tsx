@@ -94,6 +94,13 @@ export function TLStudents({
     return ms && mf
   })
 
+  // Pagination
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+  const pageCount = Math.ceil(filtered.length / PAGE_SIZE)
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  useEffect(() => { setPage(1) }, [search, statusFilter])
+
   function handleExport() {
     const rows = [['Name','Email','Phone','Course','Duration (days)','Program','Place','College','Assigned To','Payment','Enrolled','Amount']]
     filtered.forEach(s => rows.push([s.name, s.email, s.phone, s.courseName, String(s.duration), s.program, s.place, s.collegeName, s.assignedMember, s.paymentStatus, new Date(s.enrolledAt).toLocaleDateString(), String(s.amount)]))
@@ -194,7 +201,7 @@ export function TLStudents({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {filtered.map(s => (
+                  {paginated.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
                       <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">{(s as any).studentCode || '—'}</td>
                       <td className="py-3 px-3 text-sm font-medium text-gray-900">{s.name}</td>
@@ -223,6 +230,16 @@ export function TLStudents({
               <GraduationCap className="w-10 h-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No students found</p>
               <p className="text-xs mt-1">Students will appear here after payment links are completed.</p>
+            </div>
+          )}
+          {filtered.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+              <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+              <div className="flex gap-1">
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+                <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {pageCount}</span>
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= pageCount} onClick={() => setPage(p => p + 1)}>Next</button>
+              </div>
             </div>
           )}
         </CardContent>

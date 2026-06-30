@@ -144,6 +144,13 @@ export default function TeamMembersPage() {
     )
   }, [employees, searchQuery])
 
+  // Pagination
+  const [membersPage, setMembersPage] = useState(1)
+  const MEMBERS_PER_PAGE = 25
+  const membersPageCount = Math.ceil(filteredEmployees.length / MEMBERS_PER_PAGE)
+  const paginatedEmployees = filteredEmployees.slice((membersPage - 1) * MEMBERS_PER_PAGE, membersPage * MEMBERS_PER_PAGE)
+  useEffect(() => { setMembersPage(1) }, [searchQuery])
+
   const totalRevenue = employees.reduce((sum, employee) => sum + employee.revenue, 0)
   const totalSales = employees.reduce((sum, employee) => sum + employee.salesCount, 0)
   const avgConversion =
@@ -204,7 +211,7 @@ export default function TeamMembersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredEmployees.map(employee => (
+                  {paginatedEmployees.map(employee => (
                     <tr key={employee.id} className="hover:bg-gray-50">
                       <td className="px-5 py-4">
                         <p className="font-semibold text-gray-950">{employee.name}</p>
@@ -250,6 +257,16 @@ export default function TeamMembersPage() {
               <div className="py-12 text-center">
                 <UserCheck className="mx-auto h-10 w-10 text-gray-300" />
                 <p className="mt-3 text-sm font-medium text-gray-500">No employee found.</p>
+              </div>
+            )}
+            {filteredEmployees.length > MEMBERS_PER_PAGE && (
+              <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+                <span>Showing {(membersPage - 1) * MEMBERS_PER_PAGE + 1} to {Math.min(membersPage * MEMBERS_PER_PAGE, filteredEmployees.length)} of {filteredEmployees.length}</span>
+                <div className="flex gap-1">
+                  <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={membersPage <= 1} onClick={() => setMembersPage(p => p - 1)}>Prev</button>
+                  <span className="px-3 py-1.5 text-gray-700 font-medium">{membersPage} / {membersPageCount}</span>
+                  <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={membersPage >= membersPageCount} onClick={() => setMembersPage(p => p + 1)}>Next</button>
+                </div>
               </div>
             )}
           </CardContent>
