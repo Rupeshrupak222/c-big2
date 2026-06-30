@@ -23,6 +23,7 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
+  'Intern Certificate',
 ]
 
 type AuditLog = {
@@ -690,7 +691,17 @@ export default function IssuedCertificatesPage() {
               </div>
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</p>
-                <p className="mt-0.5"><HRStatus value={selectedCertificate.status} /></p>
+                <p className="mt-0.5">
+                  <HRStatus
+                    value={
+                      selectedCertificate.status === 'REVOKED'
+                        ? 'REVOKED'
+                        : selectedCertificate.auditLogs?.some(log => log.action === 'EMAIL_SENT')
+                        ? 'ISSUED'
+                        : 'NOT_ISSUED'
+                    }
+                  />
+                </p>
               </div>
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Student Name</p>
