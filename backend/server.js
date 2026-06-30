@@ -42,7 +42,7 @@ const {
   listTeamLeaders,
   listTeamMembersForLeader,
 } = require('./services/user-management-service')
-const { requireAuthenticatedActor } = require('./services/auth-service')
+const { requireAuthenticatedActor, activateNewSession, getSessionId } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
   getFirebaseAttendanceSyncStatus,
@@ -483,7 +483,9 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order' || path === '/api/razorpay/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
@@ -1678,15 +1680,89 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Session check endpoint (heartbeat from frontend) ──────────────────────
+  if (req.method === 'GET' && path === '/api/auth/session-check') {
+    const clientSessionId = getSessionId(req)
+    if (!clientSessionId) {
+      sendJson(res, 200, { success: true, valid: true })
+      return
+    }
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      if (dbUser && dbUser.activeSessionId && dbUser.activeSessionId !== clientSessionId) {
+        sendJson(res, 401, { success: false, message: 'Session terminated from another device' })
+        return
+      }
+      sendJson(res, 200, { success: true, valid: true })
+    } catch {
+      sendJson(res, 200, { success: true, valid: true })
+    }
+    return
+  }
+
+  // ── Logout endpoint — clear active session ──────────────────────────────────
+  if (req.method === 'POST' && path === '/api/auth/logout') {
+    try {
+      await prisma.user.update({
+        where: { id: actor.id },
+        data: { activeSessionId: null },
+      })
+    } catch {
+      // Ignore errors — user may not have activeSessionId column yet
+    }
+    sendJson(res, 200, { success: true, message: 'Session cleared' })
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/auth/me') {
+    const forceNewSession = url.searchParams.get('force') === 'true'
+    const clientSessionId = getSessionId(req)
+
+    // Determine if we need to activate a new session
+    let sessionId = null
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      const existingSession = dbUser?.activeSessionId
+
+      if (forceNewSession) {
+        // User explicitly wants to take over — invalidate old session, create new one
+        sessionId = await activateNewSession(prisma, actor.id)
+      } else if (!clientSessionId) {
+        // First login (no session ID from client yet)
+        if (existingSession) {
+          // Another device/browser already has an active session
+          sendJson(res, 409, {
+            success: false,
+            code: 'ACTIVE_SESSION_EXISTS',
+            message: 'You are already logged in on another device or browser. Do you want to end that session and login here?',
+          })
+          return
+        }
+        // No existing session anywhere — create one
+        sessionId = await activateNewSession(prisma, actor.id)
+      } else {
+        // Client already has a session ID — validate it
+        if (existingSession && existingSession !== clientSessionId) {
+          // Another device took over — this session is invalid
+          sendJson(res, 401, { success: false, message: 'Session terminated from another device' })
+          return
+        }
+        // Session is valid, no need to issue a new one
+      }
+    } catch (err) {
+      // If activeSessionId column doesn't exist or DB error, proceed without session enforcement
+      console.warn('[auth/me] Session check skipped:', err.message)
+    }
+
     // Tech users — try DB first to get avatarUrl and other profile fields
     if (actor.role === 'TECH' || actor.role === 'TECH_LEAD') {
       try {
         const dbUser = await findUserById(prisma, actor.id)
+        if (sessionId) dbUser.sessionId = sessionId
         sendJson(res, 200, dbUser)
       } catch {
         // Fallback: user not in DB, return from token actor
-        sendJson(res, 200, {
+        const response = {
           success: true,
           user: {
             id: actor.id,
@@ -1702,11 +1778,15 @@ async function routeRequest(req, res) {
             teamName: '',
             avatarUrl: null,
           },
-        })
+        }
+        if (sessionId) response.sessionId = sessionId
+        sendJson(res, 200, response)
       }
       return
     }
-    sendJson(res, 200, await findUserById(prisma, actor.id))
+    const result = await findUserById(prisma, actor.id)
+    if (sessionId) result.sessionId = sessionId
+    sendJson(res, 200, result)
     return
   }
 

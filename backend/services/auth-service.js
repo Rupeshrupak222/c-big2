@@ -35,6 +35,11 @@ function getSupabaseAuthConfig() {
 async function validateActiveSession(actor, req, prisma) {
   const sessionId = getSessionId(req)
   if (!sessionId) return // No session ID sent — skip validation
+
+  // Skip session validation for auth/me and session-check — they handle it themselves
+  const path = String(req.url || '').split('?')[0]
+  if (path === '/api/auth/me' || path === '/api/auth/session-check') return
+
   try {
     const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
     if (user && user.activeSessionId && user.activeSessionId !== sessionId) {

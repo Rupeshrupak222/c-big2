@@ -5,10 +5,10 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
   Shield, Users, UserCheck, Briefcase, Monitor,
-  Eye, EyeOff, ArrowLeft, Lock,
+  Eye, EyeOff, ArrowLeft, Lock, AlertTriangle,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, clearLocalSession } from '@/lib/auth'
+import { signInWithPassword, clearLocalSession, forceSignIn } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -40,13 +40,17 @@ export default function LoginPage() {
   const [error, setError]       = useState('')
   const [idleLogout, setIdleLogout] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false) // true after user picks a role
+  const [showSessionDialog, setShowSessionDialog] = useState(false)
+  const [forceLoading, setForceLoading] = useState(false)
 
   // Clear local session state instantly (no network call)
   useEffect(() => {
     clearLocalSession()
-    // Show idle logout notice if redirected due to inactivity
-    if (typeof window !== 'undefined' && window.location.search.includes('reason=idle')) {
-      setIdleLogout(true)
+    // Show idle logout notice if redirected due to inactivity or another device
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get('reason') === 'idle') setIdleLogout(true)
+      if (params.get('reason') === 'other_device') setError('You were signed out because another device logged into your account.')
     }
   }, [])
 
@@ -86,16 +90,43 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, activeRole)
-      if (activeRole === 'teamlead')              router.replace('/team-leads')
-      else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
-      else if (activeRole === 'hr')              router.replace('/hr/dashboard')
-      else if (activeRole === 'tech')            router.replace('/tech-team')
-      else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
-      else                                       router.replace('/admin/dashboard')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid email or password.')
+      redirectAfterLogin(activeRole)
+    } catch (err: any) {
+      if (err?.code === 'ACTIVE_SESSION_EXISTS') {
+        setShowSessionDialog(true)
+      } else {
+        setError(err instanceof Error ? err.message : 'Invalid email or password.')
+      }
     } finally {
       setLoading(false)
+    }
+  }
+
+  function redirectAfterLogin(activeRole: string) {
+    if (activeRole === 'teamlead')              router.replace('/team-leads')
+    else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
+    else if (activeRole === 'hr')              router.replace('/hr/dashboard')
+    else if (activeRole === 'tech')            router.replace('/tech-team')
+    else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
+    else                                       router.replace('/admin/dashboard')
+  }
+
+  async function handleForceLogin() {
+    const trimEmail = email.trim().toLowerCase()
+    const trimPass  = password.trim()
+    const activeRole = mode === 'admin' ? subRole : mode!
+
+    setForceLoading(true)
+    setError('')
+    try {
+      await forceSignIn(trimEmail, trimPass, activeRole)
+      setShowSessionDialog(false)
+      redirectAfterLogin(activeRole)
+    } catch (err) {
+      setShowSessionDialog(false)
+      setError(err instanceof Error ? err.message : 'Failed to sign in.')
+    } finally {
+      setForceLoading(false)
     }
   }
 
@@ -415,6 +446,63 @@ export default function LoginPage() {
 
         </AnimatePresence>
       </div>
+
+      {/* Active Session Dialog */}
+      <AnimatePresence>
+        {showSessionDialog && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="bg-white rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-gray-100"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center flex-shrink-0">
+                  <AlertTriangle className="w-6 h-6 text-amber-600" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Active Session Detected</h3>
+                  <p className="text-sm text-gray-500">Another device is currently logged in</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+                Your account is already active on another device or browser. 
+                Only one session is allowed at a time. Do you want to <strong>end that session</strong> and login here?
+              </p>
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowSessionDialog(false)}
+                  disabled={forceLoading}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleForceLogin}
+                  disabled={forceLoading}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 text-white text-sm font-bold shadow-lg shadow-orange-500/25 hover:from-orange-600 hover:to-orange-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {forceLoading ? (
+                    <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Signing in…</>
+                  ) : (
+                    'Login Here'
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

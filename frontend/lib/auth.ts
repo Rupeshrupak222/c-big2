@@ -50,13 +50,27 @@ export function ensureInactivityWatcher(): void {
   _inactivityWatcherStarted = true
   startInactivityWatcher()
   startSessionHeartbeat()
+  startCrossTabListener()
 }
 
 function startSessionHeartbeat(): void {
   if (typeof window === 'undefined' || _heartbeatInterval) return
   _heartbeatInterval = setInterval(async () => {
     const sessionId = localStorage.getItem(SESSION_ID_KEY)
-    if (!sessionId) return // Not logged in yet
+    const role = localStorage.getItem(ROLE_KEY)
+
+    // If session ID or role was cleared (e.g. another tab logged in as different portal),
+    // this tab should log out immediately
+    if (!sessionId || !role) {
+      if (_heartbeatInterval) clearInterval(_heartbeatInterval)
+      _heartbeatInterval = null
+      // Only redirect if we were previously logged in (have a role/session)
+      if (!role && !sessionId) {
+        clearLocalSession()
+        window.location.replace('/login?reason=other_device')
+      }
+      return
+    }
 
     try {
       const supabase = createClient()
@@ -83,6 +97,26 @@ function startSessionHeartbeat(): void {
       // Network error — ignore, try again next interval
     }
   }, HEARTBEAT_INTERVAL_MS)
+}
+
+// ── Cross-tab session detection ──────────────────────────────────────────────
+// When another tab in the same browser clears the session (e.g. logs in as a
+// different user/portal), this tab should log out immediately.
+function startCrossTabListener(): void {
+  if (typeof window === 'undefined') return
+  window.addEventListener('storage', (event) => {
+    // If session ID or role was removed by another tab, force logout
+    if (
+      (event.key === SESSION_ID_KEY || event.key === ROLE_KEY) &&
+      event.newValue === null &&
+      event.oldValue !== null
+    ) {
+      if (_heartbeatInterval) clearInterval(_heartbeatInterval)
+      _heartbeatInterval = null
+      _authCache = null
+      window.location.replace('/login?reason=other_device')
+    }
+  })
 }
 
 // Deduplication: if a verification is already in-flight, reuse it
@@ -414,6 +448,24 @@ export async function signInWithPassword(email: string, password: string, role: 
 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
+
+  // Call backend to clear active session (fire-and-forget)
+  try {
+    const supabase = createClient()
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (token) {
+      const sessionId = localStorage.getItem(SESSION_ID_KEY) || ''
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      }
+      if (sessionId) headers['X-Session-Id'] = sessionId
+      fetch(apiUrl('/auth/logout'), { method: 'POST', headers }).catch(() => {})
+    }
+  } catch {
+    // ignore — proceed with local cleanup
+  }
 
   // Clear local state immediately so UI reflects logout right away
   clearAuthRole()
