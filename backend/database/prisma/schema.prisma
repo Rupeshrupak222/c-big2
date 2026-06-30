@@ -198,6 +198,9 @@ model Payment {
   cashfreeOrderId   String?       @unique
   cashfreePaymentId String?       @unique
   cashfreeSignature String?
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
   dueAmount         Decimal       @db.Decimal(12, 2)
   dueDate           DateTime?
   paidAt            DateTime?
@@ -601,6 +604,7 @@ enum LeaveStatus {
 
 enum PaymentMode {
   CASHFREE
+  RAZORPAY
   CASH
   UPI
   BANK_TRANSFER
@@ -639,6 +643,7 @@ model PaymentLink {
   feeType       String              @default("PENDING_FEE")
   status        PaymentLinkStatus   @default(ACTIVE)
   cashfreeOrderId   String?         @unique
+  razorpayOrderId   String?         @unique
   paymentSessionId  String?
   expiresAt     DateTime?
   paidAt        DateTime?
@@ -656,6 +661,7 @@ model PaymentLink {
   @@index([studentId])
   @@index([status])
   @@index([cashfreeOrderId])
+  @@index([razorpayOrderId])
   @@index([createdAt])
 }
 

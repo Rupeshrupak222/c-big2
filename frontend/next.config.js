@@ -17,12 +17,12 @@ const nextConfig = {
     // The Cashfree SDK also requires eval. 'unsafe-eval' is required for these to work.
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://sdk.cashfree.com",
+      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://sdk.cashfree.com https://checkout.razorpay.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.cashfree.com https://sandbox.cashfree.com https://ipapi.co https://api.adyapancrm.in http://localhost:* ws://localhost:*",
-      "frame-src 'none'",
+      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.cashfree.com https://sandbox.cashfree.com https://api.razorpay.com https://lumberjack.razorpay.com https://ipapi.co https://api.adyapancrm.in http://localhost:* ws://localhost:*",
+      "frame-src https://api.razorpay.com https://checkout.razorpay.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

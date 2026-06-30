@@ -295,9 +295,16 @@ async function listPendingPaymentLinks(prisma, filters = {}) {
 /**
  * Mark payment link as paid (called from webhook after successful payment)
  */
-async function markPaymentLinkPaid(prisma, cashfreeOrderId) {
+async function markPaymentLinkPaid(prisma, orderId) {
+  // Check both cashfreeOrderId and razorpayOrderId
   const link = await prisma.paymentLink.findFirst({
-    where: { cashfreeOrderId, status: 'ACTIVE' },
+    where: {
+      status: 'ACTIVE',
+      OR: [
+        { cashfreeOrderId: orderId },
+        { razorpayOrderId: orderId },
+      ],
+    },
   })
 
   if (!link) return null // not a payment link order

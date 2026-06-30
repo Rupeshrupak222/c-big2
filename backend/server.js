@@ -17,6 +17,13 @@ const {
   buildRegisterPaymentUrl,
 } = require('./services/cashfree-payment-workflow')
 const {
+  createOrderWithEnrollment: createRazorpayOrderWithEnrollment,
+  createTeamLeaderRegistrationPaymentLink: createRazorpayRegistrationLink,
+  verifyAndRecordPayment: verifyAndRecordRazorpayPayment,
+  handleRazorpayWebhook,
+  recordManualPayment: recordManualPaymentRazorpay,
+} = require('./services/razorpay-payment-workflow')
+const {
   getAdminDashboard,
   getAdminEnrollments,
   getAdminPayments,
@@ -486,6 +493,7 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/razorpay/create-order' || path === '/api/razorpay/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
 
@@ -665,6 +673,74 @@ async function routeRequest(req, res) {
     }
 
     sendJson(res, 200, result)
+    return
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // RAZORPAY PAYMENT ROUTES (Phase 1 — alongside existing Cashfree)
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  // Create Razorpay order (registration/balance/installment)
+  if (req.method === 'POST' && path === '/api/razorpay/create-order') {
+    const body = await readJsonBody(req)
+    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
+    body.salespersonId = salespersonId
+    const result = await createRazorpayOrderWithEnrollment(prisma, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  // Team Leader: create registration payment order via Razorpay
+  if (req.method === 'POST' && path === '/api/team-leader/razorpay-registration-link') {
+    const body = await readJsonBody(req)
+    const result = await createRazorpayRegistrationLink(prisma, actor.id, body)
+    sendJson(res, 201, result)
+    return
+  }
+
+  // Verify Razorpay payment (called from frontend after checkout)
+  if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
+    const body = await readJsonBody(req)
+    const result = await verifyAndRecordRazorpayPayment(prisma, body)
+
+    // Also mark PaymentLink as PAID if exists
+    if (result && result.success && !result.idempotent && result.payment?.razorpayOrderId) {
+      try {
+        await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
+      } catch (linkErr) {
+        console.error('[Razorpay] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Razorpay webhook (no auth — Razorpay calls this)
+  if (req.method === 'POST' && path === '/api/razorpay/webhook') {
+    const rawBody = await readRawBody(req)
+    const signature = req.headers['x-razorpay-signature'] || ''
+    const result = await handleRazorpayWebhook(prisma, { rawBody, signature })
+
+    // Mark PaymentLink as PAID if applicable
+    if (result && result.success && !result.ignored && result.payment?.razorpayOrderId) {
+      try {
+        await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
+      } catch (linkErr) {
+        console.error('[Razorpay Webhook] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Get Razorpay public key (for frontend checkout initialization)
+  if (req.method === 'GET' && path === '/api/razorpay/config') {
+    sendJson(res, 200, {
+      success: true,
+      keyId: process.env.RAZORPAY_KEY_ID || '',
+    })
     return
   }
 
