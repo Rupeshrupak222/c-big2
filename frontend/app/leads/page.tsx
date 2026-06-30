@@ -567,6 +567,7 @@ export default function LeadsPage() {
             </p>
           </div>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -655,7 +656,8 @@ export default function LeadsPage() {
               </div>
             </div>
           )}
-        </div>
+          </>
+        )}
       </div>
 
       {/* Modal: Upload to own portal */}
