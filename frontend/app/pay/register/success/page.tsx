@@ -16,9 +16,9 @@ export default function RegisterPaymentSuccessPage() {
           <div className="mx-auto h-12 w-12 rounded-full bg-emerald-50 flex items-center justify-center">
             <CheckCircle2 className="h-6 w-6 text-emerald-600" />
           </div>
-          <h1 className="text-xl font-bold text-gray-900">Payment Submitted</h1>
+          <h1 className="text-xl font-bold text-gray-900">Payment Successful!</h1>
           <p className="text-sm text-gray-500">
-            Your registration payment status will update after Cashfree confirmation.
+            Your registration payment has been verified and recorded successfully.
           </p>
         </CardContent>
       </Card>

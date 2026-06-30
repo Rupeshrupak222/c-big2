@@ -74,8 +74,8 @@ export interface RecentTransaction {
   amountPaid: number
   paymentMode: string
   paymentStatus: string
-  cashfreeOrderId: string | null
-  cashfreePaymentId: string | null
+  razorpayOrderId: string | null
+  razorpayPaymentId: string | null
   dueAmount: number
   dueDate: string | null
   paidAt: string | null

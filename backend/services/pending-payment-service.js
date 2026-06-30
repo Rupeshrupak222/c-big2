@@ -8,15 +8,15 @@
  * Flow:
  *  1. Team Leader / Admin generates a pending payment link for an enrollment
  *  2. Link is shared via WhatsApp / Email / Copy
- *  3. Student opens /pay/balance/{linkId} and pays via Cashfree
+ *  3. Student opens /pay/balance/{linkId} and pays via Razorpay
  *  4. Webhook updates enrollment.paidAmount and marks link as PAID
  */
 
 const {
-  createCashfreeOrderWithEnrollment,
-  buildRegisterPaymentUrl,
+  createOrderWithEnrollment,
+  buildPaymentUrl,
   recordSuccessfulPayment,
-} = require('./cashfree-payment-workflow')
+} = require('./razorpay-payment-workflow')
 
 function serviceError(message, statusCode = 400) {
   const error = new Error(message)
@@ -86,15 +86,13 @@ async function createPendingPaymentLink(prisma, input) {
     },
   })
 
-  // Create Cashfree order for the pending amount
-  const orderResult = await createCashfreeOrderWithEnrollment(prisma, {
+  // Create Razorpay order for the pending amount
+  const orderResult = await createOrderWithEnrollment(prisma, {
     studentId: enrollment.studentId,
     courseId: enrollment.courseId,
     salespersonId: enrollment.salespersonId,
     feeType: 'PENDING_FEE',
     amount: linkAmount,
-    returnUrl: input.returnUrl,
-    notifyUrl: input.notifyUrl,
   })
 
   // Build the payment link URL
@@ -116,8 +114,8 @@ async function createPendingPaymentLink(prisma, input) {
       amount: linkAmount,
       feeType: 'PENDING_FEE',
       status: 'ACTIVE',
-      cashfreeOrderId: orderResult.cashfreeOrderId,
-      paymentSessionId: orderResult.paymentSessionId,
+      razorpayOrderId: orderResult.razorpayOrderId,
+      paymentSessionId: null,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
       sentVia,
       sentAt: sentVia ? new Date() : null,
@@ -144,8 +142,8 @@ async function createPendingPaymentLink(prisma, input) {
     studentMobile: enrollment.student.mobile,
     studentEmail: enrollment.student.email,
     courseName: enrollment.course.name,
-    cashfreeOrderId: orderResult.cashfreeOrderId,
-    paymentSessionId: orderResult.paymentSessionId,
+    razorpayOrderId: orderResult.razorpayOrderId,
+    razorpayKeyId: orderResult.razorpayKeyId,
     expiresAt: paymentLink.expiresAt,
   }
 }
@@ -210,8 +208,7 @@ async function getPaymentLinkPublic(prisma, linkId) {
     totalCourseFee: Number(link.enrollment.totalCourseFee),
     paidAmount: Number(link.enrollment.paidAmount),
     pendingAmount: Number(link.enrollment.pendingAmount),
-    paymentSessionId: link.paymentSessionId,
-    cashfreeOrderId: link.cashfreeOrderId,
+    razorpayOrderId: link.razorpayOrderId || link.cashfreeOrderId,
     expiresAt: link.expiresAt,
   }
 }

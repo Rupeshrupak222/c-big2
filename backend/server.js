@@ -9,19 +9,12 @@ const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
 const {
-  createCashfreeOrderWithEnrollment,
+  createOrderWithEnrollment,
   createTeamLeaderRegistrationPaymentLink,
-  handleCashfreeWebhook,
-  recordManualPayment,
-  verifyAndRecordCashfreePayment,
-  buildRegisterPaymentUrl,
-} = require('./services/cashfree-payment-workflow')
-const {
-  createOrderWithEnrollment: createRazorpayOrderWithEnrollment,
-  createTeamLeaderRegistrationPaymentLink: createRazorpayRegistrationLink,
-  verifyAndRecordPayment: verifyAndRecordRazorpayPayment,
+  verifyAndRecordPayment,
   handleRazorpayWebhook,
-  recordManualPayment: recordManualPaymentRazorpay,
+  recordManualPayment,
+  buildPaymentUrl,
 } = require('./services/razorpay-payment-workflow')
 const {
   getAdminDashboard,
@@ -492,7 +485,6 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path === '/api/razorpay/create-order' || path === '/api/razorpay/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
@@ -580,20 +572,6 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'POST' && path === '/api/cashfree/create-order') {
-    const body = await readJsonBody(req)
-    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
-    await requireSalespersonScope(actor, salespersonId)
-    await requirePaymentTargetAccess(actor, salespersonId, {
-      studentId: body.studentId ? String(body.studentId) : '',
-      leadId: body.leadId ? String(body.leadId) : '',
-    })
-    body.salespersonId = salespersonId
-    const result = await createCashfreeOrderWithEnrollment(prisma, body)
-    sendJson(res, 201, result)
-    return
-  }
-
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
     const body = await readJsonBody(req)
     const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
@@ -649,35 +627,8 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
-    const body = await readJsonBody(req)
-    await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
-    const result = await verifyAndRecordCashfreePayment(prisma, body)
-    sendJson(res, 200, result)
-    return
-  }
-
-  if (req.method === 'POST' && path === '/api/cashfree/webhook') {
-    const rawBody = await readRawBody(req)
-    const signature = req.headers['x-webhook-signature'] || req.headers['x-cashfree-signature']
-    const timestamp = req.headers['x-webhook-timestamp']
-    const result = await handleCashfreeWebhook(prisma, { rawBody, signature, timestamp })
-
-    // If payment was successful, also mark any associated PaymentLink as PAID
-    if (result && result.success && !result.ignored && result.payment?.cashfreeOrderId) {
-      try {
-        await markPaymentLinkPaid(prisma, result.payment.cashfreeOrderId)
-      } catch (linkErr) {
-        console.error('[Webhook] Failed to mark payment link as paid:', linkErr.message)
-      }
-    }
-
-    sendJson(res, 200, result)
-    return
-  }
-
   // ══════════════════════════════════════════════════════════════════════════════
-  // RAZORPAY PAYMENT ROUTES (Phase 1 — alongside existing Cashfree)
+  // RAZORPAY PAYMENT ROUTES
   // ══════════════════════════════════════════════════════════════════════════════
 
   // Create Razorpay order (registration/balance/installment)
@@ -685,15 +636,7 @@ async function routeRequest(req, res) {
     const body = await readJsonBody(req)
     const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
     body.salespersonId = salespersonId
-    const result = await createRazorpayOrderWithEnrollment(prisma, body)
-    sendJson(res, 201, result)
-    return
-  }
-
-  // Team Leader: create registration payment order via Razorpay
-  if (req.method === 'POST' && path === '/api/team-leader/razorpay-registration-link') {
-    const body = await readJsonBody(req)
-    const result = await createRazorpayRegistrationLink(prisma, actor.id, body)
+    const result = await createOrderWithEnrollment(prisma, body)
     sendJson(res, 201, result)
     return
   }
@@ -701,7 +644,7 @@ async function routeRequest(req, res) {
   // Verify Razorpay payment (called from frontend after checkout)
   if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
     const body = await readJsonBody(req)
-    const result = await verifyAndRecordRazorpayPayment(prisma, body)
+    const result = await verifyAndRecordPayment(prisma, body)
 
     // Also mark PaymentLink as PAID if exists
     if (result && result.success && !result.idempotent && result.payment?.razorpayOrderId) {

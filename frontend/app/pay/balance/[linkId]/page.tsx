@@ -1,11 +1,11 @@
 "use client"
 
 import React, { Suspense, useEffect, useState } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { CreditCard, CheckCircle2, XCircle, Clock, AlertTriangle } from 'lucide-react'
-import { openCashfreeCheckout } from '@/src/services/cashfree-checkout'
+import { openRazorpayCheckout } from '@/src/services/razorpay-checkout'
 import { apiUrl } from '@/lib/api-base'
 
 function formatCurrency(amount: number) {
@@ -32,6 +32,7 @@ type LinkData = {
   paidAmount?: number
   pendingAmount?: number
   paymentSessionId?: string
+  razorpayOrderId?: string
   cashfreeOrderId?: string
   expiresAt?: string
   paidAt?: string
@@ -39,11 +40,13 @@ type LinkData = {
 
 function BalancePaymentContent() {
   const params = useParams()
+  const router = useRouter()
   const linkId = params.linkId as string
   const [linkData, setLinkData] = useState<LinkData | null>(null)
   const [loading, setLoading] = useState(true)
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState(false)
 
   useEffect(() => {
     if (!linkId) return
@@ -57,7 +60,7 @@ function BalancePaymentContent() {
       const response = await fetch(apiUrl(`/public/payment-link/${linkId}`))
       const data = await response.json()
       setLinkData(data)
-    } catch (err) {
+    } catch {
       setError('Unable to load payment details. Please try again.')
     } finally {
       setLoading(false)
@@ -65,20 +68,47 @@ function BalancePaymentContent() {
   }
 
   async function handlePayNow() {
-    if (!linkData?.paymentSessionId) {
-      setError('Payment session is missing or expired.')
+    const orderId = linkData?.razorpayOrderId || linkData?.cashfreeOrderId
+    if (!orderId) {
+      setError('Payment order is missing or expired.')
       return
     }
 
     setPaying(true)
     setError('')
     try {
-      await openCashfreeCheckout({
-        paymentSessionId: linkData.paymentSessionId,
-        redirectTarget: '_self',
+      const response = await openRazorpayCheckout({
+        orderId,
+        amount: linkData?.amount || 0,
+        description: `Balance Payment - ${linkData?.courseName || 'Course Fee'}`,
+        prefill: {
+          name: linkData?.studentName || '',
+        },
       })
+
+      // Verify payment
+      const verifyRes = await fetch(apiUrl('/razorpay/verify-payment'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          razorpay_order_id: response.razorpay_order_id,
+          razorpay_payment_id: response.razorpay_payment_id,
+          razorpay_signature: response.razorpay_signature,
+          enrollmentId: linkData?.linkId, // will be resolved by backend via order notes
+          amountPaid: linkData?.amount,
+        }),
+      })
+
+      const verifyData = await verifyRes.json()
+      if (!verifyRes.ok) throw new Error(verifyData.message || 'Payment verification failed')
+
+      setSuccess(true)
+      setTimeout(() => router.push('/pay/balance/success'), 2000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to open payment checkout.')
+      const message = err instanceof Error ? err.message : 'Payment failed.'
+      if (!message.includes('cancelled')) {
+        setError(message)
+      }
     } finally {
       setPaying(false)
     }
@@ -100,7 +130,20 @@ function BalancePaymentContent() {
     )
   }
 
-  // Error states
+  if (success) {
+    return (
+      <main className="min-h-screen bg-gradient-to-b from-green-50 to-white flex items-center justify-center p-4">
+        <Card className="w-full max-w-md border border-green-100 shadow-sm bg-white">
+          <CardContent className="p-6 text-center space-y-4">
+            <CheckCircle2 className="h-12 w-12 text-green-500 mx-auto" />
+            <h1 className="text-lg font-bold text-gray-900">Payment Successful!</h1>
+            <p className="text-sm text-gray-600">Your balance payment has been recorded.</p>
+          </CardContent>
+        </Card>
+      </main>
+    )
+  }
+
   if (!linkData || (!linkData.success && !linkData.expired && !linkData.alreadyPaid && !linkData.cancelled)) {
     return (
       <main className="min-h-screen bg-gradient-to-b from-orange-50 to-white flex items-center justify-center p-4">
@@ -108,17 +151,13 @@ function BalancePaymentContent() {
           <CardContent className="p-6 text-center space-y-4">
             <XCircle className="h-12 w-12 text-red-400 mx-auto" />
             <h1 className="text-lg font-bold text-gray-900">Payment Link Not Found</h1>
-            <p className="text-sm text-gray-600">
-              {linkData?.message || error || 'This payment link is invalid or has been removed.'}
-            </p>
-            <p className="text-xs text-gray-400">Please contact your counselor for a new link.</p>
+            <p className="text-sm text-gray-600">{linkData?.message || error || 'This payment link is invalid.'}</p>
           </CardContent>
         </Card>
       </main>
     )
   }
 
-  // Already paid
   if (linkData.alreadyPaid) {
     return (
       <main className="min-h-screen bg-gradient-to-b from-green-50 to-white flex items-center justify-center p-4">
@@ -127,18 +166,12 @@ function BalancePaymentContent() {
             <CheckCircle2 className="h-12 w-12 text-green-500 mx-auto" />
             <h1 className="text-lg font-bold text-gray-900">Payment Already Completed</h1>
             <p className="text-sm text-gray-600">{linkData.message}</p>
-            {linkData.paidAt && (
-              <p className="text-xs text-gray-400">
-                Paid on: {new Date(linkData.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
-              </p>
-            )}
           </CardContent>
         </Card>
       </main>
     )
   }
 
-  // Expired
   if (linkData.expired) {
     return (
       <main className="min-h-screen bg-gradient-to-b from-yellow-50 to-white flex items-center justify-center p-4">
@@ -147,14 +180,12 @@ function BalancePaymentContent() {
             <Clock className="h-12 w-12 text-yellow-500 mx-auto" />
             <h1 className="text-lg font-bold text-gray-900">Link Expired</h1>
             <p className="text-sm text-gray-600">{linkData.message}</p>
-            <p className="text-xs text-gray-400">Request a new payment link from your counselor.</p>
           </CardContent>
         </Card>
       </main>
     )
   }
 
-  // Cancelled
   if (linkData.cancelled) {
     return (
       <main className="min-h-screen bg-gradient-to-b from-gray-50 to-white flex items-center justify-center p-4">
@@ -169,21 +200,18 @@ function BalancePaymentContent() {
     )
   }
 
-  // Active payment link — show payment details and Pay button
   return (
     <main className="min-h-screen bg-gradient-to-b from-orange-50 to-white flex items-center justify-center p-4">
       <Card className="w-full max-w-md border border-gray-100 shadow-lg bg-white">
         <CardContent className="p-6 space-y-5">
-          {/* Header */}
           <div className="text-center">
             <div className="h-14 w-14 rounded-xl bg-orange-100 flex items-center justify-center mx-auto mb-3">
               <CreditCard className="h-7 w-7 text-orange-600" />
             </div>
             <h1 className="text-xl font-bold text-gray-900">Balance Payment</h1>
-            <p className="text-sm text-gray-500 mt-1">Complete your remaining course fee payment</p>
+            <p className="text-sm text-gray-500 mt-1">Complete your remaining course fee</p>
           </div>
 
-          {/* Student Info */}
           <div className="rounded-lg bg-gray-50 p-4 space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Student</span>
@@ -195,7 +223,6 @@ function BalancePaymentContent() {
             </div>
           </div>
 
-          {/* Fee Breakdown */}
           <div className="rounded-lg border border-orange-100 bg-orange-50/50 p-4 space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-gray-600">Total Course Fee</span>
@@ -216,33 +243,26 @@ function BalancePaymentContent() {
             </div>
           </div>
 
-          {/* Expiry Notice */}
           {linkData.expiresAt && (
             <p className="text-xs text-gray-400 text-center">
               Link valid till: {new Date(linkData.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
             </p>
           )}
 
-          {/* Error */}
           {error && (
-            <div className="rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">
-              {error}
-            </div>
+            <div className="rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</div>
           )}
 
-          {/* Pay Button */}
           <Button
             className="w-full bg-orange-500 hover:bg-orange-600 text-white h-12 text-base font-semibold"
             onClick={handlePayNow}
             disabled={paying}
           >
             <CreditCard className="h-5 w-5 mr-2" />
-            {paying ? 'Opening Checkout...' : `Pay ${formatCurrency(linkData.amount || 0)}`}
+            {paying ? 'Processing...' : `Pay ${formatCurrency(linkData.amount || 0)}`}
           </Button>
 
-          <p className="text-xs text-gray-400 text-center">
-            Secure payment powered by Cashfree
-          </p>
+          <p className="text-xs text-gray-400 text-center">Secure payment powered by Razorpay</p>
         </CardContent>
       </Card>
     </main>
