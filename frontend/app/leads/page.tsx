@@ -655,7 +655,7 @@ export default function LeadsPage() {
               </div>
             </div>
           )}
-        )}
+        </div>
       </div>
 
       {/* Modal: Upload to own portal */}
