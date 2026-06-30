@@ -18,7 +18,7 @@ export function SplashScreen() {
   const pathname = usePathname()
 
   // Only show on /login route
-  const isLogin = pathname === '/login'
+  const isLogin = pathname === '/login' || pathname === '/'
 
   useEffect(() => {
     if (!isLogin) return

@@ -9,6 +9,7 @@ import { createServerClient } from '@supabase/ssr'
 
 // Pages that don't require authentication
 const PUBLIC_PATHS = [
+  '/',
   '/login',
   '/privacy-policy',
   '/terms-of-use',
