@@ -98,8 +98,15 @@ async function createRazorpayOrder({ amount, notes = {}, receipt }) {
     payment_capture: 1, // Auto-capture
   }
 
-  const order = await razorpay.orders.create(orderOptions)
-  return order
+  try {
+    const order = await razorpay.orders.create(orderOptions)
+    return order
+  } catch (err) {
+    // Razorpay SDK wraps errors — extract message properly
+    const message = err?.error?.description || err?.message || JSON.stringify(err)
+    console.error('[Razorpay] Order creation failed:', message)
+    throw serviceError(`Razorpay order creation failed: ${message}`, 502)
+  }
 }
 
 // ── Payment Verification ──────────────────────────────────────────────────────
