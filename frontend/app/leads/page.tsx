@@ -152,6 +152,18 @@ export default function LeadsPage() {
     })
   }, [leads, searchQuery, statusFilter])
 
+  // Pagination
+  const [leadsPage, setLeadsPage] = useState(1)
+  const LEADS_PER_PAGE = 25
+  const leadsPageCount = Math.ceil(filteredLeads.length / LEADS_PER_PAGE)
+  const paginatedLeads = useMemo(() => {
+    const start = (leadsPage - 1) * LEADS_PER_PAGE
+    return filteredLeads.slice(start, start + LEADS_PER_PAGE)
+  }, [filteredLeads, leadsPage])
+
+  // Reset page when filters change
+  useEffect(() => { setLeadsPage(1) }, [searchQuery, statusFilter])
+
   // Parse text content (CSV/TSV/TXT) to lead data
   function parseTextContent(text: string) {
     const lines = text.split(/\r?\n/).filter(l => l.trim())
@@ -570,7 +582,7 @@ export default function LeadsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredLeads.map(lead => {
+                {paginatedLeads.map(lead => {
                   const st = STATUS_CONFIG[lead.status] || STATUS_CONFIG.NEW
                   return (
                     <tr key={lead.id} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
@@ -632,6 +644,17 @@ export default function LeadsPage() {
               </tbody>
             </table>
           </div>
+          {/* Pagination */}
+          {filteredLeads.length > LEADS_PER_PAGE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+              <span>Showing {Math.min((leadsPage - 1) * LEADS_PER_PAGE + 1, filteredLeads.length)} to {Math.min(leadsPage * LEADS_PER_PAGE, filteredLeads.length)} of {filteredLeads.length}</span>
+              <div className="flex gap-1">
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={leadsPage <= 1} onClick={() => setLeadsPage(p => p - 1)}>Prev</button>
+                <span className="px-3 py-1.5 text-gray-700 font-medium">{leadsPage} / {leadsPageCount}</span>
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={leadsPage >= leadsPageCount} onClick={() => setLeadsPage(p => p + 1)}>Next</button>
+              </div>
+            </div>
+          )}
         )}
       </div>
 

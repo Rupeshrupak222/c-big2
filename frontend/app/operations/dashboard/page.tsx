@@ -94,7 +94,7 @@ export default function OperationsDashboard() {
   
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1)
-  const [rowsPerPage, setRowsPerPage] = useState(10)
+  const [rowsPerPage, setRowsPerPage] = useState(25)
 
   // Payment states (rendered inside View Modal)
   const [showCollectForm, setShowCollectForm] = useState(false)
