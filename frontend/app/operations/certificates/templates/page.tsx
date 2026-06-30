@@ -1,14 +1,13 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, Eye, FileText, Search, Trash2, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Search, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
   HRDataState,
   HRField,
   HRPageHeader,
-  HRStatus,
   HRTd,
   HRTable,
   HRTh,
@@ -22,6 +21,7 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
+  'Intern Certificate',
 ]
 
 type Template = {
@@ -256,7 +256,6 @@ export default function CertificateTemplatesPage() {
             <tr>
               <HRTh>Template</HRTh>
               <HRTh>Certificate Type</HRTh>
-              <HRTh>Status</HRTh>
               <HRTh>Created</HRTh>
               <HRTh>Actions</HRTh>
             </tr>
@@ -275,7 +274,6 @@ export default function CertificateTemplatesPage() {
                   </div>
                 </HRTd>
                 <HRTd>{template.certificateType}</HRTd>
-                <HRTd><HRStatus value={template.active ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
                 <HRTd>{formatDate(template.createdAt)}</HRTd>
                 <HRTd>
                   <div className="flex gap-1">
@@ -294,15 +292,6 @@ export default function CertificateTemplatesPage() {
                       onClick={() => void handleDownload(template)}
                     >
                       <Download className="h-4 w-4 text-orange-500" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      disabled={template.active}
-                      title={template.active ? "Active Template" : "Activate Template"}
-                      onClick={() => void activate(template)}
-                    >
-                      <CheckCircle2 className={`h-4 w-4 ${template.active ? 'text-emerald-500' : ''}`} />
                     </Button>
                     <Button
                       variant="ghost"

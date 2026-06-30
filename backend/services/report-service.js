@@ -78,6 +78,7 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
 
   switch (row.certificateType) {
     case 'Internship Completion':
+    case 'Intern Certificate':
       typeName = 'internship'
       dynamicLabel = 'Internship'
       break
@@ -110,13 +111,14 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   })
 
   // 1. Student Name (Centered above the template's line)
-  const nameSize = 32
-  const nameWidth = fontBold.widthOfTextAtSize(studentName, nameSize)
+  const fontName = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
+  const nameSize = 36
+  const nameWidth = fontName.widthOfTextAtSize(studentName, nameSize)
   page.drawText(studentName, {
     x: (width - nameWidth) / 2,
-    y: 342,
+    y: 334,
     size: nameSize,
-    font: fontBold,
+    font: fontName,
     color: rgb(0.1, 0.1, 0.1)
   })
 
@@ -143,7 +145,7 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   }
 
   const lines = wrapText(paragraphText, 620, fontRegular, 15)
-  let startY = 255
+  let startY = 250
   const lineHeight = 22
   for (const line of lines) {
     const lineW = fontRegular.widthOfTextAtSize(line, 15)
@@ -181,7 +183,17 @@ async function getCertificateDownload(prisma, certificateId, actorId = null) {
     await writeAuditLog(prisma, 'DOWNLOAD', actorId, row.certificateId)
   }
 
-  const localTemplatePath = resolveLocalPdfPath(row.pdfPath)
+  let localTemplatePath = resolveLocalPdfPath(row.pdfPath)
+  if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
+    // Fallback to the currently active template for this certificate type if the original file is missing
+    const activeTemplate = await prisma.template.findFirst({
+      where: { certificateType: row.certificateType, active: true },
+    })
+    if (activeTemplate) {
+      localTemplatePath = resolveLocalPdfPath(activeTemplate.filePath)
+    }
+  }
+
   if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
     notFound('Certificate template file not found')
   }

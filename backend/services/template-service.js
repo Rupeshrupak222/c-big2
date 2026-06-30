@@ -7,6 +7,7 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
+  'Intern Certificate',
 ]
 
 function badRequest(message) {
@@ -95,25 +96,16 @@ async function listTemplates(prisma, query = {}) {
 
 async function createTemplate(prisma, input) {
   const certificateType = certificateTypeValue(input.certificateType)
-  const active = input.active !== false
+  const active = true // Always keep uploaded templates active
   const filePath = input.file?.buffer ? saveTemplatePdf(input.file) : required(input.filePath, 'filePath')
 
-  const row = await prisma.$transaction(async tx => {
-    if (active) {
-      await tx.template.updateMany({
-        where: { certificateType, active: true },
-        data: { active: false },
-      })
-    }
-
-    return tx.template.create({
-      data: {
-        templateName: required(input.templateName, 'templateName'),
-        certificateType,
-        filePath,
-        active,
-      },
-    })
+  const row = await prisma.template.create({
+    data: {
+      templateName: required(input.templateName, 'templateName'),
+      certificateType,
+      filePath,
+      active,
+    },
   })
 
   return { success: true, template: templateShape(row) }
