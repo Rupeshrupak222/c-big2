@@ -61,7 +61,6 @@ export function TLPendingPayments() {
   const [search, setSearch] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [enrollmentId, setEnrollmentId] = useState('')
-  const [customAmount, setCustomAmount] = useState('')
   const [creating, setCreating] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -95,9 +94,8 @@ export function TLPendingPayments() {
         enrollmentId: enrollmentId.trim(),
         paymentBaseUrl: window.location.origin,
       }
-      if (customAmount.trim()) {
-        body.amount = parseInt(customAmount, 10)
-      }
+      // Amount is auto-calculated by backend based on course installment rules
+      // TL does not need to enter custom amount
       const response = await authFetch('/team-leader/pending-payment-link', {
         method: 'POST',
         body: JSON.stringify(body),
@@ -108,7 +106,6 @@ export function TLPendingPayments() {
       addToast({ title: 'Link Created', description: `Payment link for ${formatCurrency(data.amount)} generated.`, type: 'success' })
       setShowCreateModal(false)
       setEnrollmentId('')
-      setCustomAmount('')
       await loadLinks()
     } catch (err) {
       addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed', type: 'error' })
@@ -328,15 +325,14 @@ export function TLPendingPayments() {
                   />
                   <p className="text-xs text-gray-400 mt-1">Find this in the Students section → enrollment details</p>
                 </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Amount (optional)</label>
-                  <Input
-                    type="number"
-                    placeholder="Leave blank for full pending amount"
-                    value={customAmount}
-                    onChange={e => setCustomAmount(e.target.value)}
-                  />
-                  <p className="text-xs text-gray-400 mt-1">For installment payments, enter partial amount</p>
+                <div className="rounded-md bg-blue-50 border border-blue-200 p-3">
+                  <p className="text-xs font-medium text-blue-800">Installment Info</p>
+                  <ul className="text-xs text-blue-700 mt-1 space-y-0.5 list-disc list-inside">
+                    <li>₹3,000 / ₹3,500 / ₹5,000 courses — full pending amount in one payment</li>
+                    <li>₹15,000 course — two installments of ₹6,500 each</li>
+                    <li>Offline / high-value courses — handled by operations team</li>
+                  </ul>
+                  <p className="text-xs text-blue-600 mt-1.5">Amount is calculated automatically based on the course.</p>
                 </div>
               </div>
               <div className="flex gap-2 pt-2">

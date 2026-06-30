@@ -593,6 +593,7 @@ async function routeRequest(req, res) {
     const body = await readJsonBody(req)
     await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
     body.paymentBaseUrl = body.paymentBaseUrl || undefined
+    body.callerRole = actor.role // Pass TL role for installment restrictions
     const result = await createPendingPaymentLink(prisma, body)
     sendJson(res, 201, result)
     return

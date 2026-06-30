@@ -40,12 +40,47 @@ function requirePositiveNumber(value, field) {
 }
 
 /**
+ * Calculate the allowed installment amount for TL-generated pending payment links.
+ * 
+ * Rules:
+ * - ₹3000 course (reg ₹1000): full pending in one go (₹2000)
+ * - ₹3500 course (reg ₹1500): full pending in one go (₹2000)
+ * - ₹5000 course (reg ₹1500): full pending in one go (₹3500)
+ * - ₹15000 course (reg ₹2000): two installments of ₹6500 each
+ * - ₹50000+ / offline courses: TL has no access, operations team handles
+ */
+function calculateTLInstallmentAmount(coursePrice, pendingAmount) {
+  const price = Number(coursePrice)
+  const pending = Number(pendingAmount)
+
+  // For ₹15000 courses: installments of ₹6500
+  if (price === 15000) {
+    return Math.min(6500, pending)
+  }
+
+  // For ₹3000, ₹3500, ₹5000 courses: full pending amount in one payment
+  if ([3000, 3500, 5000].includes(price)) {
+    return pending
+  }
+
+  // For higher-value / offline courses (₹50000+): TL should not have access
+  // Return null to indicate TL cannot generate links for these
+  if (price >= 50000) {
+    return null
+  }
+
+  // Default: full pending amount
+  return pending
+}
+
+/**
  * Generate a pending (balance) payment link for an enrollment
  */
 async function createPendingPaymentLink(prisma, input) {
   const enrollmentId = requireString(input.enrollmentId, 'enrollmentId')
   const requestedAmount = input.amount ? requirePositiveNumber(input.amount, 'amount') : null
   const sentVia = input.sentVia || null // EMAIL, WHATSAPP, SMS, MANUAL
+  const callerRole = input.callerRole || null // passed from route handler
 
   // Load enrollment with related data
   const enrollment = await prisma.enrollment.findUnique({
@@ -66,10 +101,37 @@ async function createPendingPaymentLink(prisma, input) {
     throw serviceError('This enrollment has no pending amount. Fee is fully paid.')
   }
 
-  // Use requested amount or full pending amount
-  const linkAmount = requestedAmount
-    ? Math.min(requestedAmount, pendingAmount)
-    : pendingAmount
+  const coursePrice = Number(enrollment.course.price)
+
+  // ── TL-specific restrictions ──────────────────────────────────────────────
+  let linkAmount
+  if (callerRole === 'TEAM_LEADER') {
+    // TL cannot generate pending links for offline/high-value courses (₹50000+)
+    // After pre-registration fee (₹8000), operations team handles these
+    if (coursePrice >= 50000) {
+      throw serviceError(
+        'Team Leaders cannot generate pending payment links for this course. The operations team will handle remaining payments.',
+        403
+      )
+    }
+
+    // Calculate the fixed installment amount for TL
+    const tlAmount = calculateTLInstallmentAmount(coursePrice, pendingAmount)
+    if (tlAmount === null) {
+      throw serviceError(
+        'Team Leaders cannot generate pending payment links for this course type. Please contact the operations team.',
+        403
+      )
+    }
+
+    // TL cannot enter custom amounts — use the calculated installment amount
+    linkAmount = tlAmount
+  } else {
+    // Admin / Operations: can use requested amount or full pending
+    linkAmount = requestedAmount
+      ? Math.min(requestedAmount, pendingAmount)
+      : pendingAmount
+  }
 
   if (linkAmount <= 0) {
     throw serviceError('Payment link amount must be greater than zero')
@@ -442,6 +504,7 @@ async function getStudentPaymentSummary(prisma, studentId) {
 }
 
 module.exports = {
+  calculateTLInstallmentAmount,
   createPendingPaymentLink,
   getPaymentLinkPublic,
   getPaymentLinksForEnrollment,
