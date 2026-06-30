@@ -573,9 +573,14 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
-    const body = await readJsonBody(req)
-    const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
-    sendJson(res, 201, result)
+    try {
+      const body = await readJsonBody(req)
+      const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      console.error('[TL registration-payment-link] Error:', err.message, err.stack?.split('\n')[1])
+      sendError(res, err)
+    }
     return
   }
 
