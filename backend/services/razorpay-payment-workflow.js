@@ -34,7 +34,7 @@ function serviceError(message, statusCode = 400) {
 
 function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
-    throw serviceError(`${field} is required`)
+    throw serviceError(`${field} is required and must be a non-empty string`)
   }
   return value.trim()
 }
@@ -268,6 +268,11 @@ async function createOrderWithEnrollment(prisma, input) {
 // ── Team Leader Registration Payment Link ─────────────────────────────────────
 
 async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, input) {
+  // Validate required inputs before processing
+  if (!teamLeaderId) throw serviceError('teamLeaderId is required', 400)
+  if (!input.salespersonId) throw serviceError('salespersonId is required', 400)
+  if (!input.courseId) throw serviceError('courseId is required', 400)
+
   const { salesperson } = await findTeamSalesperson(prisma, {
     teamLeaderId,
     salespersonId: input.salespersonId,
