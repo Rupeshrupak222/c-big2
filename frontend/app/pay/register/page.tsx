@@ -96,8 +96,9 @@ function RegisterPaymentContent() {
       <Card className="w-full max-w-md border border-gray-100 shadow-sm bg-white">
         <CardContent className="p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <div className="h-14 w-14 rounded-xl border border-orange-100 bg-white flex items-center justify-center shadow-sm">
-              <Logo size={46} priority />
+            <div className="h-14 w-14 rounded-xl border border-orange-100 bg-white flex items-center justify-center shadow-sm overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/newlogo.png" alt="Adyapan" className="w-12 h-12 object-contain" />
             </div>
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-gray-900">Adyapan Registration</h1>

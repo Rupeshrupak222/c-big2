@@ -205,8 +205,9 @@ function BalancePaymentContent() {
       <Card className="w-full max-w-md border border-gray-100 shadow-lg bg-white">
         <CardContent className="p-6 space-y-5">
           <div className="text-center">
-            <div className="h-14 w-14 rounded-xl bg-orange-100 flex items-center justify-center mx-auto mb-3">
-              <CreditCard className="h-7 w-7 text-orange-600" />
+            <div className="h-14 w-14 rounded-xl bg-orange-100 flex items-center justify-center mx-auto mb-3 overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/newlogo.png" alt="Adyapan" className="w-12 h-12 object-contain" />
             </div>
             <h1 className="text-xl font-bold text-gray-900">Balance Payment</h1>
             <p className="text-sm text-gray-500 mt-1">Complete your remaining course fee</p>
