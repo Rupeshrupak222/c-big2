@@ -19,16 +19,12 @@ function getSessionId(req) {
 
 function getSupabaseAuthConfig() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  // Supabase /auth/v1/user requires a JWT as apikey (anon or service role key).
-  // The publishable key (sb_publishable_...) is NOT a JWT and will be rejected.
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ''
-  const publishableKey_isJwt = publishableKey.startsWith('eyJ')
-  const publishableKey_toUse = publishableKey_isJwt ? publishableKey : null
 
+  // For backend auth validation, prefer service role key (always works)
+  // Fall back to anon key if service role not available
   const apiKey =
-    publishableKey_toUse ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
   if (!supabaseUrl || !apiKey) {
     throw authError('Supabase Auth is not configured on the backend', 500)
