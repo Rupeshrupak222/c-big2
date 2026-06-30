@@ -11,7 +11,7 @@ const sections = [
     title: '1. Overview',
     items: [
       'This Refund & Cancellation Policy applies to course fee payments made to SR\'s Adyapan Edutech Pvt. Ltd. ("Adyapan") through the Adyapan CRM payment portal.',
-      'Payments are processed securely via Cashfree Payments, a PCI-DSS compliant payment gateway.',
+      'Payments are processed securely via Razorpay Payments, a PCI-DSS compliant payment gateway.',
       'By completing a payment, the student or their guardian agrees to the terms set out in this policy.',
     ],
   },
@@ -97,7 +97,7 @@ export default function RefundPage() {
             <span className="font-semibold text-gray-900">Adyapan Edutech Pvt. Ltd.</span>{' '}
             is committed to transparent and fair handling of course fee payments. This policy
             outlines the conditions under which refunds and cancellations are accepted for
-            payments made through our online payment portal powered by Cashfree Payments.
+            payments made through our online payment portal powered by Razorpay Payments.
           </p>
         </div>
 

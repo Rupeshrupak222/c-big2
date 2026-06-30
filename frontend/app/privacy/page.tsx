@@ -20,7 +20,7 @@ const sections = [
       'Employee Data: Full name, email address, mobile number, date of birth, gender, home address, emergency contact details, bank account number, IFSC code, PAN number, UAN number, and salary information.',
       'Student & Lead Data: Name, email address, and mobile number of prospective and enrolled students.',
       'Attendance Data: Daily check-in and check-out timestamps, work minutes, and selfie photos taken at the time of check-in and check-out.',
-      'Payment Data: Amount paid, payment mode (Cashfree, Cash, UPI, Bank Transfer), Cashfree order IDs and payment IDs, due amounts, and payment dates.',
+      'Payment Data: Amount paid, payment mode (Razorpay, Cash, UPI, Bank Transfer), Razorpay order IDs and payment IDs, due amounts, and payment dates.',
       'Document Data: File URLs for employee documents (identity proofs, contracts, etc.) and job applicant resumes uploaded to cloud storage.',
       'Certificate Data: Student name, email, course name, duration, start/end dates, and generated certificate PDFs.',
       'System Data: Login activity, role-based access logs, and certificate audit trails.',
@@ -31,7 +31,7 @@ const sections = [
     items: [
       'To manage leads through the sales pipeline and track conversions.',
       'To enroll students into courses and track their payment and access status.',
-      'To process and record course fee payments via Cashfree or manual methods.',
+      'To process and record course fee payments via Razorpay or manual methods.',
       'To manage employee profiles, payroll, leave requests, and performance reviews.',
       'To record and monitor employee attendance including selfie verification.',
       'To generate and deliver student certificates via email as PDF attachments.',
@@ -42,7 +42,7 @@ const sections = [
   {
     title: '4. Third-Party Services',
     items: [
-      'Cashfree: Used as the payment gateway for processing course fee payments. Payment credentials (card/UPI details) are handled entirely by Cashfree and are never stored on our systems.',
+      'Razorpay: Used as the payment gateway for processing course fee payments. Payment credentials (card/UPI details) are handled entirely by Razorpay and are never stored on our systems.',
       'Supabase: Our PostgreSQL database and authentication provider. All CRM data is stored in a Supabase-hosted database with row-level security enabled.',
       'Firebase (Google): Used to sync attendance records and leads between the CRM and the Adyapan mobile field app.',
       'AWS EC2: The CRM backend server is hosted on Amazon Web Services infrastructure.',
@@ -74,7 +74,7 @@ const sections = [
     items: [
       'All data is transmitted over HTTPS/TLS encryption.',
       'Authentication is managed by Supabase Auth with JWT tokens. Sessions are invalidated after 15 minutes of inactivity.',
-      'Cashfree payments are PCI-DSS compliant. We do not store card, UPI, or netbanking credentials.',
+      'Razorpay payments are PCI-DSS compliant. We do not store card, UPI, or netbanking credentials.',
       'Employee bank details, PAN, and UAN numbers are stored in the database and accessible only to HR and Admin roles.',
       'The CRM backend is hosted on a private AWS EC2 instance with restricted network access.',
     ],

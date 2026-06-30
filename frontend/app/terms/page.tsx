@@ -36,10 +36,10 @@ const sections = [
   {
     title: '4. Payments & Financial Records',
     items: [
-      'All student course fee payments must be recorded accurately in the CRM, whether processed via Cashfree, Cash, UPI, or Bank Transfer.',
+      'All student course fee payments must be recorded accurately in the CRM, whether processed via Razorpay, Cash, UPI, or Bank Transfer.',
       'Cash payments collected must be reported and entered into the system on the same day.',
       'Falsifying payment records or enrollments is a serious violation and may result in termination and legal action.',
-      'Cashfree online payments are processed through a secure payment gateway. Do not attempt to manually alter payment status except through proper system workflows.',
+      'Razorpay online payments are processed through a secure payment gateway. Do not attempt to manually alter payment status except through proper system workflows.',
       'Refund requests from students must be escalated to an Admin and cannot be unilaterally processed by sales staff.',
     ],
   },

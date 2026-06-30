@@ -1274,7 +1274,7 @@ export default function OperationsDashboard() {
                   <div className="space-y-3 text-xs">
                     <div className="flex items-center justify-between border-b pb-1.5">
                       <span className="font-bold text-orange-850 flex items-center gap-1">
-                        <Link2 className="h-4 w-4 text-orange-650" /> Generate Cashfree Payment Link
+                        <Link2 className="h-4 w-4 text-orange-650" /> Generate Payment Link
                       </span>
                       <button type="button" onClick={() => setShowLinkGenForm(false)} className="text-gray-400 hover:text-gray-600">
                         <X className="h-4 w-4" />
