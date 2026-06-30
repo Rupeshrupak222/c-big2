@@ -227,8 +227,8 @@ async function createOrderWithEnrollment(prisma, input) {
     },
   })
 
-  // Create Razorpay order
-  const receipt = `adyapan_${savedEnrollment.id}_${Date.now()}`
+  // Create Razorpay order — receipt max 40 chars
+  const receipt = `adyp_${savedEnrollment.id.slice(-12)}_${Date.now().toString().slice(-8)}`
   const notes = {
     project: 'ADYAPAN_CRM',
     studentId: student.id,
