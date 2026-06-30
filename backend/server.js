@@ -575,6 +575,8 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
     try {
       const body = await readJsonBody(req)
+      console.log('[TL reg-link] actor:', JSON.stringify({ id: actor?.id, role: actor?.role, email: actor?.email }))
+      console.log('[TL reg-link] body keys:', Object.keys(body || {}))
       const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
       sendJson(res, 201, result)
     } catch (err) {
