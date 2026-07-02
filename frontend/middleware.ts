@@ -63,14 +63,21 @@ export async function middleware(request: NextRequest) {
     },
   })
 
-  // Check for a valid session
-  const { data: { session } } = await supabase.auth.getSession()
+  // Check for a valid session using getUser (verifies against Supabase backend and auto-refreshes if needed)
+  const { data: { user } } = await supabase.auth.getUser()
 
-  if (!session) {
+  if (!user) {
     // No session — redirect to login
     const loginUrl = new URL('/login', request.url)
     loginUrl.searchParams.set('redirect', pathname)
-    return NextResponse.redirect(loginUrl)
+    const redirectResponse = NextResponse.redirect(loginUrl)
+
+    // Copy cookies from our updated response (which may clear/update session cookies)
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie)
+    })
+
+    return redirectResponse
   }
 
   // Add security headers to all protected page responses
