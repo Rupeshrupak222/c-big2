@@ -442,15 +442,19 @@ let realtimePrisma = null
 async function upsertSingleLead(prisma, uid, leadId, lead) {
   if (!lead || typeof lead !== 'object') return
   try {
-    const name = cleanString(lead.name || lead.studentName || lead.candidateName)
+    const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
     const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
       .replace(/\D/g, '').slice(-10)
-    if (!name || !mobile || mobile.length < 7) return
+    if (!mobile || mobile.length < 4) return
 
     const firebaseId = `${uid}/${leadId}`
     const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
     const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
     const email = cleanString(lead.email || lead.emailId || '') || null
+    const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0
+      : lead.callDuration != null ? parseInt(lead.callDuration, 10) || 0
+      : lead.talkDuration != null ? parseInt(lead.talkDuration, 10) || 0
+      : null
     const createdAt = lead.calledAt
       ? new Date(Number(lead.calledAt) || lead.calledAt)
       : lead.updatedAt ? new Date(Number(lead.updatedAt) || lead.updatedAt) : new Date()
@@ -474,12 +478,14 @@ async function upsertSingleLead(prisma, uid, leadId, lead) {
         where: { id: existing.id },
         data: {
           name, status: newP >= dbP ? status : existing.status,
-          source, email, assignedToId, teamId, updatedAt: new Date(),
+          source, email, assignedToId, teamId,
+          ...(callDuration != null && { callDuration }),
+          updatedAt: new Date(),
         },
       })
     } else {
       await prisma.lead.create({
-        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() },
+        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() },
       })
     }
     lastLeadsSync = { upserted: 1, syncedAt: new Date().toISOString(), realtime: true }
@@ -561,13 +567,12 @@ async function syncFirebaseLeads(prisma) {
       const rawId = cleanString(lead.id)
       if (!rawId) { result.skipped++; continue }
 
-      const name = cleanString(lead.name || lead.studentName || lead.candidateName)
-      if (!name) { result.skipped++; continue }
+      const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
 
       const mobile = cleanString(
         lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || ''
       ).replace(/\D/g, '').slice(-10)
-      if (!mobile || mobile.length < 7) { result.skipped++; continue }
+      if (!mobile || mobile.length < 4) { result.skipped++; continue }
 
       const uid = cleanString(lead.userId || lead.uid || lead.firebaseUid)
       // Composite key so the same leadId from two users doesn't collide
@@ -576,6 +581,10 @@ async function syncFirebaseLeads(prisma) {
       const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
       const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
       const email = cleanString(lead.email || lead.emailId || '') || null
+      const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0
+        : lead.callDuration != null ? parseInt(lead.callDuration, 10) || 0
+        : lead.talkDuration != null ? parseInt(lead.talkDuration, 10) || 0
+        : null
       const createdAt = lead.calledAt
         ? new Date(Number(lead.calledAt) || lead.calledAt)
         : lead.updatedAt
@@ -586,7 +595,7 @@ async function syncFirebaseLeads(prisma) {
       const assignedToId = assignedUser?.id || null
       const teamId = assignedToId ? (teamByLeaderId.get(assignedToId) || null) : null
 
-      normalised.push({ firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() })
+      normalised.push({ firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() })
     } catch {
       result.errors++
     }
@@ -857,9 +866,106 @@ function getFirebaseAttendanceSyncStatus() {
   }
 }
 
+/**
+ * Read call history for a specific user directly from Firebase RTDB.
+ * Returns all leads/calls for that user with duration data intact.
+ * Checks both the UID-based node and the username/email-based node.
+ */
+async function getFirebaseCallHistory(firebaseUid, userEmail) {
+  if (!hasFirebaseConfig() || !firebaseUid) return []
+
+  try {
+    initializeFirebase()
+    const rtdb = getDatabase()
+    const rtdbPaths = ['rtdb_leads', 'leads_rtdb', 'leads']
+
+    // Determine the username-based key (email prefix before @)
+    const usernameKey = userEmail ? userEmail.split('@')[0].toLowerCase() : null
+
+    for (const rtdbPath of rtdbPaths) {
+      const results = []
+      const seenLeadIds = new Set()
+
+      // Read primary UID node (has real duration data)
+      const uidSnap = await rtdb.ref(`${rtdbPath}/${firebaseUid}`).get()
+      if (uidSnap.exists()) {
+        const userLeads = uidSnap.val() || {}
+        for (const [leadId, lead] of Object.entries(userLeads)) {
+          if (!lead || typeof lead !== 'object') continue
+          seenLeadIds.add(leadId)
+
+          const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
+            .replace(/\D/g, '').slice(-10)
+
+          const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0 : 0
+
+          const createdAt = lead.calledAt
+            ? new Date(Number(lead.calledAt) || lead.calledAt)
+            : lead.updatedAt
+              ? new Date(Number(lead.updatedAt) || lead.updatedAt)
+              : new Date()
+
+          results.push({
+            firebaseId: `${firebaseUid}/${leadId}`,
+            name: cleanString(lead.name || lead.studentName || lead.candidateName) || 'Manual Dial',
+            mobile,
+            email: cleanString(lead.email || lead.emailId || '') || null,
+            source: cleanString(lead.source || lead.notes || lead._source || 'Firebase'),
+            status: lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status),
+            callDuration,
+            createdAt,
+          })
+        }
+      }
+
+      // Also read the username-based node (calledBy records)
+      if (usernameKey && usernameKey !== firebaseUid) {
+        const usernameSnap = await rtdb.ref(`${rtdbPath}/${usernameKey}`).get()
+        if (usernameSnap.exists()) {
+          const userLeads = usernameSnap.val() || {}
+          for (const [leadId, lead] of Object.entries(userLeads)) {
+            if (!lead || typeof lead !== 'object') continue
+            if (seenLeadIds.has(leadId)) continue // skip duplicates
+            seenLeadIds.add(leadId)
+
+            const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
+              .replace(/\D/g, '').slice(-10)
+
+            const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0 : 0
+
+            const createdAt = lead.calledAt
+              ? new Date(Number(lead.calledAt) || lead.calledAt)
+              : lead.updatedAt
+                ? new Date(Number(lead.updatedAt) || lead.updatedAt)
+                : new Date()
+
+            results.push({
+              firebaseId: `${usernameKey}/${leadId}`,
+              name: cleanString(lead.name || lead.studentName || lead.candidateName) || 'Manual Dial',
+              mobile,
+              email: cleanString(lead.email || lead.emailId || '') || null,
+              source: cleanString(lead.source || lead.notes || lead._source || 'Firebase'),
+              status: lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status),
+              callDuration,
+              createdAt,
+            })
+          }
+        }
+      }
+
+      if (results.length > 0) return results
+    }
+  } catch (e) {
+    console.warn('getFirebaseCallHistory failed:', e.message)
+  }
+
+  return []
+}
+
 module.exports = {
   deleteFirebaseAnnouncement,
   getFirebaseAttendanceSyncStatus,
+  getFirebaseCallHistory,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
   startRealtimeLeadsListener,
