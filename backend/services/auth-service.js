@@ -1,3 +1,5 @@
+// Session enforcement service — single active session per user
+// v2: safe startup — column added via deploy script before server start
 const crypto = require('crypto')
 
 function authError(message, statusCode) {
