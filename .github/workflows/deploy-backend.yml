@@ -44,8 +44,18 @@ jobs:
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
 
-            echo "→ Syncing DB schema..."
+            echo "→ Applying DB schema (adds any missing columns)..."
             npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "Schema already in sync"
+
+            echo "→ Clearing stale active sessions so all users can log in..."
+            node -e "
+              const { PrismaClient } = require('@prisma/client');
+              const prisma = new PrismaClient();
+              prisma.user.updateMany({ data: { activeSessionId: null } })
+                .then(r => console.log('Cleared', r.count, 'active sessions'))
+                .catch(e => console.warn('Session clear skipped:', e.message))
+                .finally(() => prisma.\$disconnect());
+            " || echo "Session clear skipped"
 
             echo "→ Restarting PM2..."
             pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js
