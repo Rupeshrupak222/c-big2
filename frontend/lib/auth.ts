@@ -283,7 +283,17 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
       // Ensure inactivity watcher is running
       ensureInactivityWatcher()
       return effectiveVerified
-    } catch {
+    } catch (err: any) {
+      // If the backend says another device is active, redirect to login so
+      // the user sees the "Active Session Detected" dialog — do NOT call logout()
+      // here as that would wipe the other device's session.
+      if (err?.code === 'ACTIVE_SESSION_EXISTS') {
+        clearLocalSession()
+        if (typeof window !== 'undefined') {
+          window.location.replace('/login')
+        }
+        return null
+      }
       clearAuthRole()
       _authCache = null
       return null
@@ -449,22 +459,26 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  // Call backend to clear active session (fire-and-forget)
-  try {
-    const supabase = createClient()
-    const { data } = await supabase.auth.getSession()
-    const token = data.session?.access_token
-    if (token) {
-      const sessionId = localStorage.getItem(SESSION_ID_KEY) || ''
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+  // Only clear backend session if this browser actually had one
+  // (i.e. SESSION_ID_KEY exists). This prevents Browser 2 from wiping
+  // Browser 1's session when redirected to /login without a CRM session.
+  const sessionId = localStorage.getItem(SESSION_ID_KEY)
+  if (sessionId) {
+    try {
+      const supabase = createClient()
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (token) {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'X-Session-Id': sessionId,
+        }
+        fetch(apiUrl('/auth/logout'), { method: 'POST', headers }).catch(() => {})
       }
-      if (sessionId) headers['X-Session-Id'] = sessionId
-      fetch(apiUrl('/auth/logout'), { method: 'POST', headers }).catch(() => {})
+    } catch {
+      // ignore — proceed with local cleanup
     }
-  } catch {
-    // ignore — proceed with local cleanup
   }
 
   // Clear local state immediately so UI reflects logout right away
