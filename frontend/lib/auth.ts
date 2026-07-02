@@ -325,6 +325,10 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   }
 
   clearLocalSession()
+  // Reset watcher flags so heartbeat starts fresh on new session
+  _inactivityWatcherStarted = false
+  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
+  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
 
   const supabase = createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -401,6 +405,10 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   // Clear any existing session before new login (enforces single-account-per-browser)
   clearLocalSession()
+  // Reset watcher flags so heartbeat starts fresh for the new session
+  _inactivityWatcherStarted = false
+  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
+  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
 
   const supabase = createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
