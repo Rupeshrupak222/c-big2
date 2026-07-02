@@ -180,7 +180,7 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature,X-Session-Id',
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -456,7 +456,7 @@ async function routeRequest(req, res) {
     const corsOrigin = getCorsOrigin(req.headers)
     const headers = {
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature,X-Session-Id',
       'Access-Control-Max-Age': '86400',
     }
     // Public track endpoint — CORS handled by Nginx
