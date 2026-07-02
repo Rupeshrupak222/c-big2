@@ -23,7 +23,42 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
+  'Employee Certificate',
 ]
+
+function addDuration(date: Date, amount: number, unit: string): string {
+  const result = new Date(date)
+  switch (unit) {
+    case 'year':
+      result.setFullYear(result.getFullYear() + amount)
+      break
+    case 'month':
+      result.setMonth(result.getMonth() + amount)
+      break
+    case 'week':
+      result.setDate(result.getDate() + amount * 7)
+      break
+    case 'day':
+      result.setDate(result.getDate() + amount)
+      break
+  }
+  return result.toISOString().split('T')[0]
+}
+
+function calculateEndDate(startDateStr: string, durationStr: string): string {
+  if (!startDateStr) return ''
+  const date = new Date(startDateStr)
+  if (isNaN(date.getTime())) return ''
+
+  const cleanDuration = durationStr.trim().toLowerCase()
+  const match = cleanDuration.match(/^(\d+)\s*(month|week|day|year)s?/i)
+  if (!match) {
+    const fallbackMatch = cleanDuration.match(/(\d+)\s*(month|week|day|year)s?/i)
+    if (!fallbackMatch) return ''
+    return addDuration(date, parseInt(fallbackMatch[1], 10), fallbackMatch[2])
+  }
+  return addDuration(date, parseInt(match[1], 10), match[2])
+}
 
 type AuditLog = {
   id: string
@@ -93,7 +128,7 @@ export default function IssuedCertificatesPage() {
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0])
-  const [certificateType, setCertificateType] = useState(CERTIFICATE_TYPES[0])
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
 
@@ -159,6 +194,16 @@ export default function IssuedCertificatesPage() {
     }
   }, [typeFilter, statusFilter]) // reload when dropdown filters change immediately
 
+  // Auto-calculate end date when startDate or duration changes
+  useEffect(() => {
+    if (startDate && duration) {
+      const calculated = calculateEndDate(startDate, duration)
+      if (calculated) {
+        setEndDate(calculated)
+      }
+    }
+  }, [startDate, duration])
+
   // Trigger search on debounce or manual search input
   const handleSearchKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -175,18 +220,16 @@ export default function IssuedCertificatesPage() {
     setStartDate('')
     setEndDate('')
     setIssueDate(new Date().toISOString().split('T')[0])
-    setCertificateType(CERTIFICATE_TYPES[0])
+    setSelectedTypes([CERTIFICATE_TYPES[0]])
     setFormError('')
     setOpen(true)
     void loadActiveTemplates() // Refresh templates when opening modal
   }
 
   const canSave = useMemo(() => {
-    if (certificateType === 'ALL_FOUR') {
-      return CERTIFICATE_TYPES.every(type => activeTemplates.some(t => t.certificateType === type))
-    }
-    return activeTemplates.some(t => t.certificateType === certificateType)
-  }, [certificateType, activeTemplates])
+    if (selectedTypes.length === 0) return false
+    return selectedTypes.every(type => activeTemplates.some(t => t.certificateType === type))
+  }, [selectedTypes, activeTemplates])
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
@@ -194,54 +237,18 @@ export default function IssuedCertificatesPage() {
     setFormError('')
 
     try {
-      if (certificateType === 'ALL_FOUR') {
-        const errors: string[] = []
-        const createdTypes: string[] = []
+      if (selectedTypes.length === 0) {
+        throw new Error('Please select at least one certificate type.')
+      }
 
-        for (const type of CERTIFICATE_TYPES) {
-          const activeTemplate = activeTemplates.find(t => t.certificateType === type)
-          if (!activeTemplate) continue
+      const errors: string[] = []
+      const createdTypes: string[] = []
 
-          const payload = {
-            studentName,
-            email: email.trim().toLowerCase(),
-            contactNumber: contactNumber.trim() || undefined,
-            courseName,
-            duration,
-            startDate: new Date(startDate).toISOString(),
-            endDate: new Date(endDate).toISOString(),
-            issueDate: new Date(issueDate).toISOString(),
-            certificateType: type,
-            pdfPath: activeTemplate.filePath,
-            status: 'ISSUED',
-          }
-
-          try {
-            const response = await authFetch('/certificates/create', {
-              method: 'POST',
-              body: JSON.stringify(payload),
-            })
-            const result = await response.json().catch(() => ({}))
-            if (!response.ok) {
-              errors.push(`${type}: ${result.message || 'Unable to create certificate'}`)
-            } else {
-              createdTypes.push(type)
-            }
-          } catch (err) {
-            errors.push(`${type}: ${err instanceof Error ? err.message : 'Network error'}`)
-          }
-        }
-
-        void reload()
-
-        if (errors.length > 0) {
-          throw new Error(`Failed to create some certificates:\n` + errors.join('\n'))
-        }
-      } else {
-        // Find active template for this type
-        const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
+      for (const type of selectedTypes) {
+        const activeTemplate = activeTemplates.find(t => t.certificateType === type)
         if (!activeTemplate) {
-          throw new Error(`There is no active template for "${certificateType}". Please upload and activate a template first.`)
+          errors.push(`${type}: No active template found.`)
+          continue
         }
 
         const payload = {
@@ -253,24 +260,36 @@ export default function IssuedCertificatesPage() {
           startDate: new Date(startDate).toISOString(),
           endDate: new Date(endDate).toISOString(),
           issueDate: new Date(issueDate).toISOString(),
-          certificateType,
+          certificateType: type,
           pdfPath: activeTemplate.filePath,
           status: 'ISSUED',
         }
 
-        const response = await authFetch('/certificates/create', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        })
-        const result = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(result.message || 'Unable to create certificate')
+        try {
+          const response = await authFetch('/certificates/create', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          })
+          const result = await response.json().catch(() => ({}))
+          if (!response.ok) {
+            errors.push(`${type}: ${result.message || 'Unable to create certificate'}`)
+          } else {
+            createdTypes.push(type)
+          }
+        } catch (err) {
+          errors.push(`${type}: ${err instanceof Error ? err.message : 'Network error'}`)
+        }
+      }
 
-        void reload()
+      void reload()
+
+      if (errors.length > 0) {
+        throw new Error(`Failed to create some certificates:\n` + errors.join('\n'))
       }
 
       setOpen(false)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to create certificate')
+      setFormError(err instanceof Error ? err.message : 'Unable to create certificates')
     } finally {
       setSaving(false)
     }
@@ -599,52 +618,69 @@ export default function IssuedCertificatesPage() {
             </HRField>
           </div>
 
-          <HRField label="Certificate Type">
-            <select
-              value={certificateType}
-              onChange={event => setCertificateType(event.target.value)}
-              className={hrInputClass}
-            >
-              {CERTIFICATE_TYPES.map(type => (
-                <option key={type} value={type}>{type}</option>
-              ))}
-              <option value="ALL_FOUR">All Four Certificates (Create All)</option>
-            </select>
+          <HRField label="Select Certificates to Generate">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+              {CERTIFICATE_TYPES.map(type => {
+                const isActive = activeTemplates.some(t => t.certificateType === type)
+                const isChecked = selectedTypes.includes(type)
+                
+                return (
+                  <label
+                    key={type}
+                    className={`flex items-start gap-3 p-3 rounded-xl border text-sm cursor-pointer transition-all duration-200 ${
+                      isChecked
+                        ? 'border-orange-500 bg-orange-50/40 text-orange-950 dark:border-orange-500/60 dark:bg-orange-500/10 dark:text-orange-200'
+                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/50'
+                    } ${!isActive ? 'opacity-65' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => {
+                        setSelectedTypes(prev =>
+                          prev.includes(type)
+                            ? prev.filter(t => t !== type)
+                            : [...prev, type]
+                        )
+                      }}
+                      className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                    <div className="flex flex-col">
+                      <span className="font-medium">{type}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {isActive ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">✓ Template active</span>
+                        ) : (
+                          <span className="text-red-500">✗ No active template</span>
+                        )}
+                      </span>
+                    </div>
+                  </label>
+                )
+              })}
+            </div>
           </HRField>
 
           {/* Active template validator notice */}
           {(() => {
-            if (certificateType === 'ALL_FOUR') {
-              const missingTemplates = CERTIFICATE_TYPES.filter(
-                type => !activeTemplates.some(t => t.certificateType === type)
+            if (selectedTypes.length === 0) {
+              return (
+                <div className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-950/40 dark:bg-amber-950/20 dark:text-amber-300">
+                  <span>⚠️ Please select at least one certificate type.</span>
+                </div>
               )
-              if (missingTemplates.length === 0) {
-                return (
-                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2 dark:border-emerald-950/40 dark:bg-emerald-950/20 dark:text-emerald-300">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                    <span>
-                      Active templates found for all 4 certificate types. Ready to create all.
-                    </span>
-                  </div>
-                )
-              } else {
-                return (
-                  <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950/40 dark:bg-red-950/20 dark:text-red-300">
-                    <span>
-                      ⚠️ Missing active templates for: <strong>{missingTemplates.join(', ')}</strong>. Please upload templates for these types first.
-                    </span>
-                  </div>
-                )
-              }
             }
 
-            const activeTemplate = activeTemplates.find(t => t.certificateType === certificateType)
-            if (activeTemplate) {
+            const missingTemplates = selectedTypes.filter(
+              type => !activeTemplates.some(t => t.certificateType === type)
+            )
+
+            if (missingTemplates.length === 0) {
               return (
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2 dark:border-emerald-950/40 dark:bg-emerald-950/20 dark:text-emerald-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
                   <span>
-                    Active template found: <strong>{activeTemplate.templateName}</strong>. Ready to create.
+                    Active templates found for all {selectedTypes.length} selected type(s). Ready to create.
                   </span>
                 </div>
               )
@@ -652,7 +688,7 @@ export default function IssuedCertificatesPage() {
               return (
                 <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950/40 dark:bg-red-950/20 dark:text-red-300">
                   <span>
-                    ⚠️ No active template uploaded for <strong>{certificateType}</strong>. Please upload one under <strong>Certificate Templates</strong> first before creating.
+                    ⚠️ Missing active templates for: <strong>{missingTemplates.join(', ')}</strong>. Please upload templates for these types first, or deselect them.
                   </span>
                 </div>
               )

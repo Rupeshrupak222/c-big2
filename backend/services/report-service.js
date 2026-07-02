@@ -93,6 +93,10 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
       typeName = 'program'
       dynamicLabel = 'Program'
       break
+    case 'Employee Certificate':
+      typeName = 'employee'
+      dynamicLabel = 'Employee'
+      break
     default:
       typeName = 'program'
       dynamicLabel = 'Program'
