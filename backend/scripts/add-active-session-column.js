@@ -1,6 +1,7 @@
 /**
  * Adds the activeSessionId column to the User table.
  * Run once: node scripts/add-active-session-column.js
+ * Also clears stale session IDs so all users can log in fresh.
  */
 const path = require('path')
 const dotenv = require('dotenv')
