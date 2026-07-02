@@ -483,6 +483,10 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
+  // Stop heartbeat FIRST to prevent it from detecting cleared localStorage as "other device"
+  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
+  if (_inactivityTimer) { clearTimeout(_inactivityTimer); _inactivityTimer = null }
+
   // Only call backend logout if this browser owns a CRM session
   const sessionId = localStorage.getItem(SESSION_ID_KEY)
   if (sessionId) {

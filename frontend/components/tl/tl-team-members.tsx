@@ -188,7 +188,7 @@ export function TLTeamMembers() {
     if (!viewOpen || !selected) return
     const interval = setInterval(() => {
       fetchMemberLeads(selected.id)
-    }, 2 * 60 * 1000) // 2 minutes
+    }, 15 * 60 * 1000) // 15 minutes
     return () => clearInterval(interval)
   }, [viewOpen, selected?.id])
 
@@ -425,7 +425,7 @@ export function TLTeamMembers() {
 
                   {/* Day stats */}
                   <div className="px-5 py-4 flex-shrink-0">
-                    <div className="grid grid-cols-3 gap-3 mb-2">
+                    <div className="grid grid-cols-2 gap-3 mb-2">
                       <div className="bg-gray-50 rounded-xl p-3 text-center">
                         <p className="text-2xl font-bold text-gray-900">{day.dials}</p>
                         <p className="text-xs text-gray-400 mt-0.5">Calls</p>
@@ -433,36 +433,16 @@ export function TLTeamMembers() {
                       <div className="bg-gray-50 rounded-xl p-3 text-center">
                         <p className="text-2xl font-bold text-teal-600">
                           {day.talkTimeSeconds > 0
-                            ? `${Math.floor(day.talkTimeSeconds / 60)}m ${day.talkTimeSeconds % 60}s`
-                            : `${day.connected}`}
+                            ? (day.talkTimeSeconds >= 3600
+                              ? `${Math.floor(day.talkTimeSeconds / 3600)}h ${Math.floor((day.talkTimeSeconds % 3600) / 60)}m ${day.talkTimeSeconds % 60}s`
+                              : `${Math.floor(day.talkTimeSeconds / 60)}m ${day.talkTimeSeconds % 60}s`)
+                            : '0m 0s'}
                         </p>
-                        <p className="text-xs text-gray-400 mt-0.5">{day.talkTimeSeconds > 0 ? 'Talk Time' : 'Connected'}</p>
-                      </div>
-                      <div className="bg-gray-50 rounded-xl p-3 text-center">
-                        <p className="text-2xl font-bold text-orange-500">
-                          {day.talkTimeSeconds > 0
-                            ? (() => {
-                                // Gap time = time between first and last call minus talk time
-                                const sorted = [...day.leads].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-                                if (sorted.length < 2) return '0m'
-                                const first = new Date(sorted[0].createdAt).getTime()
-                                const last = new Date(sorted[sorted.length - 1].createdAt).getTime()
-                                const totalSpanSec = Math.floor((last - first) / 1000)
-                                const gapSec = Math.max(0, totalSpanSec - day.talkTimeSeconds)
-                                const h = Math.floor(gapSec / 3600)
-                                const m = Math.floor((gapSec % 3600) / 60)
-                                const s = gapSec % 60
-                                return h > 0 ? `${h}h ${m}m` : `${m}m ${s}s`
-                              })()
-                            : `${day.sales}`}
-                        </p>
-                        <p className="text-xs text-gray-400 mt-0.5">{day.talkTimeSeconds > 0 ? 'Gap Time' : 'Sales'}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">Talk Time</p>
                       </div>
                     </div>
                     <p className="text-xs text-gray-400 text-center">
-                      {day.talkTimeSeconds > 0
-                        ? `Ø Avg/call: ${day.dials > 0 ? Math.round(day.talkTimeSeconds / day.dials) : 0}s · ${day.connected} Connected`
-                        : `${day.interested} Interested · ${Math.round(day.connected / Math.max(day.dials, 1) * 100)}% connect rate`}
+                      Ø Avg/call: {day.dials > 0 ? Math.round(day.talkTimeSeconds / day.dials) : 0}s
                     </p>
                   </div>
 

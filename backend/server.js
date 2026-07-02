@@ -479,7 +479,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -1945,56 +1945,55 @@ async function routeRequest(req, res) {
   const memberLeadsMatch = path.match(/^\/api\/team-leader\/members\/([^/]+)\/leads$/)
   if (req.method === 'GET' && memberLeadsMatch) {
     const memberId = memberLeadsMatch[1]
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
-    const member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
-    if (!member) { sendJson(res, 403, { success: false, message: 'Member not in your team' }); return }
 
-    // Fetch leads from Prisma DB
-    const leads = await prisma.lead.findMany({
-      where: { assignedToId: memberId },
-      include: { courseInterested: true },
-      orderBy: { createdAt: 'desc' },
-    })
+    // Allow admin/operational head to view any member's leads
+    let member = null
+    if (['ADMIN', 'OPERATIONAL_HEAD'].includes(actor.role)) {
+      member = await prisma.user.findFirst({ where: { id: memberId } })
+    } else {
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
+      member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
+    }
+    if (!member) { sendJson(res, 403, { success: false, message: 'Member not found' }); return }
 
-    // Also try to fetch directly from Firebase RTDB for the most accurate call count & duration
-    let firebaseCallData = null
+    // Read directly from Firebase RTDB for real-time data (same source as mobile app)
+    let allLeads = []
     if (member.firebaseUid) {
       try {
         const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
-        firebaseCallData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+        const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+        if (firebaseData && firebaseData.length > 0) {
+          allLeads = firebaseData.map(fl => ({
+            id: fl.firebaseId,
+            firebaseId: fl.firebaseId,
+            name: fl.name || 'Manual Dial',
+            mobile: fl.mobile || '',
+            email: fl.email || null,
+            source: fl.source || 'Firebase',
+            status: fl.status || 'NEW',
+            callDuration: fl.callDuration || 0,
+            createdAt: fl.createdAt,
+            updatedAt: fl.createdAt,
+            assignedToId: memberId,
+            courseInterested: null,
+          })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        }
       } catch (e) {
-        // Firebase may not be configured — continue with DB data only
+        // Firebase not configured — fall back to DB
       }
     }
 
-    // If Firebase data is available and has more records, merge them
-    let allLeads = leads
-    if (firebaseCallData && firebaseCallData.length > leads.length) {
-      // Build a set of existing firebaseIds to avoid duplicates
-      const existingFirebaseIds = new Set(leads.filter(l => l.firebaseId).map(l => l.firebaseId))
-      const extraLeads = firebaseCallData
-        .filter(fl => !existingFirebaseIds.has(fl.firebaseId))
-        .map(fl => ({
-          id: fl.firebaseId,
-          firebaseId: fl.firebaseId,
-          name: fl.name || 'Unknown',
-          mobile: fl.mobile || '',
-          email: fl.email || null,
-          source: fl.source || 'Firebase',
-          status: fl.status || 'NEW',
-          callDuration: fl.callDuration || null,
-          createdAt: fl.createdAt,
-          updatedAt: fl.createdAt,
-          assignedToId: memberId,
-          courseInterested: null,
-        }))
-      allLeads = [...leads, ...extraLeads].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    // Fallback to DB if Firebase returned nothing
+    if (allLeads.length === 0) {
+      allLeads = await prisma.lead.findMany({
+        where: { assignedToId: memberId },
+        include: { courseInterested: true },
+        orderBy: { createdAt: 'desc' },
+      })
     }
 
-    // Compute talk time stats from callDuration field
     const totalTalkTimeSeconds = allLeads.reduce((sum, l) => sum + (l.callDuration || 0), 0)
-
     const stats = {
       total: allLeads.length,
       connected: allLeads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
