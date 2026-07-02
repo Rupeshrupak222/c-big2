@@ -164,7 +164,7 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const paragraphY = 287
   const lineHeight = 18
 
-  const paragraphText = `This certification confirms that ${studentName} successfully completed the <b>${courseName}</b> <b>${dynamicLabel}</b> Programme at ADYAPAN from <b>${startDateStr}</b> to <b>${endDateStr}</b>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
+  const paragraphText = `This certification confirms that ${studentName} successfully completed the ${courseName} ${dynamicLabel} Programme at ADYAPAN from ${startDateStr} to ${endDateStr}. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
 
   const maxWidth = width - 140 // 70 points margin on both sides
   const lines = wrapText(paragraphText, maxWidth, normal, textSize)
