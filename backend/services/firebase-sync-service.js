@@ -866,8 +866,8 @@ function getFirebaseAttendanceSyncStatus() {
 
 /**
  * Read call history for a specific user directly from Firebase RTDB.
- * Returns all leads/calls for that user with duration data intact.
- * Checks both the UID-based node and the username/email-based node.
+ * Reads from /callRecords/{userId} which stores every call permanently
+ * with unique keys {userId}_{phone}_{calledAtMs}.
  */
 async function getFirebaseCallHistory(firebaseUid, userEmail) {
   if (!hasFirebaseConfig() || !firebaseUid) return []
@@ -875,33 +875,59 @@ async function getFirebaseCallHistory(firebaseUid, userEmail) {
   try {
     initializeFirebase()
     const rtdb = getDatabase()
-    const rtdbPaths = ['rtdb_leads', 'leads_rtdb', 'leads']
 
-    // Determine the username-based key (email prefix before @)
+    // Read from /callRecords/{userId} — every call is stored permanently
+    const snap = await rtdb.ref(`callRecords/${firebaseUid}`).get()
+    if (snap.exists()) {
+      const records = snap.val() || {}
+      const results = []
+
+      for (const [key, record] of Object.entries(records)) {
+        if (!record || typeof record !== 'object') continue
+
+        const mobile = cleanString(record.phone || record.mobile || '')
+          .replace(/\D/g, '').slice(-10)
+
+        const callDuration = record.duration != null ? parseInt(record.duration, 10) || 0 : 0
+
+        const createdAt = record.calledAt
+          ? new Date(Number(record.calledAt) || record.calledAt)
+          : new Date()
+
+        results.push({
+          firebaseId: key,
+          name: cleanString(record.name || '') || 'Manual Dial',
+          mobile,
+          email: null,
+          source: cleanString(record.note || 'Firebase'),
+          status: record.salesDone === true ? 'CONVERTED' : mapLeadStatus(record.status),
+          callDuration,
+          createdAt,
+        })
+      }
+
+      return results
+    }
+
+    // Fallback: try rtdb_leads if callRecords doesn't exist for this user
+    const rtdbPaths = ['rtdb_leads', 'leads_rtdb', 'leads']
     const usernameKey = userEmail ? userEmail.split('@')[0].toLowerCase() : null
 
     for (const rtdbPath of rtdbPaths) {
       const results = []
-      const seenLeadIds = new Set()
 
-      // Read primary UID node (has real duration data)
       const uidSnap = await rtdb.ref(`${rtdbPath}/${firebaseUid}`).get()
       if (uidSnap.exists()) {
         const userLeads = uidSnap.val() || {}
         for (const [leadId, lead] of Object.entries(userLeads)) {
           if (!lead || typeof lead !== 'object') continue
-          seenLeadIds.add(leadId)
 
           const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
             .replace(/\D/g, '').slice(-10)
-
           const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0 : 0
-
           const createdAt = lead.calledAt
             ? new Date(Number(lead.calledAt) || lead.calledAt)
-            : lead.updatedAt
-              ? new Date(Number(lead.updatedAt) || lead.updatedAt)
-              : new Date()
+            : lead.updatedAt ? new Date(Number(lead.updatedAt) || lead.updatedAt) : new Date()
 
           results.push({
             firebaseId: `${firebaseUid}/${leadId}`,
@@ -913,41 +939,6 @@ async function getFirebaseCallHistory(firebaseUid, userEmail) {
             callDuration,
             createdAt,
           })
-        }
-      }
-
-      // Also read the username-based node (calledBy records)
-      if (usernameKey && usernameKey !== firebaseUid) {
-        const usernameSnap = await rtdb.ref(`${rtdbPath}/${usernameKey}`).get()
-        if (usernameSnap.exists()) {
-          const userLeads = usernameSnap.val() || {}
-          for (const [leadId, lead] of Object.entries(userLeads)) {
-            if (!lead || typeof lead !== 'object') continue
-            if (seenLeadIds.has(leadId)) continue // skip duplicates
-            seenLeadIds.add(leadId)
-
-            const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
-              .replace(/\D/g, '').slice(-10)
-
-            const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0 : 0
-
-            const createdAt = lead.calledAt
-              ? new Date(Number(lead.calledAt) || lead.calledAt)
-              : lead.updatedAt
-                ? new Date(Number(lead.updatedAt) || lead.updatedAt)
-                : new Date()
-
-            results.push({
-              firebaseId: `${usernameKey}/${leadId}`,
-              name: cleanString(lead.name || lead.studentName || lead.candidateName) || 'Manual Dial',
-              mobile,
-              email: cleanString(lead.email || lead.emailId || '') || null,
-              source: cleanString(lead.source || lead.notes || lead._source || 'Firebase'),
-              status: lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status),
-              callDuration,
-              createdAt,
-            })
-          }
         }
       }
 

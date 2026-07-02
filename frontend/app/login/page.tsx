@@ -285,8 +285,8 @@ export default function LoginPage() {
                   transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.5 }}
                   className="flex items-center justify-center gap-2 mt-6"
                 >
-                  <Lock className="w-3 h-3 text-gray-300" />
-                  <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
+                  <Lock className="w-3 h-3 text-red-400" />
+                  <p className="text-red-500 text-xs italic font-semibold">Do not share your login credentials.</p>
                 </motion.div>
                 <motion.div
                   initial={{ opacity: 0 }}
@@ -426,8 +426,8 @@ export default function LoginPage() {
                 </form>
 
                 <div className="flex items-center justify-center gap-2 mt-5">
-                  <Lock className="w-3 h-3 text-gray-300" />
-                  <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
+                  <Lock className="w-3 h-3 text-red-400" />
+                  <p className="text-red-500 text-xs italic font-semibold">Do not share your login credentials.</p>
                 </div>
                 <div className="flex items-center justify-center gap-3 mt-3">
                   <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
