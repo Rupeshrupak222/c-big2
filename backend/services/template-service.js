@@ -1,6 +1,16 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { createClient } = require('@supabase/supabase-js')
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+let supabaseClient = null
+if (supabaseUrl && supabaseServiceKey) {
+  supabaseClient = createClient(supabaseUrl, supabaseServiceKey)
+}
+
 
 const CERTIFICATE_TYPES = [
   'Internship Completion',
@@ -48,16 +58,37 @@ function templateUploadDir() {
   return path.resolve(__dirname, '..', 'uploads', 'certificate-templates')
 }
 
-function saveTemplatePdf(file) {
+async function saveTemplatePdf(file) {
   ensurePdfFile(file)
-  const uploadDir = templateUploadDir()
-  fs.mkdirSync(uploadDir, { recursive: true })
-
   const safeBase = String(file.filename || 'template.pdf')
     .replace(/[^a-zA-Z0-9._-]/g, '-')
     .replace(/-+/g, '-')
     .slice(0, 80)
   const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeBase.endsWith('.pdf') ? safeBase : `${safeBase}.pdf`}`
+
+  if (supabaseClient) {
+    const bucketName = 'certificate-templates'
+    const { data, error } = await supabaseClient.storage
+      .from(bucketName)
+      .upload(filename, file.buffer, {
+        contentType: 'application/pdf',
+        upsert: true
+      })
+
+    if (error) {
+      throw new Error(`Failed to upload to Supabase Storage: ${error.message}`)
+    }
+
+    const { data: { publicUrl } } = supabaseClient.storage
+      .from(bucketName)
+      .getPublicUrl(filename)
+
+    return publicUrl
+  }
+
+  // Fallback to local file system
+  const uploadDir = templateUploadDir()
+  fs.mkdirSync(uploadDir, { recursive: true })
   const absolutePath = path.join(uploadDir, filename)
   fs.writeFileSync(absolutePath, file.buffer)
   return path.relative(path.resolve(__dirname, '..', '..'), absolutePath).replace(/\\/g, '/')
@@ -97,7 +128,7 @@ async function listTemplates(prisma, query = {}) {
 async function createTemplate(prisma, input) {
   const certificateType = certificateTypeValue(input.certificateType)
   const active = true // Always keep uploaded templates active
-  const filePath = input.file?.buffer ? saveTemplatePdf(input.file) : required(input.filePath, 'filePath')
+  const filePath = input.file?.buffer ? await saveTemplatePdf(input.file) : required(input.filePath, 'filePath')
 
   const row = await prisma.template.create({
     data: {

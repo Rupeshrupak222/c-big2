@@ -3,6 +3,37 @@ const path = require('path')
 const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
 const { writeAuditLog } = require('./certificate-service')
 
+async function fetchTemplateBytes(filePathOrUrl) {
+  if (filePathOrUrl.startsWith('http://') || filePathOrUrl.startsWith('https://')) {
+    const response = await fetch(filePathOrUrl)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch template from URL: ${filePathOrUrl} (status: ${response.status})`)
+    }
+    const arrayBuffer = await response.arrayBuffer()
+    return Buffer.from(arrayBuffer)
+  }
+  return fs.readFileSync(filePathOrUrl)
+}
+
+function wrapText(text, maxWidth, font, size) {
+  const words = text.split(' ')
+  const lines = []
+  let currentLine = words[0]
+
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i]
+    const w = font.widthOfTextAtSize(currentLine + ' ' + word, size)
+    if (w < maxWidth) {
+      currentLine += ' ' + word
+    } else {
+      lines.push(currentLine)
+      currentLine = word
+    }
+  }
+  lines.push(currentLine)
+  return lines
+}
+
 function notFound(message) {
   const error = new Error(message)
   error.statusCode = 404
@@ -58,7 +89,7 @@ function formatWreathDate(dateString) {
 }
 
 async function generateFilledCertificate(templatePath, row, outputPath) {
-  const pdfBytes = fs.readFileSync(templatePath)
+  const pdfBytes = await fetchTemplateBytes(templatePath)
   const pdfDoc = await PDFDocument.load(pdfBytes)
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
@@ -107,8 +138,8 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
   page.drawText(idText, {
     x: width - 50 - idWidth,
-    y: 580,
-    size: 9,
+    y: 570,
+    size: 10,
     font: fontRegular,
     color: rgb(0.3, 0.3, 0.3)
   })
@@ -129,121 +160,32 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   // ================= CERTIFICATE CONTENT =================
 
   const normal = fontRegular
-  const bold = fontBold
   const textSize = 12
+  const paragraphY = 287
+  const lineHeight = 18
 
-  let x = 70
-  let y = 287
+  const paragraphText = `This certification confirms that ${studentName} successfully completed the <b>${courseName}</b> <b>${dynamicLabel}</b> Programme at ADYAPAN from <b>${startDateStr}</b> to <b>${endDateStr}</b>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
 
-  function drawPart(text, font, color) {
-    page.drawText(text, {
-      x,
-      y,
+  const maxWidth = width - 140 // 70 points margin on both sides
+  const lines = wrapText(paragraphText, maxWidth, normal, textSize)
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineText = lines[i]
+    const lineWidth = normal.widthOfTextAtSize(lineText, textSize)
+    page.drawText(lineText, {
+      x: (width - lineWidth) / 2,
+      y: paragraphY - i * lineHeight,
       size: textSize,
-      font,
-      color
+      font: normal,
+      color: rgb(0.25, 0.25, 0.25)
     })
-
-    x += font.widthOfTextAtSize(text, textSize)
   }
-
-  // Line 1
-  drawPart(
-    `This certification confirms that ${studentName} successfully completed the `,
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    courseName,
-    fontBold,
-    rgb(0, 0, 0)
-  )
-
-  drawPart(
-    ` ${dynamicLabel} Programme at `,
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    'ADYAPAN',
-    fontBold,
-    rgb(1, 0.75, 0)
-  )
-
-  drawPart(
-    ' from ',
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    startDateStr,
-    fontBold,
-    rgb(0, 0, 0)
-  )
-
-  drawPart(
-    ' to ',
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    endDateStr,
-    fontBold,
-    rgb(0, 0, 0)
-  )
-
-  // Line 2
-  x = 130
-  y -= 20
-
-  page.drawText(
-    'During the programme, the participant demonstrated dedication,',
-    {
-      x,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
-    }
-  )
-
-  // Line 3
-  y -= 18
-
-  page.drawText(
-    'technical skills, professionalism and commitment.',
-    {
-      x: 170,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
-    }
-  )
-
-  // Line 4
-  y -= 18
-
-  page.drawText(
-    'We wish them continued success in all future endeavours.',
-    {
-      x: 160,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
-    }
-  )
-  // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line, shifted slightly right)
-  const issueW = fontBold.widthOfTextAtSize(issueDateStr, 10)
+  // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line)
+  const issueW = fontBold.widthOfTextAtSize(issueDateStr, 12)
   page.drawText(issueDateStr, {
-    x: (width - issueW) / 2,
-    y: 97,
-    size: 12,
+    x: (width - issueW) / 2 + 10,
+    y: 90,
+    size: 15,
     font: fontBold,
     color: rgb(0.15, 0.15, 0.15)
   })
@@ -262,18 +204,21 @@ async function getCertificateDownload(prisma, certificateId, actorId = null) {
     await writeAuditLog(prisma, 'DOWNLOAD', actorId, row.certificateId)
   }
 
-  let localTemplatePath = resolveLocalPdfPath(row.pdfPath)
-  if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
+  const isUrl = row.pdfPath.startsWith('http://') || row.pdfPath.startsWith('https://')
+  let localTemplatePath = isUrl ? row.pdfPath : resolveLocalPdfPath(row.pdfPath)
+  if (!localTemplatePath || (!isUrl && !fs.existsSync(localTemplatePath))) {
     // Fallback to the currently active template for this certificate type if the original file is missing
     const activeTemplate = await prisma.template.findFirst({
       where: { certificateType: row.certificateType, active: true },
     })
     if (activeTemplate) {
-      localTemplatePath = resolveLocalPdfPath(activeTemplate.filePath)
+      const activeIsUrl = activeTemplate.filePath.startsWith('http://') || activeTemplate.filePath.startsWith('https://')
+      localTemplatePath = activeIsUrl ? activeTemplate.filePath : resolveLocalPdfPath(activeTemplate.filePath)
     }
   }
 
-  if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
+  const checkPathUrl = localTemplatePath && (localTemplatePath.startsWith('http://') || localTemplatePath.startsWith('https://'))
+  if (!localTemplatePath || (!checkPathUrl && !fs.existsSync(localTemplatePath))) {
     notFound('Certificate template file not found')
   }
 
