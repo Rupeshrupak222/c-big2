@@ -459,9 +459,7 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  // Only clear backend session if this browser actually had one
-  // (i.e. SESSION_ID_KEY exists). This prevents Browser 2 from wiping
-  // Browser 1's session when redirected to /login without a CRM session.
+  // Only call backend logout if this browser owns a CRM session
   const sessionId = localStorage.getItem(SESSION_ID_KEY)
   if (sessionId) {
     try {
@@ -469,31 +467,33 @@ export async function logout(): Promise<void> {
       const { data } = await supabase.auth.getSession()
       const token = data.session?.access_token
       if (token) {
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'X-Session-Id': sessionId,
-        }
-        fetch(apiUrl('/auth/logout'), { method: 'POST', headers }).catch(() => {})
+        // Await this so activeSessionId is cleared in DB before we redirect
+        await fetch(apiUrl('/auth/logout'), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'X-Session-Id': sessionId,
+          },
+        }).catch(() => {})
       }
     } catch {
       // ignore — proceed with local cleanup
     }
   }
 
-  // Clear local state immediately so UI reflects logout right away
+  // Clear local state
   clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
   localStorage.removeItem(SESSION_ID_KEY)
   _authCache = null
 
   if (hasSupabaseConfig()) {
-    // Fire-and-forget: don't block the redirect waiting for Supabase network call
     try {
       const supabase = createClient()
       supabase.auth.signOut().catch(() => {})
     } catch {
-      // ignore — local state already cleared
+      // ignore
     }
   }
 }

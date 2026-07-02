@@ -1703,19 +1703,14 @@ async function routeRequest(req, res) {
 
   // ── Logout endpoint — clear active session ──────────────────────────────────
   if (req.method === 'POST' && path === '/api/auth/logout') {
-    const clientSessionId = getSessionId(req)
+    // Always clear the active session on logout — no session ID matching needed
     try {
-      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
-      // Only clear session if the request is from the owner of this session
-      // This prevents a rogue browser from wiping another device's session
-      if (dbUser && clientSessionId && dbUser.activeSessionId === clientSessionId) {
-        await prisma.user.update({
-          where: { id: actor.id },
-          data: { activeSessionId: null },
-        })
-      }
+      await prisma.user.update({
+        where: { id: actor.id },
+        data: { activeSessionId: null },
+      })
     } catch {
-      // Ignore errors — proceed
+      // Ignore — proceed
     }
     sendJson(res, 200, { success: true, message: 'Session cleared' })
     return
