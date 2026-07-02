@@ -135,6 +135,7 @@ model Lead {
   mobile            String
   source            String
   status            LeadStatus @default(NEW)
+  callDuration      Int?       // call duration in seconds (from mobile app)
   assignedToId      String?
   teamId            String?
   courseInterestedId String?

@@ -1964,21 +1964,62 @@ async function routeRequest(req, res) {
     if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
     const member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
     if (!member) { sendJson(res, 403, { success: false, message: 'Member not in your team' }); return }
-    // Include ALL leads (CRM + Firebase mobile leads) assigned to this member
+
+    // Fetch leads from Prisma DB
     const leads = await prisma.lead.findMany({
       where: { assignedToId: memberId },
       include: { courseInterested: true },
       orderBy: { createdAt: 'desc' },
     })
-    const stats = {
-      total: leads.length,
-      connected: leads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      interested: leads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      demoScheduled: leads.filter(l => l.status === 'DEMO_SCHEDULED').length,
-      converted: leads.filter(l => l.status === 'CONVERTED').length,
-      lost: leads.filter(l => l.status === 'LOST').length,
+
+    // Also try to fetch directly from Firebase RTDB for the most accurate call count & duration
+    let firebaseCallData = null
+    if (member.firebaseUid) {
+      try {
+        const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+        firebaseCallData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+      } catch (e) {
+        // Firebase may not be configured — continue with DB data only
+      }
     }
-    sendJson(res, 200, { success: true, leads, stats, member: { id: member.id, name: member.name, email: member.email } })
+
+    // If Firebase data is available and has more records, merge them
+    let allLeads = leads
+    if (firebaseCallData && firebaseCallData.length > leads.length) {
+      // Build a set of existing firebaseIds to avoid duplicates
+      const existingFirebaseIds = new Set(leads.filter(l => l.firebaseId).map(l => l.firebaseId))
+      const extraLeads = firebaseCallData
+        .filter(fl => !existingFirebaseIds.has(fl.firebaseId))
+        .map(fl => ({
+          id: fl.firebaseId,
+          firebaseId: fl.firebaseId,
+          name: fl.name || 'Unknown',
+          mobile: fl.mobile || '',
+          email: fl.email || null,
+          source: fl.source || 'Firebase',
+          status: fl.status || 'NEW',
+          callDuration: fl.callDuration || null,
+          createdAt: fl.createdAt,
+          updatedAt: fl.createdAt,
+          assignedToId: memberId,
+          courseInterested: null,
+        }))
+      allLeads = [...leads, ...extraLeads].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    }
+
+    // Compute talk time stats from callDuration field
+    const totalTalkTimeSeconds = allLeads.reduce((sum, l) => sum + (l.callDuration || 0), 0)
+
+    const stats = {
+      total: allLeads.length,
+      connected: allLeads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      interested: allLeads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      demoScheduled: allLeads.filter(l => l.status === 'DEMO_SCHEDULED').length,
+      converted: allLeads.filter(l => l.status === 'CONVERTED').length,
+      lost: allLeads.filter(l => l.status === 'LOST').length,
+      totalTalkTimeSeconds,
+    }
+    sendJson(res, 200, { success: true, leads: allLeads, stats, member: { id: member.id, name: member.name, email: member.email } })
     return
   }
 
