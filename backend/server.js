@@ -1339,25 +1339,10 @@ async function routeRequest(req, res) {
     const templateId = decodeURIComponent(certificateTemplateDownloadMatch[1])
     const template = await prisma.template.findUnique({ where: { id: templateId } })
     if (!template) notFound('Template not found')
-
-    const isUrl = template.filePath.startsWith('http://') || template.filePath.startsWith('https://')
-    const localPath = isUrl ? template.filePath : resolveLocalPdfPath(template.filePath)
-    if (!localPath || (!isUrl && !fs.existsSync(localPath))) {
+    const localPath = resolveLocalPdfPath(template.filePath)
+    if (!localPath || !fs.existsSync(localPath)) {
       notFound('Template file not found')
     }
-
-    if (isUrl) {
-      const response = await fetch(localPath)
-      if (!response.ok) notFound('Template file not found')
-      const buffer = await response.arrayBuffer()
-      res.writeHead(200, {
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="${template.templateName.replace(/\s+/g, '_')}.pdf"`,
-      })
-      res.end(Buffer.from(buffer))
-      return
-    }
-
     sendPdfFile(res, localPath, `${template.templateName.replace(/\s+/g, '_')}.pdf`)
     return
   }

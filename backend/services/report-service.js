@@ -3,34 +3,148 @@ const path = require('path')
 const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
 const { writeAuditLog } = require('./certificate-service')
 
-async function fetchTemplateBytes(filePathOrUrl) {
-  if (filePathOrUrl.startsWith('http://') || filePathOrUrl.startsWith('https://')) {
-    const response = await fetch(filePathOrUrl)
-    if (!response.ok) {
-      throw new Error(`Failed to fetch template from URL: ${filePathOrUrl} (status: ${response.status})`)
+function parseWord(word, styleState) {
+  const segments = []
+  let currentText = ''
+  let currentBold = styleState.isBold
+  let currentYellow = styleState.isYellow
+  let i = 0
+
+  while (i < word.length) {
+    if (word.slice(i, i + 8) === '<strong>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = true
+      i += 8
+    } else if (word.slice(i, i + 9) === '</strong>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = false
+      i += 9
+    } else if (word.slice(i, i + 3) === '<b>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = true
+      i += 3
+    } else if (word.slice(i, i + 4) === '</b>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = false
+      i += 4
+    } else if (word.slice(i, i + 3) === '<y>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentYellow = true
+      i += 3
+    } else if (word.slice(i, i + 4) === '</y>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentYellow = false
+      i += 4
+    } else {
+      currentText += word[i]
+      i++
     }
-    const arrayBuffer = await response.arrayBuffer()
-    return Buffer.from(arrayBuffer)
   }
-  return fs.readFileSync(filePathOrUrl)
+
+  if (currentText) {
+    segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+  }
+
+  return { segments, nextStyleState: { isBold: currentBold, isYellow: currentYellow } }
 }
 
-function wrapText(text, maxWidth, font, size) {
+function wrapRichText(text, maxWidth, fontRegular, fontBold, size) {
   const words = text.split(' ')
   const lines = []
-  let currentLine = words[0]
+  let currentLine = []
+  let currentWidth = 0
+  let styleState = { isBold: false, isYellow: false }
 
-  for (let i = 1; i < words.length; i++) {
-    const word = words[i]
-    const w = font.widthOfTextAtSize(currentLine + ' ' + word, size)
-    if (w < maxWidth) {
-      currentLine += ' ' + word
+  function pushSegment(text, isBold, isYellow, width) {
+    const lastSeg = currentLine[currentLine.length - 1]
+    if (lastSeg && lastSeg.isBold === isBold && lastSeg.isYellow === isYellow && lastSeg.text !== ' ') {
+      lastSeg.text += text
     } else {
-      lines.push(currentLine)
-      currentLine = word
+      currentLine.push({ text, isBold, isYellow })
+    }
+    currentWidth += width
+  }
+
+  const spaceWidth = fontRegular.widthOfTextAtSize(' ', size)
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
+
+    if (i > 0) {
+      if (currentWidth + spaceWidth < maxWidth) {
+        pushSegment(' ', false, false, spaceWidth)
+      } else {
+        if (currentLine.length > 0) {
+          const lastSeg = currentLine[currentLine.length - 1]
+          if (lastSeg && lastSeg.text === ' ') {
+            currentLine.pop()
+          }
+          lines.push(currentLine)
+        }
+        currentLine = []
+        currentWidth = 0
+      }
+    }
+
+    const { segments, nextStyleState } = parseWord(word, styleState)
+    styleState = nextStyleState
+
+    if (segments.length === 0) {
+      continue
+    }
+
+    let wordWidth = 0
+    for (const seg of segments) {
+      const font = seg.isBold ? fontBold : fontRegular
+      wordWidth += font.widthOfTextAtSize(seg.text, size)
+    }
+
+    if (currentWidth + wordWidth < maxWidth) {
+      for (const seg of segments) {
+        const font = seg.isBold ? fontBold : fontRegular
+        const segWidth = font.widthOfTextAtSize(seg.text, size)
+        pushSegment(seg.text, seg.isBold, seg.isYellow, segWidth)
+      }
+    } else {
+      if (currentLine.length > 0) {
+        const lastSeg = currentLine[currentLine.length - 1]
+        if (lastSeg && lastSeg.text === ' ') {
+          currentLine.pop()
+        }
+        lines.push(currentLine)
+      }
+      currentLine = []
+      currentWidth = 0
+      for (const seg of segments) {
+        const font = seg.isBold ? fontBold : fontRegular
+        const segWidth = font.widthOfTextAtSize(seg.text, size)
+        pushSegment(seg.text, seg.isBold, seg.isYellow, segWidth)
+      }
     }
   }
-  lines.push(currentLine)
+
+  if (currentLine.length > 0) {
+    lines.push(currentLine)
+  }
+
   return lines
 }
 
@@ -89,7 +203,7 @@ function formatWreathDate(dateString) {
 }
 
 async function generateFilledCertificate(templatePath, row, outputPath) {
-  const pdfBytes = await fetchTemplateBytes(templatePath)
+  const pdfBytes = fs.readFileSync(templatePath)
   const pdfDoc = await PDFDocument.load(pdfBytes)
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
@@ -156,29 +270,66 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     color: rgb(0.1, 0.1, 0.1)
   })
 
+  // Hide the template's pre-rendered fixed horizontal line (approx. y=318)
+  page.drawRectangle({
+    x: 100,
+    y: 312,
+    width: width - 200,
+    height: 12,
+    color: rgb(1, 1, 1) // White mask
+  })
+
+  // Draw our dynamic light orange line that matches the name size
+  const startX = (width - nameWidth) / 2
+  const endX = (width + nameWidth) / 2
+  const lightOrangeColor = rgb(1, 0.65, 0.2) // Light Orange
+
+  page.drawLine({
+    start: { x: startX, y: 310 },
+    end: { x: endX, y: 310 },
+    thickness: 2.5,
+    color: lightOrangeColor
+  })
+
   // 2. Paragraph (Centered and wrapped dynamically)
   // ================= CERTIFICATE CONTENT =================
 
   const normal = fontRegular
+  const bold = fontBold
   const textSize = 12
   const paragraphY = 287
   const lineHeight = 18
 
-  const paragraphText = `This certification confirms that ${studentName} successfully completed the ${courseName} ${dynamicLabel} Programme at ADYAPAN from ${startDateStr} to ${endDateStr}. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
+  const paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN </y></b> from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
 
   const maxWidth = width - 140 // 70 points margin on both sides
-  const lines = wrapText(paragraphText, maxWidth, normal, textSize)
+  const lines = wrapRichText(paragraphText, maxWidth, normal, bold, textSize)
 
   for (let i = 0; i < lines.length; i++) {
-    const lineText = lines[i]
-    const lineWidth = normal.widthOfTextAtSize(lineText, textSize)
-    page.drawText(lineText, {
-      x: (width - lineWidth) / 2,
-      y: paragraphY - i * lineHeight,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
-    })
+    const line = lines[i]
+
+    // Calculate total line width to center it
+    let lineWidth = 0
+    for (const segment of line) {
+      const font = segment.isBold ? bold : normal
+      lineWidth += font.widthOfTextAtSize(segment.text, textSize)
+    }
+
+    // Centered start X
+    let segmentX = (width - lineWidth) / 2
+
+    for (const segment of line) {
+      const font = segment.isBold ? bold : normal
+      const color = segment.isYellow ? rgb(1, 0.65, 0.2) : rgb(0.25, 0.25, 0.25)
+      page.drawText(segment.text, {
+        x: segmentX,
+        y: paragraphY - i * lineHeight,
+        size: textSize,
+        font,
+        color
+      })
+      segmentX += font.widthOfTextAtSize(segment.text, textSize)
+    }
   }
   // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line)
   const issueW = fontBold.widthOfTextAtSize(issueDateStr, 12)
@@ -204,21 +355,18 @@ async function getCertificateDownload(prisma, certificateId, actorId = null) {
     await writeAuditLog(prisma, 'DOWNLOAD', actorId, row.certificateId)
   }
 
-  const isUrl = row.pdfPath.startsWith('http://') || row.pdfPath.startsWith('https://')
-  let localTemplatePath = isUrl ? row.pdfPath : resolveLocalPdfPath(row.pdfPath)
-  if (!localTemplatePath || (!isUrl && !fs.existsSync(localTemplatePath))) {
+  let localTemplatePath = resolveLocalPdfPath(row.pdfPath)
+  if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
     // Fallback to the currently active template for this certificate type if the original file is missing
     const activeTemplate = await prisma.template.findFirst({
       where: { certificateType: row.certificateType, active: true },
     })
     if (activeTemplate) {
-      const activeIsUrl = activeTemplate.filePath.startsWith('http://') || activeTemplate.filePath.startsWith('https://')
-      localTemplatePath = activeIsUrl ? activeTemplate.filePath : resolveLocalPdfPath(activeTemplate.filePath)
+      localTemplatePath = resolveLocalPdfPath(activeTemplate.filePath)
     }
   }
 
-  const checkPathUrl = localTemplatePath && (localTemplatePath.startsWith('http://') || localTemplatePath.startsWith('https://'))
-  if (!localTemplatePath || (!checkPathUrl && !fs.existsSync(localTemplatePath))) {
+  if (!localTemplatePath || !fs.existsSync(localTemplatePath)) {
     notFound('Certificate template file not found')
   }
 
