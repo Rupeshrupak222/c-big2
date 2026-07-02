@@ -8,7 +8,7 @@ import {
   Eye, EyeOff, ArrowLeft, Lock, AlertTriangle,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, clearLocalSession, forceSignIn } from '@/lib/auth'
+import { signInWithPassword, forceSignIn } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -43,10 +43,9 @@ export default function LoginPage() {
   const [showSessionDialog, setShowSessionDialog] = useState(false)
   const [forceLoading, setForceLoading] = useState(false)
 
-  // Clear local session state instantly (no network call)
+  // Show notices for redirected logouts — do NOT clear session here
+  // (clearing localStorage triggers cross-tab listener and kicks other logged-in tabs)
   useEffect(() => {
-    clearLocalSession()
-    // Show idle logout notice if redirected due to inactivity or another device
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       if (params.get('reason') === 'idle') setIdleLogout(true)
