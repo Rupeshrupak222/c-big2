@@ -78,7 +78,6 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
 
   switch (row.certificateType) {
     case 'Internship Completion':
-    case 'Intern Certificate':
       typeName = 'internship'
       dynamicLabel = 'Internship'
       break
@@ -94,6 +93,10 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
       typeName = 'program'
       dynamicLabel = 'Program'
       break
+    case 'Employee Certificate':
+      typeName = 'employee'
+      dynamicLabel = 'Employee'
+      break
     default:
       typeName = 'program'
       dynamicLabel = 'Program'
@@ -101,70 +104,146 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
 
   // Draw Certificate ID at top right
   const idText = `CERTIFICATE ID: ${row.certificateId}`
-  const idWidth = fontRegular.widthOfTextAtSize(idText, 8)
+  const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
   page.drawText(idText, {
-    x: width - 75 - idWidth,
-    y: 535,
-    size: 8,
+    x: width - 50 - idWidth,
+    y: 580,
+    size: 9,
     font: fontRegular,
     color: rgb(0.3, 0.3, 0.3)
   })
 
   // 1. Student Name (Centered above the template's line)
-  const fontName = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic)
+  const fontName = await pdfDoc.embedFont(StandardFonts.TimesRoman)
   const nameSize = 36
   const nameWidth = fontName.widthOfTextAtSize(studentName, nameSize)
   page.drawText(studentName, {
     x: (width - nameWidth) / 2,
-    y: 334,
+    y: 330,
     size: nameSize,
     font: fontName,
     color: rgb(0.1, 0.1, 0.1)
   })
 
   // 2. Paragraph (Centered and wrapped dynamically)
-  const paragraphText = `This is to certify that ${studentName} has successfully completed the ${courseName} ${dynamicLabel} at ADYAPAN from ${startDateStr} to ${endDateStr}. The participant demonstrated commitment, technical skills, and professionalism throughout the ${typeName} and successfully fulfilled all ${typeName} requirements. We wish them success in all their future endeavors.`
+  // ================= CERTIFICATE CONTENT =================
 
-  function wrapText(text, maxWidth, font, size) {
-    const words = text.split(' ')
-    const lines = []
-    let currentLine = words[0]
+  const normal = fontRegular
+  const bold = fontBold
+  const textSize = 12
 
-    for (let i = 1; i < words.length; i++) {
-      const word = words[i]
-      const w = font.widthOfTextAtSize(currentLine + ' ' + word, size)
-      if (w < maxWidth) {
-        currentLine += ' ' + word
-      } else {
-        lines.push(currentLine)
-        currentLine = word
-      }
-    }
-    lines.push(currentLine)
-    return lines
-  }
+  let x = 70
+  let y = 287
 
-  const lines = wrapText(paragraphText, 620, fontRegular, 15)
-  let startY = 250
-  const lineHeight = 22
-  for (const line of lines) {
-    const lineW = fontRegular.widthOfTextAtSize(line, 15)
-    page.drawText(line, {
-      x: (width - lineW) / 2,
-      y: startY,
-      size: 15,
-      font: fontRegular,
-      color: rgb(0.25, 0.25, 0.25)
+  function drawPart(text, font, color) {
+    page.drawText(text, {
+      x,
+      y,
+      size: textSize,
+      font,
+      color
     })
-    startY -= lineHeight
+
+    x += font.widthOfTextAtSize(text, textSize)
   }
 
+  // Line 1
+  drawPart(
+    `This certification confirms that ${studentName} successfully completed the `,
+    normal,
+    rgb(0.25, 0.25, 0.25)
+  )
+
+  drawPart(
+    courseName,
+    fontBold,
+    rgb(0, 0, 0)
+  )
+
+  drawPart(
+    ` ${dynamicLabel} Programme at `,
+    normal,
+    rgb(0.25, 0.25, 0.25)
+  )
+
+  drawPart(
+    'ADYAPAN',
+    fontBold,
+    rgb(1, 0.75, 0)
+  )
+
+  drawPart(
+    ' from ',
+    normal,
+    rgb(0.25, 0.25, 0.25)
+  )
+
+  drawPart(
+    startDateStr,
+    fontBold,
+    rgb(0, 0, 0)
+  )
+
+  drawPart(
+    ' to ',
+    normal,
+    rgb(0.25, 0.25, 0.25)
+  )
+
+  drawPart(
+    endDateStr,
+    fontBold,
+    rgb(0, 0, 0)
+  )
+
+  // Line 2
+  x = 130
+  y -= 20
+
+  page.drawText(
+    'During the programme, the participant demonstrated dedication,',
+    {
+      x,
+      y,
+      size: textSize,
+      font: normal,
+      color: rgb(0.25, 0.25, 0.25)
+    }
+  )
+
+  // Line 3
+  y -= 18
+
+  page.drawText(
+    'technical skills, professionalism and commitment.',
+    {
+      x: 170,
+      y,
+      size: textSize,
+      font: normal,
+      color: rgb(0.25, 0.25, 0.25)
+    }
+  )
+
+  // Line 4
+  y -= 18
+
+  page.drawText(
+    'We wish them continued success in all future endeavours.',
+    {
+      x: 160,
+      y,
+      size: textSize,
+      font: normal,
+      color: rgb(0.25, 0.25, 0.25)
+    }
+  )
   // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line, shifted slightly right)
   const issueW = fontBold.widthOfTextAtSize(issueDateStr, 10)
   page.drawText(issueDateStr, {
-    x: (width - issueW) / 2 + 12,
-    y: 80,
-    size: 10,
+    x: (width - issueW) / 2,
+    y: 97,
+    size: 12,
     font: fontBold,
     color: rgb(0.15, 0.15, 0.15)
   })

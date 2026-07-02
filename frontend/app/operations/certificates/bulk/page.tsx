@@ -22,7 +22,7 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
-  'Intern Certificate',
+  'Employee Certificate',
 ]
 
 type Template = {
