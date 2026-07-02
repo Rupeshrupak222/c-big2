@@ -358,6 +358,8 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   if (
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'admin' && role === 'operational_head') &&
+    !(normalized === 'superadmin' && role === 'operational_head') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {
@@ -451,6 +453,8 @@ export async function signInWithPassword(email: string, password: string, role: 
   if (
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'admin' && role === 'operational_head') &&
+    !(normalized === 'superadmin' && role === 'operational_head') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {
@@ -467,7 +471,10 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   // When a TEAM_LEADER account signs in via the Tech portal, treat them as tech_lead
   // so the tech-team page grants full leader access.
-  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  // When an ADMIN account signs in via the Operational Head portal, treat them as operational_head.
+  let effectiveRole = verified.role
+  if (normalized === 'teamlead' && role === 'tech') effectiveRole = 'tech_lead'
+  if ((normalized === 'admin' || normalized === 'superadmin') && role === 'operational_head') effectiveRole = 'operational_head'
   setAuthRole(effectiveRole)
   // Cache immediately so post-login redirect doesn't re-fetch
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
