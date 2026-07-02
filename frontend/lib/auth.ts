@@ -283,17 +283,7 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
       // Ensure inactivity watcher is running
       ensureInactivityWatcher()
       return effectiveVerified
-    } catch (err: any) {
-      // If the backend says another device is active, redirect to login so
-      // the user sees the "Active Session Detected" dialog — do NOT call logout()
-      // here as that would wipe the other device's session.
-      if (err?.code === 'ACTIVE_SESSION_EXISTS') {
-        clearLocalSession()
-        if (typeof window !== 'undefined') {
-          window.location.replace('/login')
-        }
-        return null
-      }
+    } catch {
       clearAuthRole()
       _authCache = null
       return null
@@ -325,10 +315,6 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   }
 
   clearLocalSession()
-  // Reset watcher flags so heartbeat starts fresh on new session
-  _inactivityWatcherStarted = false
-  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
-  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
 
   const supabase = createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -405,10 +391,6 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   // Clear any existing session before new login (enforces single-account-per-browser)
   clearLocalSession()
-  // Reset watcher flags so heartbeat starts fresh for the new session
-  _inactivityWatcherStarted = false
-  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
-  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
 
   const supabase = createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -467,41 +449,37 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  // Only call backend logout if this browser owns a CRM session
-  const sessionId = localStorage.getItem(SESSION_ID_KEY)
-  if (sessionId) {
-    try {
-      const supabase = createClient()
-      const { data } = await supabase.auth.getSession()
-      const token = data.session?.access_token
-      if (token) {
-        // Await this so activeSessionId is cleared in DB before we redirect
-        await fetch(apiUrl('/auth/logout'), {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'X-Session-Id': sessionId,
-          },
-        }).catch(() => {})
+  // Call backend to clear active session (fire-and-forget)
+  try {
+    const supabase = createClient()
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (token) {
+      const sessionId = localStorage.getItem(SESSION_ID_KEY) || ''
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
       }
-    } catch {
-      // ignore — proceed with local cleanup
+      if (sessionId) headers['X-Session-Id'] = sessionId
+      fetch(apiUrl('/auth/logout'), { method: 'POST', headers }).catch(() => {})
     }
+  } catch {
+    // ignore — proceed with local cleanup
   }
 
-  // Clear local state
+  // Clear local state immediately so UI reflects logout right away
   clearAuthRole()
   localStorage.removeItem(DEMO_SESSION_KEY)
   localStorage.removeItem(SESSION_ID_KEY)
   _authCache = null
 
   if (hasSupabaseConfig()) {
+    // Fire-and-forget: don't block the redirect waiting for Supabase network call
     try {
       const supabase = createClient()
       supabase.auth.signOut().catch(() => {})
     } catch {
-      // ignore
+      // ignore — local state already cleared
     }
   }
 }

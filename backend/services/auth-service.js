@@ -1,5 +1,3 @@
-// Session enforcement service — single active session per user
-// Last updated: clear stale sessions on deploy
 const crypto = require('crypto')
 
 function authError(message, statusCode) {
