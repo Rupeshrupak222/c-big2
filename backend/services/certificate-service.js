@@ -27,6 +27,15 @@ function optional(value) {
 function certificateTemplatePath(value) {
   const rawPath = required(value, 'pdfPath').replace(/\\/g, '/')
   const normalized = rawPath.replace(/^\.\//, '')
+
+  // Allow Supabase Storage / HTTP URLs directly
+  if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
+    if (!normalized.toLowerCase().endsWith('.pdf')) {
+      badRequest('pdfPath must reference a server-managed certificate template')
+    }
+    return normalized
+  }
+
   const prefix = 'backend/uploads/certificate-templates/'
 
   if (
