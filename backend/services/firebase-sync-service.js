@@ -788,27 +788,43 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Sync interval: every 30 minutes (1800 seconds) ──
-  // Reduces DB and Firebase load while keeping data reasonably fresh
-  const intervalMs = Math.max(
-    60 * 1000,
-    Number(process.env.FIREBASE_SYNC_INTERVAL_MS || 30 * 60 * 1000),
-  )
+  // ── Check if current IST time is within allowed sync windows ──
+  // Window 1: 11:00 AM to 11:30 AM IST (login data)
+  // Window 2: 7:45 PM to 10:00 PM IST (logout data)
+  function isInSyncWindow() {
+    const now = new Date()
+    const istHour = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }))
+    const istMinute = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', minute: '2-digit' }))
+    const totalMinutes = istHour * 60 + istMinute
 
-  // Leads sync every tick (same 30-minute interval)
+    // Window 1: 11:00 to 11:30 (660 to 690 minutes)
+    if (totalMinutes >= 660 && totalMinutes <= 690) return true
+    // Window 2: 19:45 to 22:00 (1185 to 1320 minutes)
+    if (totalMinutes >= 1185 && totalMinutes <= 1320) return true
+
+    return false
+  }
+
+  // Check every 5 minutes, but only sync during allowed windows
+  const intervalMs = 5 * 60 * 1000
+
   let tickCount = 0
 
   const run = async () => {
     if (autoSyncRunning) return
+
+    // Only sync during allowed time windows
+    if (!isInSyncWindow()) return
+
     autoSyncRunning = true
     tickCount++
     try {
-      // Attendance + announcements — every tick (every 30 min)
+      // Attendance + announcements
       const results = await syncRecentFirebaseAttendance(prisma)
       const announcements = await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
 
-      // Leads — every tick (every 30 min)
+      // Leads — also sync during these windows
       let leadsMsg = ''
       if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
         try {
@@ -820,7 +836,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
         }
       }
 
-      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [interval: ${Math.round(intervalMs / 60000)}min]`)
+      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [window sync]`)
     } catch (error) {
       lastAttendanceSyncError = {
         message: error.message || 'Firebase auto-sync failed',
@@ -839,7 +855,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
   firstRunTimer.unref?.()
   interval.unref?.()
 
-  console.log(`Firebase auto-sync scheduled: every ${Math.round(intervalMs / 60000)} minutes (attendance + announcements + leads)`)
+  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs only during 11:00-11:30 AM & 7:45-10:00 PM IST`)
 
   return { interval, run }
 }
