@@ -78,10 +78,9 @@ function startSessionHeartbeat(): void {
       const token = data.session?.access_token
       if (!token) return
 
-      const res = await fetch(apiUrl('/auth/session-check'), {
+      const res = await fetch(apiUrl(`/auth/session-check?sessionId=${sessionId}`), {
         headers: {
           Authorization: `Bearer ${token}`,
-          'X-Session-Id': sessionId,
         },
         cache: 'no-store',
       })
@@ -201,9 +200,14 @@ function normalizeDbRole(value: unknown): LoginRole | null {
 async function fetchCurrentProfile(token: string, force = false): Promise<VerifiedAuth> {
   const sessionId = typeof window !== 'undefined' ? localStorage.getItem(SESSION_ID_KEY) || '' : ''
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
-  if (sessionId) headers['X-Session-Id'] = sessionId
 
-  const url = force ? apiUrl('/auth/me?force=true') : apiUrl('/auth/me')
+  let urlPath = '/auth/me'
+  const params = new URLSearchParams()
+  if (force) params.append('force', 'true')
+  if (sessionId) params.append('sessionId', sessionId)
+  const queryString = params.toString()
+  const url = apiUrl(queryString ? `${urlPath}?${queryString}` : urlPath)
+
   const response = await fetch(url, {
     headers,
     cache: 'no-store',
@@ -374,12 +378,17 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
-  const sessionId = localStorage.getItem(SESSION_ID_KEY)
-  if (sessionId) headers.set('X-Session-Id', sessionId)
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
   if (init.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
-  const response = await fetch(apiUrl(path), {
+  const sessionId = localStorage.getItem(SESSION_ID_KEY)
+  let finalPath = path
+  if (sessionId) {
+    const delimiter = path.includes('?') ? '&' : '?'
+    finalPath = `${path}${delimiter}sessionId=${sessionId}`
+  }
+
+  const response = await fetch(apiUrl(finalPath), {
     ...init,
     headers,
     cache: init.cache || 'no-store',
@@ -476,12 +485,11 @@ export async function logout(): Promise<void> {
       const token = data.session?.access_token
       if (token) {
         // Await this so activeSessionId is cleared in DB before we redirect
-        await fetch(apiUrl('/auth/logout'), {
+        await fetch(apiUrl(`/auth/logout?sessionId=${sessionId}`), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
-            'X-Session-Id': sessionId,
           },
         }).catch(() => {})
       }

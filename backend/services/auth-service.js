@@ -16,7 +16,15 @@ function getBearerToken(req) {
 }
 
 function getSessionId(req) {
-  return req.headers['x-session-id'] || null
+  const headerId = req.headers['x-session-id']
+  if (headerId) return headerId
+
+  try {
+    const url = new URL(req.url, 'http://localhost')
+    return url.searchParams.get('sessionId') || null
+  } catch {
+    return null
+  }
 }
 
 function getSupabaseAuthConfig() {
