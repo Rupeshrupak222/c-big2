@@ -39,9 +39,10 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
+  const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
   const { toasts, addToast, removeToast } = useToast()
 
   // Fetch courses for dropdown
@@ -49,6 +50,14 @@ export function TLStudents({
     authFetch('/courses').then(r => r.json()).then(data => {
       if (data.success && data.courses) setCourses(data.courses)
       else if (Array.isArray(data)) setCourses(data)
+    }).catch(() => {})
+  }, [])
+
+  // Fetch team members for POC dropdown
+  useEffect(() => {
+    authFetch('/team-leader/team-members').then(r => r.json()).then(data => {
+      const members = data.success ? (data.members || data.teamMembers || []) : (Array.isArray(data) ? data : [])
+      setTeamMembers(members.map((m: any) => ({ id: m.id, name: m.name })))
     }).catch(() => {})
   }, [])
 
@@ -83,23 +92,6 @@ export function TLStudents({
   }
 
   useEffect(() => { fetchStudents() }, [])
-
-  // Auto-refresh when user returns to this tab (e.g. after Operations records payment)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') fetchStudents()
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [])
-
-  // Silent poll every 30 seconds to catch payments recorded by Operations team
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') fetchStudents()
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [])
 
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -142,7 +134,7 @@ export function TLStudents({
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '' })
         setAddOpen(false)
         fetchStudents()
       } else {
@@ -352,6 +344,19 @@ export function TLStudents({
                     <option value="">Select semester</option>
                     {['1st','2nd','3rd','4th','5th','6th','7th','8th'].map(s => (
                       <option key={s} value={s}>{s} Semester</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">POC (Point of Contact)</label>
+                  <select
+                    value={addForm.salespersonId}
+                    onChange={e => setAddForm({...addForm, salespersonId: e.target.value})}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
+                  >
+                    <option value="">Me (Team Leader)</option>
+                    {teamMembers.map(m => (
+                      <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
                 </div>

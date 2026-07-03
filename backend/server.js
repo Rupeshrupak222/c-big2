@@ -705,7 +705,7 @@ async function routeRequest(req, res) {
     try {
       const enrollments = await prisma.enrollment.findMany({
         where: {
-          paidAmount: { gt: 0 },  // Only show enrollments where TL has recorded a sale with some amount paid
+          paymentStatus: { not: 'PAID' },  // Show all non-fully-paid enrollments including paidAmount=0
         },
         include: {
           student: true,
@@ -2119,6 +2119,16 @@ async function routeRequest(req, res) {
 
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
 
+    // Resolve salesperson: body.salespersonId = specific member, else TL themselves
+    let salesperson = actor
+    if (body.salespersonId && body.salespersonId !== actor.id) {
+      const member = await prisma.user.findUnique({ where: { id: body.salespersonId } })
+      // Only allow members of this TL's team
+      if (member && member.teamId === team?.id) {
+        salesperson = member
+      }
+    }
+
     // Find or create student
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
@@ -2159,7 +2169,7 @@ async function routeRequest(req, res) {
       data: {
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         totalCourseFee: totalFee,
         paidAmount: paidNow,
@@ -2177,7 +2187,7 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amountPaid: paidNow,
         paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
@@ -2192,7 +2202,7 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amount: totalFee,
         saleStatus: 'SUCCESS',

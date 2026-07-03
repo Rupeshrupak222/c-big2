@@ -160,23 +160,6 @@ export default function OperationsDashboard() {
     void fetchDashboardData()
   }, [])
 
-  // Auto-refresh on tab focus so payment changes from other portals show immediately
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void fetchDashboardData()
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [])
-
-  // Silent poll every 30 seconds — catches payments made by TL/POC portal
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') void fetchDashboardData()
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
   // Dynamic filter lists
   const uniqueBatches = useMemo(() => {
     const batches = data.map(item => item.batch)
