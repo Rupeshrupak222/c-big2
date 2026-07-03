@@ -27,6 +27,7 @@ import {
   Link2,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -127,6 +128,12 @@ export default function OperationsDashboard() {
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
+
+  // Delete enrollment state (two-step confirmation)
+  const [deleteTarget, setDeleteTarget] = useState<Enrollment | null>(null)
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleting, setDeleting] = useState(false)
 
   const { toasts, addToast, removeToast } = useToast()
 
@@ -489,6 +496,25 @@ export default function OperationsDashboard() {
       phone = '91' + phone
     }
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank')
+  }
+
+  async function handleDeleteEnrollment() {
+    if (!deleteTarget || deleteConfirmText !== 'DELETE') return
+    setDeleting(true)
+    try {
+      const res = await authFetch(`/operations/enrollments/${deleteTarget.id}`, { method: 'DELETE' })
+      const result = await res.json()
+      if (!res.ok) throw new Error(result.message || 'Delete failed')
+      addToast({ title: 'Deleted', description: `Enrollment for ${deleteTarget.studentName} has been removed.`, type: 'success' })
+      setData(prev => prev.filter(e => e.id !== deleteTarget.id))
+      setDeleteTarget(null)
+      setDeleteStep(1)
+      setDeleteConfirmText('')
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Delete failed', type: 'error' })
+    } finally {
+      setDeleting(false)
+    }
   }
 
   // Handle local CSV reading & parsing
@@ -935,23 +961,34 @@ export default function OperationsDashboard() {
                         )}
                       </td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right whitespace-nowrap">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setViewEnrollment(item)
-                            setRescheduleDate(item.courseStartDate)
-                            setEditDateMode(false)
-                            setShowCollectForm(false)
-                            setShowLinkGenForm(false)
-                            setLinkGenAmount('')
-                            setGeneratedLink('')
-                            setViewModalOpen(true)
-                          }}
-                          className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
-                        >
-                          <Eye className="h-3 w-3 mr-1" /> View Details
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setViewEnrollment(item)
+                              setRescheduleDate(item.courseStartDate)
+                              setEditDateMode(false)
+                              setShowCollectForm(false)
+                              setShowLinkGenForm(false)
+                              setLinkGenAmount('')
+                              setGeneratedLink('')
+                              setViewModalOpen(true)
+                            }}
+                            className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                          >
+                            <Eye className="h-3 w-3 mr-1" /> View Details
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setDeleteTarget(item); setDeleteStep(1); setDeleteConfirmText('') }}
+                            className="bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 border border-red-200 hover:border-red-300 h-6.5 px-2 rounded-xl shadow-xs transition-all duration-150"
+                            title="Delete enrollment"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -1541,6 +1578,90 @@ export default function OperationsDashboard() {
           </div>
         </div>
       </Modal>
+
+      {/* ── Delete Enrollment — Two-Step Confirmation Modal ── */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+            {/* Header */}
+            <div className="bg-red-600 px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-white" />
+                <h2 className="text-base font-bold text-white">Delete Enrollment</h2>
+              </div>
+              <button
+                onClick={() => { setDeleteTarget(null); setDeleteStep(1); setDeleteConfirmText('') }}
+                className="text-white/70 hover:text-white transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-4">
+              {/* Enrollment info */}
+              <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 space-y-1">
+                <p className="text-sm font-bold text-gray-900">{deleteTarget.studentName}</p>
+                <p className="text-xs text-gray-500">{deleteTarget.studentMobile} · {deleteTarget.studentEmail}</p>
+                <p className="text-xs text-gray-600 font-medium">{deleteTarget.courseName}</p>
+                <div className="flex gap-4 pt-1">
+                  <span className="text-xs text-gray-500">Total: <span className="font-bold text-gray-800">{formatCurrency(deleteTarget.totalCourseFee)}</span></span>
+                  <span className="text-xs text-gray-500">Paid: <span className="font-bold text-green-700">{formatCurrency(deleteTarget.paidAmount)}</span></span>
+                  <span className="text-xs text-gray-500">Due: <span className="font-bold text-red-600">{formatCurrency(deleteTarget.pendingAmount)}</span></span>
+                </div>
+              </div>
+
+              {deleteStep === 1 ? (
+                <>
+                  <div className="flex items-start gap-3 p-3 bg-red-50 border border-red-200 rounded-xl">
+                    <AlertCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
+                    <p className="text-xs text-red-700">
+                      This will permanently delete the enrollment, all associated payments, and sales records. <strong>This cannot be undone.</strong>
+                    </p>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" onClick={() => setDeleteTarget(null)} className="flex-1 text-sm">
+                      Cancel
+                    </Button>
+                    <Button
+                      onClick={() => setDeleteStep(2)}
+                      className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
+                    >
+                      Yes, Proceed
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-700 mb-2">
+                      Type <span className="font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">DELETE</span> to confirm:
+                    </p>
+                    <Input
+                      autoFocus
+                      placeholder="Type DELETE here"
+                      value={deleteConfirmText}
+                      onChange={e => setDeleteConfirmText(e.target.value)}
+                      className="font-mono tracking-widest"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" onClick={() => { setDeleteStep(1); setDeleteConfirmText('') }} className="flex-1 text-sm">
+                      Back
+                    </Button>
+                    <Button
+                      onClick={handleDeleteEnrollment}
+                      disabled={deleteConfirmText !== 'DELETE' || deleting}
+                      className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-40"
+                    >
+                      {deleting ? 'Deleting...' : 'Delete Permanently'}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

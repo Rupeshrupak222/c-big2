@@ -869,6 +869,34 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
+  const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
+  if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
+    const enrollmentId = opsDeleteEnrollMatch[1]
+    try {
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Delete in dependency order: Sales → Payments → PaymentLinks → Enrollment
+      await prisma.sale.deleteMany({ where: { enrollmentId } })
+      await prisma.paymentLink.deleteMany({ where: { enrollmentId } })
+      await prisma.payment.deleteMany({ where: { enrollmentId } })
+      await prisma.enrollment.delete({ where: { id: enrollmentId } })
+
+      console.log(`[Operations] Enrollment ${enrollmentId} deleted by ${actor.email}`)
+      sendJson(res, 200, { success: true, message: 'Enrollment deleted successfully' })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/operations/import-sales') {
     try {
       const body = await readJsonBody(req)
