@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,8 @@ import {
   Clock,
   CheckCircle2,
   Plus,
+  User,
+  ChevronDown,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
@@ -43,6 +45,7 @@ type EnrollmentForLink = {
   id: string
   studentName: string
   studentMobile: string
+  studentEmail: string
   courseName: string
   totalCourseFee: number
   paidAmount: number
@@ -64,9 +67,55 @@ export function TLPendingPayments() {
   const [creating, setCreating] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
+  // Student picker state
+  const [students, setStudents] = useState<EnrollmentForLink[]>([])
+  const [studentSearch, setStudentSearch] = useState('')
+  const [selectedStudent, setSelectedStudent] = useState<EnrollmentForLink | null>(null)
+  const [showDropdown, setShowDropdown] = useState(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+
+  const filteredStudents = students.filter(s =>
+    s.studentName.toLowerCase().includes(studentSearch.toLowerCase()) ||
+    s.studentMobile.includes(studentSearch) ||
+    s.courseName.toLowerCase().includes(studentSearch.toLowerCase())
+  ).filter(s => Number(s.pendingAmount) > 0)
+
   useEffect(() => {
     loadLinks()
+    loadStudents()
   }, [])
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  async function loadStudents() {
+    try {
+      const res = await authFetch('/team-leader/students')
+      const data = await res.json()
+      if (res.ok && data.students) {
+        setStudents(data.students.map((s: any) => ({
+          id: s.id,
+          studentName: s.name,
+          studentMobile: s.phone || '',
+          studentEmail: s.email || '',
+          courseName: s.courseName,
+          totalCourseFee: Number(s.amount || 0),
+          paidAmount: Number(s.paidAmount || 0),
+          pendingAmount: Number(s.amount || 0) - Number(s.paidAmount || 0),
+        })))
+      }
+    } catch {
+      // silently fail — students list is a convenience, not critical
+    }
+  }
 
   async function loadLinks() {
     setLoading(true)
@@ -84,14 +133,15 @@ export function TLPendingPayments() {
   }
 
   async function handleCreateLink() {
-    if (!enrollmentId.trim()) {
-      addToast({ title: 'Missing', description: 'Enrollment ID is required.', type: 'error' })
+    const finalEnrollmentId = selectedStudent?.id || enrollmentId.trim()
+    if (!finalEnrollmentId) {
+      addToast({ title: 'Missing', description: 'Please select a student or enter an Enrollment ID.', type: 'error' })
       return
     }
     setCreating(true)
     try {
       const body: Record<string, unknown> = {
-        enrollmentId: enrollmentId.trim(),
+        enrollmentId: finalEnrollmentId,
         paymentBaseUrl: window.location.origin,
       }
       // Amount is auto-calculated by backend based on course installment rules
@@ -106,6 +156,8 @@ export function TLPendingPayments() {
       addToast({ title: 'Link Created', description: `Payment link for ${formatCurrency(data.amount)} generated.`, type: 'success' })
       setShowCreateModal(false)
       setEnrollmentId('')
+      setSelectedStudent(null)
+      setStudentSearch('')
       await loadLinks()
     } catch (err) {
       addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed', type: 'error' })
@@ -311,19 +363,98 @@ export function TLPendingPayments() {
             <CardContent className="p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-gray-900">Generate Pending Payment Link</h2>
-                <Button variant="ghost" size="sm" onClick={() => setShowCreateModal(false)}>
+                <Button variant="ghost" size="sm" onClick={() => {
+                  setShowCreateModal(false)
+                  setSelectedStudent(null)
+                  setStudentSearch('')
+                  setEnrollmentId('')
+                }}>
                   <XCircle className="h-4 w-4" />
                 </Button>
               </div>
               <div className="space-y-3">
                 <div>
-                  <label className="text-sm font-medium text-gray-700">Enrollment ID</label>
-                  <Input
-                    placeholder="Paste enrollment ID"
-                    value={enrollmentId}
-                    onChange={e => setEnrollmentId(e.target.value)}
-                  />
-                  <p className="text-xs text-gray-400 mt-1">Find this in the Students section → enrollment details</p>
+                  <label className="text-sm font-medium text-gray-700">Select Student</label>
+
+                  {/* Selected student pill */}
+                  {selectedStudent ? (
+                    <div className="mt-1.5 flex items-center justify-between rounded-lg border border-orange-300 bg-orange-50 px-3 py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <User className="h-4 w-4 text-orange-500 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-900 truncate">{selectedStudent.studentName}</p>
+                          <p className="text-xs text-gray-500 truncate">{selectedStudent.courseName} · Pending: {formatCurrency(selectedStudent.pendingAmount)}</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => { setSelectedStudent(null); setStudentSearch('') }}
+                        className="ml-2 shrink-0 text-gray-400 hover:text-red-500"
+                      >
+                        <XCircle className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    /* Search dropdown */
+                    <div ref={dropdownRef} className="relative mt-1.5">
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-4 text-sm placeholder:text-gray-400 focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400"
+                          placeholder="Search by name, phone or course..."
+                          value={studentSearch}
+                          onFocus={() => setShowDropdown(true)}
+                          onChange={e => { setStudentSearch(e.target.value); setShowDropdown(true) }}
+                        />
+                      </div>
+                      {showDropdown && (
+                        <div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg max-h-52 overflow-y-auto">
+                          {filteredStudents.length === 0 ? (
+                            <p className="py-4 text-center text-xs text-gray-400">
+                              {students.length === 0 ? 'Loading students...' : 'No students with pending balance'}
+                            </p>
+                          ) : (
+                            filteredStudents.map(s => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                className="w-full px-3 py-2.5 text-left hover:bg-orange-50 border-b border-gray-50 last:border-0"
+                                onClick={() => {
+                                  setSelectedStudent(s)
+                                  setEnrollmentId(s.id)
+                                  setStudentSearch('')
+                                  setShowDropdown(false)
+                                }}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-medium text-gray-900 truncate">{s.studentName}</p>
+                                    <p className="text-xs text-gray-500 truncate">{s.courseName} · {s.studentMobile}</p>
+                                  </div>
+                                  <span className="shrink-0 text-xs font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full">
+                                    {formatCurrency(s.pendingAmount)}
+                                  </span>
+                                </div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Fallback manual input */}
+                  {!selectedStudent && (
+                    <div className="mt-2">
+                      <p className="text-xs text-gray-400 mb-1">Or paste Enrollment ID manually:</p>
+                      <Input
+                        placeholder="Enrollment ID"
+                        value={enrollmentId}
+                        onChange={e => setEnrollmentId(e.target.value)}
+                        className="text-sm"
+                      />
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-md bg-blue-50 border border-blue-200 p-3">
                   <p className="text-xs font-medium text-blue-800">Installment Info</p>
@@ -336,7 +467,12 @@ export function TLPendingPayments() {
                 </div>
               </div>
               <div className="flex gap-2 pt-2">
-                <Button variant="outline" onClick={() => setShowCreateModal(false)} className="flex-1">
+                <Button variant="outline" onClick={() => {
+                  setShowCreateModal(false)
+                  setSelectedStudent(null)
+                  setStudentSearch('')
+                  setEnrollmentId('')
+                }} className="flex-1">
                   Cancel
                 </Button>
                 <Button

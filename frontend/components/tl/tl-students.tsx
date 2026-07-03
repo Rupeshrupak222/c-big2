@@ -203,7 +203,12 @@ export function TLStudents({
                 <tbody className="divide-y divide-gray-50">
                   {paginated.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
-                      <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">{(s as any).studentCode || '—'}</td>
+                      <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">
+                        {(s as any).studentCode
+                          ? (s as any).studentCode
+                          : <span className="text-gray-400 font-normal text-[10px]">No Code</span>
+                        }
+                      </td>
                       <td className="py-3 px-3 text-sm font-medium text-gray-900">{s.name}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.email}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.phone}</td>
