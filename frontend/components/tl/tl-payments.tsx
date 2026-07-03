@@ -247,7 +247,9 @@ export function TLPayments() {
            addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
       return
     }
-         const regFee = registrationFeeFor(priceNum)
+         // Reg fee is based on the actual course price from DB, not the manually entered enrollment price
+         const coursePrice = selectedCourse ? Number(selectedCourse.price) : priceNum
+         const regFee = deliveryType === 'offline' ? 8000 : registrationFeeFor(coursePrice)
 
     setCreatingLink(true)
     setGeneratedLink('')
@@ -364,7 +366,11 @@ export function TLPayments() {
               </div>
               <div>
                 <Badge className="bg-orange-50 text-orange-700 border-0">
-                  Reg. {formatCurrency(registrationFeeFor(parseInt(customPrice || '0', 10) || 0))}
+                  Reg. {formatCurrency(
+                    deliveryType === 'offline'
+                      ? 8000
+                      : registrationFeeFor(selectedCourse ? Number(selectedCourse.price) : parseInt(customPrice || '0', 10) || 0)
+                  )}
                 </Badge>
               </div>
             </div>
