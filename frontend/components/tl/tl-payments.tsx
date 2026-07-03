@@ -44,13 +44,14 @@ function offlinePriceFor(courseName: string, category: string): number {
 }
 
 function registrationFeeFor(price: number) {
-  if (price === 3000) return 1500
-  if (price === 3500) return 1500
-  if (price === 5000) return 1500
+  if (price === 3000 || price === 3500 || price === 5000) return 1500
   if (price === 15000) return 2000
-  // offline prices
-  if (price === 45000 || price === 60000 || price === 80000) return 8000
-  return 2000
+  // offline high-value
+  if (price >= 45000) return 8000
+  if (price >= 25000) return 5000
+  if (price >= 10000) return 2000
+  // catch-all (e.g. ₹4000)
+  return 1500
 }
 
 function defaultPriceFor(duration: string, deliveryType: string) {

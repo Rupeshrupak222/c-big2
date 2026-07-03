@@ -705,7 +705,7 @@ async function routeRequest(req, res) {
     try {
       const enrollments = await prisma.enrollment.findMany({
         where: {
-          paymentStatus: { not: 'PAID' },  // Show all non-fully-paid enrollments including paidAmount=0
+          pendingAmount: { gt: 0 },  // Show all enrollments with outstanding balance
         },
         include: {
           student: true,
