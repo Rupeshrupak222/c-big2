@@ -82,16 +82,13 @@ function getRegistrationFeeForCoursePrice(coursePrice, deliveryType) {
   if (isOffline) return 8000
 
   // Online course tiers
-  if ([3000, 3500, 5000].includes(price)) return 1500
+  if (price === 3000) return 1500
+  if (price === 3500) return 1500
+  if (price === 5000) return 2000
   if (price === 15000) return 2000
 
-  // High-value online courses
-  if (price >= 45000) return 8000   // offline-level high-value
-  if (price >= 25000) return 5000
-  if (price >= 10000) return 2000
-
-  // Catch-all: anything else (e.g. ₹4000) → ₹1500
-  return 1500
+  // Default for any other price
+  return 2000
 }
 
 function resolveFeeType(value) {
