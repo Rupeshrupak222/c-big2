@@ -43,33 +43,25 @@ function requirePositiveNumber(value, field) {
  * Calculate the allowed installment amount for TL-generated pending payment links.
  * 
  * Rules:
- * - ₹3000 course (reg ₹1000): full pending in one go (₹2000)
- * - ₹3500 course (reg ₹1500): full pending in one go (₹2000)
- * - ₹5000 course (reg ₹1500): full pending in one go (₹3500)
- * - ₹15000 course (reg ₹2000): two installments of ₹6500 each
- * - ₹50000+ / offline courses: TL has no access, operations team handles
+ * - All courses except ₹15,000: full pending amount in one payment
+ * - ₹15,000 course (reg ₹2,000): two installments of ₹6,500 each
+ * - Offline / high-value courses (₹50,000+): TL has no access, operations team handles
  */
 function calculateTLInstallmentAmount(coursePrice, pendingAmount) {
   const price = Number(coursePrice)
   const pending = Number(pendingAmount)
 
-  // For ₹15000 courses: installments of ₹6500
+  // For ₹15,000 courses: two installments of ₹6,500 each
   if (price === 15000) {
     return Math.min(6500, pending)
   }
 
-  // For ₹3000, ₹3500, ₹5000 courses: full pending amount in one payment
-  if ([3000, 3500, 5000].includes(price)) {
-    return pending
-  }
-
-  // For higher-value / offline courses (₹50000+): TL should not have access
-  // Return null to indicate TL cannot generate links for these
+  // For higher-value / offline courses (₹50,000+): TL should not have access
   if (price >= 50000) {
     return null
   }
 
-  // Default: full pending amount
+  // All other courses (₹3,000 / ₹3,500 / ₹5,000 etc.): full pending in one payment
   return pending
 }
 

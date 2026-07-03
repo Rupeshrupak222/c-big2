@@ -458,7 +458,7 @@ export function TLPendingPayments() {
                 <div className="rounded-md bg-blue-50 border border-blue-200 p-3">
                   <p className="text-xs font-medium text-blue-800">Installment Info</p>
                   <ul className="text-xs text-blue-700 mt-1 space-y-0.5 list-disc list-inside">
-                    <li>₹3,000 / ₹3,500 / ₹5,000 courses — full pending amount in one payment</li>
+                    <li>All courses except ₹15,000 — full pending amount in one payment</li>
                     <li>₹15,000 course — two installments of ₹6,500 each</li>
                     <li>Offline / high-value courses — handled by operations team</li>
                   </ul>
