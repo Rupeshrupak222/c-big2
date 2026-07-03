@@ -47,10 +47,10 @@ async function getAdminDashboard(prisma) {
     connectedLeadsCount,
     convertedLeadsCount,
   ] = await Promise.all([
-    prisma.enrollment.aggregate({ _sum: { paidAmount: true, pendingAmount: true } }),
-    prisma.enrollment.aggregate({ where: { paymentStatus: 'OVERDUE' }, _sum: { pendingAmount: true } }),
+    prisma.enrollment.aggregate({ where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true } }),
+    prisma.enrollment.aggregate({ where: { paymentStatus: 'OVERDUE', isDraft: false }, _sum: { pendingAmount: true } }),
     prisma.sale.count(),
-    prisma.enrollment.groupBy({ by: ['studentId'], _count: { id: true } }).then(r => r.length), // distinct students with enrollments
+    prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR'] } } }),
     prisma.lead.count(),
     prisma.lead.count({ where: { status: 'CONNECTED' } }),
@@ -65,7 +65,7 @@ async function getAdminDashboard(prisma) {
     teams,
     courses,
   ] = await Promise.all([
-    prisma.enrollment.groupBy({ by: ['teamId'], _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
+    prisma.enrollment.groupBy({ by: ['teamId'], where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
     prisma.sale.groupBy({ by: ['teamId'], _count: { id: true }, _sum: { amount: true } }),
     prisma.sale.groupBy({ by: ['courseId'], _count: { id: true }, _sum: { amount: true } }),
     prisma.team.findMany({ include: { teamLeader: true, _count: { select: { users: true } } } }),
@@ -187,6 +187,7 @@ async function getAdminPayments(prisma) {
 
 async function getAdminEnrollments(prisma) {
   const enrollments = await prisma.enrollment.findMany({
+    where: { isDraft: false },
     include: {
       student: true,
       course: true,

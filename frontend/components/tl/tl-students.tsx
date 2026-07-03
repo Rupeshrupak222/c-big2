@@ -11,6 +11,7 @@ import { useToast, ToastContainer } from '@/components/ui/toast'
 
 interface StudentRow {
   id: string
+  studentCode: string | null
   name: string
   email: string
   phone: string
