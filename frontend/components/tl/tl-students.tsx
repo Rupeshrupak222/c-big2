@@ -43,6 +43,7 @@ export function TLStudents({
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
+  const [courseOtherMode, setCourseOtherMode] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
   // Fetch courses for dropdown
@@ -135,6 +136,7 @@ export function TLStudents({
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
         setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
+        setCourseOtherMode(false)
         setAddOpen(false)
         fetchStudents()
       } else {
@@ -325,14 +327,41 @@ export function TLStudents({
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
-                  <select value={addForm.courseName} onChange={e => {
-                    const selected = courses.find(c => c.name === e.target.value)
-                    setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
-                  }}
-                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
-                    <option value="">Select course</option>
-                    {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
-                  </select>
+                  {courseOtherMode ? (
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={addForm.courseName}
+                        onChange={e => setAddForm({...addForm, courseName: e.target.value})}
+                        placeholder="Type course name"
+                        className="flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { setCourseOtherMode(false); setAddForm({...addForm, courseName: '', amount: '', pendingAmount: ''}) }}
+                        className="shrink-0 px-2 text-xs text-gray-400 hover:text-gray-600 border border-gray-200 rounded-lg"
+                        title="Back to list"
+                      >✕</button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <select
+                        value={addForm.courseName}
+                        onChange={e => {
+                          const selected = courses.find(c => c.name === e.target.value)
+                          setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
+                        }}
+                        className="h-10 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
+                      >
+                        <option value="">Select course</option>
+                        {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => { setCourseOtherMode(true); setAddForm({...addForm, courseName: '', amount: '', pendingAmount: ''}) }}
+                        className="shrink-0 px-2.5 text-xs font-semibold text-orange-600 border border-orange-200 bg-orange-50 hover:bg-orange-100 rounded-lg whitespace-nowrap"
+                      >Other</button>
+                    </div>
+                  )}
                 </div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days) *</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 90" inputMode="numeric" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program *</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
@@ -388,7 +417,7 @@ export function TLStudents({
                 </div>
               </div>
               <div className="flex gap-3 mt-5">
-                <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+                <Button variant="outline" className="flex-1" onClick={() => { setAddOpen(false); setCourseOtherMode(false) }}>Cancel</Button>
                 <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleManualAdd} disabled={addSubmitting}>
                   {addSubmitting ? <RefreshCw className="w-4 h-4 animate-spin mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
                   Add Student
