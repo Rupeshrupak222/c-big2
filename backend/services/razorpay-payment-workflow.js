@@ -82,13 +82,11 @@ function getRegistrationFeeForCoursePrice(coursePrice, deliveryType) {
   if (isOffline) return 8000
 
   // Online course tiers
-  if (price === 3000) return 1500
-  if (price === 3500) return 1500
-  if (price === 5000) return 2000
-  if (price === 15000) return 2000
+  if (price <= 5000) return 1500   // ₹3,000 / ₹3,500 / ₹5,000 → ₹1,500
+  if (price >= 15000) return 2000  // ₹15,000 → ₹2,000
 
   // Default for any other price
-  return 2000
+  return 1500
 }
 
 function resolveFeeType(value) {
@@ -229,6 +227,7 @@ async function createOrderWithEnrollment(prisma, input) {
       paidAmount: 0,
       pendingAmount: course.price,
       paymentStatus: 'PENDING',
+      isDraft: true,
       courseStartDate: now,
       courseEndDate,
       courseDurationDays: course.durationDays,
@@ -381,7 +380,7 @@ async function recordSuccessfulPayment(prisma, input) {
 
     const updatedEnrollment = await tx.enrollment.update({
       where: { id: enrollment.id },
-      data: { teamId, paidAmount, pendingAmount, paymentStatus, courseDurationDays: enrollment.course.durationDays, courseEndDate, accessValidTill: courseEndDate },
+      data: { teamId, paidAmount, pendingAmount, paymentStatus, isDraft: false, courseDurationDays: enrollment.course.durationDays, courseEndDate, accessValidTill: courseEndDate },
     })
 
     const payment = await tx.payment.create({

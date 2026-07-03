@@ -705,7 +705,7 @@ async function routeRequest(req, res) {
     try {
       const enrollments = await prisma.enrollment.findMany({
         where: {
-          pendingAmount: { gt: 0 },  // Show all enrollments with outstanding balance
+          isDraft: false,
         },
         include: {
           student: true,
@@ -2080,7 +2080,7 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/students') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
     const enrollments = await prisma.enrollment.findMany({
-      where: team ? { teamId: team.id } : { salespersonId: actor.id },
+      where: team ? { teamId: team.id, isDraft: false } : { salespersonId: actor.id, isDraft: false },
       include: {
         student: true,
         course: true,
