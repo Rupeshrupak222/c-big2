@@ -195,7 +195,7 @@ export function TLStudents({
               <table className="w-full min-w-[1000px]">
                 <thead className="bg-gray-50">
                   <tr>
-                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount'].map(h => (
+                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount','Paid','Pending'].map(h => (
                       <th key={h} className="py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase text-left whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -219,6 +219,8 @@ export function TLStudents({
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(s.amount - s.paidAmount)}</td>
                     </tr>
                   ))}
                 </tbody>
