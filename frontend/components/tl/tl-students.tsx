@@ -72,6 +72,7 @@ export function TLStudents({
         // /sales/my-students returns formatEnrollment shape {studentName, studentEmail, studentMobile, ...}
         const rows = (data.students || []).map((s: any) => ({
           id:            s.id,
+          studentCode:   s.studentCode ?? null,
           name:          s.name ?? s.studentName ?? '',
           email:         s.email ?? s.studentEmail ?? '',
           phone:         s.phone ?? s.studentMobile ?? '',
@@ -215,8 +216,8 @@ export function TLStudents({
                   {paginated.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
                       <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">
-                        {(s as any).studentCode
-                          ? (s as any).studentCode
+                        {s.studentCode
+                          ? s.studentCode
                           : <span className="text-gray-400 font-normal text-[10px]">No Code</span>
                         }
                       </td>
