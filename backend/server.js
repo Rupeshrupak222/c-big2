@@ -2161,7 +2161,7 @@ async function routeRequest(req, res) {
     const pendingNow = totalFee - paidNow
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
-    const now = new Date()
+    const now = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
     // Create enrollment so it appears in Op Head dashboard immediately
