@@ -93,6 +93,14 @@ export function TLPendingPayments() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
+  // Silent poll every 30 seconds to catch payments done by Operations team
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') loadLinks()
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [])
+
   // Close dropdown on outside click
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {

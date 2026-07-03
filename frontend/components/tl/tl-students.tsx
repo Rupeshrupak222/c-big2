@@ -93,6 +93,14 @@ export function TLStudents({
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
+  // Silent poll every 30 seconds to catch payments recorded by Operations team
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchStudents()
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [])
+
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.courseName.toLowerCase().includes(search.toLowerCase()) ||
