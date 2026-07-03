@@ -22,17 +22,25 @@ import { getVerifiedAuth, getAuthRole, logout } from '@/lib/auth'
 import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 const operationsMenuItems = [
-  { icon: LayoutDashboard, label: 'Dashboard',     href: '/operations/dashboard' },
+  { icon: LayoutDashboard, label: 'Dashboard', href: '/operations/dashboard' },
   {
     icon: FileBadge,
     label: 'Certification',
     children: [
-      { label: 'Templates',            href: '/operations/certificates/templates' },
-      { label: 'Issued Certificates',  href: '/operations/certificates' },
-      { label: 'Bulk Certificates',    href: '/operations/certificates/bulk' },
+      { label: 'Templates', href: '/operations/certificates/templates' },
+      { label: 'Issued Certificates', href: '/operations/certificates' },
+      { label: 'Employee Certificates', href: '/operations/certificates/employees' },
+      { label: 'Bulk Certificates', href: '/operations/certificates/bulk' },
     ],
   },
 ]
+
+function isChildActive(pathname: string, childHref: string): boolean {
+  if (childHref === '/operations/certificates') {
+    return pathname === '/operations/certificates' || pathname.startsWith('/operations/certificates?')
+  }
+  return pathname === childHref || pathname.startsWith(childHref + '/')
+}
 
 function OperationsSidebar({
   collapsed,
@@ -159,7 +167,7 @@ function OperationsSidebar({
                         {item.label}
                       </div>
                       {item.children.map(child => {
-                        const childActive = pathname === child.href || (pathname.startsWith(`${child.href}/`) && (child.href !== '/operations/certificates' || (!pathname.startsWith('/operations/certificates/templates') && !pathname.startsWith('/operations/certificates/bulk'))))
+                        const childActive = isChildActive(pathname, child.href)
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
                             <div className={cn(
@@ -189,7 +197,7 @@ function OperationsSidebar({
                       className="overflow-hidden pl-11 space-y-0.5 mt-0.5 ml-3 border-l border-gray-100 dark:border-gray-800"
                     >
                       {item.children.map(child => {
-                        const childActive = pathname === child.href || (pathname.startsWith(`${child.href}/`) && (child.href !== '/operations/certificates' || (!pathname.startsWith('/operations/certificates/templates') && !pathname.startsWith('/operations/certificates/bulk'))))
+                        const childActive = isChildActive(pathname, child.href)
                         return (
                           <Link key={child.href} href={child.href} onClick={onClose} className="block">
                             <div className={cn(
