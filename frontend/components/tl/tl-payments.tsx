@@ -44,14 +44,12 @@ function offlinePriceFor(courseName: string, category: string): number {
 }
 
 function registrationFeeFor(price: number) {
-  if (price === 3000) return 1500
-  if (price === 3500) return 1500
-  if (price === 5000) return 2000
-  if (price === 15000) return 2000
+  if (price <= 5000) return 1500    // ₹3,000 / ₹3,500 / ₹5,000 → ₹1,500
+  if (price >= 15000) return 2000   // ₹15,000 → ₹2,000
   // offline prices
   if (price === 45000 || price === 60000 || price === 80000) return 8000
   // default
-  return 2000
+  return 1500
 }
 
 function defaultPriceFor(duration: string, deliveryType: string) {
@@ -248,7 +246,7 @@ export function TLPayments() {
       return
     }
          // Reg fee is based on the actual course price from DB, not the manually entered enrollment price
-         const coursePrice = selectedCourse ? Number(selectedCourse.price) : priceNum
+         const coursePrice = priceNum || (selectedCourse ? Number(selectedCourse.price) : 0)
          const regFee = deliveryType === 'offline' ? 8000 : registrationFeeFor(coursePrice)
 
     setCreatingLink(true)
@@ -369,7 +367,7 @@ export function TLPayments() {
                   Reg. {formatCurrency(
                     deliveryType === 'offline'
                       ? 8000
-                      : registrationFeeFor(selectedCourse ? Number(selectedCourse.price) : parseInt(customPrice || '0', 10) || 0)
+                      : registrationFeeFor(parseInt(customPrice || '0', 10) || (selectedCourse ? Number(selectedCourse.price) : 0))
                   )}
                 </Badge>
               </div>

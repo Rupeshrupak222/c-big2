@@ -102,6 +102,7 @@ model Enrollment {
   paidAmount         Decimal                 @db.Decimal(12, 2)
   pendingAmount      Decimal                 @db.Decimal(12, 2)
   paymentStatus      EnrollmentPaymentStatus @default(PENDING)
+  isDraft            Boolean                 @default(false)
   courseStartDate    DateTime
   courseEndDate      DateTime
   courseDurationDays Int

@@ -338,7 +338,7 @@ async function getSalesLeads(prisma, salespersonId) {
 
 async function getSalesStudents(prisma, salespersonId) {
   const enrollments = await prisma.enrollment.findMany({
-    where: { salespersonId },
+    where: { salespersonId, isDraft: false },
     include: { student: true, course: true, team: true, salesperson: true },
     orderBy: { createdAt: 'desc' },
   })

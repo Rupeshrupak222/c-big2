@@ -317,7 +317,7 @@ export function TLStudents({
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAddOpen(false)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg">
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-lg font-bold text-gray-900">Add Student Manually</h2>
@@ -327,7 +327,7 @@ export function TLStudents({
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
+                <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
                   {courseOtherMode ? (
                     <div className="flex gap-1.5">
                       <Input
@@ -344,14 +344,14 @@ export function TLStudents({
                       >✕</button>
                     </div>
                   ) : (
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <select
                         value={addForm.courseName}
                         onChange={e => {
                           const selected = courses.find(c => c.name === e.target.value)
                           setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
                         }}
-                        className="h-10 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
+                        className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
                       >
                         <option value="">Select course</option>
                         {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
@@ -359,7 +359,7 @@ export function TLStudents({
                       <button
                         type="button"
                         onClick={() => { setCourseOtherMode(true); setAddForm({...addForm, courseName: '', amount: '', pendingAmount: ''}) }}
-                        className="shrink-0 px-2.5 text-xs font-semibold text-orange-600 border border-orange-200 bg-orange-50 hover:bg-orange-100 rounded-lg whitespace-nowrap"
+                        className="self-start px-3 py-1.5 text-xs font-semibold text-orange-600 border border-orange-200 bg-orange-50 hover:bg-orange-100 rounded-lg"
                       >Other</button>
                     </div>
                   )}
