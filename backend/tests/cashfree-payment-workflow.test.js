@@ -33,8 +33,13 @@ test('calculates registration fee from course price', () => {
   assert.equal(getRegistrationFeeForCoursePrice(3000), 1000)
   assert.equal(getRegistrationFeeForCoursePrice(3500), 1500)
   assert.equal(getRegistrationFeeForCoursePrice(5000), 1500)
-  assert.equal(getRegistrationFeeForCoursePrice(50000), 1500)
   assert.equal(getRegistrationFeeForCoursePrice(15000), 2000)
+  // Offline courses always ₹8,000 regardless of price
+  assert.equal(getRegistrationFeeForCoursePrice(45000, 'OFFLINE'), 8000)
+  assert.equal(getRegistrationFeeForCoursePrice(60000, 'OFFLINE'), 8000)
+  assert.equal(getRegistrationFeeForCoursePrice(80000, 'OFFLINE'), 8000)
+  // Old behaviour: 50000 online should default to 2000, not 1500
+  assert.equal(getRegistrationFeeForCoursePrice(50000, 'ONLINE'), 2000)
 })
 
 test('verifies Cashfree webhook signature', () => {

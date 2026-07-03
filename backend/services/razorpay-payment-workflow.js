@@ -74,10 +74,18 @@ function formatPersonName(value) {
     .join(' ')
 }
 
-function getRegistrationFeeForCoursePrice(coursePrice) {
+function getRegistrationFeeForCoursePrice(coursePrice, deliveryType) {
   const price = Number(coursePrice)
-  if (price === 3000) return 1000
-  if ([3500, 5000, 50000].includes(price)) return 1500
+  const isOffline = String(deliveryType || '').toUpperCase() === 'OFFLINE'
+
+  // Offline courses always charge ₹8,000 registration
+  if (isOffline) return 8000
+
+  // Online course tiers
+  if ([3000, 3500, 5000].includes(price)) return 1500
+  if (price === 15000) return 2000
+
+  // High-value online / unrecognised — default ₹2,000
   return 2000
 }
 
@@ -180,7 +188,7 @@ async function createOrderWithEnrollment(prisma, input) {
   }
 
   const amount = feeType === 'REGISTRATION'
-    ? getRegistrationFeeForCoursePrice(course.price)
+    ? (input.registrationFee ? Number(input.registrationFee) : getRegistrationFeeForCoursePrice(course.price, input.deliveryType))
     : requireAmount(input.amount)
 
   let student = null
@@ -283,6 +291,8 @@ async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, inp
     courseId: input.courseId,
     salespersonId: salesperson.id,
     feeType: 'REGISTRATION',
+    deliveryType: input.deliveryType || null,
+    registrationFee: input.registrationFee || null,
   })
 
   // Build payment link URL
