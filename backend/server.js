@@ -2121,10 +2121,10 @@ async function routeRequest(req, res) {
 
     // Resolve salesperson: body.salespersonId = specific member, else TL themselves
     let salesperson = actor
-    if (body.salespersonId && body.salespersonId !== actor.id) {
+    if (body.salespersonId && body.salespersonId !== '') {
       const member = await prisma.user.findUnique({ where: { id: body.salespersonId } })
-      // Only allow members of this TL's team
-      if (member && member.teamId === team?.id) {
+      // Accept any active user (team member or TL themselves)
+      if (member && member.isActive) {
         salesperson = member
       }
     }
