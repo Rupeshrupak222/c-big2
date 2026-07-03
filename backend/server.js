@@ -883,15 +883,16 @@ async function routeRequest(req, res) {
         return
       }
 
-      // Delete in dependency order: Sales → Payments → PaymentLinks → Enrollment
-      await prisma.sale.deleteMany({ where: { enrollmentId } })
-      await prisma.paymentLink.deleteMany({ where: { enrollmentId } })
-      await prisma.payment.deleteMany({ where: { enrollmentId } })
+      // Delete in dependency order: Sales → PaymentLinks → Payments → Enrollment
+      const deletedSales = await prisma.sale.deleteMany({ where: { enrollmentId } })
+      const deletedLinks = await prisma.paymentLink.deleteMany({ where: { enrollmentId } })
+      const deletedPayments = await prisma.payment.deleteMany({ where: { enrollmentId } })
       await prisma.enrollment.delete({ where: { id: enrollmentId } })
 
-      console.log(`[Operations] Enrollment ${enrollmentId} deleted by ${actor.email}`)
+      console.log(`[Operations] Enrollment ${enrollmentId} deleted by ${actor.email} — sales:${deletedSales.count} links:${deletedLinks.count} payments:${deletedPayments.count}`)
       sendJson(res, 200, { success: true, message: 'Enrollment deleted successfully' })
     } catch (err) {
+      console.error(`[Operations] Delete enrollment ${enrollmentId} failed:`, err.message)
       sendError(res, err)
     }
     return
