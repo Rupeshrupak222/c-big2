@@ -67,82 +67,73 @@ function parseWord(word, styleState) {
 }
 
 function wrapRichText(text, maxWidth, fontRegular, fontBold, size) {
-  const words = text.split(' ')
+  const paragraphs = text.split('\n')
   const lines = []
-  let currentLine = []
-  let currentWidth = 0
   let styleState = { isBold: false, isYellow: false }
 
-  function pushSegment(text, isBold, isYellow, width) {
-    const lastSeg = currentLine[currentLine.length - 1]
-    if (lastSeg && lastSeg.isBold === isBold && lastSeg.isYellow === isYellow && lastSeg.text !== ' ') {
-      lastSeg.text += text
-    } else {
-      currentLine.push({ text, isBold, isYellow })
-    }
-    currentWidth += width
-  }
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(' ')
+    let currentLine = []
+    let currentWidth = 0
 
-  const spaceWidth = fontRegular.widthOfTextAtSize(' ', size)
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i]
+      if (word === '' && i > 0 && i < words.length - 1) {
+        continue
+      }
 
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i]
+      const { segments, nextStyleState } = parseWord(word, styleState)
+      styleState = nextStyleState
 
-    if (i > 0) {
-      if (currentWidth + spaceWidth < maxWidth) {
-        pushSegment(' ', false, false, spaceWidth)
+      let wordWidth = 0
+      const wordSegments = []
+
+      for (let j = 0; j < segments.length; j++) {
+        const seg = segments[j]
+        const font = seg.isBold ? fontBold : fontRegular
+        const hasTrailingSpace = (j === segments.length - 1 && i < words.length - 1)
+        const textToMeasure = hasTrailingSpace ? seg.text + ' ' : seg.text
+        wordWidth += font.widthOfTextAtSize(textToMeasure, size)
+        wordSegments.push({ text: textToMeasure, isBold: seg.isBold, isYellow: seg.isYellow })
+      }
+
+      if (currentWidth + wordWidth < maxWidth) {
+        // Add word segments to current line
+        for (const seg of wordSegments) {
+          const lastSeg = currentLine[currentLine.length - 1]
+          if (lastSeg && lastSeg.isBold === seg.isBold && lastSeg.isYellow === seg.isYellow) {
+            lastSeg.text += seg.text
+          } else {
+            currentLine.push(seg)
+          }
+        }
+        currentWidth += wordWidth
       } else {
+        // Save current line (strip trailing space from the last segment of the wrapped line)
         if (currentLine.length > 0) {
           const lastSeg = currentLine[currentLine.length - 1]
-          if (lastSeg && lastSeg.text === ' ') {
-            currentLine.pop()
+          if (lastSeg && lastSeg.text.endsWith(' ')) {
+            lastSeg.text = lastSeg.text.slice(0, -1)
           }
           lines.push(currentLine)
         }
+        // Start new line with the word
         currentLine = []
         currentWidth = 0
-      }
-    }
-
-    const { segments, nextStyleState } = parseWord(word, styleState)
-    styleState = nextStyleState
-
-    if (segments.length === 0) {
-      continue
-    }
-
-    let wordWidth = 0
-    for (const seg of segments) {
-      const font = seg.isBold ? fontBold : fontRegular
-      wordWidth += font.widthOfTextAtSize(seg.text, size)
-    }
-
-    if (currentWidth + wordWidth < maxWidth) {
-      for (const seg of segments) {
-        const font = seg.isBold ? fontBold : fontRegular
-        const segWidth = font.widthOfTextAtSize(seg.text, size)
-        pushSegment(seg.text, seg.isBold, seg.isYellow, segWidth)
-      }
-    } else {
-      if (currentLine.length > 0) {
-        const lastSeg = currentLine[currentLine.length - 1]
-        if (lastSeg && lastSeg.text === ' ') {
-          currentLine.pop()
+        for (let j = 0; j < segments.length; j++) {
+          const seg = segments[j]
+          const font = seg.isBold ? fontBold : fontRegular
+          const hasTrailingSpace = (j === segments.length - 1 && i < words.length - 1)
+          const textToMeasure = hasTrailingSpace ? seg.text + ' ' : seg.text
+          currentLine.push({ text: textToMeasure, isBold: seg.isBold, isYellow: seg.isYellow })
+          currentWidth += font.widthOfTextAtSize(textToMeasure, size)
         }
-        lines.push(currentLine)
-      }
-      currentLine = []
-      currentWidth = 0
-      for (const seg of segments) {
-        const font = seg.isBold ? fontBold : fontRegular
-        const segWidth = font.widthOfTextAtSize(seg.text, size)
-        pushSegment(seg.text, seg.isBold, seg.isYellow, segWidth)
       }
     }
-  }
 
-  if (currentLine.length > 0) {
-    lines.push(currentLine)
+    if (currentLine.length > 0) {
+      lines.push(currentLine)
+    }
   }
 
   return lines
@@ -194,9 +185,10 @@ function formatWreathDate(dateString) {
     const d = new Date(dateString)
     if (Number.isNaN(d.getTime())) return ''
     const day = String(d.getDate()).padStart(2, '0')
-    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    const month = months[d.getMonth()]
     const year = d.getFullYear()
-    return `${day}.${month}.${year}`
+    return `${day} ${month} ${year}`
   } catch {
     return ''
   }
@@ -251,9 +243,9 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const idText = `CERTIFICATE ID: ${row.certificateId}`
   const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
   page.drawText(idText, {
-    x: width - 50 - idWidth,
+    x: width - 20 - idWidth,
     y: 570,
-    size: 10,
+    size: 8,
     font: fontRegular,
     color: rgb(0.3, 0.3, 0.3)
   })
@@ -270,26 +262,7 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     color: rgb(0.1, 0.1, 0.1)
   })
 
-  // Hide the template's pre-rendered fixed horizontal line (approx. y=318)
-  page.drawRectangle({
-    x: 100,
-    y: 312,
-    width: width - 200,
-    height: 12,
-    color: rgb(1, 1, 1) // White mask
-  })
 
-  // Draw our dynamic light orange line that matches the name size
-  const startX = (width - nameWidth) / 2
-  const endX = (width + nameWidth) / 2
-  const lightOrangeColor = rgb(1, 0.65, 0.2) // Light Orange
-
-  page.drawLine({
-    start: { x: startX, y: 310 },
-    end: { x: endX, y: 310 },
-    thickness: 2.5,
-    color: lightOrangeColor
-  })
 
   // 2. Paragraph (Centered and wrapped dynamically)
   // ================= CERTIFICATE CONTENT =================
@@ -300,8 +273,22 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const paragraphY = 287
   const lineHeight = 18
 
-  const paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN </y></b> from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
-
+  let paragraphText = ''
+  switch (row.certificateType) {
+    case 'Course Completion':
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Course offered by <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant actively engaged in the course and successfully fulfilled all learning objectives and assessment requirements. We commend their commitment to skill development and wish them every success in their future endeavors.`
+      break
+    case 'Project Completion':
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Project at <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant demonstrated commitment, technical skills, and professionalism throughout the project and successfully fulfilled all project requirements. We wish them success in all their future endeavors.`
+      break
+    case 'Best Performer':
+      paragraphText = `This certificate is awarded to ${studentName} for being the Best Performer in the <strong>${courseName}</strong> Program conducted by <b><y>ADYAPAN</y></b>\n from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. In recognition of outstanding dedication, exceptional performance, and commitment to excellence, we proudly acknowledge this achievement and wish them continuous success in their future endeavors.`
+      break
+    case 'Internship Completion':
+    default:
+      paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
+      break
+  }
   const maxWidth = width - 140 // 70 points margin on both sides
   const lines = wrapRichText(paragraphText, maxWidth, normal, bold, textSize)
 
@@ -320,7 +307,8 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
 
     for (const segment of line) {
       const font = segment.isBold ? bold : normal
-      const color = segment.isYellow ? rgb(1, 0.65, 0.2) : rgb(0.25, 0.25, 0.25)
+      // segment.isYellow corresponds to the <y> tag (rendered in bold brand orange color)
+      const color = segment.isYellow ? rgb(1, 0.42, 0) : rgb(0.25, 0.25, 0.25)
       page.drawText(segment.text, {
         x: segmentX,
         y: paragraphY - i * lineHeight,
@@ -335,9 +323,9 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const issueW = fontBold.widthOfTextAtSize(issueDateStr, 12)
   page.drawText(issueDateStr, {
     x: (width - issueW) / 2 + 10,
-    y: 90,
-    size: 15,
-    font: fontBold,
+    y: 88,
+    size: 14,
+    font: fontRegular,
     color: rgb(0.15, 0.15, 0.15)
   })
 
