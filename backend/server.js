@@ -601,9 +601,11 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/pending-payment-links') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    // Build filter: if TL has a team use teamId, otherwise fall back to salespersonId
-    const filter = team ? { teamId: team.id } : { salespersonId: actor.id }
-    const links = await listPendingPaymentLinks(prisma, filter)
+    // Links may have teamId set OR only salespersonId (older links created before team was linked)
+    // Always query by salespersonId; if TL has a team also include links tagged to that team
+    const orConditions = [{ salespersonId: actor.id }]
+    if (team) orConditions.push({ teamId: team.id })
+    const links = await listPendingPaymentLinks(prisma, { orConditions })
     sendJson(res, 200, { success: true, links })
     return
   }

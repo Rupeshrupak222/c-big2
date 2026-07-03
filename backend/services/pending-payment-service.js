@@ -311,11 +311,13 @@ async function getPaymentLinksForEnrollment(prisma, enrollmentId) {
 async function listPendingPaymentLinks(prisma, filters = {}) {
   const where = {}
 
-  // Only filter by status if explicitly passed; default shows all statuses for TL dashboard
+  // Only filter by status if explicitly passed
   if (filters.status) where.status = filters.status
 
-  // Filter by teamId or salespersonId — never both undefined
-  if (filters.teamId) {
+  if (filters.orConditions && filters.orConditions.length > 0) {
+    // Used by TL: match links by salespersonId OR teamId (covers old and new links)
+    where.OR = filters.orConditions
+  } else if (filters.teamId) {
     where.teamId = filters.teamId
   } else if (filters.salespersonId) {
     where.salespersonId = filters.salespersonId
