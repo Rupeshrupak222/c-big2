@@ -309,11 +309,20 @@ async function getPaymentLinksForEnrollment(prisma, enrollmentId) {
  * List all pending payment links (for admin/team-leader dashboard)
  */
 async function listPendingPaymentLinks(prisma, filters = {}) {
-  const where = { status: 'ACTIVE' }
+  const where = {}
 
-  if (filters.teamId) where.teamId = filters.teamId
-  if (filters.salespersonId) where.salespersonId = filters.salespersonId
-  if (filters.studentId) where.studentId = filters.studentId
+  // Only filter by status if explicitly passed; default shows all statuses for TL dashboard
+  if (filters.status) where.status = filters.status
+
+  // Filter by teamId or salespersonId — never both undefined
+  if (filters.teamId) {
+    where.teamId = filters.teamId
+  } else if (filters.salespersonId) {
+    where.salespersonId = filters.salespersonId
+  } else if (filters.studentId) {
+    where.studentId = filters.studentId
+  }
+  // If no filter at all (admin calling with empty {}), return all links
 
   const links = await prisma.paymentLink.findMany({
     where,

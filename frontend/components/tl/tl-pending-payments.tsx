@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   Plus,
   User,
-  ChevronDown,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
