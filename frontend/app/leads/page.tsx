@@ -42,7 +42,7 @@ interface TeamMember {
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   NEW: { label: 'New', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' },
-  CONTACTED: { label: 'Contacted', color: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' },
+  CONNECTED: { label: 'Connected', color: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' },
   INTERESTED: { label: 'Interested', color: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' },
   DEMO_SCHEDULED: { label: 'Demo', color: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400' },
   CONVERTED: { label: 'Converted', color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' },
@@ -530,7 +530,7 @@ export default function LeadsPage() {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {['all', 'NEW', 'CONTACTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (
+          {['all', 'NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
