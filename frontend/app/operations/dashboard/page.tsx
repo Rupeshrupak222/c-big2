@@ -28,6 +28,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
+  RefreshCw,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -157,6 +158,15 @@ export default function OperationsDashboard() {
 
   useEffect(() => {
     void fetchDashboardData()
+  }, [])
+
+  // Auto-refresh on tab focus so payment changes from other portals show immediately
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void fetchDashboardData()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
   // Dynamic filter lists
@@ -677,6 +687,9 @@ export default function OperationsDashboard() {
           <p className="text-xs text-gray-500 mt-0.5">Manage post-sales conversions, record payments, and process batch operations.</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => void fetchDashboardData()} disabled={loading} className="border border-gray-200 text-gray-700 hover:bg-gray-50 bg-white font-bold h-8 px-3 rounded-xl shadow-xs transition-all duration-150 text-xs">
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
           <Button variant="default" onClick={() => setImportModalOpen(true)} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 px-4 rounded-xl shadow-sm transition-all duration-150 text-xs">
             <Upload className="mr-1.5 h-3.5 w-3.5" /> Import Sales CSV
           </Button>

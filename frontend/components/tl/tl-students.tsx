@@ -84,6 +84,15 @@ export function TLStudents({
 
   useEffect(() => { fetchStudents() }, [])
 
+  // Auto-refresh when user returns to this tab (e.g. after Operations records payment)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') fetchStudents()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [])
+
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.courseName.toLowerCase().includes(search.toLowerCase()) ||
