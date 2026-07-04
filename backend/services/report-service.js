@@ -351,8 +351,8 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   if (row.certificateType === 'Employee Certificate') {
     // Custom coordinates to align Date of Issue above the right-side line for Employee Certificate (keeps other four types undisturbed)
     const empIssueW = fontRegular.widthOfTextAtSize(issueDateStr, 12)
-    issueX = (width - 230) - (empIssueW / 2)
-    issueY = 85
+    issueX = (width - 225) - (empIssueW / 2)
+    issueY = 83
     issueFontSize = 12
     issueFont = fontRegular
   }

@@ -18,6 +18,119 @@ import {
 import { authFetch, getVerifiedAuth } from '@/lib/auth'
 import { apiUrl } from '@/lib/api-base'
 
+function getWhatsAppMessage(studentName: string, courseName: string, certificateType: string, downloadUrl: string): string {
+  const type = certificateType ? certificateType.trim().toLowerCase() : ''
+
+  if (type === 'internship completion' || type === 'internship') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.`,
+      '',
+      `Please find your Internship Certificate at the link below. We congratulate you on this achievement and wish you continued success in your academic and professional journey.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Thank you for being a part of *ADYAPAN*.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'course completion' || type === 'course') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations on successfully completing the *${courseName}* program. Your hard work, dedication, and commitment to learning have been commendable.`,
+      '',
+      `Please find your Course Completion Certificate at the link below. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you all the best in your future endeavors.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'project completion' || type === 'project') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are delighted to recognize your successful completion of the *${courseName}* project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.`,
+      '',
+      `Please find your Project Completion Certificate at the link below. We congratulate you on this accomplishment and wish you continued success in your future projects and career.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Thank you for your valuable contribution.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'best performer') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.`,
+      '',
+      `Please find your Best Performer Certificate at the link below. We are proud of your achievements and appreciate your remarkable contribution.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you continued success and many more accomplishments in the future.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'employee certificate' || type === 'employee') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are pleased to present you with this Employee Certificate in recognition of your dedication, commitment, and valuable contributions to our organization. Your professionalism, hard work, and consistent efforts have played an important role in achieving our organizational goals.`,
+      '',
+      `Please check your Employee Certificate at the link below. We sincerely appreciate your contributions and thank you for being an integral part of our team.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you continued success, growth, and many more achievements in your professional journey.`,
+      '',
+      `Congratulations and best wishes for your future endeavors.`,
+      '',
+      `Warm regards,`,
+      `*ADYAPAN*`
+    ].join('\n')
+  } else {
+    // Default fallback
+    const hasCertWord = (certificateType || 'Certificate').toLowerCase().includes('certificate')
+    const certLabel = hasCertWord ? (certificateType || 'Certificate') : `${certificateType} certificate`
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations! We are absolutely thrilled to present your official *${certLabel}* for *${courseName}*.`,
+      '',
+      `Please find your Certificate at the link below. Your hard work, dedication, and learning journey have successfully culminated in this achievement.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  }
+}
+
 function addDuration(date: Date, amount: number, unit: string): string {
   const result = new Date(date)
   switch (unit) {
@@ -321,10 +434,16 @@ export default function EmployeeCertificatesPage() {
   }
 
   const handleWhatsAppShare = async (cert: Certificate) => {
-    const phone = cert.contactNumber ? cert.contactNumber.replace(/[^0-9]/g, '') : ''
+    let phone = cert.contactNumber ? cert.contactNumber.replace(/[^0-9]/g, '') : ''
+    if (phone.startsWith('0')) {
+      phone = phone.substring(1)
+    }
+    if (phone.length === 10) {
+      phone = '91' + phone
+    }
     const rawUrl = apiUrl(`/public/certificates/download/${cert.certificateId}`)
     const downloadUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl}`
-    const message = `Hello ${cert.studentName},\n\nHere is your certificate for the role *${cert.courseName}*:\n${downloadUrl}\n\nBest regards,\nAdyapan`
+    const message = getWhatsAppMessage(cert.studentName, cert.courseName, cert.certificateType, downloadUrl)
 
     try {
       // Try to share the physical PDF file directly via Web Share API if supported
@@ -348,7 +467,7 @@ export default function EmployeeCertificatesPage() {
 
     // Fallback: Open WhatsApp URL with the clickable public download link
     const encodedText = encodeURIComponent(message)
-    const whatsappUrl = `https://api.whatsapp.com/send?phone=${phone}&text=${encodedText}`
+    const whatsappUrl = `https://wa.me/${phone}?text=${encodedText}`
     window.open(whatsappUrl, '_blank')
   }
 
