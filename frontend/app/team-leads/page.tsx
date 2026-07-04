@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -21,6 +21,8 @@ import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
+
+const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -83,7 +85,7 @@ const LEAD_STATUS_CONFIG: Record<string, { label: string; color: string; dot: st
 // ─── 360° Member Profile Panel ──────────────────────────────────────────────
 function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember; onClose: () => void; initialTab?: 'overview' | 'leads' | 'history' }) {
   const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-  const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
+  const isNonSales = NON_SALES_ROLES.includes(member.dbRole)
   const [activeTab, setActiveTab] = useState<'overview' | 'leads' | 'history'>(initialTab || 'overview')
   const [leads, setLeads] = useState<any[]>([])
   const [leadStats, setLeadStats] = useState({ total: 0, connected: 0, interested: 0, demoScheduled: 0, converted: 0, lost: 0 })
@@ -923,7 +925,7 @@ function TeamMembersView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filtered.map(member => {
             const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-            const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
+            const isNonSales = NON_SALES_ROLES.includes(member.dbRole)
             return (
               <div
                 key={member.id}

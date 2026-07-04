@@ -2169,7 +2169,16 @@ async function routeRequest(req, res) {
     const now = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
-    // Create enrollment so it appears in Op Head dashboard immediately
+    // Check for duplicate enrollment (same student + same course + same salesperson)
+    const existingEnrollment = await prisma.enrollment.findFirst({
+      where: { studentId: student.id, courseId: course.id, salespersonId: salesperson.id }
+    })
+    if (existingEnrollment) {
+      sendJson(res, 409, { success: false, message: `${name} is already enrolled in ${course.name}. Duplicate not allowed.` })
+      return
+    }
+
+    // Create enrollment
     const enrollment = await prisma.enrollment.create({
       data: {
         studentId: student.id,
