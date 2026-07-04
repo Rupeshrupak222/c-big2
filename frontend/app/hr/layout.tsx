@@ -40,6 +40,7 @@ const hrMenuItems: MenuItem[] = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/hr/dashboard' },
   { icon: Users,           label: 'Employees',     href: '/hr/employees' },
   { icon: Briefcase,       label: 'Recruitment',   href: '/hr/recruitment' },
+  { icon: BadgeCheck,      label: 'Onboarding',    href: '/hr/onboarding' },
   { icon: Calendar,        label: 'Attendance',    href: '/hr/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/hr/leaves' },
   { icon: FileText,        label: 'Documents',     href: '/hr/documents' },
