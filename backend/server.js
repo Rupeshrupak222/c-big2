@@ -1071,7 +1071,7 @@ async function routeRequest(req, res) {
             const studentCode = generateStudentCodeOffline()
             try {
               student = await prisma.student.create({
-                data: { name, email, mobile, studentCode }
+                data: { name, email, mobile, studentCode, updatedAt: new Date() }
               })
             } catch (createErr) {
               const isUniqueConstraintErr = createErr.code === 'P2002' || createErr.message.includes('Unique constraint') || createErr.message.includes('unique constraint')
@@ -1089,7 +1089,7 @@ async function routeRequest(req, res) {
               } else if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
                 try {
                   student = await prisma.student.create({
-                    data: { name, email, mobile }
+                    data: { name, email, mobile, updatedAt: new Date() }
                   })
                 } catch (retryErr) {
                   const isRetryUniqueErr = retryErr.code === 'P2002' || retryErr.message.includes('Unique constraint') || retryErr.message.includes('unique constraint')
@@ -1128,7 +1128,8 @@ async function routeRequest(req, res) {
                 category: 'Imported',
                 price: totalAmount,
                 durationDays: 90,
-                instructorName: 'TBD'
+                instructorName: 'TBD',
+                updatedAt: new Date(),
               }
             })
             courseCacheMap.set(courseDetails.toLowerCase(), course)
@@ -1147,7 +1148,8 @@ async function routeRequest(req, res) {
                 name: pocName,
                 email: userEmail,
                 mobile: randomMobile,
-                role: 'SALES_MEMBER'
+                role: 'SALES_MEMBER',
+                updatedAt: new Date(),
               }
             })
             userCacheMap.set(pocName.toLowerCase(), salesperson)
@@ -1186,7 +1188,8 @@ async function routeRequest(req, res) {
               courseStartDate,
               courseEndDate,
               courseDurationDays: 90,
-              accessValidTill: courseEndDate
+              accessValidTill: courseEndDate,
+              updatedAt: new Date(),
             },
             preRegistration,
             postRegistration,
@@ -1225,7 +1228,8 @@ async function routeRequest(req, res) {
                   paymentMode: 'CASH',
                   paymentStatus: 'PAID',
                   dueAmount: item.postRegistration,
-                  paidAt: item.enrollmentDate
+                  paidAt: item.enrollmentDate,
+                  updatedAt: new Date(),
                 }
               })
 
@@ -1239,7 +1243,8 @@ async function routeRequest(req, res) {
                   teamId: item.teamId,
                   amount: item.preRegistration,
                   saleStatus: 'SUCCESS',
-                  paymentId: payment.id
+                  paymentId: payment.id,
+                  updatedAt: new Date(),
                 }
               })
             }
@@ -2135,12 +2140,12 @@ async function routeRequest(req, res) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -2152,7 +2157,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -2179,6 +2184,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -2194,6 +2200,7 @@ async function routeRequest(req, res) {
         paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2207,6 +2214,7 @@ async function routeRequest(req, res) {
         amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 
@@ -2244,12 +2252,12 @@ async function routeRequest(req, res) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -2260,7 +2268,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -2286,6 +2294,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -2301,6 +2310,7 @@ async function routeRequest(req, res) {
         paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2314,6 +2324,7 @@ async function routeRequest(req, res) {
         amount: amount,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 

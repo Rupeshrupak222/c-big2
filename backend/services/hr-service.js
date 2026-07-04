@@ -178,6 +178,7 @@ async function createEmployee(prisma, input) {
             panNumber: optional(input.panNumber),
             uanNumber: optional(input.uanNumber),
             notes: optional(input.notes),
+            updatedAt: new Date(),
           },
         },
       },
@@ -262,7 +263,7 @@ async function updateEmployee(prisma, id, input) {
       isActive: input.isActive !== false,
       EmployeeProfile: {
         upsert: {
-          create: { id: crypto.randomUUID(), ...profileData },
+          create: { id: crypto.randomUUID(), ...profileData, updatedAt: new Date() },
           update: profileData,
         },
       },
