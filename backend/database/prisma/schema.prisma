@@ -230,7 +230,7 @@ model Team {
   name         String
   teamLeaderId String   @unique
   createdAt    DateTime @default(now())
-  updatedAt    DateTime
+  updatedAt    DateTime       @updatedAt
 
   teamLeader User   @relation("Team_teamLeaderIdToUser", fields: [teamLeaderId], references: [id])
   users      User[] @relation("User_teamIdToTeam")
@@ -254,7 +254,7 @@ model Announcement {
   publishedAt DateTime?
   createdById String
   createdAt   DateTime             @default(now())
-  updatedAt   DateTime
+  updatedAt   DateTime       @updatedAt
   createdBy   User                 @relation(fields: [createdById], references: [id])
 
   @@index([createdAt])
@@ -274,7 +274,7 @@ model AttendanceRecord {
   checkInSelfie  String?
   checkOutSelfie String?
   createdAt   DateTime         @default(now())
-  updatedAt   DateTime
+  updatedAt   DateTime       @updatedAt
   User        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, date])
@@ -294,7 +294,7 @@ model EmployeeDocument {
   status       DocumentStatus @default(ACTIVE)
   notes        String?
   createdAt    DateTime       @default(now())
-  updatedAt    DateTime
+  updatedAt    DateTime       @updatedAt
   User         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([documentType])
@@ -320,7 +320,7 @@ model EmployeeProfile {
   uanNumber             String?
   notes                 String?
   createdAt             DateTime       @default(now())
-  updatedAt             DateTime
+  updatedAt             DateTime       @updatedAt
   User                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([department])
@@ -340,7 +340,7 @@ model HRSetting {
   lateGraceMinutes   Int      @default(15)
   attendanceTimezone String   @default("Asia/Kolkata")
   createdAt          DateTime @default(now())
-  updatedAt          DateTime
+  updatedAt          DateTime       @updatedAt
 }
 
 model JobApplication {
@@ -357,7 +357,7 @@ model JobApplication {
   notes           String?
   appliedAt       DateTime         @default(now())
   createdAt       DateTime         @default(now())
-  updatedAt       DateTime
+  updatedAt       DateTime       @updatedAt
   JobOpening      JobOpening       @relation(fields: [jobOpeningId], references: [id], onDelete: Cascade)
 
   @@index([appliedAt])
@@ -378,7 +378,7 @@ model JobOpening {
   closingDate    DateTime?
   createdById    String
   createdAt      DateTime         @default(now())
-  updatedAt      DateTime
+  updatedAt      DateTime       @updatedAt
   applications   JobApplication[]
   createdBy      User             @relation(fields: [createdById], references: [id])
 
@@ -400,7 +400,7 @@ model LeaveRequest {
   reviewNote String?
   reviewedAt DateTime?
   createdAt  DateTime    @default(now())
-  updatedAt  DateTime
+  updatedAt  DateTime       @updatedAt
 
   reviewer User? @relation("LeaveRequest_reviewerIdToUser", fields: [reviewerId], references: [id])
   user     User  @relation("LeaveRequest_userIdToUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -423,7 +423,7 @@ model PayrollRecord {
   paymentReference String?
   notes            String?
   createdAt        DateTime      @default(now())
-  updatedAt        DateTime
+  updatedAt        DateTime       @updatedAt
   User             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, payrollMonth])
@@ -445,7 +445,7 @@ model PerformanceReview {
   improvements     String?
   goals            String?
   createdAt        DateTime @default(now())
-  updatedAt        DateTime
+  updatedAt        DateTime       @updatedAt
 
   reviewer User @relation("PerformanceReview_reviewerIdToUser", fields: [reviewerId], references: [id])
   user     User @relation("PerformanceReview_userIdToUser", fields: [userId], references: [id], onDelete: Cascade)
