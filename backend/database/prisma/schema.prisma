@@ -284,7 +284,7 @@ model AttendanceRecord {
 }
 
 model EmployeeDocument {
-  id           String         @id
+  id           String         @id @default(cuid())
   userId       String
   name         String
   documentType String
