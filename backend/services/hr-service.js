@@ -486,6 +486,7 @@ async function createLeave(prisma, input) {
     : Math.floor((endDate - startDate) / 86400000) + 1
   const row = await prisma.leaveRequest.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       userId,
       leaveType: required(input.leaveType, 'leaveType'),
       startDate,
@@ -543,6 +544,7 @@ async function getRecruitment(prisma) {
 async function createJobOpening(prisma, input, actorId) {
   const row = await prisma.jobOpening.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       title: required(input.title, 'title'),
       department: required(input.department, 'department'),
       location: optional(input.location),
@@ -588,6 +590,7 @@ async function createApplication(prisma, openingId, input) {
   if (!opening) notFound('Job opening not found')
   const row = await prisma.jobApplication.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       jobOpeningId: openingId,
       candidateName: required(input.candidateName, 'candidateName'),
       email: required(input.email, 'email').toLowerCase(),
@@ -672,7 +675,7 @@ async function savePayroll(prisma, input) {
   }
   const row = await prisma.payrollRecord.upsert({
     where: { userId_payrollMonth: { userId, payrollMonth } },
-    create: { userId, payrollMonth, ...data },
+    create: { id: crypto.randomBytes(12).toString('hex'), userId, payrollMonth, ...data },
     update: data,
   })
   return { success: true, payroll: row }
@@ -702,6 +705,7 @@ async function getDocuments(prisma) {
 async function createDocument(prisma, input) {
   const row = await prisma.employeeDocument.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       userId: required(input.userId, 'userId'),
       name: required(input.name, 'name'),
       documentType: required(input.documentType, 'documentType'),
@@ -786,7 +790,7 @@ async function savePerformance(prisma, input, actorId) {
   }
   const row = await prisma.performanceReview.upsert({
     where: { userId_reviewPeriod: { userId, reviewPeriod } },
-    create: { userId, reviewPeriod, ...data },
+    create: { id: crypto.randomBytes(12).toString('hex'), userId, reviewPeriod, ...data },
     update: data,
   })
   return { success: true, review: row }
