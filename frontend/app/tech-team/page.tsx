@@ -625,7 +625,7 @@ export default function TechTeamPage() {
   }
 
   async function saveProjectEdit() {
-    if (!editingProject || !profile) return
+    if (!editingProject || !profile || !isLeader) return
     setSavingProject(true)
     setProjectSaveMsg(null)
     const newProgress = Math.min(100, Math.max(0, Number(editProjectData.progress) || 0))
@@ -1540,8 +1540,8 @@ export default function TechTeamPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {displayProject.url && <a href={displayProject.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
-                    {/* Edit button — visible to leader and tech members */}
-                    {(isLeader || isTech) && (
+                    {/* Edit button — only Tech Team Leader can edit projects */}
+                    {isLeader && (
                       <button onClick={() => openEditProject(displayProject)}
                         className="text-gray-300 hover:text-orange-500 transition-colors" title="Update project progress">
                         <Pencil className="w-4 h-4" />
