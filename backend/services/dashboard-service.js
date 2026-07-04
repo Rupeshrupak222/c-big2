@@ -10,7 +10,7 @@ function sumDecimal(records, field) {
 // ── Simple in-memory cache to avoid repeated DB hits ─────────────────────────
 // Caches dashboard results for 30 seconds (prevents N+1 page refresh storms)
 const _cache = new Map() // key → { data, expiresAt }
-const CACHE_TTL_MS = 30 * 1000 // 30 seconds
+const CACHE_TTL_MS = 0 // disabled temporarily for debugging
 
 function getCached(key) {
   const entry = _cache.get(key)

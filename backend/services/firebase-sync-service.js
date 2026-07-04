@@ -186,6 +186,7 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     rowsByKey.set(`${uid}:${dateId}`, { ...row, uid, dateId })
   }
 
+  // Query 1: nested docs (legacy structure)
   const nestedRows = await Promise.all(
     firebaseUids.filter(Boolean).map(async uid => {
       const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
@@ -196,9 +197,27 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     addRow(row)
   }
 
-  const flatSnapshot = await db.collection('attendance').where('date', '==', dateKey).get()
-  for (const doc of flatSnapshot.docs) {
-    addRow(normalizeFlatAttendanceDoc(doc))
+  // Query 2: flat docs by date field (both dash and slash formats)
+  const dateWithSlash = dateKey.replace(/-/g, '/')
+  const queries = [
+    db.collection('attendance').where('date', '==', dateKey).get(),
+    db.collection('attendance').where('date', '==', dateWithSlash).get(),
+  ]
+  const [dashResult, slashResult] = await Promise.all(queries)
+  for (const doc of dashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
+  for (const doc of slashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
+
+  // Query 3: by doc ID suffix pattern (most reliable — matches app behavior)
+  // Doc IDs are like {userId}_{dd-MM-yyyy}
+  const allDocs = await db.collection('attendance')
+    .orderBy('__name__')
+    .startAt(`\u0000_${dateKey}`)
+    .endAt(`\uf8ff_${dateKey}`)
+    .get()
+  for (const doc of allDocs.docs) {
+    if (doc.id.endsWith(`_${dateKey}`)) {
+      addRow(normalizeFlatAttendanceDoc(doc))
+    }
   }
 
   return [...rowsByKey.values()]
