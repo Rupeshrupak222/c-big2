@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Award, CheckCircle2, Download, Eye, FileText, Mail, Search, UserCheck } from 'lucide-react'
+import { Award, CheckCircle2, Download, Eye, FileText, History, Mail, Search, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -25,7 +25,7 @@ const CERTIFICATE_TYPES = [
   'Best Performer',
 ]
 
-function getWhatsAppMessage(studentName: string, courseName: string, certificateType: string, downloadUrl: string): string {
+function getWhatsAppMessage(studentName: string, courseName: string, certificateType: string): string {
   const type = certificateType ? certificateType.trim().toLowerCase() : ''
 
   if (type === 'internship completion' || type === 'internship') {
@@ -36,9 +36,7 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       '',
       `We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.`,
       '',
-      `Please find your Internship Certificate at the link below. We congratulate you on this achievement and wish you continued success in your academic and professional journey.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
+      `We congratulate you on this achievement and wish you continued success in your academic and professional journey.`,
       '',
       `Thank you for being a part of *ADYAPAN*.`,
       '',
@@ -53,9 +51,7 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       '',
       `Congratulations on successfully completing the *${courseName}* program. Your hard work, dedication, and commitment to learning have been commendable.`,
       '',
-      `Please find your Course Completion Certificate at the link below. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
+      `We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.`,
       '',
       `We wish you all the best in your future endeavors.`,
       '',
@@ -70,9 +66,7 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       '',
       `We are delighted to recognize your successful completion of the *${courseName}* project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.`,
       '',
-      `Please find your Project Completion Certificate at the link below. We congratulate you on this accomplishment and wish you continued success in your future projects and career.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
+      `We congratulate you on this accomplishment and wish you continued success in your future projects and career.`,
       '',
       `Thank you for your valuable contribution.`,
       '',
@@ -87,9 +81,7 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       '',
       `Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.`,
       '',
-      `Please find your Best Performer Certificate at the link below. We are proud of your achievements and appreciate your remarkable contribution.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
+      `We are proud of your achievements and appreciate your remarkable contribution.`,
       '',
       `We wish you continued success and many more accomplishments in the future.`,
       '',
@@ -105,8 +97,6 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       `We are pleased to present you with this Employee Certificate in recognition of your dedication, commitment, and valuable contributions to our organization. Your professionalism, hard work, and consistent efforts have played an important role in achieving our organizational goals.`,
       '',
       `Please check your Employee Certificate at the link below. We sincerely appreciate your contributions and thank you for being an integral part of our team.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
       '',
       `We wish you continued success, growth, and many more achievements in your professional journey.`,
       '',
@@ -126,9 +116,7 @@ function getWhatsAppMessage(studentName: string, courseName: string, certificate
       '',
       `Congratulations! We are absolutely thrilled to present your official *${certLabel}* for *${courseName}*.`,
       '',
-      `Please find your Certificate at the link below. Your hard work, dedication, and learning journey have successfully culminated in this achievement.`,
-      '',
-      `Certificate Link: ${downloadUrl}`,
+      `Your hard work, dedication, and learning journey have successfully culminated in this achievement.`,
       '',
       `Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!`,
       '',
@@ -253,12 +241,13 @@ export default function IssuedCertificatesPage() {
   const [activeTemplates, setActiveTemplates] = useState<Template[]>([])
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null)
 
-  async function reload() {
+  async function reload(customQuery?: string) {
     setLoading(true)
     setError('')
     try {
       const url = new URL('/certificates', window.location.origin)
-      if (query.trim()) url.searchParams.set('q', query.trim())
+      const activeQuery = customQuery !== undefined ? customQuery : query
+      if (activeQuery.trim()) url.searchParams.set('q', activeQuery.trim())
       if (typeFilter !== 'ALL') {
         url.searchParams.set('type', typeFilter)
       } else {
@@ -427,6 +416,10 @@ export default function IssuedCertificatesPage() {
     }
   }
 
+  function handleViewInline(certificateId: string) {
+    window.open(apiUrl(`/public/certificates/download/${encodeURIComponent(certificateId)}`), '_blank')
+  }
+
   async function handleDownload(certificateId: string) {
     try {
       const response = await authFetch(`/certificates/download/${encodeURIComponent(certificateId)}`)
@@ -489,7 +482,7 @@ export default function IssuedCertificatesPage() {
     }
     const rawUrl = apiUrl(`/public/certificates/download/${cert.certificateId}`)
     const downloadUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl}`
-    const message = getWhatsAppMessage(cert.studentName, cert.courseName, cert.certificateType, downloadUrl)
+    const message = getWhatsAppMessage(cert.studentName, cert.courseName, cert.certificateType)
 
     try {
       // Try to share the physical PDF file directly via Web Share API if supported
@@ -551,7 +544,13 @@ export default function IssuedCertificatesPage() {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              const val = event.target.value
+              setQuery(val)
+              if (val.trim() === '') {
+                void reload('')
+              }
+            }}
             onKeyDown={handleSearchKeyPress}
             placeholder="Search by ID, name, email or course... (Press Enter)"
             className={`${hrInputClass} pl-9`}
@@ -594,7 +593,14 @@ export default function IssuedCertificatesPage() {
             {data.certificates.map(cert => (
               <tr key={cert.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
                 <HRTd className="font-mono text-xs font-semibold text-gray-900 dark:text-gray-100">
-                  {cert.certificateId}
+                  <a
+                    href={`/verify/${cert.certificateId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline hover:text-orange-500"
+                  >
+                    {cert.certificateId}
+                  </a>
                 </HRTd>
                 <HRTd>
                   <div>
@@ -625,14 +631,25 @@ export default function IssuedCertificatesPage() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      title="View Details & Audit Logs"
-                      onClick={() => void viewDetails(cert.certificateId)}
+                      className="h-8 w-8 p-0"
+                      title="View Certificate PDF"
+                      onClick={() => void handleViewInline(cert.certificateId)}
                     >
                       <Eye className="h-4 w-4 text-gray-500" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
+                      className="h-8 w-8 p-0"
+                      title="View Audit Logs & Details"
+                      onClick={() => void viewDetails(cert.certificateId)}
+                    >
+                      <History className="h-4 w-4 text-blue-500" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 p-0"
                       title="Download PDF"
                       onClick={() => void handleDownload(cert.certificateId)}
                     >
@@ -644,6 +661,7 @@ export default function IssuedCertificatesPage() {
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="h-8 w-8 p-0"
                           title={hasBeenSent ? "Certificate Sent (Send Again)" : "Send Certificate via Email"}
                           onClick={() => void handleSendEmail(cert.certificateId)}
                           disabled={sendingEmailId === cert.certificateId}
@@ -658,6 +676,7 @@ export default function IssuedCertificatesPage() {
                     <Button
                       variant="ghost"
                       size="icon"
+                      className="h-8 w-8 p-0"
                       title="Share via WhatsApp"
                       onClick={() => handleWhatsAppShare(cert)}
                     >
@@ -865,7 +884,16 @@ export default function IssuedCertificatesPage() {
             <div className="grid gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:grid-cols-2 dark:border-gray-800 dark:bg-gray-900/40">
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Credential ID</p>
-                <p className="font-mono text-sm text-gray-900 dark:text-gray-100 font-semibold">{selectedCertificate.certificateId}</p>
+                <p className="font-mono text-sm text-gray-900 dark:text-gray-100 font-semibold">
+                  <a
+                    href={`/verify/${selectedCertificate.certificateId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline hover:text-orange-500"
+                  >
+                    {selectedCertificate.certificateId}
+                  </a>
+                </p>
               </div>
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</p>
