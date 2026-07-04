@@ -240,24 +240,35 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   }
 
   // Draw Certificate ID at top right
-  const idText = `CERTIFICATE ID: ${row.certificateId}`
-  const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
-  page.drawText(idText, {
-    x: width - 20 - idWidth,
-    y: 570,
-    size: 8,
-    font: fontRegular,
-    color: rgb(0.3, 0.3, 0.3)
-  })
+  if (row.certificateType !== 'Employee Certificate') {
+    const idText = `CERTIFICATE ID: ${row.certificateId}`
+    const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
+    page.drawText(idText, {
+      x: width - 20 - idWidth,
+      y: 570,
+      size: 8,
+      font: fontRegular,
+      color: rgb(0.3, 0.3, 0.3)
+    })
+  }
 
   // 1. Student Name (Centered above the template's line)
   const fontName = await pdfDoc.embedFont(StandardFonts.TimesRoman)
-  const nameSize = 36
-  const nameWidth = fontName.widthOfTextAtSize(studentName, nameSize)
+  let nameFontSize = 36
+  let nameX = (width - fontName.widthOfTextAtSize(studentName, nameFontSize)) / 2
+  let nameY = 330
+
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom positioning and sizing for Employee Certificate (keeps other four types undisturbed)
+    nameFontSize = 32
+    nameX = (width - fontName.widthOfTextAtSize(studentName, nameFontSize)) / 2
+    nameY = 305
+  }
+
   page.drawText(studentName, {
-    x: (width - nameWidth) / 2,
-    y: 330,
-    size: nameSize,
+    x: nameX,
+    y: nameY,
+    size: nameFontSize,
     font: fontName,
     color: rgb(0.1, 0.1, 0.1)
   })
@@ -267,11 +278,12 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   // 2. Paragraph (Centered and wrapped dynamically)
   // ================= CERTIFICATE CONTENT =================
 
-  const normal = fontRegular
-  const bold = fontBold
-  const textSize = 12
-  const paragraphY = 287
-  const lineHeight = 18
+  let normal = fontRegular
+  let bold = fontBold
+  let textSize = 12
+  let paragraphY = 287
+  let lineHeight = 18
+  let maxWidth = width - 140
 
   let paragraphText = ''
   switch (row.certificateType) {
@@ -284,12 +296,23 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     case 'Best Performer':
       paragraphText = `This certificate is awarded to ${studentName} for being the Best Performer in the <strong>${courseName}</strong> Program conducted by <b><y>ADYAPAN</y></b>\n from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. In recognition of outstanding dedication, exceptional performance, and commitment to excellence, we proudly acknowledge this achievement and wish them continuous success in their future endeavors.`
       break
+    case 'Employee Certificate':
+      paragraphText = `This is to certify that ${studentName} has successfully served as a <strong>${courseName}</strong> at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During their tenure, they demonstrated outstanding professionalism, dedication, \n and valuable contributions to our organization. We wish them the very best in all their future endeavors.`
+      break
     case 'Internship Completion':
     default:
       paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
       break
   }
-  const maxWidth = width - 140 // 70 points margin on both sides
+
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom paragraph coordinates and wrapping overrides for Employee Certificate
+    textSize = 12
+    paragraphY = 275 // Slightly lower/higher if needed to align on employee template
+    lineHeight = 18
+    maxWidth = width - 140
+  }
+
   const lines = wrapRichText(paragraphText, maxWidth, normal, bold, textSize)
 
   for (let i = 0; i < lines.length; i++) {
@@ -320,12 +343,25 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     }
   }
   // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line)
-  const issueW = fontBold.widthOfTextAtSize(issueDateStr, 12)
+  let issueX = (width - fontBold.widthOfTextAtSize(issueDateStr, 12)) / 2 + 10
+  let issueY = 88
+  let issueFontSize = 14
+  let issueFont = fontRegular
+
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom coordinates to align Date of Issue above the right-side line for Employee Certificate (keeps other four types undisturbed)
+    const empIssueW = fontRegular.widthOfTextAtSize(issueDateStr, 12)
+    issueX = (width - 230) - (empIssueW / 2)
+    issueY = 85
+    issueFontSize = 12
+    issueFont = fontRegular
+  }
+
   page.drawText(issueDateStr, {
-    x: (width - issueW) / 2 + 10,
-    y: 88,
-    size: 14,
-    font: fontRegular,
+    x: issueX,
+    y: issueY,
+    size: issueFontSize,
+    font: issueFont,
     color: rgb(0.15, 0.15, 0.15)
   })
 

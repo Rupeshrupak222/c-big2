@@ -193,6 +193,7 @@ function buildCertificateWhere(query = {}) {
   const search = optional(query.q || query.search)
   const status = optional(query.status)
   const certificateType = optional(query.certificateType || query.type)
+  const excludeType = optional(query.excludeType)
   const courseName = optional(query.courseName || query.course)
   const email = optional(query.email)
   const from = optional(query.from || query.issueFrom)
@@ -210,7 +211,7 @@ function buildCertificateWhere(query = {}) {
         none: { action: 'EMAIL_SENT' }
       }
     } : { status: status.toUpperCase() }) : {}),
-    ...(certificateType ? { certificateType } : {}),
+    ...(certificateType ? { certificateType } : (excludeType ? { certificateType: { not: excludeType } } : {})),
     ...(courseName ? { courseName: { contains: courseName, mode: 'insensitive' } } : {}),
     ...(email ? { email: { contains: email.toLowerCase(), mode: 'insensitive' } } : {}),
     ...(from || to ? {
