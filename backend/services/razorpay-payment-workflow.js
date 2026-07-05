@@ -304,7 +304,17 @@ async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, inp
     'http://localhost:3000'
   ).replace(/\/+$/, '')
 
-  const paymentLink = `${baseUrl}/pay/register?order=${order.razorpayOrderId}&enrollment=${order.enrollmentId}`
+  // Include student prefill data in URL so the public /pay/register page can show details
+  // without needing an authenticated API call
+  const params = new URLSearchParams({
+    order: order.razorpayOrderId,
+    enrollment: order.enrollmentId,
+    amount: String(order.amount),
+    name: student.name || '',
+    email: student.email || '',
+    phone: student.mobile || '',
+  })
+  const paymentLink = `${baseUrl}/pay/register?${params.toString()}`
 
   return {
     ...order,

@@ -487,7 +487,10 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/razorpay/create-order' || path === '/api/razorpay/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
+  // Security is enforced by Razorpay HMAC signature verification inside the handler itself
+  // else if (path === '/api/razorpay/verify-payment') — no auth required
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
 
@@ -2408,7 +2411,56 @@ async function routeRequest(req, res) {
     return
   }
 
-  const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
+  // ── Student Feedback (Ops → POC) ──────────────────────────────────────────
+  // POST /api/feedback — Operations team submits feedback
+  if (req.method === 'POST' && path === '/api/feedback') {
+    const body = await readJsonBody(req)
+    const { enrollmentId, studentName, studentMobile, courseName, pocName, pocEmail,
+      rating, feedbackText, category, givenBy, givenByEmail } = body
+    if (!enrollmentId || !rating || !pocName) {
+      sendJson(res, 400, { success: false, message: 'enrollmentId, rating and pocName are required' })
+      return
+    }
+    const r = Number(rating)
+    if (isNaN(r) || r < 1 || r > 5) {
+      sendJson(res, 400, { success: false, message: 'rating must be 1–5' })
+      return
+    }
+    const fb = await prisma.studentFeedback.create({
+      data: {
+        enrollmentId, studentName: studentName || '', studentMobile: studentMobile || '',
+        courseName: courseName || '', pocName, pocEmail: pocEmail || '',
+        rating: r, feedbackText: feedbackText || '', category: category || 'General',
+        givenBy: givenBy || '', givenByEmail: givenByEmail || '', readByPoc: false,
+      },
+    })
+    sendJson(res, 201, { success: true, feedback: fb })
+    return
+  }
+
+  // GET /api/feedback/my — POC gets own feedback
+  if (req.method === 'GET' && path === '/api/feedback/my') {
+    const pocName = url.searchParams.get('pocName') || actor.name || ''
+    const feedbacks = await prisma.studentFeedback.findMany({
+      where: { pocName: { contains: pocName.split(' ')[0], mode: 'insensitive' } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    })
+    sendJson(res, 200, { success: true, feedbacks })
+    return
+  }
+
+  // PATCH /api/feedback/:id/read — mark as read by POC
+  const feedbackReadMatch = path.match(/^\/api\/feedback\/([^/]+)\/read$/)
+  if (req.method === 'PATCH' && feedbackReadMatch) {
+    await prisma.studentFeedback.update({
+      where: { id: feedbackReadMatch[1] },
+      data: { readByPoc: true },
+    })
+    sendJson(res, 200, { success: true })
+    return
+  }
+
   if (req.method === 'GET' && studentMatch) {
     await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
