@@ -1480,7 +1480,15 @@ function TeamLeadDashboard() {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {stats.map((stat, i) => (
           <motion.div key={stat.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
-            <Card className="border border-gray-100 bg-white shadow-sm transition-shadow hover:shadow-md">
+            <Card
+              className="border border-gray-100 bg-white shadow-sm transition-shadow hover:shadow-md cursor-pointer"
+              onClick={() => {
+                if (stat.title === 'Team Revenue') window.location.href = '/payments'
+                else if (stat.title === 'Team Students') window.location.href = '/students'
+                else if (stat.title === 'Team Sales') window.location.href = '/sales'
+                else if (stat.title === 'Pending Payments') window.location.href = '/payments'
+              }}
+            >
               <CardContent className="p-5">
                 <div className="mb-2 flex items-start justify-between">
                   <div>
