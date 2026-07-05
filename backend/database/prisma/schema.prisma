@@ -1,6 +1,5 @@
 generator client {
   provider      = "prisma-client-js"
-  engineType    = "binary"
 }
 
 datasource db {
@@ -25,6 +24,7 @@ model User {
   firebaseUid    String?   @unique
   avatarUrl      String?
   activeSessionId String?
+  passwordHash   String?
 
   team        Team?    @relation("User_teamIdToTeam", fields: [teamId], references: [id])
   leadingTeam Team?    @relation("Team_teamLeaderIdToUser")
@@ -138,6 +138,7 @@ model Lead {
   assignedToId      String?
   teamId            String?
   courseInterestedId String?
+  callDuration      Int?
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
