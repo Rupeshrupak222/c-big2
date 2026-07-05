@@ -61,37 +61,32 @@ async function validateActiveSession(actor, req, prisma) {
   }
 }
 
+const jwt = require('jsonwebtoken')
+const JWT_SECRET = process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV'
+
 async function getAuthenticatedActor(prisma, req) {
   const token = getBearerToken(req)
-  const { supabaseUrl, publishableKey } = getSupabaseAuthConfig()
-  const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    headers: {
-      apikey: publishableKey,
-      Authorization: `Bearer ${token}`,
-    },
-  })
-
-  if (!response.ok) {
-    console.error(`[auth-service] Supabase session validation failed with status ${response.status}`)
+  let decoded
+  try {
+    decoded = jwt.verify(token, JWT_SECRET)
+  } catch (err) {
+    console.error(`[auth-service] local session validation failed:`, err.message)
     throw authError('Login session is invalid or expired', 401)
   }
 
-  const authUser = await response.json()
-  const email = String(authUser.email || '').trim().toLowerCase()
+  const email = String(decoded.email || '').trim().toLowerCase()
   if (!email) throw authError('Authenticated user email is unavailable', 401)
 
-  // If Supabase app_metadata marks this user as tech or tech_lead, honour that role
-  // but still verify the user exists and is active in the DB
-  const supabaseRole = String(authUser.app_metadata?.role || '').toLowerCase()
-  if (supabaseRole === 'tech' || supabaseRole === 'tech_lead') {
+  const tokenRole = String(decoded.role || '').toUpperCase()
+  if (tokenRole === 'TECH' || tokenRole === 'TECH_LEAD') {
     try {
       const dbUser = await prisma.user.findUnique({ where: { email } })
       if (dbUser && !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
       return {
-        id: dbUser?.id || authUser.id,
-        name: dbUser?.name || authUser.user_metadata?.name || email.split('@')[0],
+        id: dbUser?.id || decoded.id,
+        name: dbUser?.name || decoded.name || email.split('@')[0],
         email,
-        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
         isActive: true,
         teamId: dbUser?.teamId || null,
         employeeId: dbUser?.employeeId || null,
@@ -99,14 +94,13 @@ async function getAuthenticatedActor(prisma, req) {
         activeSessionId: dbUser?.activeSessionId || null,
       }
     } catch (err) {
-      if (err.statusCode) throw err // rethrow our own errors
-      // DB unreachable — fall back to Supabase-only auth for tech roles
-      console.error('[auth-service] DB lookup failed for tech user, using Supabase auth only:', err.message)
+      if (err.statusCode) throw err
+      console.error('[auth-service] DB lookup failed for tech user, using token only:', err.message)
       return {
-        id: authUser.id,
-        name: authUser.user_metadata?.name || email.split('@')[0],
+        id: decoded.id,
+        name: decoded.name || email.split('@')[0],
         email,
-        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
         isActive: true,
         teamId: null,
         employeeId: null,
@@ -121,7 +115,7 @@ async function getAuthenticatedActor(prisma, req) {
     if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
     return actor
   } catch (err) {
-    if (err.statusCode) throw err // rethrow our own errors
+    if (err.statusCode) throw err
     console.error('[auth-service] DB connection error during login:', err.message)
     throw authError('Database connection error. Please try again in a moment.', 503)
   }
