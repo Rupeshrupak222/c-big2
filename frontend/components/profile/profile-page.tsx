@@ -61,7 +61,7 @@ export function ProfilePage() {
   const roleLabel: Record<string, string> = {
     admin: 'Admin', superadmin: 'Super Admin', hr: 'HR Manager',
     teamlead: 'Team Leader', teammember: 'Sales Member',
-    tech: 'Tech Member', tech_lead: 'Tech Lead',
+    tech: 'Tech Member', tech_lead: 'Tech Team Leader',
   }
 
   // ── Save profile name/phone ──────────────────────────────────────────────

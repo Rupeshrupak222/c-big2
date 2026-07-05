@@ -105,7 +105,7 @@ interface Project {
 
 // ─── Static Data ─────────────────────────────────────────────────────────────
 const TECH_TEAM: TechMember[] = [
-  { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Software Developer (Team Leader)', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2026-03-09' },
+  { id:'tl-1', name:'Rupesh Kumar Rupak', role:'Tech Team Leader', email:'rupeshrupak@adyapan.com', phone:'8292244709', skills:['React','Node.js','Firebase','Supabase','Flutter'], status:'active', joinedAt:'2026-03-09' },
   { id:'tm-1', name:'Vinay Kumar',        role:'Software Developer Intern', email:'vinaykumar@adyapan.com',    phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'], status:'active', joinedAt:'2026-03-25' },
   { id:'tm-2', name:'Gulshan Kumar',      role:'App Developer',       email:'gushan76542@gmail.com',     phone:'', skills:['Adyapan App (Android)','Adyapan School App (Android)'], status:'active', joinedAt:'2026-03-25' },
   { id:'tm-3', name:'Kapish Bagde',       role:'Java Developer',       email:'kapish@adyapan.com',        phone:'', skills:['Adyapan App (iOS)','Adyapan School App (iOS)'],         status:'active', joinedAt:'2026-02-15' },
@@ -134,7 +134,7 @@ const LEADER_EMAIL = 'rupeshrupak@adyapan.com'
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 const ROLE_ICONS: Record<string, React.ElementType> = {
-  'Software Developer (Team Leader)': Shield, 'Full Stack Developer': Code,
+  'Tech Team Leader': Shield, 'Software Developer (Team Leader)': Shield, 'Full Stack Developer': Code,
   'Frontend Developer': Layout, 'App Developer': Smartphone,
   'Cyber Security': Lock, 'Documentation': FileText, 'Backend Developer': Server,
   'Database Admin': Database, 'UI/UX Designer': Palette,

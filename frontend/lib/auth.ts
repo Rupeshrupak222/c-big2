@@ -64,12 +64,7 @@ function startSessionHeartbeat(): void {
     if (!sessionId || !role) {
       if (_heartbeatInterval) clearInterval(_heartbeatInterval)
       _heartbeatInterval = null
-      // Only redirect if we were previously logged in (have a role/session)
-      if (!role && !sessionId) {
-        clearLocalSession()
-        window.location.replace('/login?reason=other_device')
-      }
-      return
+      return // just stop heartbeat, don't redirect — logout() handles redirect
     }
 
     try {
@@ -86,11 +81,15 @@ function startSessionHeartbeat(): void {
       })
 
       if (res.status === 401) {
-        // Session was taken over — instant logout
-        if (_heartbeatInterval) clearInterval(_heartbeatInterval)
-        _heartbeatInterval = null
-        clearLocalSession()
-        window.location.replace('/login?reason=other_device')
+        // Only kick if the backend explicitly says the session was taken over
+        // — not for generic 401s (expired token, network hiccup, etc.)
+        const body = await res.json().catch(() => ({}))
+        if (body?.message?.toLowerCase().includes('another device') || body?.message?.toLowerCase().includes('terminated')) {
+          if (_heartbeatInterval) clearInterval(_heartbeatInterval)
+          _heartbeatInterval = null
+          clearLocalSession()
+          window.location.replace('/login?reason=other_device')
+        }
       }
     } catch {
       // Network error — ignore, try again next interval
@@ -213,6 +212,10 @@ async function fetchCurrentProfile(token: string, force = false): Promise<Verifi
     cache: 'no-store',
   })
   const profile = await response.json().catch(() => ({}))
+
+  if (response.status >= 500) {
+    throw new Error(`CRM backend is temporarily unavailable (HTTP ${response.status}). Please try again shortly.`)
+  }
 
   // Active session on another device — throw specific error for UI to handle
   if (response.status === 409 && profile.code === 'ACTIVE_SESSION_EXISTS') {
