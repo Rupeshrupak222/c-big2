@@ -11,6 +11,9 @@ import {
 import { authFetch, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ClientOnly } from '@/components/providers/client-only'
+import { createClient } from '@/lib/supabase/client'
+import { getProfile } from '@/lib/profile-store'
+import Link from 'next/link'
 
 export interface EmployeeDashboardData {
   success: boolean
@@ -152,6 +155,9 @@ export function EmployeeDashboardContent() {
             </div>
             <RecentPaymentsList payments={data.recentPayments} />
           </motion.div>
+
+          {/* Feedback Widget */}
+          <FeedbackWidget salespersonName={data.salesperson.name} />
         </div>
       </div>
     </div>
@@ -424,5 +430,164 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
         </button>
       </div>
     </div>
+  )
+}
+
+// ── Feedback Widget ──────────────────────────────────────────────────────────
+function FeedbackWidget({ salespersonName }: { salespersonName: string }) {
+  const [feedbacks, setFeedbacks] = useState<any[]>([])
+  const [loading, setLoading]     = useState(true)
+  const [unread, setUnread]       = useState(0)
+  const [showToast, setShowToast] = useState(false)
+  const [newFbName, setNewFbName] = useState('')
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const sb = createClient()
+        const firstName = salespersonName.split(' ')[0]
+        const { data } = await sb
+          .from('student_feedback')
+          .select('*')
+          .ilike('poc_name', `%${firstName}%`)
+          .order('created_at', { ascending: false })
+          .limit(5)
+        if (data) {
+          setFeedbacks(data)
+          setUnread(data.filter((f: any) => !f.read_by_poc).length)
+        }
+      } catch { /* table may not exist yet */ }
+      finally { setLoading(false) }
+    }
+    if (salespersonName) load()
+  }, [salespersonName])
+
+  // Realtime — new feedback notification
+  useEffect(() => {
+    if (!salespersonName) return
+    const sb = createClient()
+    const firstName = salespersonName.split(' ')[0]
+    const ch = sb.channel('feedback-widget-rt')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'student_feedback' },
+        (payload: any) => {
+          const row = payload.new
+          if (row?.poc_name?.toLowerCase().includes(firstName.toLowerCase())) {
+            setFeedbacks(prev => [row, ...prev].slice(0, 5))
+            setUnread(prev => prev + 1)
+            setNewFbName(row.student_name || '')
+            setShowToast(true)
+            setTimeout(() => setShowToast(false), 5000)
+          }
+        })
+      .subscribe()
+    return () => { sb.removeChannel(ch) }
+  }, [salespersonName])
+
+  const avg = feedbacks.length
+    ? (feedbacks.reduce((s, f) => s + f.rating, 0) / feedbacks.length).toFixed(1)
+    : null
+
+  const ratingColor = avg
+    ? Number(avg) >= 4 ? 'text-green-600' : Number(avg) >= 3 ? 'text-yellow-600' : 'text-red-500'
+    : 'text-gray-400'
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}
+      className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 relative overflow-hidden">
+
+      {/* New feedback toast */}
+      {showToast && (
+        <div className="absolute top-3 right-3 left-3 z-10 bg-yellow-50 border border-yellow-200 rounded-xl px-3 py-2 flex items-center gap-2 shadow-md animate-pulse">
+          <Star className="w-4 h-4 text-yellow-500 fill-yellow-400 flex-shrink-0" />
+          <p className="text-xs font-semibold text-yellow-800">New feedback from Operations on <strong>{newFbName}</strong>!</p>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="text-base font-bold text-gray-900 dark:text-white">My Feedback</h3>
+          {unread > 0 && (
+            <span className="w-5 h-5 bg-orange-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+              {unread}
+            </span>
+          )}
+        </div>
+        <Link href="/feedback" className="text-xs text-orange-500 hover:text-orange-600 font-semibold flex items-center gap-0.5">
+          View all →
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-6"><RefreshCw className="w-5 h-5 animate-spin text-orange-400" /></div>
+      ) : feedbacks.length === 0 ? (
+        <div className="text-center py-6">
+          <Star className="w-10 h-10 mx-auto text-gray-200 mb-2" />
+          <p className="text-sm text-gray-400">No feedback yet.</p>
+          <p className="text-xs text-gray-400 mt-0.5">Operations team will rate your student conversions.</p>
+        </div>
+      ) : (
+        <>
+          {/* Avg rating summary */}
+          <div className="bg-gradient-to-br from-yellow-50 to-orange-50 dark:from-yellow-900/20 dark:to-orange-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-3 mb-4 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">Avg Rating</p>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className={`text-2xl font-black ${ratingColor}`}>{avg}</span>
+                <div className="flex gap-0.5">
+                  {[1,2,3,4,5].map(s => (
+                    <Star key={s} className={`w-3.5 h-3.5 ${s <= Math.round(Number(avg)) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">Total</p>
+              <p className="text-2xl font-black text-gray-800 dark:text-white mt-0.5">{feedbacks.length}</p>
+            </div>
+          </div>
+
+          {/* Latest 3 feedbacks */}
+          <div className="space-y-2.5">
+            {feedbacks.slice(0, 3).map((f: any) => (
+              <div key={f.id} className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors ${
+                !f.read_by_poc ? 'bg-orange-50 dark:bg-orange-900/10 border-orange-200 dark:border-orange-800' : 'bg-gray-50 dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+              }`}>
+                <div className="flex-shrink-0 mt-0.5">
+                  <div className="w-7 h-7 rounded-lg bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 flex items-center justify-center shadow-sm">
+                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">
+                      {f.student_name?.split(' ').map((n: string) => n[0]).join('').slice(0,2).toUpperCase()}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{f.student_name}</p>
+                    <div className="flex gap-0.5 flex-shrink-0">
+                      {[1,2,3,4,5].map(s => (
+                        <Star key={s} className={`w-2.5 h-2.5 ${s <= f.rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                      ))}
+                    </div>
+                  </div>
+                  {f.feedback_text && (
+                    <p className="text-[10px] text-gray-500 mt-0.5 line-clamp-1 italic">"{f.feedback_text}"</p>
+                  )}
+                  <p className="text-[9px] text-gray-400 mt-0.5">{f.category} · {new Date(f.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short' })}</p>
+                </div>
+                {!f.read_by_poc && (
+                  <div className="w-2 h-2 bg-orange-500 rounded-full flex-shrink-0 mt-1" />
+                )}
+              </div>
+            ))}
+          </div>
+
+          <Link href="/feedback"
+            className="mt-3 w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-600 text-xs font-bold transition-colors">
+            <Star className="w-3.5 h-3.5 fill-orange-400 text-orange-400" />
+            See all feedback &amp; ratings
+          </Link>
+        </>
+      )}
+    </motion.div>
   )
 }
