@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Copy, CreditCard, Link2, RefreshCw, Search, Send } from 'lucide-react'
-import { TL_PAYMENTS } from '@/data/team-lead-data'
 import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
@@ -120,6 +119,7 @@ export function TLPayments() {
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [creatingLink, setCreatingLink] = useState(false)
   const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
+  const [paymentsList, setPaymentsList] = useState<{ id: string; student: string; course: string; amount: number; status: string; date: string | Date; member?: string }[]>([])
   const { toasts, addToast, removeToast } = useToast()
 
   const selectedCourse = useMemo(
@@ -197,6 +197,23 @@ export function TLPayments() {
     } finally {
       setLoadingOptions(false)
     }
+
+    // Load real payments data from API
+    try {
+      const paymentsRes = await authFetch('/team-leader/payments')
+      const paymentsData = await paymentsRes.json()
+      if (paymentsRes.ok && paymentsData.success && paymentsData.payments) {
+        setPaymentsList(paymentsData.payments.map((p: any) => ({
+          id: p.id,
+          student: p.studentName || 'Unknown',
+          course: p.courseName || 'Unknown',
+          amount: Number(p.amountPaid || 0),
+          status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : (p.paymentStatus || '').toLowerCase() === 'partial' ? 'partial' : 'pending',
+          date: p.paidAt || p.createdAt || '',
+          member: p.salespersonName || '',
+        })))
+      }
+    } catch { /* ignore — payments list is supplementary */ }
   }
 
   async function handleRefresh() {
@@ -305,14 +322,14 @@ export function TLPayments() {
     window.open(`https://wa.me/${whatsappPhone(studentMobile)}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
-  const filtered = TL_PAYMENTS.filter(p => {
+  const filtered = paymentsList.filter(p => {
     const mf = filter === 'all' || p.status === filter
     const ms = p.student.toLowerCase().includes(search.toLowerCase()) || p.course.toLowerCase().includes(search.toLowerCase())
     return mf && ms
   })
 
-  const collected = TL_PAYMENTS.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
+  const collected = paymentsList.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
+  const pending = paymentsList.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
   const formatPaymentDate = (date: string | Date) =>
     date instanceof Date ? date.toLocaleDateString() : new Date(date).toLocaleDateString()
 
