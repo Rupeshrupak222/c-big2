@@ -80,60 +80,30 @@ function saveLoginCredential({ email, password, role, employeeId, name, teamName
   return { password: finalPassword, saved: true }
 }
 
+const { prisma: dbPrisma } = require('../db/prisma')
+const bcrypt = require('bcryptjs')
+
 async function createSupabaseAuthUser({ email, password, name, role }) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!supabaseUrl || !serviceRoleKey) return { skipped: true }
-
-  const headers = {
-    apikey: serviceRoleKey,
-    Authorization: `Bearer ${serviceRoleKey}`,
-    'Content-Type': 'application/json',
-  }
-  const body = {
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { name },
-    app_metadata: { role },
-  }
-  const response = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  })
-
-  if (response.ok) return { created: true }
-  const payload = await response.json().catch(() => ({}))
-  const message = payload.msg || payload.message || ''
-  if (response.status === 422 || message.toLowerCase().includes('already')) {
-    const listResponse = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=1&per_page=1000`, { headers })
-    if (!listResponse.ok) return { error: `Could not load existing Auth user: HTTP ${listResponse.status}` }
-    const listPayload = await listResponse.json()
-    const users = Array.isArray(listPayload) ? listPayload : listPayload.users || []
-    const existing = users.find(user => normalizeEmail(user.email) === normalizeEmail(email))
-    if (!existing) return { error: 'Existing Auth user could not be resolved' }
-
-    const updateResponse = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({
-        ...body,
-        user_metadata: { ...(existing.user_metadata || {}), name },
-        app_metadata: { ...(existing.app_metadata || {}), role },
-      }),
-    })
-    if (updateResponse.ok) return { updated: true }
-    const updatePayload = await updateResponse.json().catch(() => ({}))
-    return { error: updatePayload.msg || updatePayload.message || `HTTP ${updateResponse.status}` }
-  }
-  return { error: message || `HTTP ${response.status}` }
+  // Bypassed: Supabase Auth is disabled and replaced by local JWT Auth.
+  return { skipped: true }
 }
 
 async function provisionLogin({ email, password, role, employeeId, name, teamName }) {
   const credential = saveLoginCredential({ email, password, role, employeeId, name, teamName })
 
-  // Map DB role enum → Supabase app_metadata role string
+  // Update passwordHash in the local database
+  try {
+    const passwordHash = await bcrypt.hash(credential.password, 10)
+    await dbPrisma.user.update({
+      where: { email: email.trim().toLowerCase() },
+      data: { passwordHash },
+    })
+    console.log(`[provisionLogin] Successfully saved passwordHash for ${email}`)
+  } catch (err) {
+    console.error(`[provisionLogin] Failed to update passwordHash for ${email}:`, err.message)
+  }
+
+  // Map DB role enum → Supabase app_metadata role string (retained for backward compatibility structure)
   const roleMap = {
     TEAM_LEADER: 'teamlead',
     SALES_MEMBER: 'sales_member',

@@ -4,8 +4,6 @@
  * Swap the BASE_URL to point at your Express/Node backend in production.
  */
 
-import { createClient } from '@/lib/supabase/client'
-
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? '/api'
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -18,10 +16,8 @@ interface RequestOptions {
 
 async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {} } = options
-  const supabase = createClient()
-  const { data, error } = await supabase.auth.getSession()
-  const token = data.session?.access_token
-  if (error || !token) throw new Error('Your login session has expired. Please sign in again.')
+  const token = typeof window !== 'undefined' ? localStorage.getItem('crm_access_token') : null
+  if (!token) throw new Error('Your login session has expired. Please sign in again.')
 
   const config: RequestInit = {
     method,

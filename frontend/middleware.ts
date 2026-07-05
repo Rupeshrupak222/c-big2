@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
 
 /**
  * Server-side route protection middleware.
- * Verifies Supabase session exists before allowing access to protected pages.
+ * Verifies local JWT session cookie exists before allowing access to protected pages.
  * Redirects unauthenticated users to /login.
  */
 
@@ -31,56 +30,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // Check if Supabase is configured
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ''
-  const supabaseKey = publishableKey.startsWith('eyJ')
-    ? publishableKey
-    : (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || publishableKey)
+  // Check if our custom JWT cookie exists
+  const token = request.cookies.get('crm_access_token')?.value
 
-  if (!supabaseUrl || !supabaseKey) {
-    // Supabase not configured — allow through (dev mode)
-    return NextResponse.next()
-  }
-
-  // Create a Supabase client that reads cookies from the request
-  let response = NextResponse.next({ request })
-
-  const supabase = createServerClient(supabaseUrl, supabaseKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll()
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value, options }) => {
-          request.cookies.set(name, value)
-        })
-        response = NextResponse.next({ request })
-        cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options)
-        })
-      },
-    },
-  })
-
-  // Check for a valid session using getUser (verifies against Supabase backend and auto-refreshes if needed)
-  const { data: { user } } = await supabase.auth.getUser()
-
-  if (!user) {
+  if (!token) {
     // No session — redirect to login
     const loginUrl = new URL('/login', request.url)
     loginUrl.searchParams.set('redirect', pathname)
-    const redirectResponse = NextResponse.redirect(loginUrl)
-
-    // Copy cookies from our updated response (which may clear/update session cookies)
-    response.cookies.getAll().forEach((cookie) => {
-      redirectResponse.cookies.set(cookie)
-    })
-
-    return redirectResponse
+    return NextResponse.redirect(loginUrl)
   }
 
   // Add security headers to all protected page responses
+  const response = NextResponse.next()
   response.headers.set('X-Frame-Options', 'DENY')
   response.headers.set('X-Content-Type-Options', 'nosniff')
 

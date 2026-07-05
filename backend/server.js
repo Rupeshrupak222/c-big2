@@ -510,6 +510,68 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'POST' && path === '/api/auth/login') {
+    try {
+      const body = await readJsonBody(req)
+      const email = String(body.email || '').trim().toLowerCase()
+      const password = String(body.password || '').trim()
+
+      if (!email || !password) {
+        sendJson(res, 400, { success: false, message: 'Email and password are required' })
+        return
+      }
+
+      const user = await prisma.user.findUnique({ where: { email } })
+      if (!user || !user.isActive) {
+        sendJson(res, 401, { success: false, message: 'Invalid credentials or inactive account' })
+        return
+      }
+
+      if (!user.passwordHash) {
+        sendJson(res, 400, { success: false, message: 'No password set. Please initialize your password.' })
+        return
+      }
+
+      const bcrypt = require('bcryptjs')
+      const isMatch = await bcrypt.compare(password, user.passwordHash)
+      if (!isMatch) {
+        sendJson(res, 401, { success: false, message: 'Invalid credentials' })
+        return
+      }
+
+      const jwt = require('jsonwebtoken')
+      const token = jwt.sign(
+        { id: user.id, email: user.email, role: user.role, name: user.name },
+        process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV',
+        { expiresIn: '24h' }
+      )
+
+      const sessionId = await activateNewSession(prisma, user.id)
+
+      sendJson(res, 200, {
+        success: true,
+        token,
+        sessionId,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          mobile: user.mobile,
+          role: user.role,
+          isActive: user.isActive,
+          employeeId: user.employeeId,
+          designation: user.designation,
+          specialization: user.specialization,
+          avatarUrl: user.avatarUrl || null,
+        }
+      })
+    } catch (err) {
+      console.error('[auth/login] error:', err.message)
+      sendJson(res, 500, { success: false, message: 'Internal server error' })
+    }
+    return
+  }
+
   // ── Serve tracker.js for external sites (adyapanschool.com, adyapan.com etc.) ──
   // Usage: <script src="https://api.adyapan.com/tracker.js" async></script>
   if (req.method === 'GET' && path === '/tracker.js') {

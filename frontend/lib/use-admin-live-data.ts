@@ -9,7 +9,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import {
   AdminDashboardData,
   AdminLead,
@@ -112,58 +111,18 @@ export function useAdminLiveData(): AdminLiveState {
     void loadDashboard()
   }, [loadDashboard])
 
-  // Supabase Realtime subscription — listen for changes in key tables
+  // Poll for changes every 30 seconds to keep dashboard updated without Supabase dependency
   useEffect(() => {
-    let channel: ReturnType<ReturnType<typeof createClient>['channel']> | null = null
-
-    try {
-      const supabase = createClient()
-
-      // Subscribe to postgres_changes on the tables that affect admin dashboard
-      channel = supabase
-        .channel('admin-live-dashboard')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'Enrollment' },
-          () => scheduleReload(),
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'Payment' },
-          () => scheduleReload(),
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'Sale' },
-          () => scheduleReload(),
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'Lead' },
-          () => {
-            // Only reload the dashboard summary counters, not the full leads list
-            scheduleReload()
-          },
-        )
-        .subscribe((status: string) => {
-          if (status === 'SUBSCRIBED') {
-            setIsLive(true)
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            setIsLive(false)
-          }
-        })
-    } catch {
-      // Supabase realtime not available — dashboard still works, just not live
-      setIsLive(false)
-    }
+    setIsLive(true)
+    const interval = setInterval(() => {
+      void loadDashboard()
+    }, 30000)
 
     return () => {
+      clearInterval(interval)
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
-      if (channel) {
-        createClient().removeChannel(channel).catch(() => {})
-      }
     }
-  }, [scheduleReload, loadLeads])
+  }, [loadDashboard])
 
   return {
     dashboard,
