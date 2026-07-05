@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -14,13 +14,15 @@ import {
   ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Phone, Plus,
   Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
-  BookOpen, Activity, ChevronRight,
+  BookOpen, Activity, ChevronRight, RefreshCw,
 } from 'lucide-react'
 import { TL_PROFILE, TL_ANALYTICS } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
+
+const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
 type MemberStatus = 'active' | 'inactive'
 
@@ -38,6 +40,7 @@ type TeamMember = {
   employeeId: string
   designation: string
   specialization: string
+  employmentType: string
   performance: {
     revenue: number
     pendingAmount: number
@@ -80,16 +83,17 @@ const LEAD_STATUS_CONFIG: Record<string, { label: string; color: string; dot: st
 }
 
 // ─── 360° Member Profile Panel ──────────────────────────────────────────────
-function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: () => void }) {
+function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember; onClose: () => void; initialTab?: 'overview' | 'leads' | 'history' }) {
   const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-  const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
-  const [activeTab, setActiveTab] = useState<'overview' | 'leads'>('overview')
+  const isNonSales = NON_SALES_ROLES.includes(member.dbRole)
+  const [activeTab, setActiveTab] = useState<'overview' | 'leads' | 'history'>(initialTab || 'overview')
   const [leads, setLeads] = useState<any[]>([])
   const [leadStats, setLeadStats] = useState({ total: 0, connected: 0, interested: 0, demoScheduled: 0, converted: 0, lost: 0 })
   const [leadsLoading, setLeadsLoading] = useState(false)
   const [leadsError, setLeadsError] = useState('')
   const [leadSearch, setLeadSearch] = useState('')
   const [leadFilter, setLeadFilter] = useState('all')
+  const [histIdx, setHistIdx] = useState(0)
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null)
 
   async function fetchLeads() {
@@ -150,12 +154,14 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }}
+      initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.22 }}
-      className="fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-white shadow-2xl flex flex-col overflow-hidden border-l border-gray-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
     >
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-lg max-h-[90vh] bg-white shadow-2xl flex flex-col overflow-hidden rounded-2xl border border-gray-200">
       {/* Header */}
-      <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-5 text-white flex-shrink-0">
+      <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-5 text-white flex-shrink-0 rounded-t-2xl">
         <div className="flex items-start justify-between mb-3">
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors"><X className="w-5 h-5" /></button>
           <Badge className={cn('border-0 text-xs', member.status === 'active' ? 'bg-emerald-400/30 text-white' : 'bg-red-400/30 text-white')}>
@@ -190,11 +196,11 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
       {/* Tabs */}
       {!isNonSales && (
         <div className="flex border-b border-gray-100 bg-white flex-shrink-0">
-          {(['overview', 'leads'] as const).map(tab => (
-            <button key={tab} onClick={() => { setActiveTab(tab); if (tab === 'leads' && leads.length === 0 && !leadsLoading) fetchLeads() }}
+          {(['overview', 'leads', 'history'] as const).map(tab => (
+            <button key={tab} onClick={() => { setActiveTab(tab); if ((tab === 'leads' || tab === 'history') && leads.length === 0 && !leadsLoading) fetchLeads() }}
               className={cn('flex-1 py-3 text-sm font-semibold transition-colors border-b-2',
                 activeTab === tab ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-800')}>
-              {tab === 'overview' ? 'Overview' : `Leads${leadStats.total ? ` (${leadStats.total})` : ''}`}
+              {tab === 'overview' ? 'Overview' : tab === 'leads' ? `Leads${leadStats.total ? ` (${leadStats.total})` : ''}` : 'History'}
             </button>
           ))}
         </div>
@@ -215,8 +221,9 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
               <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">{isNonSales ? 'Work Info' : 'Performance'}</h3>
               {isNonSales ? (
                 <div className="space-y-3">
-                  <div className="bg-blue-50 rounded-xl p-4"><p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Designation</p><p className="text-sm font-bold text-blue-800">{member.designation || member.role || '—'}</p></div>
-                  {member.specialization && <div className="bg-indigo-50 rounded-xl p-4"><p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">{member.dbRole === 'HR' ? 'HR Function' : 'Projects / Skills'}</p><p className="text-sm font-bold text-indigo-800">{member.specialization}</p></div>}
+                  <div className="bg-blue-50 rounded-xl p-4"><p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Department</p><p className="text-sm font-bold text-blue-800">{member.dbRole === 'HR' ? 'HR' : 'Technology'}</p></div>
+                  <div className="bg-indigo-50 rounded-xl p-4"><p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">Role</p><p className="text-sm font-bold text-indigo-800">{member.designation || member.role || '—'}</p></div>
+                  <div className="bg-purple-50 rounded-xl p-4"><p className="text-xs font-semibold text-purple-500 uppercase tracking-wide mb-1">Employment Type</p><p className="text-sm font-bold text-purple-800">{member.employmentType || 'Full Time'}</p></div>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-3">
@@ -325,6 +332,95 @@ function MemberProfile360({ member, onClose }: { member: TeamMember; onClose: ()
             })}
           </div>
         )}
+
+        {/* ── HISTORY TAB ── */}
+        {activeTab === 'history' && !isNonSales && (() => {
+          if (leadsLoading) return <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>
+          if (leads.length === 0) return <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-8 h-8 mb-2 opacity-30" /><p className="text-sm">No call history available</p></div>
+
+          const dayMap: Record<string, { dials: number; talkTimeSeconds: number; leads: any[]; dateObj: Date }> = {}
+          leads.forEach((l: any) => {
+            const d = new Date(l.createdAt)
+            const key = d.toISOString().slice(0, 10)
+            if (!dayMap[key]) dayMap[key] = { dials: 0, talkTimeSeconds: 0, leads: [], dateObj: d }
+            dayMap[key].dials += 1
+            dayMap[key].talkTimeSeconds += (l.callDuration || 0)
+            dayMap[key].leads.push(l)
+          })
+          const sortedDays = Object.keys(dayMap).sort((a, b) => b.localeCompare(a))
+          const curKey = sortedDays[histIdx]
+          const day = dayMap[curKey]
+          const isToday = curKey === new Date().toISOString().slice(0, 10)
+          const dayLabel = isToday ? 'Today' : day.dateObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+          return (
+            <div className="flex flex-col overflow-hidden flex-1">
+              {/* Refresh bar */}
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50 flex-shrink-0">
+                <p className="text-xs text-gray-400">
+                  Updated {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                </p>
+                <button onClick={() => fetchLeads()} disabled={leadsLoading}
+                  className="flex items-center gap-1.5 text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50">
+                  <RefreshCw className={cn('w-3.5 h-3.5', leadsLoading && 'animate-spin')} />Refresh
+                </button>
+              </div>
+              <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 flex-shrink-0">
+                <button onClick={() => setHistIdx(i => Math.min(i + 1, sortedDays.length - 1))} disabled={histIdx >= sortedDays.length - 1}
+                  className="flex items-center gap-1 text-sm font-bold text-orange-500 disabled:text-gray-300">◀ Prev</button>
+                <span className="text-base font-bold text-gray-900">{dayLabel}</span>
+                <button onClick={() => setHistIdx(i => Math.max(i - 1, 0))} disabled={histIdx === 0}
+                  className="flex items-center gap-1 text-sm font-bold text-orange-500 disabled:text-gray-300">Next ▶</button>
+              </div>
+              <div className="px-5 py-4 flex-shrink-0">
+                <div className="grid grid-cols-2 gap-3 mb-2">
+                  <div className="bg-gray-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-bold text-gray-900">{day.dials}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Calls</p>
+                  </div>
+                  <div className="bg-gray-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-bold text-teal-600">
+                      {day.talkTimeSeconds >= 3600
+                        ? `${Math.floor(day.talkTimeSeconds / 3600)}h ${Math.floor((day.talkTimeSeconds % 3600) / 60)}m ${day.talkTimeSeconds % 60}s`
+                        : `${Math.floor(day.talkTimeSeconds / 60)}m ${day.talkTimeSeconds % 60}s`}
+                    </p>
+                    <p className="text-xs text-gray-400 mt-0.5">Talk Time</p>
+                  </div>
+                </div>
+                <p className="text-xs text-gray-400 text-center">Ø Avg/call: {day.dials > 0 ? Math.round(day.talkTimeSeconds / day.dials) : 0}s</p>
+              </div>
+              <div className="border-t border-gray-100 flex-shrink-0 px-4 pt-3 pb-1">
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Call Records · {dayLabel}</p>
+              </div>
+              <div className="overflow-y-auto flex-1">
+                {day.leads.sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((lead: any) => {
+                  const cfg = LEAD_STATUS_CONFIG[lead.status] || LEAD_STATUS_CONFIG.NEW
+                  const t = new Date(lead.createdAt)
+                  const dur = lead.callDuration || 0
+                  const durLabel = dur > 0 ? (dur >= 60 ? `${Math.floor(dur / 60)}m ${dur % 60}s` : `${dur}s`) : ''
+                  return (
+                    <div key={lead.id + lead.createdAt} className="mx-4 mb-2 bg-white border border-gray-100 rounded-2xl p-3 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-bold text-gray-900 truncate">{lead.name || 'Manual Dial'}</p>
+                          <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
+                            <Phone className="w-3 h-3 flex-shrink-0" />{lead.mobile || '—'}
+                            {durLabel && <><span className="text-gray-300">·</span><span className="text-teal-600 font-medium">{durLabel}</span></>}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                          <p className="text-xs text-gray-400">{t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</p>
+                          <Badge className={cn('text-[9px] border-0', cfg.color)}>{cfg.label}</Badge>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })()}
+      </div>
       </div>
     </motion.div>
   )
@@ -342,6 +438,7 @@ function TeamMembersPanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<TeamMember | null>(null)
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'leads' | 'history'>('overview')
   const [search, setSearch] = useState('')
 
   useEffect(() => {
@@ -366,6 +463,7 @@ function TeamMembersPanel({
             employeeId: m.employeeId || '',
             designation: m.designation || '',
             specialization: m.specialization || '',
+            employmentType: (m as any).employmentType || 'Full Time',
             performance: {
               revenue: Number(m.revenue || 0),
               pendingAmount: Number(m.pendingAmount || 0),
@@ -504,7 +602,7 @@ function TeamMembersPanel({
       {/* 360° Profile Drawer */}
       <AnimatePresence>
         {selected && (
-          <MemberProfile360 member={selected} onClose={() => setSelected(null)} />
+          <MemberProfile360 member={selected} onClose={() => setSelected(null)} initialTab={selectedTab} />
         )}
       </AnimatePresence>
     </>
@@ -606,6 +704,7 @@ function TeamMembersView({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<TeamMember | null>(null)
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'leads' | 'history'>('overview')
   const [search, setSearch] = useState('')
 
   useEffect(() => {
@@ -630,6 +729,7 @@ function TeamMembersView({
             employeeId: m.employeeId || '',
             designation: m.designation || '',
             specialization: m.specialization || '',
+            employmentType: (m as any).employmentType || 'Full Time',
             performance: {
               revenue: Number(m.revenue || 0),
               pendingAmount: Number(m.pendingAmount || 0),
@@ -657,8 +757,8 @@ function TeamMembersView({
     m.email.toLowerCase().includes(search.toLowerCase())
   )
 
-  // Show member detail view
-  if (selected) {
+  // Show member detail view (only for overview/leads, not history)
+  if (selected && selectedTab !== 'history') {
     return (
       <div className="space-y-6">
         {/* Back to members */}
@@ -714,22 +814,28 @@ function TeamMembersView({
 
             {/* Performance Stats */}
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">
-                {['TECH','TECH_LEAD','HR'].includes(selected.dbRole) ? 'Work Info' : 'Performance'}
-              </h3>
               {['TECH','TECH_LEAD','HR'].includes(selected.dbRole) ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <>
+                <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">Work Info</h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5">
-                    <h4 className="text-xs font-bold uppercase tracking-wide text-blue-500 mb-2">Role</h4>
-                    <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">{selected.designation || selected.role}</p>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-blue-500 mb-2">Department</h4>
+                    <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">{selected.dbRole === 'HR' ? 'HR' : 'Technology'}</p>
                   </div>
                   <div className="bg-indigo-50 dark:bg-indigo-900/20 rounded-xl p-5">
-                    <h4 className="text-xs font-bold uppercase tracking-wide text-indigo-500 mb-2">Projects</h4>
-                    <p className="text-sm font-semibold text-indigo-800 dark:text-indigo-300">{selected.specialization || '—'}</p>
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-indigo-500 mb-2">Role</h4>
+                    <p className="text-sm font-semibold text-indigo-800 dark:text-indigo-300">{selected.designation || selected.role || '—'}</p>
+                  </div>
+                  <div className="bg-purple-50 dark:bg-purple-900/20 rounded-xl p-5">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-purple-500 mb-2">Employment Type</h4>
+                    <p className="text-sm font-semibold text-purple-800 dark:text-purple-300">{selected.employmentType || 'Full Time'}</p>
                   </div>
                 </div>
-              ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                </>
+              ) : (selected.performance.revenue > 0 || selected.performance.salesCount > 0 || selected.performance.leadsTotal > 0) ? (
+                <>
+                <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4">Performance</h3>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {[
                   { label: 'Revenue', value: formatCurrency(selected.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
                   { label: 'Pending', value: formatCurrency(selected.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
@@ -744,12 +850,13 @@ function TeamMembersView({
                     <p className="text-xs text-gray-500 mt-1">{s.label}</p>
                   </div>
                 ))}
-              </div>
-              )}
+                </div>
+                </>
+              ) : null}
             </div>
 
-            {/* Conversion Rate — only for sales members */}
-            {!['TECH','TECH_LEAD','HR'].includes(selected.dbRole) && (
+            {/* Conversion Rate — only for sales members with data */}
+            {!['TECH','TECH_LEAD','HR'].includes(selected.dbRole) && selected.performance.leadsTotal > 0 && (
             <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-5">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Conversion Rate</h3>
@@ -760,8 +867,8 @@ function TeamMembersView({
             </div>
             )}
 
-            {/* Specialization */}
-            {selected.specialization && (
+            {/* Specialization — only show for sales members */}
+            {!['TECH','TECH_LEAD','HR'].includes(selected.dbRole) && selected.specialization && (
               <div className="bg-blue-50 dark:bg-blue-950/30 rounded-xl p-5">
                 <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2">Specialization</h3>
                 <p className="text-sm font-semibold text-blue-700 dark:text-blue-400">{selected.specialization}</p>
@@ -818,7 +925,7 @@ function TeamMembersView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filtered.map(member => {
             const initials = member.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-            const isNonSales = ['TECH', 'TECH_LEAD', 'HR'].includes(member.dbRole)
+            const isNonSales = NON_SALES_ROLES.includes(member.dbRole)
             return (
               <div
                 key={member.id}
@@ -849,7 +956,8 @@ function TeamMembersView({
                     </div>
                   </div>
                 ) : (
-                  /* Sales member: show revenue/sales/conv */
+                  /* Sales member: show revenue/sales/conv — only if has data */
+                  (member.performance.revenue > 0 || member.performance.salesCount > 0 || member.performance.leadsTotal > 0) ? (
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                     <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
                       <p className="text-xs font-bold text-gray-900 dark:text-white">{formatCurrency(member.performance.revenue)}</p>
@@ -864,6 +972,7 @@ function TeamMembersView({
                       <p className="text-[10px] text-gray-400">Conv.</p>
                     </div>
                   </div>
+                  ) : null
                 )}
 
                 {/* View Details Button */}
@@ -871,16 +980,33 @@ function TeamMembersView({
                   size="sm"
                   variant="outline"
                   className="w-full mt-4 text-orange-600 border-orange-200 hover:bg-orange-50 hover:border-orange-300"
-                  onClick={() => setSelected(member)}
+                  onClick={() => { setSelectedTab('overview'); setSelected(member) }}
                 >
                   View Details
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </Button>
+                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && member.performance.leadsTotal > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full mt-2 text-teal-600 border-teal-200 hover:bg-teal-50 hover:border-teal-300"
+                    onClick={() => { setSelectedTab('history'); setSelected(member) }}
+                  >
+                    <Phone className="w-3.5 h-3.5 mr-1" />
+                    View Calls History
+                  </Button>
+                )}
               </div>
             )
           })}
         </div>
       )}
+      {/* History Panel */}
+      <AnimatePresence>
+        {selected && selectedTab === 'history' && (
+          <MemberProfile360 member={selected} onClose={() => { setSelected(null); setSelectedTab('overview') }} initialTab="history" />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -1241,6 +1367,7 @@ function TeamLeadDashboard() {
         employeeId: member.employeeId || '',
         designation: member.designation || '',
         specialization: member.specialization || '',
+        employmentType: (member as any).employmentType || 'Full Time',
         performance: {
           revenue: Number(member.revenue || 0),
           pendingAmount: 0,

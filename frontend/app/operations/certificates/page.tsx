@@ -23,8 +23,120 @@ const CERTIFICATE_TYPES = [
   'Course Completion',
   'Project Completion',
   'Best Performer',
-  'Employee Certificate',
 ]
+
+function getWhatsAppMessage(studentName: string, courseName: string, certificateType: string, downloadUrl: string): string {
+  const type = certificateType ? certificateType.trim().toLowerCase() : ''
+
+  if (type === 'internship completion' || type === 'internship') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.`,
+      '',
+      `Please find your Internship Certificate at the link below. We congratulate you on this achievement and wish you continued success in your academic and professional journey.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Thank you for being a part of *ADYAPAN*.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'course completion' || type === 'course') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations on successfully completing the *${courseName}* program. Your hard work, dedication, and commitment to learning have been commendable.`,
+      '',
+      `Please find your Course Completion Certificate at the link below. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you all the best in your future endeavors.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'project completion' || type === 'project') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are delighted to recognize your successful completion of the *${courseName}* project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.`,
+      '',
+      `Please find your Project Completion Certificate at the link below. We congratulate you on this accomplishment and wish you continued success in your future projects and career.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Thank you for your valuable contribution.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'best performer') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.`,
+      '',
+      `Please find your Best Performer Certificate at the link below. We are proud of your achievements and appreciate your remarkable contribution.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you continued success and many more accomplishments in the future.`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  } else if (type === 'employee certificate' || type === 'employee') {
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `We are pleased to present you with this Employee Certificate in recognition of your dedication, commitment, and valuable contributions to our organization. Your professionalism, hard work, and consistent efforts have played an important role in achieving our organizational goals.`,
+      '',
+      `Please check your Employee Certificate at the link below. We sincerely appreciate your contributions and thank you for being an integral part of our team.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `We wish you continued success, growth, and many more achievements in your professional journey.`,
+      '',
+      `Congratulations and best wishes for your future endeavors.`,
+      '',
+      `Warm regards,`,
+      `*ADYAPAN*`
+    ].join('\n')
+  } else {
+    // Default fallback
+    const hasCertWord = (certificateType || 'Certificate').toLowerCase().includes('certificate')
+    const certLabel = hasCertWord ? (certificateType || 'Certificate') : `${certificateType} certificate`
+    return [
+      `Dear *${studentName}*,`,
+      '',
+      `Greetings from *ADYAPAN*.`,
+      '',
+      `Congratulations! We are absolutely thrilled to present your official *${certLabel}* for *${courseName}*.`,
+      '',
+      `Please find your Certificate at the link below. Your hard work, dedication, and learning journey have successfully culminated in this achievement.`,
+      '',
+      `Certificate Link: ${downloadUrl}`,
+      '',
+      `Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!`,
+      '',
+      `Best regards,`,
+      `*ADYAPAN Team*`
+    ].join('\n')
+  }
+}
 
 function addDuration(date: Date, amount: number, unit: string): string {
   const result = new Date(date)
@@ -117,7 +229,7 @@ export default function IssuedCertificatesPage() {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
-  
+
   // Issuance modal state
   const [open, setOpen] = useState(false)
   const [studentName, setStudentName] = useState('')
@@ -136,7 +248,7 @@ export default function IssuedCertificatesPage() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [selectedCertificate, setSelectedCertificate] = useState<Certificate | null>(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
-  
+
   // Active templates cache to validate issuance
   const [activeTemplates, setActiveTemplates] = useState<Template[]>([])
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null)
@@ -147,7 +259,11 @@ export default function IssuedCertificatesPage() {
     try {
       const url = new URL('/certificates', window.location.origin)
       if (query.trim()) url.searchParams.set('q', query.trim())
-      if (typeFilter !== 'ALL') url.searchParams.set('type', typeFilter)
+      if (typeFilter !== 'ALL') {
+        url.searchParams.set('type', typeFilter)
+      } else {
+        url.searchParams.set('excludeType', 'Employee Certificate')
+      }
       if (statusFilter !== 'ALL') url.searchParams.set('status', statusFilter)
 
       const response = await authFetch(url.pathname + url.search)
@@ -363,12 +479,41 @@ export default function IssuedCertificatesPage() {
     }
   }
 
-  const handleWhatsAppShare = (cert: Certificate) => {
-    const phone = cert.contactNumber ? cert.contactNumber.replace(/[^0-9]/g, '') : ''
-    const downloadUrl = apiUrl(`/public/certificates/download/${cert.certificateId}`)
-    const message = `Hello ${cert.studentName},\n\nHere is your certificate for the course *${cert.courseName}*:\n${downloadUrl}\n\nBest regards,\nAdyapan`
+  const handleWhatsAppShare = async (cert: Certificate) => {
+    let phone = cert.contactNumber ? cert.contactNumber.replace(/[^0-9]/g, '') : ''
+    if (phone.startsWith('0')) {
+      phone = phone.substring(1)
+    }
+    if (phone.length === 10) {
+      phone = '91' + phone
+    }
+    const rawUrl = apiUrl(`/public/certificates/download/${cert.certificateId}`)
+    const downloadUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl}`
+    const message = getWhatsAppMessage(cert.studentName, cert.courseName, cert.certificateType, downloadUrl)
+
+    try {
+      // Try to share the physical PDF file directly via Web Share API if supported
+      const response = await authFetch(`/certificates/download/${cert.certificateId}`)
+      if (response.ok) {
+        const blob = await response.blob()
+        const file = new File([blob], `${cert.certificateId}.pdf`, { type: 'application/pdf' })
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: 'Certificate',
+            text: message,
+          })
+          return
+        }
+      }
+    } catch (err) {
+      console.warn('Native sharing not available, falling back to link share:', err)
+    }
+
+    // Fallback: Open WhatsApp URL with the clickable public download link
     const encodedText = encodeURIComponent(message)
-    const whatsappUrl = `https://api.whatsapp.com/send?phone=${phone}&text=${encodedText}`
+    const whatsappUrl = `https://wa.me/${phone}?text=${encodedText}`
     window.open(whatsappUrl, '_blank')
   }
 
@@ -504,9 +649,8 @@ export default function IssuedCertificatesPage() {
                           disabled={sendingEmailId === cert.certificateId}
                         >
                           <Mail
-                            className={`h-4 w-4 text-gray-900 dark:text-gray-100 ${
-                              hasBeenSent ? 'fill-orange-500' : ''
-                            } ${sendingEmailId === cert.certificateId ? 'animate-pulse' : ''}`}
+                            className={`h-4 w-4 text-gray-900 dark:text-gray-100 ${hasBeenSent ? 'fill-orange-500' : ''
+                              } ${sendingEmailId === cert.certificateId ? 'animate-pulse' : ''}`}
                           />
                         </Button>
                       )
@@ -522,7 +666,7 @@ export default function IssuedCertificatesPage() {
                         className="h-4 w-4 text-emerald-600 fill-emerald-600"
                         xmlns="http://www.w3.org/2000/svg"
                       >
-                        <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.514 2.266 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.724-1.457L0 24zm6.59-4.846c1.6.95 3.188 1.449 4.825 1.451 5.436 0 9.86-4.37 9.864-9.799.002-2.63-1.023-5.101-2.885-6.965C16.528 1.977 14.07 .953 11.453.953 6.014.953 1.59 5.324 1.588 10.756c-.001 1.674.452 3.3 1.311 4.757L1.901 20.8l5.35-1.401c1.39.757 2.82 1.156 4.396 1.156zm12.39-7.234c-.308-.154-1.82-.9-2.1-.998-.28-.098-.485-.146-.689.155-.203.3-.787.998-.964 1.201-.177.203-.355.228-.663.074-1.282-.64-2.186-1.12-3.048-2.597-.226-.388.226-.361.649-1.202.07-.145.034-.27-.018-.374-.052-.104-.485-1.171-.664-1.602-.176-.424-.37-.366-.508-.373-.13-.007-.28-.008-.43-.008-.15 0-.393.056-.598.28-.205.224-.783.765-.783 1.866 0 1.1.8 2.167.912 2.316.113.15 1.574 2.41 3.817 3.38.533.23 1.01.383 1.353.493.535.17 1.022.146 1.406.089.429-.064 1.82-.744 2.078-1.46.257-.717.257-1.332.18-1.46-.078-.128-.283-.204-.59-.358z"/>
+                        <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.514 2.266 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.724-1.457L0 24zm6.59-4.846c1.6.95 3.188 1.449 4.825 1.451 5.436 0 9.86-4.37 9.864-9.799.002-2.63-1.023-5.101-2.885-6.965C16.528 1.977 14.07 .953 11.453.953 6.014.953 1.59 5.324 1.588 10.756c-.001 1.674.452 3.3 1.311 4.757L1.901 20.8l5.35-1.401c1.39.757 2.82 1.156 4.396 1.156zm12.39-7.234c-.308-.154-1.82-.9-2.1-.998-.28-.098-.485-.146-.689.155-.203.3-.787.998-.964 1.201-.177.203-.355.228-.663.074-1.282-.64-2.186-1.12-3.048-2.597-.226-.388.226-.361.649-1.202.07-.145.034-.27-.018-.374-.052-.104-.485-1.171-.664-1.602-.176-.424-.37-.366-.508-.373-.13-.007-.28-.008-.43-.008-.15 0-.393.056-.598.28-.205.224-.783.765-.783 1.866 0 1.1.8 2.167.912 2.316.113.15 1.574 2.41 3.817 3.38.533.23 1.01.383 1.353.493.535.17 1.022.146 1.406.089.429-.064 1.82-.744 2.078-1.46.257-.717.257-1.332.18-1.46-.078-.128-.283-.204-.59-.358z" />
                       </svg>
                     </Button>
                   </div>
@@ -623,15 +767,14 @@ export default function IssuedCertificatesPage() {
               {CERTIFICATE_TYPES.map(type => {
                 const isActive = activeTemplates.some(t => t.certificateType === type)
                 const isChecked = selectedTypes.includes(type)
-                
+
                 return (
                   <label
                     key={type}
-                    className={`flex items-start gap-3 p-3 rounded-xl border text-sm cursor-pointer transition-all duration-200 ${
-                      isChecked
+                    className={`flex items-start gap-3 p-3 rounded-xl border text-sm cursor-pointer transition-all duration-200 ${isChecked
                         ? 'border-orange-500 bg-orange-50/40 text-orange-950 dark:border-orange-500/60 dark:bg-orange-500/10 dark:text-orange-200'
                         : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/50'
-                    } ${!isActive ? 'opacity-65' : ''}`}
+                      } ${!isActive ? 'opacity-65' : ''}`}
                   >
                     <input
                       type="checkbox"
@@ -732,8 +875,8 @@ export default function IssuedCertificatesPage() {
                       selectedCertificate.status === 'REVOKED'
                         ? 'REVOKED'
                         : selectedCertificate.auditLogs?.some(log => log.action === 'EMAIL_SENT')
-                        ? 'ISSUED'
-                        : 'NOT_ISSUED'
+                          ? 'ISSUED'
+                          : 'NOT_ISSUED'
                     }
                   />
                 </p>
@@ -768,7 +911,7 @@ export default function IssuedCertificatesPage() {
                 <UserCheck className="w-4 h-4 text-orange-500" />
                 History & Audit Trail
               </h3>
-              
+
               <div className="relative border-l border-gray-200 dark:border-gray-800 ml-3 pl-5 space-y-4">
                 {selectedCertificate.auditLogs && selectedCertificate.auditLogs.length > 0 ? (
                   selectedCertificate.auditLogs.map((log) => (

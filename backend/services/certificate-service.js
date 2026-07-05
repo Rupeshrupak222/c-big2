@@ -125,12 +125,20 @@ async function preventDuplicate(prisma, input, excludeId = null) {
   const email = required(input.email, 'email').toLowerCase()
   const courseName = required(input.courseName, 'courseName')
   const certificateType = required(input.certificateType, 'certificateType')
+  const studentName = required(input.studentName, 'studentName')
+  const duration = required(input.duration, 'duration')
+  const contactNumber = optional(input.contactNumber)
 
   const duplicate = await prisma.studentCertificate.findFirst({
     where: {
-      email,
-      courseName,
-      certificateType,
+      email: { equals: email, mode: 'insensitive' },
+      courseName: { equals: courseName, mode: 'insensitive' },
+      certificateType: { equals: certificateType, mode: 'insensitive' },
+      studentName: { equals: studentName, mode: 'insensitive' },
+      duration: { equals: duration, mode: 'insensitive' },
+      contactNumber: contactNumber
+        ? { equals: contactNumber, mode: 'insensitive' }
+        : { equals: null },
       status: { not: 'REVOKED' },
       ...(excludeId ? { id: { not: excludeId } } : {}),
     },
@@ -185,6 +193,7 @@ function buildCertificateWhere(query = {}) {
   const search = optional(query.q || query.search)
   const status = optional(query.status)
   const certificateType = optional(query.certificateType || query.type)
+  const excludeType = optional(query.excludeType)
   const courseName = optional(query.courseName || query.course)
   const email = optional(query.email)
   const from = optional(query.from || query.issueFrom)
@@ -202,7 +211,7 @@ function buildCertificateWhere(query = {}) {
         none: { action: 'EMAIL_SENT' }
       }
     } : { status: status.toUpperCase() }) : {}),
-    ...(certificateType ? { certificateType } : {}),
+    ...(certificateType ? { certificateType } : (excludeType ? { certificateType: { not: excludeType } } : {})),
     ...(courseName ? { courseName: { contains: courseName, mode: 'insensitive' } } : {}),
     ...(email ? { email: { contains: email.toLowerCase(), mode: 'insensitive' } } : {}),
     ...(from || to ? {

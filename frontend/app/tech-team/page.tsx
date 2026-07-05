@@ -10,7 +10,7 @@ import {
   ExternalLink, Users, Zap, GitBranch, Layout, Smartphone,
   Lock, FileText, TrendingUp, Send, Trash2, ChevronDown,
   ChevronUp, CalendarDays, RefreshCw, MessageSquare, Plus,
-  Camera, ImagePlus, X, Image,
+  Camera, ImagePlus, X, Image, Pencil, Flag,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole } from '@/lib/auth'
@@ -28,6 +28,7 @@ interface WorkUpdate {
   photo_url?: string | null
   photo_urls?: string[] | null
   progress_photo_url?: string | null
+  submitted_for_review?: boolean | null
 }
 /** Returns all photo URLs for a WorkUpdate, merging legacy + new array fields */
 function getPhotoUrls(u: WorkUpdate): string[] {
@@ -226,6 +227,12 @@ export default function TechTeamPage() {
   const [addProjectOpen, setAddProjectOpen] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
   const [customProjects, setCustomProjects] = useState<Project[]>([])
+  // Edit project modal
+  const [editProjectOpen, setEditProjectOpen] = useState(false)
+  const [editingProject, setEditingProject] = useState<Project | null>(null)
+  const [editProjectData, setEditProjectData] = useState({ progress: '0', status: 'in-progress', note: '' })
+  const [savingProject, setSavingProject] = useState(false)
+  const [projectSaveMsg, setProjectSaveMsg] = useState<string | null>(null)
 
   useEffect(() => {
     const p = getProfile()
@@ -610,6 +617,65 @@ export default function TechTeamPage() {
     setAddProjectOpen(false)
   }
 
+  function openEditProject(project: Project) {
+    setEditingProject(project)
+    setEditProjectData({ progress: String(project.progress), status: project.status, note: '' })
+    setProjectSaveMsg(null)
+    setEditProjectOpen(true)
+  }
+
+  async function saveProjectEdit() {
+    if (!editingProject || !profile || !isLeader) return
+    setSavingProject(true)
+    setProjectSaveMsg(null)
+    const newProgress = Math.min(100, Math.max(0, Number(editProjectData.progress) || 0))
+    const newStatus = editProjectData.status as 'live' | 'in-progress' | 'planning'
+    try {
+      // Update customProjects in localStorage if it's a custom project
+      const isCustom = editingProject.id.startsWith('custom-')
+      if (isCustom) {
+        const updated = customProjects.map(p =>
+          p.id === editingProject.id ? { ...p, progress: newProgress, status: newStatus } : p
+        )
+        setCustomProjects(updated)
+        localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
+      } else {
+        // For built-in PROJECTS, save override in localStorage
+        const overrides: Record<string, { progress: number; status: string }> = JSON.parse(
+          localStorage.getItem('tech_project_overrides') || '{}'
+        )
+        overrides[editingProject.id] = { progress: newProgress, status: newStatus }
+        localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
+      }
+
+      // Save project update to Supabase for admin visibility
+      const supabase = createClient()
+      const note = editProjectData.note.trim()
+      const isComplete = newProgress >= 100
+      await supabase.from('tech_work_updates').insert({
+        email: profile.email,
+        name: profile.name,
+        update_text: `[PROJECT UPDATE] ${editingProject.name} — Progress: ${newProgress}%${isComplete ? ' 🎉 COMPLETED' : ''}${note ? ` | Note: ${note}` : ''}`,
+        project: editingProject.name,
+        status: isComplete ? 'completed' : 'in-progress',
+        work_date: today(),
+        progress: newProgress,
+        replies: [],
+        submitted_for_review: isComplete,
+      })
+      setProjectSaveMsg(isComplete
+        ? '🎉 Project marked as complete! Admin will be notified.'
+        : '✅ Project progress updated!')
+      setTimeout(() => { setEditProjectOpen(false); setProjectSaveMsg(null) }, 2000)
+      // Refresh updates so leader/admin sees the new entry
+      fetchUpdates()
+    } catch (e: any) {
+      setProjectSaveMsg('Error: ' + (e?.message || 'Could not save. Try again.'))
+    } finally {
+      setSavingProject(false)
+    }
+  }
+
   // ─── Reply & Progress handlers ─────────────────────────────────────────────
   async function handleReply(updateId: string, replyText: string) {
     if (!replyText.trim() || !profile) return
@@ -621,11 +687,12 @@ export default function TechTeamPage() {
     fetchUpdates()
   }
 
-  async function handleProgress(updateId: string, progress: number, newStatus: string, photoUrl?: string) {
+  async function handleProgress(updateId: string, progress: number, newStatus: string, photoUrl?: string, submitForReview?: boolean) {
     const supabase = createClient()
     const updateData: Record<string, unknown> = { progress, status: newStatus }
     // Member's proof photo goes into progress_photo_url (separate from leader's reference photo_url)
     if (photoUrl) updateData.progress_photo_url = photoUrl
+    if (submitForReview !== undefined) updateData.submitted_for_review = submitForReview
     await supabase.from('tech_work_updates').update(updateData).eq('id', updateId)
     fetchUpdates()
   }
@@ -909,6 +976,11 @@ export default function TechTeamPage() {
                                   <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
                                   <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
                                   {isAssigned && <Badge className="text-[10px] border-0 bg-orange-100 text-orange-700">📋 Assigned</Badge>}
+                                  {u.submitted_for_review && (
+                                    <Badge className="text-[10px] border-0 bg-green-100 text-green-700 flex items-center gap-1">
+                                      <Flag className="w-2.5 h-2.5" /> Submitted for Review
+                                    </Badge>
+                                  )}
                                   <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                                 </div>
                                 <p className={cn("text-sm leading-relaxed", isAssigned ? "text-orange-600 font-medium" : "text-gray-700 dark:text-gray-300")}>
@@ -1174,6 +1246,11 @@ export default function TechTeamPage() {
                         <span className="text-xs font-bold text-orange-700">→ {u.name}</span>
                         <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
                         <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
+                        {u.submitted_for_review && (
+                          <Badge className="text-[10px] border-0 bg-green-100 text-green-700 flex items-center gap-1">
+                            <Flag className="w-2.5 h-2.5" /> Submitted for Review
+                          </Badge>
+                        )}
                         <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300">{getTaskText(u.update_text)}</p>
@@ -1441,33 +1518,55 @@ export default function TechTeamPage() {
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[...PROJECTS, ...customProjects].map(project => {
-            const cfg = STATUS_CFG[project.status]
-            const SI = cfg.icon; const PI = PROJECT_ICONS[project.name] || Code
+            // Apply any saved progress/status overrides for built-in projects
+            const overrides: Record<string, { progress: number; status: string }> = (() => {
+              try { return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}') } catch { return {} }
+            })()
+            const override = overrides[project.id]
+            const displayProject = override
+              ? { ...project, progress: override.progress, status: override.status as typeof project.status }
+              : project
+            const cfg = STATUS_CFG[displayProject.status] || STATUS_CFG['in-progress']
+            const SI = cfg.icon; const PI = PROJECT_ICONS[displayProject.name] || Code
             return (
               <div key={project.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md flex-shrink-0"><PI className="w-5 h-5 text-white" /></div>
                     <div>
-                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">{project.name}</h3>
+                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">{displayProject.name}</h3>
                       <Badge className={cn('text-[10px] border-0 mt-0.5', cfg.cls)}><SI className="w-2.5 h-2.5 mr-1" />{cfg.label}</Badge>
                     </div>
                   </div>
-                  {project.url && <a href={project.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
+                  <div className="flex items-center gap-1.5">
+                    {displayProject.url && <a href={displayProject.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
+                    {/* Edit button — only Tech Team Leader can edit projects */}
+                    {isLeader && (
+                      <button onClick={() => openEditProject(displayProject)}
+                        className="text-gray-300 hover:text-orange-500 transition-colors" title="Update project progress">
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-gray-500 mb-4 leading-relaxed">{project.description}</p>
+                <p className="text-xs text-gray-500 mb-4 leading-relaxed">{displayProject.description}</p>
                 <div className="mb-3">
                   <div className="flex justify-between mb-1.5">
                     <span className="text-[10px] text-gray-400 uppercase font-medium">Progress</span>
-                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">{project.progress}%</span>
+                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">{displayProject.progress}%</span>
                   </div>
                   <div className="h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
-                    <div className={cn('h-full rounded-full', project.progress===100?'bg-green-500':project.progress>=60?'bg-blue-500':project.progress>=30?'bg-orange-400':'bg-yellow-400')} style={{width:`${project.progress}%`}} />
+                    <div className={cn('h-full rounded-full', displayProject.progress===100?'bg-green-500':displayProject.progress>=60?'bg-blue-500':displayProject.progress>=30?'bg-orange-400':'bg-yellow-400')} style={{width:`${displayProject.progress}%`}} />
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {project.tech.map(t => <span key={t} className="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600">{t}</span>)}
+                  {displayProject.tech.map(t => <span key={t} className="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600">{t}</span>)}
                 </div>
+                {displayProject.progress >= 100 && (
+                  <div className="mt-3 flex items-center gap-1.5 text-green-600 text-xs font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Project Complete
+                  </div>
+                )}
               </div>
             )
           })}
@@ -1496,6 +1595,116 @@ export default function TechTeamPage() {
                 <div className="flex gap-3 mt-5">
                   <Button variant="outline" className="flex-1" onClick={() => setAddProjectOpen(false)}>Cancel</Button>
                   <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleAddProject} disabled={!newProject.name.trim()}>Add Project</Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Edit Project Modal ── */}
+          {editProjectOpen && editingProject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setEditProjectOpen(false)} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6">
+                {/* Header */}
+                <div className="flex items-center gap-3 mb-5">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                    {React.createElement(PROJECT_ICONS[editingProject.name] || Code, { className: 'w-5 h-5 text-white' })}
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900 dark:text-white">{editingProject.name}</h2>
+                    <p className="text-xs text-gray-500">Update project progress</p>
+                  </div>
+                  <button onClick={() => setEditProjectOpen(false)} className="ml-auto text-gray-400 hover:text-gray-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {/* Progress slider */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">Progress</label>
+                      <span className={cn("text-sm font-bold px-2 py-0.5 rounded-full",
+                        Number(editProjectData.progress) >= 100 ? "bg-green-100 text-green-700" :
+                        Number(editProjectData.progress) >= 50 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
+                      )}>{editProjectData.progress}%</span>
+                    </div>
+                    <input type="range" min={0} max={100} step={5}
+                      value={editProjectData.progress}
+                      onChange={e => setEditProjectData(d => ({ ...d, progress: e.target.value }))}
+                      className="w-full h-2.5 rounded-lg appearance-none cursor-pointer accent-orange-500 mb-2" />
+                    {/* Quick % buttons */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {[25, 50, 75, 90, 100].map(v => (
+                        <button key={v} onClick={() => setEditProjectData(d => ({ ...d, progress: String(v) }))}
+                          className={cn("px-2.5 py-1 rounded-lg text-xs font-bold transition-colors",
+                            Number(editProjectData.progress) === v
+                              ? "bg-orange-500 text-white"
+                              : "bg-gray-100 dark:bg-gray-800 text-gray-600 hover:border-orange-300 hover:text-orange-600")}>
+                          {v}%
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-2 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                      <div className={cn("h-full rounded-full transition-all",
+                        Number(editProjectData.progress) >= 100 ? "bg-green-500" :
+                        Number(editProjectData.progress) >= 50 ? "bg-blue-500" : "bg-orange-400")}
+                        style={{ width: `${editProjectData.progress}%` }} />
+                    </div>
+                  </div>
+
+                  {/* Status */}
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 block">Status</label>
+                    <select value={editProjectData.status}
+                      onChange={e => setEditProjectData(d => ({ ...d, status: e.target.value }))}
+                      className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                      <option value="planning">Planning</option>
+                      <option value="in-progress">In Progress</option>
+                      <option value="live">Live</option>
+                    </select>
+                  </div>
+
+                  {/* Note to admin */}
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 block flex items-center gap-1">
+                      <MessageSquare className="w-3.5 h-3.5" /> Note for Admin <span className="font-normal text-gray-400">(optional)</span>
+                    </label>
+                    <textarea value={editProjectData.note}
+                      onChange={e => setEditProjectData(d => ({ ...d, note: e.target.value }))}
+                      placeholder="e.g. All features done, ready for review..."
+                      rows={2}
+                      className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+                  </div>
+
+                  {/* 100% complete callout */}
+                  {Number(editProjectData.progress) >= 100 && (
+                    <div className="flex items-center gap-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3">
+                      <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
+                      <p className="text-xs text-green-700 dark:text-green-400 font-medium">
+                        Marking 100% will notify Admin that this project is complete and ready for review.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Save msg */}
+                  {projectSaveMsg && (
+                    <p className={cn("text-xs flex items-center gap-1 font-medium",
+                      projectSaveMsg.startsWith('Error') ? "text-red-600" : "text-green-600")}>
+                      {projectSaveMsg.startsWith('Error') ? <AlertCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                      {projectSaveMsg}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex gap-3 mt-5">
+                  <Button variant="outline" className="flex-1" onClick={() => setEditProjectOpen(false)}>Cancel</Button>
+                  <Button
+                    className={cn("flex-1 text-white gap-2", Number(editProjectData.progress) >= 100 ? "bg-green-500 hover:bg-green-600" : "bg-orange-500 hover:bg-orange-600")}
+                    onClick={saveProjectEdit} disabled={savingProject}>
+                    {savingProject ? <RefreshCw className="w-4 h-4 animate-spin" /> : Number(editProjectData.progress) >= 100 ? <Flag className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                    {Number(editProjectData.progress) >= 100 ? 'Mark Complete & Notify Admin' : 'Save Progress'}
+                  </Button>
                 </div>
               </div>
             </div>
@@ -1743,13 +1952,19 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
   u: WorkUpdate; profile: { name: string; email: string }; isLeader: boolean
   onDelete: (id: string) => void
   onReply: (id: string, text: string) => void
-  onProgress: (id: string, progress: number, status: string, photoUrl?: string) => void
+  onProgress: (id: string, progress: number, status: string, photoUrl?: string, submitForReview?: boolean) => void
 }) {
   const [showReply, setShowReply] = useState(false)
   const [showProgress, setShowProgress] = useState(false)
   const [replyText, setReplyText] = useState('')
   const [prog, setProg] = useState(u.progress || 0)
   const [lightbox, setLightbox] = useState<number | false>(false)
+  // Edit task text
+  const [editMode, setEditMode] = useState(false)
+  const [editText, setEditText] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  // Submit for review
+  const [submittingReview, setSubmittingReview] = useState(false)
 
   // Progress photos — multiple, mandatory
   const [progressPhotos, setProgressPhotos] = useState<File[]>([])
@@ -1835,6 +2050,42 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
     setShowReply(false)
   }
 
+  async function saveEdit() {
+    if (!editText.trim()) return
+    setSavingEdit(true)
+    try {
+      const supabase = createClient()
+      // Preserve [ASSIGNED BY LEADER:...] prefix if it exists
+      const prefix = isAssigned
+        ? u.update_text.match(/^\[ASSIGNED BY LEADER[^\]]*\]\s*/)?.[0] || ''
+        : ''
+      await supabase.from('tech_work_updates').update({ update_text: prefix + editText.trim() }).eq('id', u.id)
+      setEditMode(false)
+    } catch (e: any) {
+      console.error('Edit save error:', e)
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  async function handleSubmitForReview() {
+    if ((u.progress || 0) < 100) return
+    setSubmittingReview(true)
+    try {
+      const supabase = createClient()
+      await supabase.from('tech_work_updates').update({ submitted_for_review: true, status: 'completed' }).eq('id', u.id)
+      // Also send a reply as notification
+      const { data: replyData } = await supabase.from('tech_work_updates').select('replies').eq('id', u.id).single()
+      const existing: Reply[] = (replyData?.replies as Reply[]) || []
+      const note: Reply = { by: profile.name, text: '✅ Task completed and submitted for review.', at: new Date().toISOString() }
+      await supabase.from('tech_work_updates').update({ replies: [...existing, note] }).eq('id', u.id)
+    } catch (e: any) {
+      console.error('Submit for review error:', e)
+    } finally {
+      setSubmittingReview(false)
+    }
+  }
+
   return (
     <div className={cn("bg-white dark:bg-gray-900 border rounded-2xl p-4 shadow-sm",
       isAssigned ? "border-orange-200 dark:border-orange-800" : "border-gray-200 dark:border-gray-800")}>
@@ -1846,18 +2097,48 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
             <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">{u.project}</span>
             <Badge className={cn('text-[10px] border-0', UPDATE_STATUS[u.status]?.cls || '')}>{UPDATE_STATUS[u.status]?.label || u.status}</Badge>
             {isAssigned && <Badge className="text-[10px] border-0 bg-orange-100 text-orange-700">📋 Assigned by {assignedBy}</Badge>}
+            {u.submitted_for_review && (
+              <Badge className="text-[10px] border-0 bg-green-100 text-green-700 flex items-center gap-1">
+                <Flag className="w-2.5 h-2.5" /> Submitted for Review
+              </Badge>
+            )}
             <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
           </div>
-          <p className={cn("text-sm leading-relaxed",
-            isAssigned ? "text-orange-700 dark:text-orange-400 font-medium" : "text-gray-700 dark:text-gray-300")}>
-            {isAssigned ? getTaskText(u.update_text) : u.update_text}
-          </p>
+          {/* Task text — editable mode */}
+          {editMode ? (
+            <div className="space-y-2">
+              <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={3}
+                className="w-full bg-gray-50 dark:bg-gray-800 border border-blue-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none" />
+              <div className="flex items-center gap-2">
+                <Button size="sm" onClick={saveEdit} disabled={savingEdit || !editText.trim()}
+                  className="bg-blue-500 hover:bg-blue-600 text-white gap-1.5 text-xs h-8">
+                  {savingEdit ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  Save
+                </Button>
+                <button onClick={() => setEditMode(false)} className="text-xs text-gray-400 hover:text-gray-600 px-2">Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <p className={cn("text-sm leading-relaxed",
+              isAssigned ? "text-orange-700 dark:text-orange-400 font-medium" : "text-gray-700 dark:text-gray-300")}>
+              {isAssigned ? getTaskText(u.update_text) : u.update_text}
+            </p>
+          )}
         </div>
-        {!isAssigned && (
-          <button onClick={() => onDelete(u.id)} className="text-gray-300 hover:text-red-500 transition-colors mt-1">
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-center gap-1 flex-shrink-0 mt-1">
+          {/* Edit button — always available for own tasks */}
+          {!editMode && (
+            <button onClick={() => { setEditText(isAssigned ? getTaskText(u.update_text) : u.update_text); setEditMode(true) }}
+              className="text-gray-300 hover:text-blue-500 transition-colors" title="Edit task">
+              <Pencil className="w-4 h-4" />
+            </button>
+          )}
+          {!isAssigned && (
+            <button onClick={() => onDelete(u.id)} className="text-gray-300 hover:text-red-500 transition-colors">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ── Reference / work photos ── */}
@@ -1951,6 +2232,19 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-green-100 hover:text-green-700 transition-colors">
               <Zap className="w-3.5 h-3.5" /> Mark Done
             </button>
+          )}
+          {/* Submit for Review — shown when 100% and not yet submitted */}
+          {(u.progress || 0) >= 100 && !u.submitted_for_review && (
+            <button onClick={handleSubmitForReview} disabled={submittingReview}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-green-500 hover:bg-green-600 text-white transition-colors shadow-sm disabled:opacity-60">
+              {submittingReview ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Flag className="w-3.5 h-3.5" />}
+              Submit for Review
+            </button>
+          )}
+          {u.submitted_for_review && (
+            <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-green-50 text-green-700 border border-green-200">
+              <Flag className="w-3.5 h-3.5" /> Submitted for Review ✓
+            </span>
           )}
         </div>
       )}

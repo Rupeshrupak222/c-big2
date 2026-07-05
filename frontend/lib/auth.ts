@@ -200,7 +200,7 @@ async function fetchCurrentProfile(token: string, force = false): Promise<Verifi
   // Active session on another device
   if (response.status === 409 && profile.code === 'ACTIVE_SESSION_EXISTS') {
     const err = new Error(profile.message || 'Active session detected on another device.')
-    ;(err as any).code = 'ACTIVE_SESSION_EXISTS'
+      ; (err as any).code = 'ACTIVE_SESSION_EXISTS'
     throw err
   }
 
@@ -297,7 +297,7 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
-  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
+  if (_inactivityTimer) { clearTimeout(_inactivityTimer); _inactivityTimer = null }
 
   const response = await fetch(apiUrl('/auth/login'), {
     method: 'POST',
@@ -334,6 +334,8 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   if (
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'admin' && role === 'operational_head') &&
+    !(normalized === 'superadmin' && role === 'operational_head') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {
@@ -385,7 +387,7 @@ export async function signInWithPassword(email: string, password: string, role: 
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
-  if (_inactivityTimer)   { clearTimeout(_inactivityTimer);   _inactivityTimer   = null }
+  if (_inactivityTimer) { clearTimeout(_inactivityTimer); _inactivityTimer = null }
 
   const response = await fetch(apiUrl('/auth/login'), {
     method: 'POST',
@@ -423,6 +425,8 @@ export async function signInWithPassword(email: string, password: string, role: 
   if (
     normalized !== role &&
     !(normalized === 'superadmin' && role === 'admin') &&
+    !(normalized === 'admin' && role === 'operational_head') &&
+    !(normalized === 'superadmin' && role === 'operational_head') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {
@@ -445,6 +449,10 @@ export async function signInWithPassword(email: string, password: string, role: 
 export async function logout(): Promise<void> {
   if (typeof window === 'undefined') return
 
+  // Stop heartbeat FIRST to prevent it from detecting cleared localStorage as "other device"
+  if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
+  if (_inactivityTimer) { clearTimeout(_inactivityTimer); _inactivityTimer = null }
+
   const sessionId = localStorage.getItem(SESSION_ID_KEY)
   const token = localStorage.getItem('crm_access_token')
   if (sessionId && token) {
@@ -455,7 +463,7 @@ export async function logout(): Promise<void> {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-      }).catch(() => {})
+      }).catch(() => { })
     } catch {
       // ignore
     }

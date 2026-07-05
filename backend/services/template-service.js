@@ -50,14 +50,14 @@ function templateUploadDir() {
 
 function saveTemplatePdf(file) {
   ensurePdfFile(file)
-  const uploadDir = templateUploadDir()
-  fs.mkdirSync(uploadDir, { recursive: true })
-
   const safeBase = String(file.filename || 'template.pdf')
     .replace(/[^a-zA-Z0-9._-]/g, '-')
     .replace(/-+/g, '-')
     .slice(0, 80)
   const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeBase.endsWith('.pdf') ? safeBase : `${safeBase}.pdf`}`
+
+  const uploadDir = templateUploadDir()
+  fs.mkdirSync(uploadDir, { recursive: true })
   const absolutePath = path.join(uploadDir, filename)
   fs.writeFileSync(absolutePath, file.buffer)
   return path.relative(path.resolve(__dirname, '..', '..'), absolutePath).replace(/\\/g, '/')

@@ -479,7 +479,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -663,7 +663,11 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/pending-payment-links') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    const links = await listPendingPaymentLinks(prisma, { teamId: team?.id })
+    // Links may have teamId set OR only salespersonId (older links created before team was linked)
+    // Always query by salespersonId; if TL has a team also include links tagged to that team
+    const orConditions = [{ salespersonId: actor.id }]
+    if (team) orConditions.push({ teamId: team.id })
+    const links = await listPendingPaymentLinks(prisma, { orConditions })
     sendJson(res, 200, { success: true, links })
     return
   }
@@ -763,7 +767,7 @@ async function routeRequest(req, res) {
     try {
       const enrollments = await prisma.enrollment.findMany({
         where: {
-          paidAmount: { gt: 0 },  // Only show enrollments where TL has recorded a sale with some amount paid
+          isDraft: false,
         },
         include: {
           student: true,
@@ -922,6 +926,35 @@ async function routeRequest(req, res) {
 
       sendJson(res, 200, { success: true })
     } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
+  const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
+  if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
+    const enrollmentId = opsDeleteEnrollMatch[1]
+    try {
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Delete in dependency order: Sales → PaymentLinks → Payments → Enrollment
+      const deletedSales = await prisma.sale.deleteMany({ where: { enrollmentId } })
+      const deletedLinks = await prisma.paymentLink.deleteMany({ where: { enrollmentId } })
+      const deletedPayments = await prisma.payment.deleteMany({ where: { enrollmentId } })
+      await prisma.enrollment.delete({ where: { id: enrollmentId } })
+
+      console.log(`[Operations] Enrollment ${enrollmentId} deleted by ${actor.email} — sales:${deletedSales.count} links:${deletedLinks.count} payments:${deletedPayments.count}`)
+      sendJson(res, 200, { success: true, message: 'Enrollment deleted successfully' })
+    } catch (err) {
+      console.error(`[Operations] Delete enrollment ${enrollmentId} failed:`, err.message)
       sendError(res, err)
     }
     return
@@ -1100,7 +1133,7 @@ async function routeRequest(req, res) {
             const studentCode = generateStudentCodeOffline()
             try {
               student = await prisma.student.create({
-                data: { name, email, mobile, studentCode }
+                data: { name, email, mobile, studentCode, updatedAt: new Date() }
               })
             } catch (createErr) {
               const isUniqueConstraintErr = createErr.code === 'P2002' || createErr.message.includes('Unique constraint') || createErr.message.includes('unique constraint')
@@ -1118,7 +1151,7 @@ async function routeRequest(req, res) {
               } else if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
                 try {
                   student = await prisma.student.create({
-                    data: { name, email, mobile }
+                    data: { name, email, mobile, updatedAt: new Date() }
                   })
                 } catch (retryErr) {
                   const isRetryUniqueErr = retryErr.code === 'P2002' || retryErr.message.includes('Unique constraint') || retryErr.message.includes('unique constraint')
@@ -1157,7 +1190,8 @@ async function routeRequest(req, res) {
                 category: 'Imported',
                 price: totalAmount,
                 durationDays: 90,
-                instructorName: 'TBD'
+                instructorName: 'TBD',
+                updatedAt: new Date(),
               }
             })
             courseCacheMap.set(courseDetails.toLowerCase(), course)
@@ -1176,7 +1210,8 @@ async function routeRequest(req, res) {
                 name: pocName,
                 email: userEmail,
                 mobile: randomMobile,
-                role: 'SALES_MEMBER'
+                role: 'SALES_MEMBER',
+                updatedAt: new Date(),
               }
             })
             userCacheMap.set(pocName.toLowerCase(), salesperson)
@@ -1215,7 +1250,8 @@ async function routeRequest(req, res) {
               courseStartDate,
               courseEndDate,
               courseDurationDays: 90,
-              accessValidTill: courseEndDate
+              accessValidTill: courseEndDate,
+              updatedAt: new Date(),
             },
             preRegistration,
             postRegistration,
@@ -1254,7 +1290,8 @@ async function routeRequest(req, res) {
                   paymentMode: 'CASH',
                   paymentStatus: 'PAID',
                   dueAmount: item.postRegistration,
-                  paidAt: item.enrollmentDate
+                  paidAt: item.enrollmentDate,
+                  updatedAt: new Date(),
                 }
               })
 
@@ -1268,7 +1305,8 @@ async function routeRequest(req, res) {
                   teamId: item.teamId,
                   amount: item.preRegistration,
                   saleStatus: 'SUCCESS',
-                  paymentId: payment.id
+                  paymentId: payment.id,
+                  updatedAt: new Date(),
                 }
               })
             }
@@ -2007,25 +2045,65 @@ async function routeRequest(req, res) {
   const memberLeadsMatch = path.match(/^\/api\/team-leader\/members\/([^/]+)\/leads$/)
   if (req.method === 'GET' && memberLeadsMatch) {
     const memberId = memberLeadsMatch[1]
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
-    const member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
-    if (!member) { sendJson(res, 403, { success: false, message: 'Member not in your team' }); return }
-    // Include ALL leads (CRM + Firebase mobile leads) assigned to this member
-    const leads = await prisma.lead.findMany({
-      where: { assignedToId: memberId },
-      include: { courseInterested: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    const stats = {
-      total: leads.length,
-      connected: leads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      interested: leads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      demoScheduled: leads.filter(l => l.status === 'DEMO_SCHEDULED').length,
-      converted: leads.filter(l => l.status === 'CONVERTED').length,
-      lost: leads.filter(l => l.status === 'LOST').length,
+
+    // Allow admin/operational head to view any member's leads
+    let member = null
+    if (['ADMIN', 'OPERATIONAL_HEAD'].includes(actor.role)) {
+      member = await prisma.user.findFirst({ where: { id: memberId } })
+    } else {
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
+      member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
     }
-    sendJson(res, 200, { success: true, leads, stats, member: { id: member.id, name: member.name, email: member.email } })
+    if (!member) { sendJson(res, 403, { success: false, message: 'Member not found' }); return }
+
+    // Read directly from Firebase RTDB for real-time data (same source as mobile app)
+    let allLeads = []
+    if (member.firebaseUid) {
+      try {
+        const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+        const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+        if (firebaseData && firebaseData.length > 0) {
+          allLeads = firebaseData.map(fl => ({
+            id: fl.firebaseId,
+            firebaseId: fl.firebaseId,
+            name: fl.name || 'Manual Dial',
+            mobile: fl.mobile || '',
+            email: fl.email || null,
+            source: fl.source || 'Firebase',
+            status: fl.status || 'NEW',
+            callDuration: fl.callDuration || 0,
+            createdAt: fl.createdAt,
+            updatedAt: fl.createdAt,
+            assignedToId: memberId,
+            courseInterested: null,
+          })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        }
+      } catch (e) {
+        // Firebase not configured — fall back to DB
+      }
+    }
+
+    // Fallback to DB if Firebase returned nothing
+    if (allLeads.length === 0) {
+      allLeads = await prisma.lead.findMany({
+        where: { assignedToId: memberId },
+        include: { courseInterested: true },
+        orderBy: { createdAt: 'desc' },
+      })
+    }
+
+    const totalTalkTimeSeconds = allLeads.reduce((sum, l) => sum + (l.callDuration || 0), 0)
+    const stats = {
+      total: allLeads.length,
+      connected: allLeads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      interested: allLeads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      demoScheduled: allLeads.filter(l => l.status === 'DEMO_SCHEDULED').length,
+      converted: allLeads.filter(l => l.status === 'CONVERTED').length,
+      lost: allLeads.filter(l => l.status === 'LOST').length,
+      totalTalkTimeSeconds,
+    }
+    sendJson(res, 200, { success: true, leads: allLeads, stats, member: { id: member.id, name: member.name, email: member.email } })
     return
   }
 
@@ -2069,7 +2147,7 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/students') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
     const enrollments = await prisma.enrollment.findMany({
-      where: team ? { teamId: team.id } : { salespersonId: actor.id },
+      where: team ? { teamId: team.id, isDraft: false } : { salespersonId: actor.id, isDraft: false },
       include: {
         student: true,
         course: true,
@@ -2108,18 +2186,28 @@ async function routeRequest(req, res) {
 
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
 
+    // Resolve salesperson: body.salespersonId = specific member, else TL themselves
+    let salesperson = actor
+    if (body.salespersonId && body.salespersonId !== '') {
+      const member = await prisma.user.findUnique({ where: { id: body.salespersonId } })
+      // Accept any active user (team member or TL themselves)
+      if (member && member.isActive) {
+        salesperson = member
+      }
+    }
+
     // Find or create student
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -2131,7 +2219,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -2140,15 +2228,24 @@ async function routeRequest(req, res) {
     const pendingNow = totalFee - paidNow
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
-    const now = new Date()
+    const now = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
-    // Create enrollment so it appears in Op Head dashboard immediately
+    // Check for duplicate enrollment (same student + same course + same salesperson)
+    const existingEnrollment = await prisma.enrollment.findFirst({
+      where: { studentId: student.id, courseId: course.id, salespersonId: salesperson.id }
+    })
+    if (existingEnrollment) {
+      sendJson(res, 409, { success: false, message: `${name} is already enrolled in ${course.name}. Duplicate not allowed.` })
+      return
+    }
+
+    // Create enrollment
     const enrollment = await prisma.enrollment.create({
       data: {
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         totalCourseFee: totalFee,
         paidAmount: paidNow,
@@ -2158,6 +2255,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -2166,13 +2264,14 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amountPaid: paidNow,
         paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
-        paymentStatus: payStatus,
+        paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2181,11 +2280,12 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 
@@ -2223,12 +2323,12 @@ async function routeRequest(req, res) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -2239,7 +2339,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -2265,6 +2365,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -2277,9 +2378,10 @@ async function routeRequest(req, res) {
         teamId: actor.teamId || null,
         amountPaid: paidNow,
         paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
-        paymentStatus: payStatus,
+        paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2293,6 +2395,7 @@ async function routeRequest(req, res) {
         amount: amount,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 

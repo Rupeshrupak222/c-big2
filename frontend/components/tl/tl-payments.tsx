@@ -44,13 +44,12 @@ function offlinePriceFor(courseName: string, category: string): number {
 }
 
 function registrationFeeFor(price: number) {
-  if (price === 3000) return 1500
-  if (price === 3500) return 1500
-  if (price === 5000) return 1500
-  if (price === 15000) return 2000
+  if (price <= 5000) return 1500    // ₹3,000 / ₹3,500 / ₹5,000 → ₹1,500
+  if (price >= 15000) return 2000   // ₹15,000 → ₹2,000
   // offline prices
   if (price === 45000 || price === 60000 || price === 80000) return 8000
-  return 2000
+  // default
+  return 1500
 }
 
 function defaultPriceFor(duration: string, deliveryType: string) {
@@ -246,7 +245,9 @@ export function TLPayments() {
            addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
       return
     }
-         const regFee = registrationFeeFor(priceNum)
+         // Reg fee is based on the actual course price from DB, not the manually entered enrollment price
+         const coursePrice = priceNum || (selectedCourse ? Number(selectedCourse.price) : 0)
+         const regFee = deliveryType === 'offline' ? 8000 : registrationFeeFor(coursePrice)
 
     setCreatingLink(true)
     setGeneratedLink('')
@@ -363,7 +364,11 @@ export function TLPayments() {
               </div>
               <div>
                 <Badge className="bg-orange-50 text-orange-700 border-0">
-                  Reg. {formatCurrency(registrationFeeFor(parseInt(customPrice || '0', 10) || 0))}
+                  Reg. {formatCurrency(
+                    deliveryType === 'offline'
+                      ? 8000
+                      : registrationFeeFor(parseInt(customPrice || '0', 10) || (selectedCourse ? Number(selectedCourse.price) : 0))
+                  )}
                 </Badge>
               </div>
             </div>

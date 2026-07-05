@@ -11,6 +11,7 @@ import { useToast, ToastContainer } from '@/components/ui/toast'
 
 interface StudentRow {
   id: string
+  studentCode: string | null
   name: string
   email: string
   phone: string
@@ -39,9 +40,11 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
+  const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
+  const [courseOtherMode, setCourseOtherMode] = useState(false)
   const { toasts, addToast, removeToast } = useToast()
 
   // Fetch courses for dropdown
@@ -49,6 +52,14 @@ export function TLStudents({
     authFetch('/courses').then(r => r.json()).then(data => {
       if (data.success && data.courses) setCourses(data.courses)
       else if (Array.isArray(data)) setCourses(data)
+    }).catch(() => {})
+  }, [])
+
+  // Fetch team members for POC dropdown
+  useEffect(() => {
+    authFetch('/team-leader/team-members').then(r => r.json()).then(data => {
+      const members = data.success ? (data.members || data.teamMembers || []) : (Array.isArray(data) ? data : [])
+      setTeamMembers(members.map((m: any) => ({ id: m.id, name: m.name })))
     }).catch(() => {})
   }, [])
 
@@ -62,6 +73,7 @@ export function TLStudents({
         // /sales/my-students returns formatEnrollment shape {studentName, studentEmail, studentMobile, ...}
         const rows = (data.students || []).map((s: any) => ({
           id:            s.id,
+          studentCode:   s.studentCode ?? null,
           name:          s.name ?? s.studentName ?? '',
           email:         s.email ?? s.studentEmail ?? '',
           phone:         s.phone ?? s.studentMobile ?? '',
@@ -125,7 +137,8 @@ export function TLStudents({
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
+        setCourseOtherMode(false)
         setAddOpen(false)
         fetchStudents()
       } else {
@@ -195,7 +208,7 @@ export function TLStudents({
               <table className="w-full min-w-[1000px]">
                 <thead className="bg-gray-50">
                   <tr>
-                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount'].map(h => (
+                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount','Paid','Pending'].map(h => (
                       <th key={h} className="py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase text-left whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -203,7 +216,12 @@ export function TLStudents({
                 <tbody className="divide-y divide-gray-50">
                   {paginated.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
-                      <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">{(s as any).studentCode || '—'}</td>
+                      <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">
+                        {s.studentCode
+                          ? s.studentCode
+                          : <span className="text-gray-400 font-normal text-[10px]">No Code</span>
+                        }
+                      </td>
                       <td className="py-3 px-3 text-sm font-medium text-gray-900">{s.name}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.email}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.phone}</td>
@@ -219,6 +237,8 @@ export function TLStudents({
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(s.amount - s.paidAmount)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -298,7 +318,7 @@ export function TLStudents({
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAddOpen(false)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg">
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-lg font-bold text-gray-900">Add Student Manually</h2>
@@ -308,26 +328,74 @@ export function TLStudents({
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
-                  <select value={addForm.courseName} onChange={e => {
-                    const selected = courses.find(c => c.name === e.target.value)
-                    setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
-                  }}
-                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
-                    <option value="">Select course</option>
-                    {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
-                  </select>
+                <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
+                  {courseOtherMode ? (
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={addForm.courseName}
+                        onChange={e => setAddForm({...addForm, courseName: e.target.value})}
+                        placeholder="Type course name"
+                        className="flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { setCourseOtherMode(false); setAddForm({...addForm, courseName: '', amount: '', pendingAmount: ''}) }}
+                        className="shrink-0 px-2 text-xs text-gray-400 hover:text-gray-600 border border-gray-200 rounded-lg"
+                        title="Back to list"
+                      >✕</button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <select
+                        value={addForm.courseName}
+                        onChange={e => {
+                          const selected = courses.find(c => c.name === e.target.value)
+                          setAddForm({...addForm, courseName: e.target.value, amount: selected ? String(selected.price) : '', pendingAmount: selected ? String(selected.price) : ''})
+                        }}
+                        className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
+                      >
+                        <option value="">Select course</option>
+                        {courses.map(c => <option key={c.id} value={c.name}>{c.name} - {c.category}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => { setCourseOtherMode(true); setAddForm({...addForm, courseName: '', amount: '', pendingAmount: ''}) }}
+                        className="self-start px-3 py-1.5 text-xs font-semibold text-orange-600 border border-orange-200 bg-orange-50 hover:bg-orange-100 rounded-lg"
+                      >Other</button>
+                    </div>
+                  )}
                 </div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days) *</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 90" inputMode="numeric" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program *</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Place</label><Input value={addForm.place} onChange={e => setAddForm({...addForm, place: e.target.value})} placeholder="City / Place" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">College Name</label><Input value={addForm.collegeName} onChange={e => setAddForm({...addForm, collegeName: e.target.value})} placeholder="College name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Enrollment Date</label>
+                  <Input
+                    type="date"
+                    value={addForm.enrollmentDate}
+                    onChange={e => setAddForm({...addForm, enrollmentDate: e.target.value})}
+                    max={new Date().toISOString().slice(0, 10)}
+                  />
+                </div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Semester</label>
                   <select value={addForm.semester} onChange={e => setAddForm({...addForm, semester: e.target.value})}
                     className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
                     <option value="">Select semester</option>
                     {['1st','2nd','3rd','4th','5th','6th','7th','8th'].map(s => (
                       <option key={s} value={s}>{s} Semester</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">POC (Point of Contact)</label>
+                  <select
+                    value={addForm.salespersonId}
+                    onChange={e => setAddForm({...addForm, salespersonId: e.target.value})}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100"
+                  >
+                    <option value="">Me (Team Leader)</option>
+                    {teamMembers.map(m => (
+                      <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
                 </div>
@@ -351,7 +419,7 @@ export function TLStudents({
                 </div>
               </div>
               <div className="flex gap-3 mt-5">
-                <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+                <Button variant="outline" className="flex-1" onClick={() => { setAddOpen(false); setCourseOtherMode(false) }}>Cancel</Button>
                 <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleManualAdd} disabled={addSubmitting}>
                   {addSubmitting ? <RefreshCw className="w-4 h-4 animate-spin mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
                   Add Student

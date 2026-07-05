@@ -178,6 +178,7 @@ async function createEmployee(prisma, input) {
             panNumber: optional(input.panNumber),
             uanNumber: optional(input.uanNumber),
             notes: optional(input.notes),
+            updatedAt: new Date(),
           },
         },
       },
@@ -262,7 +263,7 @@ async function updateEmployee(prisma, id, input) {
       isActive: input.isActive !== false,
       EmployeeProfile: {
         upsert: {
-          create: { id: crypto.randomUUID(), ...profileData },
+          create: { id: crypto.randomUUID(), ...profileData, updatedAt: new Date() },
           update: profileData,
         },
       },
@@ -486,6 +487,7 @@ async function createLeave(prisma, input) {
     : Math.floor((endDate - startDate) / 86400000) + 1
   const row = await prisma.leaveRequest.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       userId,
       leaveType: required(input.leaveType, 'leaveType'),
       startDate,
@@ -493,6 +495,7 @@ async function createLeave(prisma, input) {
       totalDays,
       reason: required(input.reason, 'reason'),
       status: enumValue(input.status, LEAVE_STATUSES, 'status', 'PENDING'),
+      updatedAt: new Date(),
     },
   })
   return { success: true, leave: row }
@@ -543,6 +546,7 @@ async function getRecruitment(prisma) {
 async function createJobOpening(prisma, input, actorId) {
   const row = await prisma.jobOpening.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       title: required(input.title, 'title'),
       department: required(input.department, 'department'),
       location: optional(input.location),
@@ -553,6 +557,7 @@ async function createJobOpening(prisma, input, actorId) {
       status: enumValue(input.status, JOB_STATUSES, 'status', 'OPEN'),
       closingDate: input.closingDate ? dateValue(input.closingDate, 'closingDate') : null,
       createdById: actorId,
+      updatedAt: new Date(),
     },
   })
   return { success: true, opening: row }
@@ -588,6 +593,7 @@ async function createApplication(prisma, openingId, input) {
   if (!opening) notFound('Job opening not found')
   const row = await prisma.jobApplication.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       jobOpeningId: openingId,
       candidateName: required(input.candidateName, 'candidateName'),
       email: required(input.email, 'email').toLowerCase(),
@@ -600,6 +606,7 @@ async function createApplication(prisma, openingId, input) {
       stage: enumValue(input.stage, APPLICATION_STAGES, 'stage', 'APPLIED'),
       interviewAt: input.interviewAt ? dateValue(input.interviewAt, 'interviewAt') : null,
       notes: optional(input.notes),
+      updatedAt: new Date(),
     },
   })
   return { success: true, application: row }
@@ -672,7 +679,7 @@ async function savePayroll(prisma, input) {
   }
   const row = await prisma.payrollRecord.upsert({
     where: { userId_payrollMonth: { userId, payrollMonth } },
-    create: { userId, payrollMonth, ...data },
+    create: { id: crypto.randomBytes(12).toString('hex'), userId, payrollMonth, updatedAt: new Date(), ...data },
     update: data,
   })
   return { success: true, payroll: row }
@@ -702,6 +709,7 @@ async function getDocuments(prisma) {
 async function createDocument(prisma, input) {
   const row = await prisma.employeeDocument.create({
     data: {
+      id: crypto.randomBytes(12).toString('hex'),
       userId: required(input.userId, 'userId'),
       name: required(input.name, 'name'),
       documentType: required(input.documentType, 'documentType'),
@@ -710,6 +718,7 @@ async function createDocument(prisma, input) {
       expiresAt: input.expiresAt ? dateValue(input.expiresAt, 'expiresAt') : null,
       status: enumValue(input.status, DOCUMENT_STATUSES, 'status', 'ACTIVE'),
       notes: optional(input.notes),
+      updatedAt: new Date(),
     },
   })
   return { success: true, document: row }
@@ -786,7 +795,7 @@ async function savePerformance(prisma, input, actorId) {
   }
   const row = await prisma.performanceReview.upsert({
     where: { userId_reviewPeriod: { userId, reviewPeriod } },
-    create: { userId, reviewPeriod, ...data },
+    create: { id: crypto.randomBytes(12).toString('hex'), userId, reviewPeriod, updatedAt: new Date(), ...data },
     update: data,
   })
   return { success: true, review: row }

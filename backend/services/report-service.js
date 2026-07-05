@@ -3,6 +3,142 @@ const path = require('path')
 const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
 const { writeAuditLog } = require('./certificate-service')
 
+function parseWord(word, styleState) {
+  const segments = []
+  let currentText = ''
+  let currentBold = styleState.isBold
+  let currentYellow = styleState.isYellow
+  let i = 0
+
+  while (i < word.length) {
+    if (word.slice(i, i + 8) === '<strong>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = true
+      i += 8
+    } else if (word.slice(i, i + 9) === '</strong>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = false
+      i += 9
+    } else if (word.slice(i, i + 3) === '<b>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = true
+      i += 3
+    } else if (word.slice(i, i + 4) === '</b>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentBold = false
+      i += 4
+    } else if (word.slice(i, i + 3) === '<y>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentYellow = true
+      i += 3
+    } else if (word.slice(i, i + 4) === '</y>') {
+      if (currentText) {
+        segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+        currentText = ''
+      }
+      currentYellow = false
+      i += 4
+    } else {
+      currentText += word[i]
+      i++
+    }
+  }
+
+  if (currentText) {
+    segments.push({ text: currentText, isBold: currentBold, isYellow: currentYellow })
+  }
+
+  return { segments, nextStyleState: { isBold: currentBold, isYellow: currentYellow } }
+}
+
+function wrapRichText(text, maxWidth, fontRegular, fontBold, size) {
+  const paragraphs = text.split('\n')
+  const lines = []
+  let styleState = { isBold: false, isYellow: false }
+
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(' ')
+    let currentLine = []
+    let currentWidth = 0
+
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i]
+      if (word === '' && i > 0 && i < words.length - 1) {
+        continue
+      }
+
+      const { segments, nextStyleState } = parseWord(word, styleState)
+      styleState = nextStyleState
+
+      let wordWidth = 0
+      const wordSegments = []
+
+      for (let j = 0; j < segments.length; j++) {
+        const seg = segments[j]
+        const font = seg.isBold ? fontBold : fontRegular
+        const hasTrailingSpace = (j === segments.length - 1 && i < words.length - 1)
+        const textToMeasure = hasTrailingSpace ? seg.text + ' ' : seg.text
+        wordWidth += font.widthOfTextAtSize(textToMeasure, size)
+        wordSegments.push({ text: textToMeasure, isBold: seg.isBold, isYellow: seg.isYellow })
+      }
+
+      if (currentWidth + wordWidth < maxWidth) {
+        // Add word segments to current line
+        for (const seg of wordSegments) {
+          const lastSeg = currentLine[currentLine.length - 1]
+          if (lastSeg && lastSeg.isBold === seg.isBold && lastSeg.isYellow === seg.isYellow) {
+            lastSeg.text += seg.text
+          } else {
+            currentLine.push(seg)
+          }
+        }
+        currentWidth += wordWidth
+      } else {
+        // Save current line (strip trailing space from the last segment of the wrapped line)
+        if (currentLine.length > 0) {
+          const lastSeg = currentLine[currentLine.length - 1]
+          if (lastSeg && lastSeg.text.endsWith(' ')) {
+            lastSeg.text = lastSeg.text.slice(0, -1)
+          }
+          lines.push(currentLine)
+        }
+        // Start new line with the word
+        currentLine = []
+        currentWidth = 0
+        for (let j = 0; j < segments.length; j++) {
+          const seg = segments[j]
+          const font = seg.isBold ? fontBold : fontRegular
+          const hasTrailingSpace = (j === segments.length - 1 && i < words.length - 1)
+          const textToMeasure = hasTrailingSpace ? seg.text + ' ' : seg.text
+          currentLine.push({ text: textToMeasure, isBold: seg.isBold, isYellow: seg.isYellow })
+          currentWidth += font.widthOfTextAtSize(textToMeasure, size)
+        }
+      }
+    }
+
+    if (currentLine.length > 0) {
+      lines.push(currentLine)
+    }
+  }
+
+  return lines
+}
+
 function notFound(message) {
   const error = new Error(message)
   error.statusCode = 404
@@ -49,9 +185,10 @@ function formatWreathDate(dateString) {
     const d = new Date(dateString)
     if (Number.isNaN(d.getTime())) return ''
     const day = String(d.getDate()).padStart(2, '0')
-    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    const month = months[d.getMonth()]
     const year = d.getFullYear()
-    return `${day}.${month}.${year}`
+    return `${day} ${month} ${year}`
   } catch {
     return ''
   }
@@ -103,148 +240,128 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   }
 
   // Draw Certificate ID at top right
-  const idText = `CERTIFICATE ID: ${row.certificateId}`
-  const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
-  page.drawText(idText, {
-    x: width - 50 - idWidth,
-    y: 580,
-    size: 9,
-    font: fontRegular,
-    color: rgb(0.3, 0.3, 0.3)
-  })
+  if (row.certificateType !== 'Employee Certificate') {
+    const idText = `CERTIFICATE ID: ${row.certificateId}`
+    const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
+    page.drawText(idText, {
+      x: width - 20 - idWidth,
+      y: 570,
+      size: 8,
+      font: fontRegular,
+      color: rgb(0.3, 0.3, 0.3)
+    })
+  }
 
   // 1. Student Name (Centered above the template's line)
   const fontName = await pdfDoc.embedFont(StandardFonts.TimesRoman)
-  const nameSize = 36
-  const nameWidth = fontName.widthOfTextAtSize(studentName, nameSize)
+  let nameFontSize = 36
+  let nameX = (width - fontName.widthOfTextAtSize(studentName, nameFontSize)) / 2
+  let nameY = 330
+
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom positioning and sizing for Employee Certificate (keeps other four types undisturbed)
+    nameFontSize = 32
+    nameX = (width - fontName.widthOfTextAtSize(studentName, nameFontSize)) / 2
+    nameY = 305
+  }
+
   page.drawText(studentName, {
-    x: (width - nameWidth) / 2,
-    y: 330,
-    size: nameSize,
+    x: nameX,
+    y: nameY,
+    size: nameFontSize,
     font: fontName,
     color: rgb(0.1, 0.1, 0.1)
   })
 
+
+
   // 2. Paragraph (Centered and wrapped dynamically)
   // ================= CERTIFICATE CONTENT =================
 
-  const normal = fontRegular
-  const bold = fontBold
-  const textSize = 12
+  let normal = fontRegular
+  let bold = fontBold
+  let textSize = 12
+  let paragraphY = 287
+  let lineHeight = 18
+  let maxWidth = width - 140
 
-  let x = 70
-  let y = 287
-
-  function drawPart(text, font, color) {
-    page.drawText(text, {
-      x,
-      y,
-      size: textSize,
-      font,
-      color
-    })
-
-    x += font.widthOfTextAtSize(text, textSize)
+  let paragraphText = ''
+  switch (row.certificateType) {
+    case 'Course Completion':
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Course offered by <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant actively engaged in the course and successfully fulfilled all learning objectives and assessment requirements. We commend their commitment to skill development and wish them every success in their future endeavors.`
+      break
+    case 'Project Completion':
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Project at <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant demonstrated commitment, technical skills, and professionalism throughout the project and successfully fulfilled all project requirements. We wish them success in all their future endeavors.`
+      break
+    case 'Best Performer':
+      paragraphText = `This certificate is awarded to ${studentName} for being the Best Performer in the <strong>${courseName}</strong> Program conducted by <b><y>ADYAPAN</y></b>\n from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. In recognition of outstanding dedication, exceptional performance, and commitment to excellence, we proudly acknowledge this achievement and wish them continuous success in their future endeavors.`
+      break
+    case 'Employee Certificate':
+      paragraphText = `This is to certify that ${studentName} has successfully served as a <strong>${courseName}</strong> at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During their tenure, they demonstrated outstanding professionalism, dedication, \n and valuable contributions to our organization. We wish them the very best in all their future endeavors.`
+      break
+    case 'Internship Completion':
+    default:
+      paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
+      break
   }
 
-  // Line 1
-  drawPart(
-    `This certification confirms that ${studentName} successfully completed the `,
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom paragraph coordinates and wrapping overrides for Employee Certificate
+    textSize = 12
+    paragraphY = 275 // Slightly lower/higher if needed to align on employee template
+    lineHeight = 18
+    maxWidth = width - 140
+  }
 
-  drawPart(
-    courseName,
-    fontBold,
-    rgb(0, 0, 0)
-  )
+  const lines = wrapRichText(paragraphText, maxWidth, normal, bold, textSize)
 
-  drawPart(
-    ` ${dynamicLabel} Programme at `,
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
 
-  drawPart(
-    'ADYAPAN',
-    fontBold,
-    rgb(1, 0.75, 0)
-  )
-
-  drawPart(
-    ' from ',
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    startDateStr,
-    fontBold,
-    rgb(0, 0, 0)
-  )
-
-  drawPart(
-    ' to ',
-    normal,
-    rgb(0.25, 0.25, 0.25)
-  )
-
-  drawPart(
-    endDateStr,
-    fontBold,
-    rgb(0, 0, 0)
-  )
-
-  // Line 2
-  x = 130
-  y -= 20
-
-  page.drawText(
-    'During the programme, the participant demonstrated dedication,',
-    {
-      x,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
+    // Calculate total line width to center it
+    let lineWidth = 0
+    for (const segment of line) {
+      const font = segment.isBold ? bold : normal
+      lineWidth += font.widthOfTextAtSize(segment.text, textSize)
     }
-  )
 
-  // Line 3
-  y -= 18
+    // Centered start X
+    let segmentX = (width - lineWidth) / 2
 
-  page.drawText(
-    'technical skills, professionalism and commitment.',
-    {
-      x: 170,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
+    for (const segment of line) {
+      const font = segment.isBold ? bold : normal
+      // segment.isYellow corresponds to the <y> tag (rendered in bold brand orange color)
+      const color = segment.isYellow ? rgb(1, 0.42, 0) : rgb(0.25, 0.25, 0.25)
+      page.drawText(segment.text, {
+        x: segmentX,
+        y: paragraphY - i * lineHeight,
+        size: textSize,
+        font,
+        color
+      })
+      segmentX += font.widthOfTextAtSize(segment.text, textSize)
     }
-  )
+  }
+  // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line)
+  let issueX = (width - fontBold.widthOfTextAtSize(issueDateStr, 12)) / 2 + 10
+  let issueY = 88
+  let issueFontSize = 14
+  let issueFont = fontRegular
 
-  // Line 4
-  y -= 18
+  if (row.certificateType === 'Employee Certificate') {
+    // Custom coordinates to align Date of Issue above the right-side line for Employee Certificate (keeps other four types undisturbed)
+    const empIssueW = fontRegular.widthOfTextAtSize(issueDateStr, 12)
+    issueX = (width - 225) - (empIssueW / 2)
+    issueY = 83
+    issueFontSize = 12
+    issueFont = fontRegular
+  }
 
-  page.drawText(
-    'We wish them continued success in all future endeavours.',
-    {
-      x: 160,
-      y,
-      size: textSize,
-      font: normal,
-      color: rgb(0.25, 0.25, 0.25)
-    }
-  )
-  // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line, shifted slightly right)
-  const issueW = fontBold.widthOfTextAtSize(issueDateStr, 10)
   page.drawText(issueDateStr, {
-    x: (width - issueW) / 2,
-    y: 97,
-    size: 12,
-    font: fontBold,
+    x: issueX,
+    y: issueY,
+    size: issueFontSize,
+    font: issueFont,
     color: rgb(0.15, 0.15, 0.15)
   })
 

@@ -25,8 +25,82 @@ if (!isMockMode) {
   console.log('[email-service] SMTP environment variables are missing. Running in MOCK/LOGGING mode.')
 }
 
+function getEmailTemplate(studentName, courseName, certificateType) {
+  const type = certificateType ? certificateType.trim().toLowerCase() : ''
+  let subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
+  let bodyHtml = ''
+
+  if (type === 'internship completion' || type === 'internship') {
+    subject = `Congratulations on your Internship Completion! - ADYAPAN`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Greetings from ADYAPAN.</p>
+      <p>We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.</p>
+      <p>Please find your Internship Certificate attached to this email. We congratulate you on this achievement and wish you continued success in your academic and professional journey.</p>
+      <p>Thank you for being a part of ADYAPAN.</p>
+      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+    `
+  } else if (type === 'course completion' || type === 'course') {
+    subject = `Congratulations on successfully completing the ${courseName} program! - ADYAPAN`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Greetings from ADYAPAN.</p>
+      <p>Congratulations on successfully completing the <strong>${courseName}</strong> program. Your hard work, dedication, and commitment to learning have been commendable.</p>
+      <p>Please find your Course Completion Certificate attached to this email. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.</p>
+      <p>We wish you all the best in your future endeavors.</p>
+      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+    `
+  } else if (type === 'project completion' || type === 'project') {
+    subject = `Congratulations on your Project Completion! - ADYAPAN`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Greetings from ADYAPAN.</p>
+      <p>We are delighted to recognize your successful completion of the <strong>${courseName}</strong> project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.</p>
+      <p>Please find your Project Completion Certificate attached to this email. We congratulate you on this accomplishment and wish you continued success in your future projects and career.</p>
+      <p>Thank you for your valuable contribution.</p>
+      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+    `
+  } else if (type === 'best performer') {
+    subject = `Congratulations on being recognized as the Best Performer! - ADYAPAN`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Greetings from ADYAPAN.</p>
+      <p>Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.</p>
+      <p>Please find your Best Performer Certificate attached to this email. We are proud of your achievements and appreciate your remarkable contribution.</p>
+      <p>We wish you continued success and many more accomplishments in the future.</p>
+      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+    `
+  } else if (type === 'employee certificate' || type === 'employee') {
+    subject = `Congratulations on receiving your Employee Certificate! - ADYAPAN`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Greetings from ADYAPAN.</p>
+      <p>We are pleased to present you with this Employee Certificate in recognition of your dedication, commitment, and valuable contributions to our organization. Your professionalism, hard work, and consistent efforts have played an important role in achieving our organizational goals.</p>
+      <p>Please check your Employee Certificate attached to this email. We sincerely appreciate your contributions and thank you for being an integral part of our team.</p>
+      <p>We wish you continued success, growth, and many more achievements in your professional journey.</p>
+      <p>Congratulations and best wishes for your future endeavors.</p>
+      <p>Warm regards,<br><strong>ADYAPAN</strong></p>
+    `
+  } else {
+    // Default fallback (e.g. Employee Certificate or generic)
+    const displayType = (certificateType || 'Certificate').toLowerCase().includes('certificate')
+      ? `<strong>${certificateType || 'Certificate'}</strong>`
+      : `<strong>${certificateType}</strong> certificate`
+    subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
+    bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Congratulations! We are absolutely thrilled to present your official ${displayType} for <strong>${courseName}</strong>.</p>
+      <p>Your hard work, dedication, and learning journey have successfully culminated in this achievement. The digital PDF copy of your credential is attached directly to this email.</p>
+      <p>Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!</p>
+      <p>Warm regards,<br><strong>ADYAPAN Team</strong></p>
+    `
+  }
+
+  return { subject, bodyHtml }
+}
+
 async function sendCertificateEmail(toEmail, studentName, courseName, certificateType, pdfBuffer, fileName, senderName = null, senderEmail = null) {
-  const subject = `Congratulations! Your ${certificateType} Certificate is Ready`
+  const { subject, bodyHtml } = getEmailTemplate(studentName, courseName, certificateType)
   const fromHeader = senderName && senderEmail ? `"${senderName}" <${senderEmail}>` : smtpFrom
   
   const htmlContent = `
@@ -35,7 +109,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Your Certificate is Ready</title>
+      <title>${subject}</title>
       <style>
         body {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -127,27 +201,23 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
             <h1>Adyapan Academy</h1>
           </div>
           <div class="content">
-            <p>Dear <strong>${studentName}</strong>,</p>
-            <p>Congratulations! We are absolutely thrilled to present your official <strong>${certificateType}</strong> certificate for completing the <strong>${courseName}</strong> course.</p>
-            <p>Your hard work, dedication, and learning journey have successfully culminated in this achievement. The digital PDF copy of your credential is attached directly to this email.</p>
+            ${bodyHtml}
             
             <div class="details-box">
               <div class="details-row">
-                <div class="details-label">Candidate Name:</div>
+                <div class="details-label">Recipient Name:</div>
                 <div class="details-value">${studentName}</div>
               </div>
               <div class="details-row">
-                <div class="details-label">Course:</div>
+                <div class="details-label">Program/Course:</div>
                 <div class="details-value">${courseName}</div>
               </div>
               <div class="details-row">
-                <div class="details-label">Credential:</div>
+                <div class="details-label">Certificate Type:</div>
                 <div class="details-value">${certificateType}</div>
               </div>
             </div>
             
-            <p>Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!</p>
-            <p>Warm regards,<br><strong>Adyapan Academy Team</strong></p>
           </div>
           <div class="footer">
             &copy; ${new Date().getFullYear()} Adyapan. All rights reserved.<br>
