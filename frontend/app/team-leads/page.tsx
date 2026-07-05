@@ -1311,7 +1311,17 @@ function TeamLeadDashboard() {
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState(emptyMemberForm)
   const { toasts, addToast, removeToast } = useToast()
-  const { revenue, students, sales, payments } = TL_ANALYTICS
+  const [dashboardSummary, setDashboardSummary] = useState({
+    teamRevenue: 0,
+    teamPendingPayments: 0,
+    teamStudents: 0,
+    teamEnrollments: 0,
+    teamSales: 0,
+  })
+  const revenue = { total: dashboardSummary.teamRevenue, growth: 0, chartData: [] as { m: string; v: number }[] }
+  const students = { total: dashboardSummary.teamStudents, growth: 0, chartData: [] as { m: string; v: number }[] }
+  const sales = { total: dashboardSummary.teamSales, growth: 0, chartData: [] as { m: string; v: number }[] }
+  const payments = { pending: dashboardSummary.teamPendingPayments, growth: 0, chartData: [] as { m: string; v: number }[] }
   const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
 
   useEffect(() => {
@@ -1327,6 +1337,17 @@ function TeamLeadDashboard() {
       const response = await authFetch('/team-leader/dashboard')
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team dashboard.')
+
+      // Update summary stats from API response
+      if (data.summary) {
+        setDashboardSummary({
+          teamRevenue: Number(data.summary.teamRevenue || 0),
+          teamPendingPayments: Number(data.summary.teamPendingPayments || 0),
+          teamStudents: Number(data.summary.teamStudents || 0),
+          teamEnrollments: Number(data.summary.teamEnrollments || 0),
+          teamSales: Number(data.summary.teamSales || 0),
+        })
+      }
 
       const leader = data.team?.teamLeader
       const leaderName = typeof leader === 'string' ? leader : leader?.name
