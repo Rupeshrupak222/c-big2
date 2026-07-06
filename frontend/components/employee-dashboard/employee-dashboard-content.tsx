@@ -11,7 +11,6 @@ import {
 import { authFetch, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ClientOnly } from '@/components/providers/client-only'
-import { createClient } from '@/lib/supabase/client'
 import { getProfile } from '@/lib/profile-store'
 import Link from 'next/link'
 
@@ -444,17 +443,11 @@ function FeedbackWidget({ salespersonName }: { salespersonName: string }) {
   useEffect(() => {
     async function load() {
       try {
-        const sb = createClient()
-        const firstName = salespersonName.split(' ')[0]
-        const { data } = await sb
-          .from('student_feedback')
-          .select('*')
-          .ilike('poc_name', `%${firstName}%`)
-          .order('created_at', { ascending: false })
-          .limit(5)
-        if (data) {
-          setFeedbacks(data)
-          setUnread(data.filter((f: any) => !f.read_by_poc).length)
+        const res = await authFetch(`/feedback/my?pocName=${encodeURIComponent(salespersonName)}`)
+        const data = await res.json()
+        if (data.success) {
+          setFeedbacks(data.feedbacks || [])
+          setUnread((data.feedbacks || []).filter((f: any) => !f.readByPoc).length)
         }
       } catch { /* table may not exist yet */ }
       finally { setLoading(false) }
@@ -462,26 +455,28 @@ function FeedbackWidget({ salespersonName }: { salespersonName: string }) {
     if (salespersonName) load()
   }, [salespersonName])
 
-  // Realtime — new feedback notification
+  // Realtime — new feedback notification (poll every 30s as Supabase may be unavailable)
   useEffect(() => {
     if (!salespersonName) return
-    const sb = createClient()
-    const firstName = salespersonName.split(' ')[0]
-    const ch = sb.channel('feedback-widget-rt')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'student_feedback' },
-        (payload: any) => {
-          const row = payload.new
-          if (row?.poc_name?.toLowerCase().includes(firstName.toLowerCase())) {
-            setFeedbacks(prev => [row, ...prev].slice(0, 5))
-            setUnread(prev => prev + 1)
-            setNewFbName(row.student_name || '')
+    const interval = setInterval(async () => {
+      try {
+        const res = await authFetch(`/feedback/my?pocName=${encodeURIComponent(salespersonName)}`)
+        const data = await res.json()
+        if (data.success && data.feedbacks) {
+          const newUnread = data.feedbacks.filter((f: any) => !f.readByPoc).length
+          if (newUnread > unread) {
+            const newest = data.feedbacks[0]
+            setNewFbName(newest?.studentName || '')
             setShowToast(true)
             setTimeout(() => setShowToast(false), 5000)
           }
-        })
-      .subscribe()
-    return () => { sb.removeChannel(ch) }
-  }, [salespersonName])
+          setFeedbacks(data.feedbacks.slice(0, 5))
+          setUnread(newUnread)
+        }
+      } catch { /* ignore */ }
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [salespersonName, unread])
 
   const avg = feedbacks.length
     ? (feedbacks.reduce((s, f) => s + f.rating, 0) / feedbacks.length).toFixed(1)

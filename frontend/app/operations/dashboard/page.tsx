@@ -40,7 +40,6 @@ import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
-import { createClient } from '@/lib/supabase/client'
 
 const formatDate = (date: Date | string | null | undefined): string => {
   if (!date) return ''
@@ -655,33 +654,29 @@ export default function OperationsDashboard() {
     }
   }
 
-  // Submit Feedback to Supabase + notify POC
+  // Submit Feedback via backend REST API (no Supabase — works even if quota exceeded)
   async function handleSubmitFeedback() {
     if (!feedbackEnrollment || feedbackRating === 0) return
     setSubmittingFeedback(true)
     try {
-      const supabase = createClient()
-      // Get current user info
-      const { data: { user } } = await supabase.auth.getUser()
-      const givenByEmail = user?.email || ''
-      const givenByName = user?.user_metadata?.name || givenByEmail.split('@')[0] || 'Operations Team'
-
-      // Insert feedback
-      const { error } = await supabase.from('student_feedback').insert({
-        enrollment_id: feedbackEnrollment.id,
-        student_name: feedbackEnrollment.studentName,
-        student_mobile: feedbackEnrollment.studentMobile,
-        course_name: feedbackEnrollment.courseName,
-        poc_name: feedbackEnrollment.poc,
-        poc_email: '',  // POC email — can be matched from employees table if needed
-        rating: feedbackRating,
-        feedback_text: feedbackText.trim(),
-        category: feedbackCategory,
-        given_by: givenByName,
-        given_by_email: givenByEmail,
-        read_by_poc: false,
+      const res = await authFetch('/feedback', {
+        method: 'POST',
+        body: JSON.stringify({
+          enrollmentId: feedbackEnrollment.id,
+          studentName: feedbackEnrollment.studentName,
+          studentMobile: feedbackEnrollment.studentMobile,
+          courseName: feedbackEnrollment.courseName,
+          pocName: feedbackEnrollment.poc,
+          pocEmail: '',
+          rating: feedbackRating,
+          feedbackText: feedbackText.trim(),
+          category: feedbackCategory,
+          givenBy: 'Operations Team',
+          givenByEmail: '',
+        }),
       })
-      if (error) throw error
+      const result = await res.json()
+      if (!result.success) throw new Error(result.message || 'Failed')
 
       setFeedbackSuccess(true)
       addToast({

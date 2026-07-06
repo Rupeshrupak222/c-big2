@@ -700,3 +700,26 @@ model VisitorLog {
   @@index([phone])
   @@index([sourceWebsite])
 }
+
+model StudentFeedback {
+  id             String   @id @default(cuid())
+  enrollmentId   String
+  studentName    String
+  studentMobile  String
+  courseName     String
+  pocName        String
+  pocEmail       String   @default('')
+  rating         Int
+  feedbackText   String   @default('')
+  category       String   @default('General')
+  givenBy        String
+  givenByEmail   String   @default('')
+  readByPoc      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([pocName])
+  @@index([pocEmail])
+  @@index([enrollmentId])
+  @@index([createdAt])
+  @@index([readByPoc])
+}

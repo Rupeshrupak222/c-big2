@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Star, RefreshCw, CheckCircle2, MessageSquare, Phone, User, TrendingUp, Award, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { createClient } from '@/lib/supabase/client'
+import { authFetch } from '@/lib/auth'
 import { getProfile } from '@/lib/profile-store'
 import { Button } from '@/components/ui/button'
 
@@ -58,36 +58,29 @@ export default function FeedbackPage() {
   }, [])
 
   const fetchFeedbacks = useCallback(async () => {
-    if (!profile?.email && !profile?.name) return
+    if (!profile?.name) return
     setLoading(true)
     try {
-      const sb = createClient()
-      // Mark self as read when opening
-      let query = sb.from('student_feedback').select('*').order('created_at', { ascending: false })
-      // Filter by poc_name or poc_email matching current user
-      if (profile.email) {
-        query = sb.from('student_feedback').select('*')
-          .or(`poc_email.eq.${profile.email},poc_name.ilike.${profile.name}`)
-          .order('created_at', { ascending: false })
-      }
-      const { data, error } = await query
-      if (!error && data) {
-        setFeedbacks(data as Feedback[])
+      const res = await authFetch(`/feedback/my?pocName=${encodeURIComponent(profile.name)}`)
+      const data = await res.json()
+      if (data.success) {
+        setFeedbacks(data.feedbacks || [])
         // Mark unread as read
-        const unreadIds = (data as Feedback[]).filter(f => !f.read_by_poc).map(f => f.id)
-        if (unreadIds.length > 0) {
-          await sb.from('student_feedback').update({ read_by_poc: true }).in('id', unreadIds)
+        const unread = (data.feedbacks || []).filter((f: any) => !f.readByPoc)
+        for (const f of unread) {
+          authFetch(`/feedback/${f.id}/read`, { method: 'PATCH' }).catch(() => {})
         }
       }
-    } finally { setLoading(false) }
-  }, [profile?.email, profile?.name])
+    } catch { /* silently ignore */ }
+    finally { setLoading(false) }
+  }, [profile?.name])
 
   useEffect(() => { if (profile) fetchFeedbacks() }, [profile, fetchFeedbacks])
 
   // Stats
   const avg   = feedbacks.length ? (feedbacks.reduce((s,f) => s + f.rating, 0) / feedbacks.length).toFixed(1) : '—'
   const total = feedbacks.length
-  const unread = feedbacks.filter(f => !f.read_by_poc).length
+  const unread = feedbacks.filter(f => !f.readByPoc).length
   const dist: Record<number, number> = { 5:0, 4:0, 3:0, 2:0, 1:0 }
   feedbacks.forEach(f => { dist[f.rating] = (dist[f.rating] || 0) + 1 })
 
@@ -177,19 +170,19 @@ export default function FeedbackPage() {
                       <span className={cn('text-[10px] font-bold border px-2 py-0.5 rounded-full', rl.cls)}>{rl.label}</span>
                       <span className="text-[10px] bg-gray-100 dark:bg-gray-800 text-gray-600 px-2 py-0.5 rounded-full font-medium">{f.category}</span>
                     </div>
-                    <p className="font-bold text-sm text-gray-900 dark:text-white">{f.student_name}</p>
+                    <p className="font-bold text-sm text-gray-900 dark:text-white">{f.studentName}</p>
                     <p className="text-xs text-gray-500 flex items-center gap-3 mt-0.5 flex-wrap">
-                      <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{f.student_mobile}</span>
+                      <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{f.studentMobile}</span>
                       <span className="text-gray-300">·</span>
-                      <span>{f.course_name}</span>
+                      <span>{f.courseName}</span>
                     </p>
-                    {f.feedback_text && (
-                      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 italic line-clamp-2">"{f.feedback_text}"</p>
+                    {f.feedbackText && (
+                      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 italic line-clamp-2">"{f.feedbackText}"</p>
                     )}
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="text-[10px] text-gray-400">{fmtDate(f.created_at)}</p>
-                    <p className="text-[10px] text-gray-500 mt-0.5">By: {f.given_by}</p>
+                    <p className="text-[10px] text-gray-400">{fmtDate(f.createdAt)}</p>
+                    <p className="text-[10px] text-gray-500 mt-0.5">By: {f.givenBy}</p>
                   </div>
                 </div>
               </div>
