@@ -9,13 +9,13 @@ const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
 const {
-  createCashfreeOrderWithEnrollment,
+  createOrderWithEnrollment,
   createTeamLeaderRegistrationPaymentLink,
-  handleCashfreeWebhook,
+  verifyAndRecordPayment,
+  handleRazorpayWebhook,
   recordManualPayment,
-  verifyAndRecordCashfreePayment,
-  buildRegisterPaymentUrl,
-} = require('./services/cashfree-payment-workflow')
+  buildPaymentUrl,
+} = require('./services/razorpay-payment-workflow')
 const {
   getAdminDashboard,
   getAdminEnrollments,
@@ -42,7 +42,7 @@ const {
   listTeamLeaders,
   listTeamMembersForLeader,
 } = require('./services/user-management-service')
-const { requireAuthenticatedActor } = require('./services/auth-service')
+const { requireAuthenticatedActor, activateNewSession, getSessionId } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
   getFirebaseAttendanceSyncStatus,
@@ -180,7 +180,7 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature,X-Session-Id',
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -456,7 +456,7 @@ async function routeRequest(req, res) {
     const corsOrigin = getCorsOrigin(req.headers)
     const headers = {
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature,X-Session-Id',
       'Access-Control-Max-Age': '86400',
     }
     // Public track endpoint — CORS handled by Nginx
@@ -479,13 +479,18 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/cashfree/create-order' || path === '/api/cashfree/verify-payment') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
+  // Security is enforced by Razorpay HMAC signature verification inside the handler itself
+  // else if (path === '/api/razorpay/verify-payment') — no auth required
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
 
@@ -505,6 +510,68 @@ async function routeRequest(req, res) {
       service: 'Adyapan CRM backend',
       timestamp: new Date().toISOString(),
     })
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/auth/login') {
+    try {
+      const body = await readJsonBody(req)
+      const email = String(body.email || '').trim().toLowerCase()
+      const password = String(body.password || '').trim()
+
+      if (!email || !password) {
+        sendJson(res, 400, { success: false, message: 'Email and password are required' })
+        return
+      }
+
+      const user = await prisma.user.findUnique({ where: { email } })
+      if (!user || !user.isActive) {
+        sendJson(res, 401, { success: false, message: 'Invalid credentials or inactive account' })
+        return
+      }
+
+      if (!user.passwordHash) {
+        sendJson(res, 400, { success: false, message: 'No password set. Please initialize your password.' })
+        return
+      }
+
+      const bcrypt = require('bcryptjs')
+      const isMatch = await bcrypt.compare(password, user.passwordHash)
+      if (!isMatch) {
+        sendJson(res, 401, { success: false, message: 'Invalid credentials' })
+        return
+      }
+
+      const jwt = require('jsonwebtoken')
+      const token = jwt.sign(
+        { id: user.id, email: user.email, role: user.role, name: user.name },
+        process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV',
+        { expiresIn: '24h' }
+      )
+
+      const sessionId = await activateNewSession(prisma, user.id)
+
+      sendJson(res, 200, {
+        success: true,
+        token,
+        sessionId,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          mobile: user.mobile,
+          role: user.role,
+          isActive: user.isActive,
+          employeeId: user.employeeId,
+          designation: user.designation,
+          specialization: user.specialization,
+          avatarUrl: user.avatarUrl || null,
+        }
+      })
+    } catch (err) {
+      console.error('[auth/login] error:', err.message)
+      sendJson(res, 500, { success: false, message: 'Internal server error' })
+    }
     return
   }
 
@@ -572,24 +639,17 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'POST' && path === '/api/cashfree/create-order') {
-    const body = await readJsonBody(req)
-    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
-    await requireSalespersonScope(actor, salespersonId)
-    await requirePaymentTargetAccess(actor, salespersonId, {
-      studentId: body.studentId ? String(body.studentId) : '',
-      leadId: body.leadId ? String(body.leadId) : '',
-    })
-    body.salespersonId = salespersonId
-    const result = await createCashfreeOrderWithEnrollment(prisma, body)
-    sendJson(res, 201, result)
-    return
-  }
-
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
-    const body = await readJsonBody(req)
-    const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
-    sendJson(res, 201, result)
+    try {
+      const body = await readJsonBody(req)
+      console.log('[TL reg-link] actor:', JSON.stringify({ id: actor?.id, role: actor?.role, email: actor?.email }))
+      console.log('[TL reg-link] body keys:', Object.keys(body || {}))
+      const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      console.error('[TL registration-payment-link] Error:', err.message, err.stack?.split('\n')[1])
+      sendError(res, err)
+    }
     return
   }
 
@@ -598,6 +658,7 @@ async function routeRequest(req, res) {
     const body = await readJsonBody(req)
     await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
     body.paymentBaseUrl = body.paymentBaseUrl || undefined
+    body.callerRole = actor.role // Pass TL role for installment restrictions
     const result = await createPendingPaymentLink(prisma, body)
     sendJson(res, 201, result)
     return
@@ -605,7 +666,11 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/pending-payment-links') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    const links = await listPendingPaymentLinks(prisma, { teamId: team?.id })
+    // Links may have teamId set OR only salespersonId (older links created before team was linked)
+    // Always query by salespersonId; if TL has a team also include links tagged to that team
+    const orConditions = [{ salespersonId: actor.id }]
+    if (team) orConditions.push({ teamId: team.id })
+    const links = await listPendingPaymentLinks(prisma, { orConditions })
     sendJson(res, 200, { success: true, links })
     return
   }
@@ -641,26 +706,31 @@ async function routeRequest(req, res) {
     return
   }
 
-  if (req.method === 'POST' && path === '/api/cashfree/verify-payment') {
+  // ══════════════════════════════════════════════════════════════════════════════
+  // RAZORPAY PAYMENT ROUTES
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  // Create Razorpay order (registration/balance/installment)
+  if (req.method === 'POST' && path === '/api/razorpay/create-order') {
     const body = await readJsonBody(req)
-    await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
-    const result = await verifyAndRecordCashfreePayment(prisma, body)
-    sendJson(res, 200, result)
+    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
+    body.salespersonId = salespersonId
+    const result = await createOrderWithEnrollment(prisma, body)
+    sendJson(res, 201, result)
     return
   }
 
-  if (req.method === 'POST' && path === '/api/cashfree/webhook') {
-    const rawBody = await readRawBody(req)
-    const signature = req.headers['x-webhook-signature'] || req.headers['x-cashfree-signature']
-    const timestamp = req.headers['x-webhook-timestamp']
-    const result = await handleCashfreeWebhook(prisma, { rawBody, signature, timestamp })
+  // Verify Razorpay payment (called from frontend after checkout)
+  if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
+    const body = await readJsonBody(req)
+    const result = await verifyAndRecordPayment(prisma, body)
 
-    // If payment was successful, also mark any associated PaymentLink as PAID
-    if (result && result.success && !result.ignored && result.payment?.cashfreeOrderId) {
+    // Also mark PaymentLink as PAID if exists
+    if (result && result.success && !result.idempotent && result.payment?.razorpayOrderId) {
       try {
-        await markPaymentLinkPaid(prisma, result.payment.cashfreeOrderId)
+        await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
       } catch (linkErr) {
-        console.error('[Webhook] Failed to mark payment link as paid:', linkErr.message)
+        console.error('[Razorpay] Failed to mark payment link as paid:', linkErr.message)
       }
     }
 
@@ -668,20 +738,45 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Razorpay webhook (no auth — Razorpay calls this)
+  if (req.method === 'POST' && path === '/api/razorpay/webhook') {
+    const rawBody = await readRawBody(req)
+    const signature = req.headers['x-razorpay-signature'] || ''
+    const result = await handleRazorpayWebhook(prisma, { rawBody, signature })
+
+    // Mark PaymentLink as PAID if applicable
+    if (result && result.success && !result.ignored && result.payment?.razorpayOrderId) {
+      try {
+        await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
+      } catch (linkErr) {
+        console.error('[Razorpay Webhook] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Get Razorpay public key (for frontend checkout initialization)
+  if (req.method === 'GET' && path === '/api/razorpay/config') {
+    sendJson(res, 200, {
+      success: true,
+      keyId: process.env.RAZORPAY_KEY_ID || '',
+    })
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
-        select: {
-          id: true,
-          enrollmentDate: true,
-          courseStartDate: true,
-          totalCourseFee: true,
-          paidAmount: true,
-          pendingAmount: true,
-          lastCalledAt: true,
-          student: { select: { name: true, email: true, mobile: true } },
-          course: { select: { name: true } },
-          salesperson: { select: { name: true } },
+        where: {
+          isDraft: false,
+        },
+        include: {
+          student: true,
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
           payments: {
             select: {
               id: true,
@@ -703,11 +798,11 @@ async function routeRequest(req, res) {
       const data = enrollments.map(e => {
         const date = new Date(e.enrollmentDate)
         const batch = `${monthNames[date.getMonth()]} ${date.getFullYear()}`
-        
+
         let status = 'PAID'
         const pendingAmount = Number(e.pendingAmount)
         const enrollmentDateStr = e.enrollmentDate ? e.enrollmentDate.toISOString().slice(0, 10) : ''
-        
+
         let daysElapsed = 0
         if (pendingAmount > 0) {
           daysElapsed = Math.floor((new Date() - new Date(e.enrollmentDate)) / (1000 * 60 * 60 * 24))
@@ -839,6 +934,35 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
+  const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
+  if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
+    const enrollmentId = opsDeleteEnrollMatch[1]
+    try {
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Delete in dependency order: Sales → PaymentLinks → Payments → Enrollment
+      const deletedSales = await prisma.sale.deleteMany({ where: { enrollmentId } })
+      const deletedLinks = await prisma.paymentLink.deleteMany({ where: { enrollmentId } })
+      const deletedPayments = await prisma.payment.deleteMany({ where: { enrollmentId } })
+      await prisma.enrollment.delete({ where: { id: enrollmentId } })
+
+      console.log(`[Operations] Enrollment ${enrollmentId} deleted by ${actor.email} — sales:${deletedSales.count} links:${deletedLinks.count} payments:${deletedPayments.count}`)
+      sendJson(res, 200, { success: true, message: 'Enrollment deleted successfully' })
+    } catch (err) {
+      console.error(`[Operations] Delete enrollment ${enrollmentId} failed:`, err.message)
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/operations/import-sales') {
     try {
       const body = await readJsonBody(req)
@@ -855,20 +979,20 @@ async function routeRequest(req, res) {
       const parseNumeric = (val) => {
         if (val === undefined || val === null || String(val).trim() === '') return 0
         let str = String(val).trim()
-        
+
         // If it contains a subtraction or formula like "13K - 6500", split and take the last part
         if (str.includes('-')) {
           const parts = str.split('-')
           str = parts[parts.length - 1].trim()
         }
-        
+
         // Support 'k' or 'K' multiplier
         let multiplier = 1
         if (/k/i.test(str)) {
           multiplier = 1000
           str = str.replace(/k/gi, '')
         }
-        
+
         const cleaned = str.replace(/[^\d.]/g, '')
         const num = Number(cleaned)
         return isNaN(num) ? 0 : num * multiplier
@@ -883,7 +1007,7 @@ async function routeRequest(req, res) {
           const part0 = parseInt(parts[0], 10)
           const part1 = parseInt(parts[1], 10)
           const part2 = parseInt(parts[2], 10)
-          
+
           if (part0 <= 31 && part1 <= 12) {
             const year = part2 < 100 ? 2000 + part2 : part2
             return new Date(Date.UTC(year, part1 - 1, part0))
@@ -901,7 +1025,7 @@ async function routeRequest(req, res) {
           const cleanKey = String(key).toUpperCase().replace(/[^A-Z0-9]/g, '')
           norm[cleanKey] = val
         }
-        
+
         const getField = (keys) => {
           for (const k of keys) {
             if (norm[k] !== undefined && norm[k] !== null && String(norm[k]).trim() !== '') {
@@ -919,7 +1043,7 @@ async function routeRequest(req, res) {
         const preRegistration = parseNumeric(getField(['PREREGISTRATION', 'PAIDAMOUNT', 'PAID']))
         const postRegistration = parseNumeric(getField(['POSTREGISTRATIONDUE', 'PENDINGAMOUNT', 'PENDING']))
         const pocName = getField(['POC'])
-        
+
         let dateVal = getField(['DATE'])
         let startDateVal = getField(['COURSESTARTDATE']) || dateVal
 
@@ -929,7 +1053,7 @@ async function routeRequest(req, res) {
       }
 
       // --- PHASE 1: PRE-FETCH & CACHE ---
-      
+
       // Get all emails represented in the CSV to batch-query existing students
       const emailsList = rows.map(r => {
         const fields = extractRowFields(r)
@@ -990,7 +1114,7 @@ async function routeRequest(req, res) {
         const row = rows[i]
         try {
           const fields = extractRowFields(row)
-          
+
           let email = fields.email || 'missing_email_' + Math.random().toString(36).substring(2, 15) + '@adyapan.com'
           let name = fields.name || 'Unknown Student'
           let mobile = fields.mobile || '00' + Math.floor(10000000 + Math.random() * 90000000).toString()
@@ -998,6 +1122,9 @@ async function routeRequest(req, res) {
           let totalAmount = fields.totalAmount
           let preRegistration = fields.preRegistration
           let postRegistration = fields.postRegistration
+          if (postRegistration === 0 && totalAmount > preRegistration) {
+            postRegistration = totalAmount - preRegistration
+          }
           let pocName = fields.pocName
 
           let enrollmentDate = parseDateDMY(fields.dateVal)
@@ -1009,11 +1136,11 @@ async function routeRequest(req, res) {
             const studentCode = generateStudentCodeOffline()
             try {
               student = await prisma.student.create({
-                data: { name, email, mobile, studentCode }
+                data: { name, email, mobile, studentCode, updatedAt: new Date() }
               })
             } catch (createErr) {
               const isUniqueConstraintErr = createErr.code === 'P2002' || createErr.message.includes('Unique constraint') || createErr.message.includes('unique constraint')
-              
+
               if (isUniqueConstraintErr) {
                 // Fetch the existing student to resolve the duplication conflict
                 student = await prisma.student.findFirst({
@@ -1027,7 +1154,7 @@ async function routeRequest(req, res) {
               } else if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
                 try {
                   student = await prisma.student.create({
-                    data: { name, email, mobile }
+                    data: { name, email, mobile, updatedAt: new Date() }
                   })
                 } catch (retryErr) {
                   const isRetryUniqueErr = retryErr.code === 'P2002' || retryErr.message.includes('Unique constraint') || retryErr.message.includes('unique constraint')
@@ -1048,12 +1175,12 @@ async function routeRequest(req, res) {
                 throw createErr
               }
             }
-            
+
             // If fallback query also returned nothing, throw an error
             if (!student) {
               throw new Error(`Failed to resolve student record for ${email}.`)
             }
-            
+
             studentCacheMap.set(email.toLowerCase(), student)
           }
 
@@ -1066,7 +1193,8 @@ async function routeRequest(req, res) {
                 category: 'Imported',
                 price: totalAmount,
                 durationDays: 90,
-                instructorName: 'TBD'
+                instructorName: 'TBD',
+                updatedAt: new Date(),
               }
             })
             courseCacheMap.set(courseDetails.toLowerCase(), course)
@@ -1085,7 +1213,8 @@ async function routeRequest(req, res) {
                 name: pocName,
                 email: userEmail,
                 mobile: randomMobile,
-                role: 'SALES_MEMBER'
+                role: 'SALES_MEMBER',
+                updatedAt: new Date(),
               }
             })
             userCacheMap.set(pocName.toLowerCase(), salesperson)
@@ -1124,7 +1253,8 @@ async function routeRequest(req, res) {
               courseStartDate,
               courseEndDate,
               courseDurationDays: 90,
-              accessValidTill: courseEndDate
+              accessValidTill: courseEndDate,
+              updatedAt: new Date(),
             },
             preRegistration,
             postRegistration,
@@ -1163,7 +1293,8 @@ async function routeRequest(req, res) {
                   paymentMode: 'CASH',
                   paymentStatus: 'PAID',
                   dueAmount: item.postRegistration,
-                  paidAt: item.enrollmentDate
+                  paidAt: item.enrollmentDate,
+                  updatedAt: new Date(),
                 }
               })
 
@@ -1177,7 +1308,8 @@ async function routeRequest(req, res) {
                   teamId: item.teamId,
                   amount: item.preRegistration,
                   saleStatus: 'SUCCESS',
-                  paymentId: payment.id
+                  paymentId: payment.id,
+                  updatedAt: new Date(),
                 }
               })
             }
@@ -1658,15 +1790,95 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Session check endpoint (heartbeat from frontend) ──────────────────────
+  if (req.method === 'GET' && path === '/api/auth/session-check') {
+    const clientSessionId = getSessionId(req)
+    if (!clientSessionId) {
+      sendJson(res, 200, { success: true, valid: true })
+      return
+    }
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      if (dbUser && dbUser.activeSessionId && dbUser.activeSessionId !== clientSessionId) {
+        sendJson(res, 401, { success: false, message: 'Session terminated from another device' })
+        return
+      }
+      sendJson(res, 200, { success: true, valid: true })
+    } catch {
+      sendJson(res, 200, { success: true, valid: true })
+    }
+    return
+  }
+
+  // ── Logout endpoint — clear active session ──────────────────────────────────
+  if (req.method === 'POST' && path === '/api/auth/logout') {
+    // Always clear the active session on logout — no session ID matching needed
+    try {
+      await prisma.user.update({
+        where: { id: actor.id },
+        data: { activeSessionId: null },
+      })
+    } catch {
+      // Ignore — proceed
+    }
+    sendJson(res, 200, { success: true, message: 'Session cleared' })
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/auth/me') {
+    const forceNewSession = url.searchParams.get('force') === 'true'
+    const clientSessionId = getSessionId(req)
+
+    // Determine if we need to activate a new session
+    let sessionId = null
+    // Valid session IDs are 48-char hex strings generated by activateNewSession()
+    // Anything else (old data, migrated values) is treated as no session
+    const SESSION_ID_REGEX = /^[0-9a-f]{48}$/
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      const existingSession = dbUser?.activeSessionId
+      // Only treat well-formed session IDs as active — rejects stale/invalid data
+      const hasActiveSession = existingSession && SESSION_ID_REGEX.test(existingSession)
+
+      if (forceNewSession) {
+        // User explicitly wants to take over — invalidate old session, create new one
+        sessionId = await activateNewSession(prisma, actor.id)
+      } else if (!clientSessionId) {
+        // First login (no session ID from client yet)
+        if (hasActiveSession) {
+          // Another device/browser already has an active session
+          sendJson(res, 409, {
+            success: false,
+            code: 'ACTIVE_SESSION_EXISTS',
+            message: 'You are already logged in on another device or browser. Do you want to end that session and login here?',
+          })
+          return
+        }
+        // No valid session anywhere — create one
+        sessionId = await activateNewSession(prisma, actor.id)
+      } else {
+        // Client already has a session ID — validate it
+        if (hasActiveSession && existingSession !== clientSessionId) {
+          // Another device took over — this session is invalid
+          sendJson(res, 401, { success: false, message: 'Session terminated from another device' })
+          return
+        }
+        // Session is valid, no need to issue a new one
+      }
+    } catch (err) {
+      // If activeSessionId column doesn't exist or DB error, proceed without session enforcement
+      console.warn('[auth/me] Session check skipped:', err.message)
+    }
+
     // Tech users — try DB first to get avatarUrl and other profile fields
     if (actor.role === 'TECH' || actor.role === 'TECH_LEAD') {
       try {
         const dbUser = await findUserById(prisma, actor.id)
+        if (sessionId) dbUser.sessionId = sessionId
         sendJson(res, 200, dbUser)
       } catch {
         // Fallback: user not in DB, return from token actor
-        sendJson(res, 200, {
+        const response = {
           success: true,
           user: {
             id: actor.id,
@@ -1682,11 +1894,15 @@ async function routeRequest(req, res) {
             teamName: '',
             avatarUrl: null,
           },
-        })
+        }
+        if (sessionId) response.sessionId = sessionId
+        sendJson(res, 200, response)
       }
       return
     }
-    sendJson(res, 200, await findUserById(prisma, actor.id))
+    const result = await findUserById(prisma, actor.id)
+    if (sessionId) result.sessionId = sessionId
+    sendJson(res, 200, result)
     return
   }
 
@@ -1838,25 +2054,65 @@ async function routeRequest(req, res) {
   const memberLeadsMatch = path.match(/^\/api\/team-leader\/members\/([^/]+)\/leads$/)
   if (req.method === 'GET' && memberLeadsMatch) {
     const memberId = memberLeadsMatch[1]
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
-    const member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
-    if (!member) { sendJson(res, 403, { success: false, message: 'Member not in your team' }); return }
-    // Include ALL leads (CRM + Firebase mobile leads) assigned to this member
-    const leads = await prisma.lead.findMany({
-      where: { assignedToId: memberId },
-      include: { courseInterested: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    const stats = {
-      total: leads.length,
-      connected: leads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      interested: leads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
-      demoScheduled: leads.filter(l => l.status === 'DEMO_SCHEDULED').length,
-      converted: leads.filter(l => l.status === 'CONVERTED').length,
-      lost: leads.filter(l => l.status === 'LOST').length,
+
+    // Allow admin/operational head to view any member's leads
+    let member = null
+    if (['ADMIN', 'OPERATIONAL_HEAD'].includes(actor.role)) {
+      member = await prisma.user.findFirst({ where: { id: memberId } })
+    } else {
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
+      member = await prisma.user.findFirst({ where: { id: memberId, teamId: team.id } })
     }
-    sendJson(res, 200, { success: true, leads, stats, member: { id: member.id, name: member.name, email: member.email } })
+    if (!member) { sendJson(res, 403, { success: false, message: 'Member not found' }); return }
+
+    // Read directly from Firebase RTDB for real-time data (same source as mobile app)
+    let allLeads = []
+    if (member.firebaseUid) {
+      try {
+        const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+        const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+        if (firebaseData && firebaseData.length > 0) {
+          allLeads = firebaseData.map(fl => ({
+            id: fl.firebaseId,
+            firebaseId: fl.firebaseId,
+            name: fl.name || 'Manual Dial',
+            mobile: fl.mobile || '',
+            email: fl.email || null,
+            source: fl.source || 'Firebase',
+            status: fl.status || 'NEW',
+            callDuration: fl.callDuration || 0,
+            createdAt: fl.createdAt,
+            updatedAt: fl.createdAt,
+            assignedToId: memberId,
+            courseInterested: null,
+          })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        }
+      } catch (e) {
+        // Firebase not configured — fall back to DB
+      }
+    }
+
+    // Fallback to DB if Firebase returned nothing
+    if (allLeads.length === 0) {
+      allLeads = await prisma.lead.findMany({
+        where: { assignedToId: memberId },
+        include: { courseInterested: true },
+        orderBy: { createdAt: 'desc' },
+      })
+    }
+
+    const totalTalkTimeSeconds = allLeads.reduce((sum, l) => sum + (l.callDuration || 0), 0)
+    const stats = {
+      total: allLeads.length,
+      connected: allLeads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      interested: allLeads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length,
+      demoScheduled: allLeads.filter(l => l.status === 'DEMO_SCHEDULED').length,
+      converted: allLeads.filter(l => l.status === 'CONVERTED').length,
+      lost: allLeads.filter(l => l.status === 'LOST').length,
+      totalTalkTimeSeconds,
+    }
+    sendJson(res, 200, { success: true, leads: allLeads, stats, member: { id: member.id, name: member.name, email: member.email } })
     return
   }
 
@@ -1900,7 +2156,7 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/students') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
     const enrollments = await prisma.enrollment.findMany({
-      where: team ? { teamId: team.id } : { salespersonId: actor.id },
+      where: team ? { teamId: team.id, isDraft: false } : { salespersonId: actor.id, isDraft: false },
       include: {
         student: true,
         course: true,
@@ -1939,18 +2195,28 @@ async function routeRequest(req, res) {
 
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
 
+    // Resolve salesperson: body.salespersonId = specific member, else TL themselves
+    let salesperson = actor
+    if (body.salespersonId && body.salespersonId !== '') {
+      const member = await prisma.user.findUnique({ where: { id: body.salespersonId } })
+      // Accept any active user (team member or TL themselves)
+      if (member && member.isActive) {
+        salesperson = member
+      }
+    }
+
     // Find or create student
     let student = await prisma.student.findUnique({ where: { mobile: phone } })
     if (!student) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -1962,7 +2228,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -1971,15 +2237,24 @@ async function routeRequest(req, res) {
     const pendingNow = totalFee - paidNow
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
-    const now = new Date()
+    const now = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
-    // Create enrollment so it appears in Op Head dashboard immediately
+    // Check for duplicate enrollment (same student + same course + same salesperson)
+    const existingEnrollment = await prisma.enrollment.findFirst({
+      where: { studentId: student.id, courseId: course.id, salespersonId: salesperson.id }
+    })
+    if (existingEnrollment) {
+      sendJson(res, 409, { success: false, message: `${name} is already enrolled in ${course.name}. Duplicate not allowed.` })
+      return
+    }
+
+    // Create enrollment
     const enrollment = await prisma.enrollment.create({
       data: {
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         totalCourseFee: totalFee,
         paidAmount: paidNow,
@@ -1989,6 +2264,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -1997,13 +2273,14 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amountPaid: paidNow,
-        paymentMode: body.paymentMode === 'online' ? 'ONLINE' : 'CASH',
-        paymentStatus: payStatus,
+        paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
+        paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2012,11 +2289,12 @@ async function routeRequest(req, res) {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
-        salespersonId: actor.id,
+        salespersonId: salesperson.id,
         teamId: team?.id || null,
         amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 
@@ -2054,12 +2332,12 @@ async function routeRequest(req, res) {
       const studentCode = await generateStudentCode(prisma)
       try {
         student = await prisma.student.create({
-          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode },
+          data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, studentCode, updatedAt: new Date() },
         })
       } catch (createErr) {
         if (createErr.message.includes('studentCode') || createErr.message.includes('Unknown argument')) {
           student = await prisma.student.create({
-            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone },
+            data: { name, email: email || `${phone}@manual.adyapan.com`, mobile: phone, updatedAt: new Date() },
           })
         } else {
           throw createErr
@@ -2070,7 +2348,7 @@ async function routeRequest(req, res) {
     let course = await prisma.course.findFirst({ where: { name: { equals: courseName, mode: 'insensitive' } } })
     if (!course) {
       course = await prisma.course.create({
-        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan' },
+        data: { name: courseName, category: body.program || 'General', price: Number(body.amount) || 0, durationDays: Number(body.duration) || 30, instructorName: 'Adyapan', updatedAt: new Date() },
       })
     }
 
@@ -2096,6 +2374,7 @@ async function routeRequest(req, res) {
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
+        updatedAt: new Date(),
       },
     })
 
@@ -2107,10 +2386,11 @@ async function routeRequest(req, res) {
         salespersonId: actor.id,
         teamId: actor.teamId || null,
         amountPaid: paidNow,
-        paymentMode: body.paymentMode === 'online' ? 'ONLINE' : 'CASH',
-        paymentStatus: payStatus,
+        paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
+        paymentStatus: 'PAID',
         dueAmount: pendingNow,
         paidAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -2124,6 +2404,7 @@ async function routeRequest(req, res) {
         amount: amount,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
+        updatedAt: new Date(),
       },
     })
 
@@ -2136,7 +2417,56 @@ async function routeRequest(req, res) {
     return
   }
 
-  const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
+  // ── Student Feedback (Ops → POC) ──────────────────────────────────────────
+  // POST /api/feedback — Operations team submits feedback
+  if (req.method === 'POST' && path === '/api/feedback') {
+    const body = await readJsonBody(req)
+    const { enrollmentId, studentName, studentMobile, courseName, pocName, pocEmail,
+      rating, feedbackText, category, givenBy, givenByEmail } = body
+    if (!enrollmentId || !rating || !pocName) {
+      sendJson(res, 400, { success: false, message: 'enrollmentId, rating and pocName are required' })
+      return
+    }
+    const r = Number(rating)
+    if (isNaN(r) || r < 1 || r > 5) {
+      sendJson(res, 400, { success: false, message: 'rating must be 1–5' })
+      return
+    }
+    const fb = await prisma.studentFeedback.create({
+      data: {
+        enrollmentId, studentName: studentName || '', studentMobile: studentMobile || '',
+        courseName: courseName || '', pocName, pocEmail: pocEmail || '',
+        rating: r, feedbackText: feedbackText || '', category: category || 'General',
+        givenBy: givenBy || '', givenByEmail: givenByEmail || '', readByPoc: false,
+      },
+    })
+    sendJson(res, 201, { success: true, feedback: fb })
+    return
+  }
+
+  // GET /api/feedback/my — POC gets own feedback
+  if (req.method === 'GET' && path === '/api/feedback/my') {
+    const pocName = url.searchParams.get('pocName') || actor.name || ''
+    const feedbacks = await prisma.studentFeedback.findMany({
+      where: { pocName: { contains: pocName.split(' ')[0], mode: 'insensitive' } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    })
+    sendJson(res, 200, { success: true, feedbacks })
+    return
+  }
+
+  // PATCH /api/feedback/:id/read — mark as read by POC
+  const feedbackReadMatch = path.match(/^\/api\/feedback\/([^/]+)\/read$/)
+  if (req.method === 'PATCH' && feedbackReadMatch) {
+    await prisma.studentFeedback.update({
+      where: { id: feedbackReadMatch[1] },
+      data: { readByPoc: true },
+    })
+    sendJson(res, 200, { success: true })
+    return
+  }
+
   if (req.method === 'GET' && studentMatch) {
     await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
@@ -3075,7 +3405,8 @@ async function routeRequest(req, res) {
 
   // Admin only: visitor list with pagination + filters
   if (req.method === 'GET' && path === '/api/admin/visitors') {
-    sendJson(res, 200, await getVisitors(prisma, Object.fromEntries(url.searchParams.entries())), req.headers)
+    const params = Object.fromEntries(url.searchParams.entries())
+    sendJson(res, 200, await getVisitors(prisma, params), req.headers)
     return
   }
 

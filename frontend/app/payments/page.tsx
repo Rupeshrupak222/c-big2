@@ -69,6 +69,14 @@ export default function PaymentsPage() {
     return matchSearch && matchStatus
   })
 
+  // Pagination
+  const [paymentsPage, setPaymentsPage] = useState(1)
+  const PAYMENTS_PER_PAGE = 25
+  const paymentsPageCount = Math.ceil(filtered.length / PAYMENTS_PER_PAGE)
+  const paginatedPayments = filtered.slice((paymentsPage - 1) * PAYMENTS_PER_PAGE, paymentsPage * PAYMENTS_PER_PAGE)
+
+  useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
+
   const totalPaid = payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
   const totalPending = payments.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
   const totalOverdue = payments.filter(p => p.status === 'overdue').reduce((s, p) => s + p.amount, 0)
@@ -177,7 +185,7 @@ export default function PaymentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {filtered.map((payment, i) => {
+                {paginatedPayments.map((payment, i) => {
                   const StatusIcon = statusIcons[payment.status]
                   const isOverdue = payment.status === 'overdue' || (payment.status === 'pending' && new Date(payment.dueDate) < new Date())
                   return (
@@ -235,6 +243,16 @@ export default function PaymentsPage() {
             </table>
           </div>
           {filtered.length === 0 && <div className="text-center py-12"><CreditCard className="mx-auto h-12 w-12 text-gray-400 mb-4" /><p className="text-gray-500">No payments found</p></div>}
+          {filtered.length > PAYMENTS_PER_PAGE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+              <span>Showing {(paymentsPage - 1) * PAYMENTS_PER_PAGE + 1} to {Math.min(paymentsPage * PAYMENTS_PER_PAGE, filtered.length)} of {filtered.length}</span>
+              <div className="flex gap-1">
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={paymentsPage <= 1} onClick={() => setPaymentsPage(p => p - 1)}>Prev</button>
+                <span className="px-3 py-1.5 text-gray-700 font-medium">{paymentsPage} / {paymentsPageCount}</span>
+                <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={paymentsPage >= paymentsPageCount} onClick={() => setPaymentsPage(p => p + 1)}>Next</button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

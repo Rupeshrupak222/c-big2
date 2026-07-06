@@ -186,6 +186,7 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     rowsByKey.set(`${uid}:${dateId}`, { ...row, uid, dateId })
   }
 
+  // Query 1: nested docs (legacy structure)
   const nestedRows = await Promise.all(
     firebaseUids.filter(Boolean).map(async uid => {
       const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
@@ -196,9 +197,27 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     addRow(row)
   }
 
-  const flatSnapshot = await db.collection('attendance').where('date', '==', dateKey).get()
-  for (const doc of flatSnapshot.docs) {
-    addRow(normalizeFlatAttendanceDoc(doc))
+  // Query 2: flat docs by date field (both dash and slash formats)
+  const dateWithSlash = dateKey.replace(/-/g, '/')
+  const queries = [
+    db.collection('attendance').where('date', '==', dateKey).get(),
+    db.collection('attendance').where('date', '==', dateWithSlash).get(),
+  ]
+  const [dashResult, slashResult] = await Promise.all(queries)
+  for (const doc of dashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
+  for (const doc of slashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
+
+  // Query 3: by doc ID suffix pattern (most reliable — matches app behavior)
+  // Doc IDs are like {userId}_{dd-MM-yyyy}
+  const allDocs = await db.collection('attendance')
+    .orderBy('__name__')
+    .startAt(`\u0000_${dateKey}`)
+    .endAt(`\uf8ff_${dateKey}`)
+    .get()
+  for (const doc of allDocs.docs) {
+    if (doc.id.endsWith(`_${dateKey}`)) {
+      addRow(normalizeFlatAttendanceDoc(doc))
+    }
   }
 
   return [...rowsByKey.values()]
@@ -442,15 +461,19 @@ let realtimePrisma = null
 async function upsertSingleLead(prisma, uid, leadId, lead) {
   if (!lead || typeof lead !== 'object') return
   try {
-    const name = cleanString(lead.name || lead.studentName || lead.candidateName)
+    const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
     const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
       .replace(/\D/g, '').slice(-10)
-    if (!name || !mobile || mobile.length < 7) return
+    if (!mobile || mobile.length < 4) return
 
     const firebaseId = `${uid}/${leadId}`
     const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
     const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
     const email = cleanString(lead.email || lead.emailId || '') || null
+    const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0
+      : lead.callDuration != null ? parseInt(lead.callDuration, 10) || 0
+      : lead.talkDuration != null ? parseInt(lead.talkDuration, 10) || 0
+      : null
     const createdAt = lead.calledAt
       ? new Date(Number(lead.calledAt) || lead.calledAt)
       : lead.updatedAt ? new Date(Number(lead.updatedAt) || lead.updatedAt) : new Date()
@@ -474,12 +497,14 @@ async function upsertSingleLead(prisma, uid, leadId, lead) {
         where: { id: existing.id },
         data: {
           name, status: newP >= dbP ? status : existing.status,
-          source, email, assignedToId, teamId, updatedAt: new Date(),
+          source, email, assignedToId, teamId,
+          ...(callDuration != null && { callDuration }),
+          updatedAt: new Date(),
         },
       })
     } else {
       await prisma.lead.create({
-        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() },
+        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() },
       })
     }
     lastLeadsSync = { upserted: 1, syncedAt: new Date().toISOString(), realtime: true }
@@ -561,13 +586,12 @@ async function syncFirebaseLeads(prisma) {
       const rawId = cleanString(lead.id)
       if (!rawId) { result.skipped++; continue }
 
-      const name = cleanString(lead.name || lead.studentName || lead.candidateName)
-      if (!name) { result.skipped++; continue }
+      const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
 
       const mobile = cleanString(
         lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || ''
       ).replace(/\D/g, '').slice(-10)
-      if (!mobile || mobile.length < 7) { result.skipped++; continue }
+      if (!mobile || mobile.length < 4) { result.skipped++; continue }
 
       const uid = cleanString(lead.userId || lead.uid || lead.firebaseUid)
       // Composite key so the same leadId from two users doesn't collide
@@ -576,6 +600,10 @@ async function syncFirebaseLeads(prisma) {
       const status = lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status)
       const source = cleanString(lead.source || lead.notes || lead._source || 'Firebase')
       const email = cleanString(lead.email || lead.emailId || '') || null
+      const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0
+        : lead.callDuration != null ? parseInt(lead.callDuration, 10) || 0
+        : lead.talkDuration != null ? parseInt(lead.talkDuration, 10) || 0
+        : null
       const createdAt = lead.calledAt
         ? new Date(Number(lead.calledAt) || lead.calledAt)
         : lead.updatedAt
@@ -586,7 +614,7 @@ async function syncFirebaseLeads(prisma) {
       const assignedToId = assignedUser?.id || null
       const teamId = assignedToId ? (teamByLeaderId.get(assignedToId) || null) : null
 
-      normalised.push({ firebaseId, name, mobile, email, source, status, assignedToId, teamId, createdAt, updatedAt: new Date() })
+      normalised.push({ firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() })
     } catch {
       result.errors++
     }
@@ -779,33 +807,45 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Realtime listener DISABLED — causes DB connection pool exhaustion
-  // ── Leads are synced in batch every 30 minutes instead (safer, more efficient)
+  // ── Check if current IST time is within allowed sync windows ──
+  // Window 1: 11:00 AM to 11:30 AM IST (login data)
+  // Window 2: 7:45 PM to 10:00 PM IST (logout data)
+  function isInSyncWindow() {
+    const now = new Date()
+    const istHour = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }))
+    const istMinute = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', minute: '2-digit' }))
+    const totalMinutes = istHour * 60 + istMinute
 
-  // Attendance ticks every 60 seconds
-  const intervalMs = Math.max(
-    30 * 1000,
-    Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || DEFAULT_ATTENDANCE_INTERVAL_MS),
-  )
+    // Window 1: 11:00 to 11:30 (660 to 690 minutes)
+    if (totalMinutes >= 660 && totalMinutes <= 690) return true
+    // Window 2: 19:45 to 22:00 (1185 to 1320 minutes)
+    if (totalMinutes >= 1185 && totalMinutes <= 1320) return true
 
-  // Leads sync every 5 minutes = 5 ticks of 60 seconds (faster sync for real-time accuracy)
-  const LEADS_EVERY_N_TICKS = 5
+    return false
+  }
+
+  // Check every 5 minutes, but only sync during allowed windows
+  const intervalMs = 5 * 60 * 1000
 
   let tickCount = 0
 
   const run = async () => {
     if (autoSyncRunning) return
+
+    // Only sync during allowed time windows
+    if (!isInSyncWindow()) return
+
     autoSyncRunning = true
     tickCount++
     try {
-      // Attendance + announcements — every tick
+      // Attendance + announcements
       const results = await syncRecentFirebaseAttendance(prisma)
       const announcements = await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
 
-      // Leads — every 30 ticks = every 30 minutes (prevents DB pool exhaustion)
+      // Leads — also sync during these windows
       let leadsMsg = ''
-      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && tickCount % LEADS_EVERY_N_TICKS === 0) {
+      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
         try {
           const leadsResult = await syncFirebaseLeads(prisma)
           leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
@@ -815,24 +855,26 @@ function startFirebaseAttendanceAutoSync(prisma) {
         }
       }
 
-      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg})`)
+      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [window sync]`)
     } catch (error) {
       lastAttendanceSyncError = {
-        message: error.message || 'Firebase attendance auto-sync failed',
+        message: error.message || 'Firebase auto-sync failed',
         syncedAt: new Date().toISOString(),
       }
       lastAnnouncementSyncError = lastAttendanceSyncError
-      console.error('Firebase attendance auto-sync failed:', error.message || error)
+      console.error('Firebase auto-sync failed:', error.message || error)
     } finally {
       autoSyncRunning = false
     }
   }
 
-  const firstRunDelay = Math.max(1000, Number(process.env.FIREBASE_ATTENDANCE_SYNC_START_DELAY_MS || 5000))
+  const firstRunDelay = Math.max(1000, Number(process.env.FIREBASE_SYNC_START_DELAY_MS || 10000))
   const firstRunTimer = setTimeout(() => { void run() }, firstRunDelay)
   const interval = setInterval(() => { void run() }, intervalMs)
   firstRunTimer.unref?.()
   interval.unref?.()
+
+  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs only during 11:00-11:30 AM & 7:45-10:00 PM IST`)
 
   return { interval, run }
 }
@@ -857,9 +899,97 @@ function getFirebaseAttendanceSyncStatus() {
   }
 }
 
+/**
+ * Read call history for a specific user directly from Firebase RTDB.
+ * Reads from /callRecords/{userId} which stores every call permanently
+ * with unique keys {userId}_{phone}_{calledAtMs}.
+ */
+async function getFirebaseCallHistory(firebaseUid, userEmail) {
+  if (!hasFirebaseConfig() || !firebaseUid) return []
+
+  try {
+    initializeFirebase()
+    const rtdb = getDatabase()
+
+    // Read from /callRecords/{userId} — every call is stored permanently
+    const snap = await rtdb.ref(`callRecords/${firebaseUid}`).get()
+    if (snap.exists()) {
+      const records = snap.val() || {}
+      const results = []
+
+      for (const [key, record] of Object.entries(records)) {
+        if (!record || typeof record !== 'object') continue
+
+        const mobile = cleanString(record.phone || record.mobile || '')
+          .replace(/\D/g, '').slice(-10)
+
+        const callDuration = record.duration != null ? parseInt(record.duration, 10) || 0 : 0
+
+        const createdAt = record.calledAt
+          ? new Date(Number(record.calledAt) || record.calledAt)
+          : new Date()
+
+        results.push({
+          firebaseId: key,
+          name: cleanString(record.name || '') || 'Manual Dial',
+          mobile,
+          email: null,
+          source: cleanString(record.note || 'Firebase'),
+          status: record.salesDone === true ? 'CONVERTED' : mapLeadStatus(record.status),
+          callDuration,
+          createdAt,
+        })
+      }
+
+      return results
+    }
+
+    // Fallback: try rtdb_leads if callRecords doesn't exist for this user
+    const rtdbPaths = ['rtdb_leads', 'leads_rtdb', 'leads']
+    const usernameKey = userEmail ? userEmail.split('@')[0].toLowerCase() : null
+
+    for (const rtdbPath of rtdbPaths) {
+      const results = []
+
+      const uidSnap = await rtdb.ref(`${rtdbPath}/${firebaseUid}`).get()
+      if (uidSnap.exists()) {
+        const userLeads = uidSnap.val() || {}
+        for (const [leadId, lead] of Object.entries(userLeads)) {
+          if (!lead || typeof lead !== 'object') continue
+
+          const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
+            .replace(/\D/g, '').slice(-10)
+          const callDuration = lead.duration != null ? parseInt(lead.duration, 10) || 0 : 0
+          const createdAt = lead.calledAt
+            ? new Date(Number(lead.calledAt) || lead.calledAt)
+            : lead.updatedAt ? new Date(Number(lead.updatedAt) || lead.updatedAt) : new Date()
+
+          results.push({
+            firebaseId: `${firebaseUid}/${leadId}`,
+            name: cleanString(lead.name || lead.studentName || lead.candidateName) || 'Manual Dial',
+            mobile,
+            email: cleanString(lead.email || lead.emailId || '') || null,
+            source: cleanString(lead.source || lead.notes || lead._source || 'Firebase'),
+            status: lead.salesDone === true ? 'CONVERTED' : mapLeadStatus(lead.status),
+            callDuration,
+            createdAt,
+          })
+        }
+      }
+
+      if (results.length > 0) return results
+    }
+  } catch (e) {
+    console.warn('getFirebaseCallHistory failed:', e.message)
+  }
+
+  return []
+}
+
 module.exports = {
   deleteFirebaseAnnouncement,
   getFirebaseAttendanceSyncStatus,
+  getFirebaseCallHistory,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
   startRealtimeLeadsListener,

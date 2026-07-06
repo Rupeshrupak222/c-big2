@@ -8,15 +8,15 @@
  * Flow:
  *  1. Team Leader / Admin generates a pending payment link for an enrollment
  *  2. Link is shared via WhatsApp / Email / Copy
- *  3. Student opens /pay/balance/{linkId} and pays via Cashfree
+ *  3. Student opens /pay/balance/{linkId} and pays via Razorpay
  *  4. Webhook updates enrollment.paidAmount and marks link as PAID
  */
 
 const {
-  createCashfreeOrderWithEnrollment,
-  buildRegisterPaymentUrl,
+  createOrderWithEnrollment,
+  buildPaymentUrl,
   recordSuccessfulPayment,
-} = require('./cashfree-payment-workflow')
+} = require('./razorpay-payment-workflow')
 
 function serviceError(message, statusCode = 400) {
   const error = new Error(message)
@@ -40,12 +40,39 @@ function requirePositiveNumber(value, field) {
 }
 
 /**
+ * Calculate the allowed installment amount for TL-generated pending payment links.
+ * 
+ * Rules:
+ * - All courses except ₹15,000: full pending amount in one payment
+ * - ₹15,000 course (reg ₹2,000): two installments of ₹6,500 each
+ * - Offline / high-value courses (₹50,000+): TL has no access, operations team handles
+ */
+function calculateTLInstallmentAmount(coursePrice, pendingAmount) {
+  const price = Number(coursePrice)
+  const pending = Number(pendingAmount)
+
+  // For ₹15,000 courses: two installments of ₹6,500 each
+  if (price === 15000) {
+    return Math.min(6500, pending)
+  }
+
+  // For higher-value / offline courses (₹50,000+): TL should not have access
+  if (price >= 50000) {
+    return null
+  }
+
+  // All other courses (₹3,000 / ₹3,500 / ₹5,000 etc.): full pending in one payment
+  return pending
+}
+
+/**
  * Generate a pending (balance) payment link for an enrollment
  */
 async function createPendingPaymentLink(prisma, input) {
   const enrollmentId = requireString(input.enrollmentId, 'enrollmentId')
   const requestedAmount = input.amount ? requirePositiveNumber(input.amount, 'amount') : null
   const sentVia = input.sentVia || null // EMAIL, WHATSAPP, SMS, MANUAL
+  const callerRole = input.callerRole || null // passed from route handler
 
   // Load enrollment with related data
   const enrollment = await prisma.enrollment.findUnique({
@@ -66,10 +93,37 @@ async function createPendingPaymentLink(prisma, input) {
     throw serviceError('This enrollment has no pending amount. Fee is fully paid.')
   }
 
-  // Use requested amount or full pending amount
-  const linkAmount = requestedAmount
-    ? Math.min(requestedAmount, pendingAmount)
-    : pendingAmount
+  const coursePrice = Number(enrollment.course.price)
+
+  // ── TL-specific restrictions ──────────────────────────────────────────────
+  let linkAmount
+  if (callerRole === 'TEAM_LEADER') {
+    // TL cannot generate pending links for offline/high-value courses (₹50000+)
+    // After pre-registration fee (₹8000), operations team handles these
+    if (coursePrice >= 50000) {
+      throw serviceError(
+        'Team Leaders cannot generate pending payment links for this course. The operations team will handle remaining payments.',
+        403
+      )
+    }
+
+    // Calculate the fixed installment amount for TL
+    const tlAmount = calculateTLInstallmentAmount(coursePrice, pendingAmount)
+    if (tlAmount === null) {
+      throw serviceError(
+        'Team Leaders cannot generate pending payment links for this course type. Please contact the operations team.',
+        403
+      )
+    }
+
+    // TL cannot enter custom amounts — use the calculated installment amount
+    linkAmount = tlAmount
+  } else {
+    // Admin / Operations: can use requested amount or full pending
+    linkAmount = requestedAmount
+      ? Math.min(requestedAmount, pendingAmount)
+      : pendingAmount
+  }
 
   if (linkAmount <= 0) {
     throw serviceError('Payment link amount must be greater than zero')
@@ -86,15 +140,13 @@ async function createPendingPaymentLink(prisma, input) {
     },
   })
 
-  // Create Cashfree order for the pending amount
-  const orderResult = await createCashfreeOrderWithEnrollment(prisma, {
+  // Create Razorpay order for the pending amount
+  const orderResult = await createOrderWithEnrollment(prisma, {
     studentId: enrollment.studentId,
     courseId: enrollment.courseId,
     salespersonId: enrollment.salespersonId,
     feeType: 'PENDING_FEE',
     amount: linkAmount,
-    returnUrl: input.returnUrl,
-    notifyUrl: input.notifyUrl,
   })
 
   // Build the payment link URL
@@ -116,8 +168,8 @@ async function createPendingPaymentLink(prisma, input) {
       amount: linkAmount,
       feeType: 'PENDING_FEE',
       status: 'ACTIVE',
-      cashfreeOrderId: orderResult.cashfreeOrderId,
-      paymentSessionId: orderResult.paymentSessionId,
+      razorpayOrderId: orderResult.razorpayOrderId,
+      paymentSessionId: null,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
       sentVia,
       sentAt: sentVia ? new Date() : null,
@@ -144,8 +196,8 @@ async function createPendingPaymentLink(prisma, input) {
     studentMobile: enrollment.student.mobile,
     studentEmail: enrollment.student.email,
     courseName: enrollment.course.name,
-    cashfreeOrderId: orderResult.cashfreeOrderId,
-    paymentSessionId: orderResult.paymentSessionId,
+    razorpayOrderId: orderResult.razorpayOrderId,
+    razorpayKeyId: orderResult.razorpayKeyId,
     expiresAt: paymentLink.expiresAt,
   }
 }
@@ -210,8 +262,7 @@ async function getPaymentLinkPublic(prisma, linkId) {
     totalCourseFee: Number(link.enrollment.totalCourseFee),
     paidAmount: Number(link.enrollment.paidAmount),
     pendingAmount: Number(link.enrollment.pendingAmount),
-    paymentSessionId: link.paymentSessionId,
-    cashfreeOrderId: link.cashfreeOrderId,
+    razorpayOrderId: link.razorpayOrderId || link.cashfreeOrderId,
     expiresAt: link.expiresAt,
   }
 }
@@ -250,11 +301,22 @@ async function getPaymentLinksForEnrollment(prisma, enrollmentId) {
  * List all pending payment links (for admin/team-leader dashboard)
  */
 async function listPendingPaymentLinks(prisma, filters = {}) {
-  const where = { status: 'ACTIVE' }
+  const where = {}
 
-  if (filters.teamId) where.teamId = filters.teamId
-  if (filters.salespersonId) where.salespersonId = filters.salespersonId
-  if (filters.studentId) where.studentId = filters.studentId
+  // Only filter by status if explicitly passed
+  if (filters.status) where.status = filters.status
+
+  if (filters.orConditions && filters.orConditions.length > 0) {
+    // Used by TL: match links by salespersonId OR teamId (covers old and new links)
+    where.OR = filters.orConditions
+  } else if (filters.teamId) {
+    where.teamId = filters.teamId
+  } else if (filters.salespersonId) {
+    where.salespersonId = filters.salespersonId
+  } else if (filters.studentId) {
+    where.studentId = filters.studentId
+  }
+  // If no filter at all (admin calling with empty {}), return all links
 
   const links = await prisma.paymentLink.findMany({
     where,
@@ -295,9 +357,16 @@ async function listPendingPaymentLinks(prisma, filters = {}) {
 /**
  * Mark payment link as paid (called from webhook after successful payment)
  */
-async function markPaymentLinkPaid(prisma, cashfreeOrderId) {
+async function markPaymentLinkPaid(prisma, orderId) {
+  // Check both cashfreeOrderId and razorpayOrderId
   const link = await prisma.paymentLink.findFirst({
-    where: { cashfreeOrderId, status: 'ACTIVE' },
+    where: {
+      status: 'ACTIVE',
+      OR: [
+        { cashfreeOrderId: orderId },
+        { razorpayOrderId: orderId },
+      ],
+    },
   })
 
   if (!link) return null // not a payment link order
@@ -438,6 +507,7 @@ async function getStudentPaymentSummary(prisma, studentId) {
 }
 
 module.exports = {
+  calculateTLInstallmentAmount,
   createPendingPaymentLink,
   getPaymentLinkPublic,
   getPaymentLinksForEnrollment,

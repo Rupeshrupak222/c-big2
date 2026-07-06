@@ -14,11 +14,10 @@ export default function BalancePaymentSuccessPage() {
           </div>
           <h1 className="text-xl font-bold text-gray-900">Payment Successful!</h1>
           <p className="text-sm text-gray-600">
-            Your balance payment has been submitted successfully.
+            Your balance payment has been verified and recorded.
           </p>
           <p className="text-xs text-gray-400">
-            Your enrollment status will be updated automatically once Cashfree confirms the payment.
-            You will receive a confirmation shortly.
+            Your enrollment status will be updated automatically.
           </p>
         </CardContent>
       </Card>

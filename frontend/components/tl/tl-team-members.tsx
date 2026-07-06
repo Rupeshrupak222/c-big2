@@ -188,7 +188,7 @@ export function TLTeamMembers() {
     if (!viewOpen || !selected) return
     const interval = setInterval(() => {
       fetchMemberLeads(selected.id)
-    }, 2 * 60 * 1000) // 2 minutes
+    }, 15 * 60 * 1000) // 15 minutes
     return () => clearInterval(interval)
   }, [viewOpen, selected?.id])
 
@@ -387,13 +387,14 @@ export function TLTeamMembers() {
 
             {!viewLeadsLoading && viewLeads.length > 0 && (() => {
               // Build sorted list of unique dates
-              const dayMap: Record<string, { dials: number; connected: number; sales: number; interested: number; leads: any[]; dateObj: Date }> = {}
+              const dayMap: Record<string, { dials: number; connected: number; sales: number; interested: number; talkTimeSeconds: number; leads: any[]; dateObj: Date }> = {}
               viewLeads.forEach(l => {
                 const d = new Date(l.createdAt)
                 const key = d.toISOString().slice(0, 10)
-                if (!dayMap[key]) dayMap[key] = { dials: 0, connected: 0, sales: 0, interested: 0, leads: [], dateObj: d }
+                if (!dayMap[key]) dayMap[key] = { dials: 0, connected: 0, sales: 0, interested: 0, talkTimeSeconds: 0, leads: [], dateObj: d }
                 dayMap[key].dials += 1
                 dayMap[key].leads.push(l)
+                dayMap[key].talkTimeSeconds += (l.callDuration || 0)
                 if (['CONNECTED','INTERESTED','DEMO_SCHEDULED','CONVERTED'].includes(l.status)) dayMap[key].connected += 1
                 if (['INTERESTED','DEMO_SCHEDULED','CONVERTED'].includes(l.status)) dayMap[key].interested += 1
                 if (l.status === 'CONVERTED') dayMap[key].sales += 1
@@ -424,22 +425,24 @@ export function TLTeamMembers() {
 
                   {/* Day stats */}
                   <div className="px-5 py-4 flex-shrink-0">
-                    <div className="grid grid-cols-3 gap-3 mb-2">
+                    <div className="grid grid-cols-2 gap-3 mb-2">
                       <div className="bg-gray-50 rounded-xl p-3 text-center">
                         <p className="text-2xl font-bold text-gray-900">{day.dials}</p>
                         <p className="text-xs text-gray-400 mt-0.5">Calls</p>
                       </div>
                       <div className="bg-gray-50 rounded-xl p-3 text-center">
-                        <p className="text-2xl font-bold text-teal-600">{day.connected}</p>
-                        <p className="text-xs text-gray-400 mt-0.5">Connected</p>
-                      </div>
-                      <div className="bg-gray-50 rounded-xl p-3 text-center">
-                        <p className="text-2xl font-bold text-orange-500">{day.sales}</p>
-                        <p className="text-xs text-gray-400 mt-0.5">Sales</p>
+                        <p className="text-2xl font-bold text-teal-600">
+                          {day.talkTimeSeconds > 0
+                            ? (day.talkTimeSeconds >= 3600
+                              ? `${Math.floor(day.talkTimeSeconds / 3600)}h ${Math.floor((day.talkTimeSeconds % 3600) / 60)}m ${day.talkTimeSeconds % 60}s`
+                              : `${Math.floor(day.talkTimeSeconds / 60)}m ${day.talkTimeSeconds % 60}s`)
+                            : '0m 0s'}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-0.5">Talk Time</p>
                       </div>
                     </div>
                     <p className="text-xs text-gray-400 text-center">
-                      {day.interested} Interested · {Math.round(day.connected / Math.max(day.dials, 1) * 100)}% connect rate
+                      Ø Avg/call: {day.dials > 0 ? Math.round(day.talkTimeSeconds / day.dials) : 0}s
                     </p>
                   </div>
 
@@ -451,6 +454,8 @@ export function TLTeamMembers() {
                     {day.leads.map(lead => {
                       const cfg = LEAD_STATUS_CFG[lead.status] || LEAD_STATUS_CFG.NEW
                       const t = new Date(lead.createdAt)
+                      const dur = lead.callDuration || 0
+                      const durLabel = dur > 0 ? (dur >= 60 ? `${Math.floor(dur / 60)}m ${dur % 60}s` : `${dur}s`) : ''
                       return (
                         <div key={lead.id} className="mx-4 mb-2 bg-white border border-gray-100 rounded-2xl p-3 shadow-sm">
                           <div className="flex items-start justify-between gap-2">
@@ -460,6 +465,7 @@ export function TLTeamMembers() {
                               </p>
                               <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
                                 <Phone className="w-3 h-3 flex-shrink-0" />{lead.mobile || '—'}
+                                {durLabel && <><span className="text-gray-300">·</span><span className="text-teal-600 font-medium">{durLabel}</span></>}
                                 {lead.source && lead.source !== 'leaddialer' && (
                                   <><span className="text-gray-300">·</span><span className="capitalize">{lead.source}</span></>
                                 )}

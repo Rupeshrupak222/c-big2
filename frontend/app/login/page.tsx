@@ -5,10 +5,10 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
   Shield, Users, UserCheck, Briefcase, Monitor,
-  Eye, EyeOff, ArrowLeft, Lock,
+  Eye, EyeOff, ArrowLeft, Lock, AlertTriangle,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, clearLocalSession } from '@/lib/auth'
+import { signInWithPassword, forceSignIn } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -40,13 +40,16 @@ export default function LoginPage() {
   const [error, setError]       = useState('')
   const [idleLogout, setIdleLogout] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false) // true after user picks a role
+  const [showSessionDialog, setShowSessionDialog] = useState(false)
+  const [forceLoading, setForceLoading] = useState(false)
 
-  // Clear local session state instantly (no network call)
+  // Show notices for redirected logouts — do NOT clear session here
+  // (clearing localStorage triggers cross-tab listener and kicks other logged-in tabs)
   useEffect(() => {
-    clearLocalSession()
-    // Show idle logout notice if redirected due to inactivity
-    if (typeof window !== 'undefined' && window.location.search.includes('reason=idle')) {
-      setIdleLogout(true)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get('reason') === 'idle') setIdleLogout(true)
+      if (params.get('reason') === 'other_device') setError('You were signed out because another device logged into your account.')
     }
   }, [])
 
@@ -86,16 +89,43 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signInWithPassword(trimEmail, trimPass, activeRole)
-      if (activeRole === 'teamlead')              router.replace('/team-leads')
-      else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
-      else if (activeRole === 'hr')              router.replace('/hr/dashboard')
-      else if (activeRole === 'tech')            router.replace('/tech-team')
-      else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
-      else                                       router.replace('/admin/dashboard')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid email or password.')
+      redirectAfterLogin(activeRole)
+    } catch (err: any) {
+      if (err?.code === 'ACTIVE_SESSION_EXISTS') {
+        setShowSessionDialog(true)
+      } else {
+        setError(err instanceof Error ? err.message : 'Invalid email or password.')
+      }
     } finally {
       setLoading(false)
+    }
+  }
+
+  function redirectAfterLogin(activeRole: string) {
+    if (activeRole === 'teamlead')              router.replace('/team-leads')
+    else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
+    else if (activeRole === 'hr')              router.replace('/hr/dashboard')
+    else if (activeRole === 'tech')            router.replace('/tech-team')
+    else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
+    else                                       router.replace('/admin/dashboard')
+  }
+
+  async function handleForceLogin() {
+    const trimEmail = email.trim().toLowerCase()
+    const trimPass  = password.trim()
+    const activeRole = mode === 'admin' ? subRole : mode!
+
+    setForceLoading(true)
+    setError('')
+    try {
+      await forceSignIn(trimEmail, trimPass, activeRole)
+      setShowSessionDialog(false)
+      redirectAfterLogin(activeRole)
+    } catch (err) {
+      setShowSessionDialog(false)
+      setError(err instanceof Error ? err.message : 'Failed to sign in.')
+    } finally {
+      setForceLoading(false)
     }
   }
 
@@ -105,9 +135,10 @@ export default function LoginPage() {
       <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-white/30 md:bg-gradient-to-r md:from-black/15 md:via-black/5 md:to-white/40" />
 
       {/* TOP / LEFT — Branding — rendered by SplashScreen, kept here only for layout spacing */}
-      <div className="relative z-10 w-full md:w-[40%] flex-shrink-0 flex flex-col items-center justify-center text-center px-6 py-3 md:py-0 md:px-10" style={{ flex: '0 0 auto' }}>
+      <div className="relative z-10 w-full md:w-[40%] flex-shrink-0 flex flex-col items-center justify-center text-center px-6 py-2 md:py-0 md:px-10" style={{ flex: '0 0 auto' }}>
         {/* Logo placeholder — keeps layout but invisible, splash logo sits on top */}
-        <div style={{ width: 200, height: 200, visibility: 'hidden' }} />
+        <div className="hidden md:block" style={{ width: 200, height: 200, visibility: 'hidden' }} />
+        <div className="block md:hidden" style={{ width: 100, height: 160, visibility: 'hidden' }} />
       </div>
 
       {/* BOTTOM / RIGHT — Login panel — takes remaining height on mobile */}
@@ -254,8 +285,8 @@ export default function LoginPage() {
                   transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.5 }}
                   className="flex items-center justify-center gap-2 mt-6"
                 >
-                  <Lock className="w-3 h-3 text-gray-300" />
-                  <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
+                  <Lock className="w-3 h-3 text-red-400" />
+                  <p className="text-red-500 text-xs italic font-semibold">Do not share your login credentials.</p>
                 </motion.div>
                 <motion.div
                   initial={{ opacity: 0 }}
@@ -270,6 +301,14 @@ export default function LoginPage() {
                   <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
+                </motion.div>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: hasInteracted ? 0.15 : 0.25, delay: hasInteracted ? 0 : 2.7 }}
+                  className="text-center mt-3"
+                >
+                  <p className="text-[10px] text-gray-400">© 2026 SR&apos;s Adyapan Edutech Pvt. Ltd. All rights reserved.</p>
                 </motion.div>
               </motion.div>
             </div>
@@ -387,8 +426,8 @@ export default function LoginPage() {
                 </form>
 
                 <div className="flex items-center justify-center gap-2 mt-5">
-                  <Lock className="w-3 h-3 text-gray-300" />
-                  <p className="text-gray-400 text-xs italic">Do not share your login credentials.</p>
+                  <Lock className="w-3 h-3 text-red-400" />
+                  <p className="text-red-500 text-xs italic font-semibold">Do not share your login credentials.</p>
                 </div>
                 <div className="flex items-center justify-center gap-3 mt-3">
                   <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
@@ -399,12 +438,70 @@ export default function LoginPage() {
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>
+                <p className="text-[10px] text-gray-400 text-center mt-3">© 2026 SR&apos;s Adyapan Edutech Pvt. Ltd. All rights reserved.</p>
               </div>
             </motion.div>
           )}
 
         </AnimatePresence>
       </div>
+
+      {/* Active Session Dialog */}
+      <AnimatePresence>
+        {showSessionDialog && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="bg-white rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-gray-100"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center flex-shrink-0">
+                  <AlertTriangle className="w-6 h-6 text-amber-600" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Active Session Detected</h3>
+                  <p className="text-sm text-gray-500">Another device is currently logged in</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+                Your account is already active on another device or browser. 
+                Only one session is allowed at a time. Do you want to <strong>end that session</strong> and login here?
+              </p>
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowSessionDialog(false)}
+                  disabled={forceLoading}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleForceLogin}
+                  disabled={forceLoading}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 text-white text-sm font-bold shadow-lg shadow-orange-500/25 hover:from-orange-600 hover:to-orange-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {forceLoading ? (
+                    <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Signing in…</>
+                  ) : (
+                    'Login Here'
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

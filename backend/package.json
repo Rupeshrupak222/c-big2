@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
@@ -15,11 +18,14 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "@supabase/supabase-js": "^2.108.2",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "firebase-admin": "^14.0.0",
+    "jsonwebtoken": "^9.0.3",
     "nodemailer": "^9.0.1",
     "pdf-lib": "^1.17.1",
     "prisma": "^6.19.3",
+    "razorpay": "^2.9.4",
     "ua-parser-js": "^1.0.41"
   }
 }

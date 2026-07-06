@@ -17,6 +17,7 @@ import {
   PlusCircle,
   Search,
   Send,
+  Star,
   TrendingUp,
   Upload,
   User,
@@ -27,6 +28,9 @@ import {
   Link2,
   ChevronLeft,
   ChevronRight,
+  Trash2,
+  RefreshCw,
+  MessageSquare,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -36,6 +40,7 @@ import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
+import { createClient } from '@/lib/supabase/client'
 
 const formatDate = (date: Date | string | null | undefined): string => {
   if (!date) return ''
@@ -94,7 +99,7 @@ export default function OperationsDashboard() {
   
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1)
-  const [rowsPerPage, setRowsPerPage] = useState(10)
+  const [rowsPerPage, setRowsPerPage] = useState(25)
 
   // Payment states (rendered inside View Modal)
   const [showCollectForm, setShowCollectForm] = useState(false)
@@ -127,6 +132,22 @@ export default function OperationsDashboard() {
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
+
+  // Delete enrollment state (two-step confirmation)
+  const [deleteTarget, setDeleteTarget] = useState<Enrollment | null>(null)
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleting, setDeleting] = useState(false)
+
+  // Feedback state
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
+  const [feedbackEnrollment, setFeedbackEnrollment] = useState<Enrollment | null>(null)
+  const [feedbackRating, setFeedbackRating] = useState(0)
+  const [feedbackHover, setFeedbackHover] = useState(0)
+  const [feedbackText, setFeedbackText] = useState('')
+  const [feedbackCategory, setFeedbackCategory] = useState('General')
+  const [submittingFeedback, setSubmittingFeedback] = useState(false)
+  const [feedbackSuccess, setFeedbackSuccess] = useState(false)
 
   const { toasts, addToast, removeToast } = useToast()
 
@@ -491,6 +512,25 @@ export default function OperationsDashboard() {
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
+  async function handleDeleteEnrollment() {
+    if (!deleteTarget || deleteConfirmText !== 'DELETE') return
+    setDeleting(true)
+    try {
+      const res = await authFetch(`/operations/enrollments/${deleteTarget.id}`, { method: 'DELETE' })
+      const result = await res.json()
+      if (!res.ok) throw new Error(result.message || 'Delete failed')
+      addToast({ title: 'Deleted', description: `Enrollment for ${deleteTarget.studentName} has been removed.`, type: 'success' })
+      setData(prev => prev.filter(e => e.id !== deleteTarget.id))
+      setDeleteTarget(null)
+      setDeleteStep(1)
+      setDeleteConfirmText('')
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Delete failed', type: 'error' })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   // Handle local CSV reading & parsing
   function handleCsvFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -615,6 +655,55 @@ export default function OperationsDashboard() {
     }
   }
 
+  // Submit Feedback to Supabase + notify POC
+  async function handleSubmitFeedback() {
+    if (!feedbackEnrollment || feedbackRating === 0) return
+    setSubmittingFeedback(true)
+    try {
+      const supabase = createClient()
+      // Get current user info
+      const { data: { user } } = await supabase.auth.getUser()
+      const givenByEmail = user?.email || ''
+      const givenByName = user?.user_metadata?.name || givenByEmail.split('@')[0] || 'Operations Team'
+
+      // Insert feedback
+      const { error } = await supabase.from('student_feedback').insert({
+        enrollment_id: feedbackEnrollment.id,
+        student_name: feedbackEnrollment.studentName,
+        student_mobile: feedbackEnrollment.studentMobile,
+        course_name: feedbackEnrollment.courseName,
+        poc_name: feedbackEnrollment.poc,
+        poc_email: '',  // POC email — can be matched from employees table if needed
+        rating: feedbackRating,
+        feedback_text: feedbackText.trim(),
+        category: feedbackCategory,
+        given_by: givenByName,
+        given_by_email: givenByEmail,
+        read_by_poc: false,
+      })
+      if (error) throw error
+
+      setFeedbackSuccess(true)
+      addToast({
+        title: '⭐ Feedback Submitted!',
+        description: `${feedbackRating}-star feedback sent for ${feedbackEnrollment.studentName}. POC "${feedbackEnrollment.poc}" will be notified.`,
+        type: 'success',
+      })
+      setTimeout(() => {
+        setFeedbackModalOpen(false)
+        setFeedbackSuccess(false)
+        setFeedbackRating(0)
+        setFeedbackText('')
+        setFeedbackCategory('General')
+        setFeedbackEnrollment(null)
+      }, 1800)
+    } catch (e: any) {
+      addToast({ title: 'Feedback Failed', description: e.message || 'Could not submit feedback.', type: 'error' })
+    } finally {
+      setSubmittingFeedback(false)
+    }
+  }
+
   // Log physical call and persist to DB (Option 2)
   async function handleCallCompleted(reminder: CallReminder) {
     setDismissedAlerts(prev => [...prev, reminder.enrollment.id])
@@ -651,6 +740,9 @@ export default function OperationsDashboard() {
           <p className="text-xs text-gray-500 mt-0.5">Manage post-sales conversions, record payments, and process batch operations.</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => void fetchDashboardData()} disabled={loading} className="border border-gray-200 text-gray-700 hover:bg-gray-50 bg-white font-bold h-8 px-3 rounded-xl shadow-xs transition-all duration-150 text-xs">
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
           <Button variant="default" onClick={() => setImportModalOpen(true)} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 px-4 rounded-xl shadow-sm transition-all duration-150 text-xs">
             <Upload className="mr-1.5 h-3.5 w-3.5" /> Import Sales CSV
           </Button>
@@ -935,23 +1027,50 @@ export default function OperationsDashboard() {
                         )}
                       </td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right whitespace-nowrap">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setViewEnrollment(item)
-                            setRescheduleDate(item.courseStartDate)
-                            setEditDateMode(false)
-                            setShowCollectForm(false)
-                            setShowLinkGenForm(false)
-                            setLinkGenAmount('')
-                            setGeneratedLink('')
-                            setViewModalOpen(true)
-                          }}
-                          className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
-                        >
-                          <Eye className="h-3 w-3 mr-1" /> View Details
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setViewEnrollment(item)
+                              setRescheduleDate(item.courseStartDate)
+                              setEditDateMode(false)
+                              setShowCollectForm(false)
+                              setShowLinkGenForm(false)
+                              setLinkGenAmount('')
+                              setGeneratedLink('')
+                              setViewModalOpen(true)
+                            }}
+                            className="bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-200 hover:border-orange-300 h-6.5 px-3 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                          >
+                            <Eye className="h-3 w-3 mr-1" /> View Details
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setFeedbackEnrollment(item)
+                              setFeedbackRating(0)
+                              setFeedbackText('')
+                              setFeedbackCategory('General')
+                              setFeedbackSuccess(false)
+                              setFeedbackModalOpen(true)
+                            }}
+                            className="bg-yellow-50 hover:bg-yellow-100 text-yellow-600 hover:text-yellow-700 border border-yellow-200 hover:border-yellow-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                            title="Give feedback to POC"
+                          >
+                            <Star className="h-3 w-3 mr-1" /> Feedback
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setDeleteTarget(item); setDeleteStep(1); setDeleteConfirmText('') }}
+                            className="bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 border border-red-200 hover:border-red-300 h-6.5 px-2 rounded-xl shadow-xs transition-all duration-150"
+                            title="Delete enrollment"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -1274,7 +1393,7 @@ export default function OperationsDashboard() {
                   <div className="space-y-3 text-xs">
                     <div className="flex items-center justify-between border-b pb-1.5">
                       <span className="font-bold text-orange-850 flex items-center gap-1">
-                        <Link2 className="h-4 w-4 text-orange-650" /> Generate Cashfree Payment Link
+                        <Link2 className="h-4 w-4 text-orange-650" /> Generate Payment Link
                       </span>
                       <button type="button" onClick={() => setShowLinkGenForm(false)} className="text-gray-400 hover:text-gray-600">
                         <X className="h-4 w-4" />
@@ -1541,6 +1660,208 @@ export default function OperationsDashboard() {
           </div>
         </div>
       </Modal>
+
+      {/* ── Delete Enrollment — Two-Step Confirmation Modal ── */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+            {/* Header */}
+            <div className="bg-red-600 px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-white" />
+                <h2 className="text-base font-bold text-white">Delete Enrollment</h2>
+              </div>
+              <button
+                onClick={() => { setDeleteTarget(null); setDeleteStep(1); setDeleteConfirmText('') }}
+                className="text-white/70 hover:text-white transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-4">
+              {/* Enrollment info */}
+              <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 space-y-1">
+                <p className="text-sm font-bold text-gray-900">{deleteTarget.studentName}</p>
+                <p className="text-xs text-gray-500">{deleteTarget.studentMobile} · {deleteTarget.studentEmail}</p>
+                <p className="text-xs text-gray-600 font-medium">{deleteTarget.courseName}</p>
+                <div className="flex gap-4 pt-1">
+                  <span className="text-xs text-gray-500">Total: <span className="font-bold text-gray-800">{formatCurrency(deleteTarget.totalCourseFee)}</span></span>
+                  <span className="text-xs text-gray-500">Paid: <span className="font-bold text-green-700">{formatCurrency(deleteTarget.paidAmount)}</span></span>
+                  <span className="text-xs text-gray-500">Due: <span className="font-bold text-red-600">{formatCurrency(deleteTarget.pendingAmount)}</span></span>
+                </div>
+              </div>
+
+              {deleteStep === 1 ? (
+                <>
+                  <div className="flex items-start gap-3 p-3 bg-red-50 border border-red-200 rounded-xl">
+                    <AlertCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
+                    <p className="text-xs text-red-700">
+                      This will permanently delete the enrollment, all associated payments, and sales records. <strong>This cannot be undone.</strong>
+                    </p>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" onClick={() => setDeleteTarget(null)} className="flex-1 text-sm">
+                      Cancel
+                    </Button>
+                    <Button
+                      onClick={() => setDeleteStep(2)}
+                      className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
+                    >
+                      Yes, Proceed
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-sm font-semibold text-gray-700 mb-2">
+                      Type <span className="font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">DELETE</span> to confirm:
+                    </p>
+                    <Input
+                      autoFocus
+                      placeholder="Type DELETE here"
+                      value={deleteConfirmText}
+                      onChange={e => setDeleteConfirmText(e.target.value)}
+                      className="font-mono tracking-widest"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" onClick={() => { setDeleteStep(1); setDeleteConfirmText('') }} className="flex-1 text-sm">
+                      Back
+                    </Button>
+                    <Button
+                      onClick={handleDeleteEnrollment}
+                      disabled={deleteConfirmText !== 'DELETE' || deleting}
+                      className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-40"
+                    >
+                      {deleting ? 'Deleting...' : 'Delete Permanently'}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ FEEDBACK MODAL ═══ */}
+      {feedbackModalOpen && feedbackEnrollment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setFeedbackModalOpen(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+            {feedbackSuccess ? (
+              <div className="text-center py-8">
+                <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <CheckCircle className="w-8 h-8 text-green-500" />
+                </div>
+                <h3 className="text-lg font-bold text-gray-900 mb-1">Feedback Submitted!</h3>
+                <p className="text-sm text-gray-500">POC <strong>{feedbackEnrollment.poc}</strong> will see this feedback.</p>
+                <div className="flex justify-center gap-1 mt-3">
+                  {[1,2,3,4,5].map(s => (
+                    <Star key={s} className={`w-6 h-6 ${s <= feedbackRating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Header */}
+                <div className="flex items-start justify-between mb-5">
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                      <Star className="w-5 h-5 text-yellow-500 fill-yellow-400" /> Rate POC Performance
+                    </h2>
+                    <p className="text-xs text-gray-500 mt-0.5">Feedback will be sent to <strong>{feedbackEnrollment.poc}</strong></p>
+                  </div>
+                  <button onClick={() => setFeedbackModalOpen(false)} className="text-gray-400 hover:text-gray-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Student Info Card */}
+                <div className="bg-gray-50 rounded-xl p-3 mb-4 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-orange-100 flex items-center justify-center flex-shrink-0">
+                    <span className="text-orange-600 font-bold text-xs">{feedbackEnrollment.studentName.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase()}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm text-gray-900 truncate">{feedbackEnrollment.studentName}</p>
+                    <p className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
+                      <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{feedbackEnrollment.studentMobile}</span>
+                      <span className="text-gray-300">·</span>
+                      <span>{feedbackEnrollment.courseName}</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Star Rating */}
+                <div className="mb-4">
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Rating <span className="text-red-500">*</span></p>
+                  <div className="flex items-center gap-2">
+                    {[1,2,3,4,5].map(star => (
+                      <button key={star}
+                        onMouseEnter={() => setFeedbackHover(star)}
+                        onMouseLeave={() => setFeedbackHover(0)}
+                        onClick={() => setFeedbackRating(star)}
+                        className="transition-transform hover:scale-110 focus:outline-none">
+                        <Star className={`w-9 h-9 transition-colors ${
+                          star <= (feedbackHover || feedbackRating)
+                            ? 'text-yellow-400 fill-yellow-400'
+                            : 'text-gray-200 fill-gray-100'
+                        }`} />
+                      </button>
+                    ))}
+                    {feedbackRating > 0 && (
+                      <span className={`ml-2 text-sm font-bold ${
+                        feedbackRating >= 4 ? 'text-green-600' : feedbackRating === 3 ? 'text-yellow-600' : 'text-red-500'
+                      }`}>
+                        {feedbackRating === 5 ? 'Excellent!' : feedbackRating === 4 ? 'Good' : feedbackRating === 3 ? 'Average' : feedbackRating === 2 ? 'Poor' : 'Very Poor'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Category */}
+                <div className="mb-4">
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Category</p>
+                  <div className="flex flex-wrap gap-2">
+                    {['General','Course Quality','Support','Payment','Communication','Other'].map(cat => (
+                      <button key={cat} onClick={() => setFeedbackCategory(cat)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                          feedbackCategory === cat
+                            ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
+                            : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300 hover:text-orange-600'
+                        }`}>
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Comments */}
+                <div className="mb-5">
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Comments <span className="text-gray-400 font-normal">(optional)</span></p>
+                  <textarea value={feedbackText} onChange={e => setFeedbackText(e.target.value)}
+                    rows={3} placeholder="Describe the POC's performance, issues, or highlights..."
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none placeholder:text-gray-400" />
+                </div>
+
+                {/* Actions */}
+                <div className="flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setFeedbackModalOpen(false)}>Cancel</Button>
+                  <Button
+                    className={`flex-1 text-white gap-2 font-bold ${feedbackRating === 0 ? 'bg-gray-300 cursor-not-allowed' : 'bg-orange-500 hover:bg-orange-600'}`}
+                    onClick={handleSubmitFeedback}
+                    disabled={feedbackRating === 0 || submittingFeedback}>
+                    {submittingFeedback
+                      ? <><RefreshCw className="w-4 h-4 animate-spin"/> Sending…</>
+                      : <><Send className="w-4 h-4"/> Submit Feedback</>}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -62,6 +62,7 @@ const teamMemberMenuItems = [
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
   { icon: CreditCard, label: 'Payments', href: '/payments' },
+  { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]

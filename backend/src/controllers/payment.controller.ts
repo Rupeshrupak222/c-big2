@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express'
 import { paymentService } from '../services/payment.service'
-import { cashfreeService } from '../services/cashfree.service'
 import type { AuthRequest } from '../middleware/auth.middleware'
 
 export const paymentController = {
@@ -19,26 +18,10 @@ export const paymentController = {
     } catch (err) { next(err) }
   },
 
-  async createOrder(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { amount, studentId, courseId, salespersonId, enrollmentId, feeType } = req.body
-      const order = await cashfreeService.createOrder(amount, {
-        project: 'ADYAPAN_CRM',
-        studentId,
-        courseId,
-        salespersonId,
-        enrollmentId,
-        feeType: feeType || 'COURSE_FEE',
-        amount: String(amount),
-      })
-      res.status(201).json(order)
-    } catch (err) { next(err) }
-  },
-
   async verifyPayment(req: Request, res: Response, next: NextFunction) {
     try {
-      const { cashfreeOrderId } = req.body
-      await paymentService.markAsPaid(cashfreeOrderId)
+      const { razorpay_order_id } = req.body
+      await paymentService.markAsPaid(razorpay_order_id)
       res.json({ success: true })
     } catch (err) { next(err) }
   },

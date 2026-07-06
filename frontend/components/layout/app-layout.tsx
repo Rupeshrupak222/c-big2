@@ -15,19 +15,19 @@ const PROTECTED = [
   '/team-leads', '/team-members', '/leads', '/reports',
   '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
   '/admin', '/attendance', '/leaves', '/payroll', '/documents',
-  '/announcements', '/pay', '/terms-acceptance',
+  '/announcements', '/terms-acceptance',
 ]
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
   '/sales', '/payments', '/leads', '/settings', '/notifications',
-  '/attendance', '/leaves', '/pay', '/terms-acceptance',
+  '/attendance', '/leaves', '/terms-acceptance',
 ]
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
   '/sales', '/payments', '/leads', '/settings',
-  '/attendance', '/leaves', '/notifications', '/terms-acceptance',
+  '/attendance', '/leaves', '/notifications', '/terms-acceptance', '/feedback',
 ]
 
 const TECH_ALLOWED = [

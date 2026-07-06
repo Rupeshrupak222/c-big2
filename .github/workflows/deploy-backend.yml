@@ -44,8 +44,18 @@ jobs:
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
 
-            echo "→ Syncing DB schema..."
+            echo "→ Syncing DB schema (adds activeSessionId column if missing)..."
             npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "Schema already in sync"
+
+            echo "→ Ensuring activeSessionId column exists (safety fallback)..."
+            node -e "
+              const { PrismaClient } = require('@prisma/client');
+              const p = new PrismaClient();
+              p.\$executeRawUnsafe('ALTER TABLE \"User\" ADD COLUMN IF NOT EXISTS \"activeSessionId\" TEXT')
+                .then(() => console.log('Column ensured'))
+                .catch(e => console.warn('Column check skipped:', e.message))
+                .finally(() => p.\$disconnect());
+            " || true
 
             echo "→ Restarting PM2..."
             pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js

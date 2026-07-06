@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Copy, CreditCard, Link2, RefreshCw, Search, Send } from 'lucide-react'
-import { TL_PAYMENTS } from '@/data/team-lead-data'
 import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
@@ -44,13 +43,12 @@ function offlinePriceFor(courseName: string, category: string): number {
 }
 
 function registrationFeeFor(price: number) {
-  if (price === 3000) return 1500
-  if (price === 3500) return 1500
-  if (price === 5000) return 1500
-  if (price === 15000) return 2000
+  if (price <= 5000) return 1500    // ₹3,000 / ₹3,500 / ₹5,000 → ₹1,500
+  if (price >= 15000) return 2000   // ₹15,000 → ₹2,000
   // offline prices
   if (price === 45000 || price === 60000 || price === 80000) return 8000
-  return 2000
+  // default
+  return 1500
 }
 
 function defaultPriceFor(duration: string, deliveryType: string) {
@@ -121,6 +119,7 @@ export function TLPayments() {
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [creatingLink, setCreatingLink] = useState(false)
   const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
+  const [paymentsList, setPaymentsList] = useState<{ id: string; student: string; course: string; amount: number; status: string; date: string | Date; member?: string }[]>([])
   const { toasts, addToast, removeToast } = useToast()
 
   const selectedCourse = useMemo(
@@ -198,6 +197,23 @@ export function TLPayments() {
     } finally {
       setLoadingOptions(false)
     }
+
+    // Load real payments data from API
+    try {
+      const paymentsRes = await authFetch('/team-leader/payments')
+      const paymentsData = await paymentsRes.json()
+      if (paymentsRes.ok && paymentsData.success && paymentsData.payments) {
+        setPaymentsList(paymentsData.payments.map((p: any) => ({
+          id: p.id,
+          student: p.studentName || 'Unknown',
+          course: p.courseName || 'Unknown',
+          amount: Number(p.amountPaid || 0),
+          status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : (p.paymentStatus || '').toLowerCase() === 'partial' ? 'partial' : 'pending',
+          date: p.paidAt || p.createdAt || '',
+          member: p.salespersonName || '',
+        })))
+      }
+    } catch { /* ignore — payments list is supplementary */ }
   }
 
   async function handleRefresh() {
@@ -246,7 +262,9 @@ export function TLPayments() {
            addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
       return
     }
-         const regFee = registrationFeeFor(priceNum)
+         // Reg fee is based on the actual course price from DB, not the manually entered enrollment price
+         const coursePrice = priceNum || (selectedCourse ? Number(selectedCourse.price) : 0)
+         const regFee = deliveryType === 'offline' ? 8000 : registrationFeeFor(coursePrice)
 
     setCreatingLink(true)
     setGeneratedLink('')
@@ -304,14 +322,14 @@ export function TLPayments() {
     window.open(`https://wa.me/${whatsappPhone(studentMobile)}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
-  const filtered = TL_PAYMENTS.filter(p => {
+  const filtered = paymentsList.filter(p => {
     const mf = filter === 'all' || p.status === filter
     const ms = p.student.toLowerCase().includes(search.toLowerCase()) || p.course.toLowerCase().includes(search.toLowerCase())
     return mf && ms
   })
 
-  const collected = TL_PAYMENTS.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const pending = TL_PAYMENTS.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
+  const collected = paymentsList.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
+  const pending = paymentsList.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
   const formatPaymentDate = (date: string | Date) =>
     date instanceof Date ? date.toLocaleDateString() : new Date(date).toLocaleDateString()
 
@@ -363,7 +381,11 @@ export function TLPayments() {
               </div>
               <div>
                 <Badge className="bg-orange-50 text-orange-700 border-0">
-                  Reg. {formatCurrency(registrationFeeFor(parseInt(customPrice || '0', 10) || 0))}
+                  Reg. {formatCurrency(
+                    deliveryType === 'offline'
+                      ? 8000
+                      : registrationFeeFor(parseInt(customPrice || '0', 10) || (selectedCourse ? Number(selectedCourse.price) : 0))
+                  )}
                 </Badge>
               </div>
             </div>
@@ -506,7 +528,7 @@ export function TLPayments() {
                 <tr>{['ID','Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {filtered.map(p => (
+                {filtered.slice((filter === 'all' ? 0 : 0), 25).map(p => (
                   <tr key={p.id} className="hover:bg-gray-50/50">
                     <td className="py-3 px-4 text-xs font-mono font-bold text-orange-600">{(p as any).studentCode || '—'}</td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>

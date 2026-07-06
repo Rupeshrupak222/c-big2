@@ -1,3 +1,5 @@
+// Session enforcement service — single active session per user
+// v2: safe startup — column added via deploy script before server start
 const crypto = require('crypto')
 
 function authError(message, statusCode) {
@@ -14,21 +16,25 @@ function getBearerToken(req) {
 }
 
 function getSessionId(req) {
-  return req.headers['x-session-id'] || null
+  const headerId = req.headers['x-session-id']
+  if (headerId) return headerId
+
+  try {
+    const url = new URL(req.url, 'http://localhost')
+    return url.searchParams.get('sessionId') || null
+  } catch {
+    return null
+  }
 }
 
 function getSupabaseAuthConfig() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  // Supabase /auth/v1/user requires a JWT as apikey (anon or service role key).
-  // The publishable key (sb_publishable_...) is NOT a JWT and will be rejected.
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ''
-  const publishableKey_isJwt = publishableKey.startsWith('eyJ')
-  const publishableKey_toUse = publishableKey_isJwt ? publishableKey : null
 
+  // For backend auth validation, prefer service role key (always works)
+  // Fall back to anon key if service role not available
   const apiKey =
-    publishableKey_toUse ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
   if (!supabaseUrl || !apiKey) {
     throw authError('Supabase Auth is not configured on the backend', 500)
@@ -39,6 +45,11 @@ function getSupabaseAuthConfig() {
 async function validateActiveSession(actor, req, prisma) {
   const sessionId = getSessionId(req)
   if (!sessionId) return // No session ID sent — skip validation
+
+  // Skip session validation for auth/me and session-check — they handle it themselves
+  const path = String(req.url || '').split('?')[0]
+  if (path === '/api/auth/me' || path === '/api/auth/session-check') return
+
   try {
     const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
     if (user && user.activeSessionId && user.activeSessionId !== sessionId) {
@@ -50,37 +61,32 @@ async function validateActiveSession(actor, req, prisma) {
   }
 }
 
+const jwt = require('jsonwebtoken')
+const JWT_SECRET = process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV'
+
 async function getAuthenticatedActor(prisma, req) {
   const token = getBearerToken(req)
-  const { supabaseUrl, publishableKey } = getSupabaseAuthConfig()
-  const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    headers: {
-      apikey: publishableKey,
-      Authorization: `Bearer ${token}`,
-    },
-  })
-
-  if (!response.ok) {
-    console.error(`[auth-service] Supabase session validation failed with status ${response.status}`)
+  let decoded
+  try {
+    decoded = jwt.verify(token, JWT_SECRET)
+  } catch (err) {
+    console.error(`[auth-service] local session validation failed:`, err.message)
     throw authError('Login session is invalid or expired', 401)
   }
 
-  const authUser = await response.json()
-  const email = String(authUser.email || '').trim().toLowerCase()
+  const email = String(decoded.email || '').trim().toLowerCase()
   if (!email) throw authError('Authenticated user email is unavailable', 401)
 
-  // If Supabase app_metadata marks this user as tech or tech_lead, honour that role
-  // but still verify the user exists and is active in the DB
-  const supabaseRole = String(authUser.app_metadata?.role || '').toLowerCase()
-  if (supabaseRole === 'tech' || supabaseRole === 'tech_lead') {
+  const tokenRole = String(decoded.role || '').toUpperCase()
+  if (tokenRole === 'TECH' || tokenRole === 'TECH_LEAD') {
     try {
       const dbUser = await prisma.user.findUnique({ where: { email } })
       if (dbUser && !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
       return {
-        id: dbUser?.id || authUser.id,
-        name: dbUser?.name || authUser.user_metadata?.name || email.split('@')[0],
+        id: dbUser?.id || decoded.id,
+        name: dbUser?.name || decoded.name || email.split('@')[0],
         email,
-        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
         isActive: true,
         teamId: dbUser?.teamId || null,
         employeeId: dbUser?.employeeId || null,
@@ -88,14 +94,13 @@ async function getAuthenticatedActor(prisma, req) {
         activeSessionId: dbUser?.activeSessionId || null,
       }
     } catch (err) {
-      if (err.statusCode) throw err // rethrow our own errors
-      // DB unreachable — fall back to Supabase-only auth for tech roles
-      console.error('[auth-service] DB lookup failed for tech user, using Supabase auth only:', err.message)
+      if (err.statusCode) throw err
+      console.error('[auth-service] DB lookup failed for tech user, using token only:', err.message)
       return {
-        id: authUser.id,
-        name: authUser.user_metadata?.name || email.split('@')[0],
+        id: decoded.id,
+        name: decoded.name || email.split('@')[0],
         email,
-        role: supabaseRole === 'tech_lead' ? 'TECH_LEAD' : 'TECH',
+        role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
         isActive: true,
         teamId: null,
         employeeId: null,
@@ -110,7 +115,7 @@ async function getAuthenticatedActor(prisma, req) {
     if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
     return actor
   } catch (err) {
-    if (err.statusCode) throw err // rethrow our own errors
+    if (err.statusCode) throw err
     console.error('[auth-service] DB connection error during login:', err.message)
     throw authError('Database connection error. Please try again in a moment.', 503)
   }

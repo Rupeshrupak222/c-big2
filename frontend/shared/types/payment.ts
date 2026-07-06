@@ -12,10 +12,10 @@ export interface Payment {
   paymentMethod?: string
 }
 
-export interface CashfreeOrder {
-  order_id: string
-  order_amount: number
-  order_currency: string
-  payment_session_id: string
-  order_status: string
+export interface RazorpayOrder {
+  id: string
+  amount: number
+  currency: string
+  receipt: string
+  status: string
 }

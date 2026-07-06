@@ -37,7 +37,7 @@ function roleLabel(role: string) {
     HR: 'HR',
     TEAM_LEADER: 'Team Leader',
     SALES_MEMBER: 'Sales Member',
-    TECH_LEAD: 'Tech Lead',
+    TECH_LEAD: 'Tech Team Leader',
     TECH: 'Tech Member',
   }
   return map[role] || role.replace(/_/g, ' ')
@@ -102,7 +102,7 @@ export default function AdminEmployeesPage() {
           <option value="HR">HR</option>
           <option value="TEAM_LEADER">Team Leader</option>
           <option value="SALES_MEMBER">Sales Member</option>
-          <option value="TECH_LEAD">Tech Lead</option>
+          <option value="TECH_LEAD">Tech Team Leader</option>
           <option value="TECH">Tech Member</option>
         </select>
       </div>
@@ -154,7 +154,7 @@ export default function AdminEmployeesPage() {
             <HRField label="Email"><input required type="email" disabled={Boolean(editing)} value={form.email} onChange={f('email')} className={hrInputClass} /></HRField>
             <HRField label="Mobile"><input required value={form.mobile} onChange={f('mobile')} className={hrInputClass} /></HRField>
             {!editing && <HRField label="Password"><input required minLength={8} type="password" value={form.password} onChange={f('password')} className={hrInputClass} /></HRField>}
-            <HRField label="Role"><select value={form.role} onChange={f('role')} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="HR">HR</option><option value="TECH">Tech Member</option><option value="TECH_LEAD">Tech Lead</option><option value="ADMIN">Admin</option></select></HRField>
+            <HRField label="Role"><select value={form.role} onChange={f('role')} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="HR">HR</option><option value="TECH">Tech Member</option><option value="TECH_LEAD">Tech Team Leader</option><option value="ADMIN">Admin</option></select></HRField>
             {!editing && form.role === 'TEAM_LEADER' && <HRField label="Team name"><input required value={form.teamName} onChange={f('teamName')} className={hrInputClass} /></HRField>}
             {!editing && form.role === 'SALES_MEMBER' && <HRField label="Team"><select value={form.teamId} onChange={f('teamId')} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>}
           </div>

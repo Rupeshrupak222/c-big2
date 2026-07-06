@@ -1,16 +1,23 @@
 import { apiClient } from './api-client'
-import type { CashfreeOrder, Payment } from '@shared/types/payment'
+import type { RazorpayOrder, Payment } from '@shared/types/payment'
 
-type CashfreeOrderResponse = {
+type RazorpayOrderResponse = {
   success: boolean
-  order: CashfreeOrder
-  paymentSessionId: string
-  cashfreeOrderId: string
+  order: RazorpayOrder
+  razorpayOrderId: string
+  razorpayKeyId: string
+  amount: number
+  currency: string
   enrollmentId: string
   studentId: string
   courseId: string
   salespersonId: string
   feeType: string
+  prefill: {
+    name: string
+    email: string
+    contact: string
+  }
 }
 
 export const paymentsService = {
@@ -19,14 +26,15 @@ export const paymentsService = {
   getById: (id: string) => apiClient.get<Payment>(`/payments/${id}`),
 
   createOrder: (data: { amount: number; studentId: string; courseId: string; salespersonId: string; feeType?: string }) =>
-    apiClient.post<CashfreeOrderResponse>('/cashfree/create-order', data),
+    apiClient.post<RazorpayOrderResponse>('/razorpay/create-order', data),
 
   verifyPayment: (data: {
-    cashfreeOrderId: string
-    cashfreePaymentId?: string
+    razorpay_order_id: string
+    razorpay_payment_id: string
+    razorpay_signature: string
     enrollmentId: string
     amountPaid?: number
-  }) => apiClient.post<{ success: boolean }>('/cashfree/verify-payment', data),
+  }) => apiClient.post<{ success: boolean }>('/razorpay/verify-payment', data),
 
   sendReminder: (paymentId: string) =>
     apiClient.post<{ sent: boolean }>(`/payments/${paymentId}/remind`, {}),
