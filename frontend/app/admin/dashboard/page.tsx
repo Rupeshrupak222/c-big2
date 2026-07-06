@@ -69,7 +69,19 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
         <div className="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5">
           <div className="flex items-center justify-between mb-4">
             <button onClick={prevMonth} className="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-orange-600 rounded-lg hover:bg-gray-50">◀ Prev</button>
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white">{monthName}</h3>
+            <div className="text-center">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">{monthName}</h3>
+              {(() => {
+                const monthEnrollments = enrollments.filter(e => {
+                  const d = e.enrollmentDate ? e.enrollmentDate.slice(0, 7) : e.createdAt?.slice(0, 7)
+                  return d === `${year}-${String(month + 1).padStart(2, '0')}`
+                })
+                const monthRevenue = monthEnrollments.reduce((s: number, e: any) => s + (e.paidAmount || 0), 0)
+                return monthEnrollments.length > 0 ? (
+                  <p className="text-xs text-emerald-600 font-semibold mt-0.5">Monthly Revenue: {formatCurrency(monthRevenue)} · {monthEnrollments.length} sale(s)</p>
+                ) : null
+              })()}
+            </div>
             <button onClick={nextMonth} className="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-orange-600 rounded-lg hover:bg-gray-50">Next ▶</button>
           </div>
           <div className="grid grid-cols-7 gap-1 text-center">
