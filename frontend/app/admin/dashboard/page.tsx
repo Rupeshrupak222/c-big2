@@ -8,6 +8,124 @@ import { useVisitorStats } from '@/lib/use-visitor-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
 
+import { RecentTransaction } from '@/lib/admin-api'
+
+// ── Sales Calendar Component ──────────────────────────────────────────────────
+function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) {
+  const [currentMonth, setCurrentMonth] = React.useState(new Date())
+  const [selectedDate, setSelectedDate] = React.useState<string | null>(null)
+
+  const year = currentMonth.getFullYear()
+  const month = currentMonth.getMonth()
+  const firstDay = new Date(year, month, 1).getDay()
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const monthName = currentMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+
+  // Group transactions by date (paidAt)
+  const salesByDate: Record<string, RecentTransaction[]> = {}
+  transactions.forEach(t => {
+    const date = t.paidAt ? t.paidAt.slice(0, 10) : t.createdAt?.slice(0, 10)
+    if (date) {
+      if (!salesByDate[date]) salesByDate[date] = []
+      salesByDate[date].push(t)
+    }
+  })
+
+  const prevMonth = () => setCurrentMonth(new Date(year, month - 1, 1))
+  const nextMonth = () => setCurrentMonth(new Date(year, month + 1, 1))
+
+  const days: (number | null)[] = []
+  for (let i = 0; i < firstDay; i++) days.push(null)
+  for (let d = 1; d <= daysInMonth; d++) days.push(d)
+
+  const selectedSales = selectedDate ? (salesByDate[selectedDate] || []) : []
+
+  return (
+    <div>
+      <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Sales Calendar</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Calendar */}
+        <div className="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <button onClick={prevMonth} className="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-orange-600 rounded-lg hover:bg-gray-50">◀ Prev</button>
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white">{monthName}</h3>
+            <button onClick={nextMonth} className="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-orange-600 rounded-lg hover:bg-gray-50">Next ▶</button>
+          </div>
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d} className="text-[10px] font-semibold text-gray-400 uppercase py-1">{d}</div>
+            ))}
+            {days.map((day, i) => {
+              if (day === null) return <div key={`empty-${i}`} />
+              const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+              const hasSales = salesByDate[dateStr] && salesByDate[dateStr].length > 0
+              const isSelected = selectedDate === dateStr
+              const isToday = dateStr === new Date().toISOString().slice(0, 10)
+              const salesCount = salesByDate[dateStr]?.length || 0
+              const revenue = salesByDate[dateStr]?.reduce((s, t) => s + (t.amountPaid || 0), 0) || 0
+
+              return (
+                <button
+                  key={dateStr}
+                  onClick={() => setSelectedDate(isSelected ? null : dateStr)}
+                  className={`relative p-2 rounded-xl text-sm transition-all ${
+                    isSelected ? 'bg-orange-500 text-white shadow-md' :
+                    hasSales ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-semibold' :
+                    isToday ? 'bg-blue-50 text-blue-700 font-semibold' :
+                    'text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {day}
+                  {hasSales && !isSelected && (
+                    <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 flex gap-0.5">
+                      {Array.from({ length: Math.min(salesCount, 3) }).map((_, idx) => (
+                        <span key={idx} className="w-1 h-1 rounded-full bg-emerald-500" />
+                      ))}
+                    </span>
+                  )}
+                  {isSelected && hasSales && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-orange-600 text-[9px] font-bold flex items-center justify-center shadow-sm">{salesCount}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Selected date details */}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5">
+          <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">
+            {selectedDate ? new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Select a date'}
+          </h3>
+          {!selectedDate && (
+            <p className="text-xs text-gray-400">Click on a date to see sales details. Green dates have sales.</p>
+          )}
+          {selectedDate && selectedSales.length === 0 && (
+            <p className="text-xs text-gray-400">No sales on this date.</p>
+          )}
+          {selectedSales.length > 0 && (
+            <div className="space-y-3 max-h-64 overflow-y-auto">
+              {selectedSales.map(t => (
+                <div key={t.id} className="border border-gray-100 rounded-xl p-3">
+                  <p className="text-sm font-semibold text-gray-900">{t.studentName}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{t.courseName}</p>
+                  <div className="flex items-center justify-between mt-2">
+                    <span className="text-sm font-bold text-emerald-600">{formatCurrency(t.amountPaid)}</span>
+                    <span className="text-[10px] text-gray-400">{t.salespersonName} · {t.teamName}</span>
+                  </div>
+                </div>
+              ))}
+              <div className="border-t border-gray-100 pt-2 mt-2">
+                <p className="text-xs font-semibold text-gray-500">Total: {formatCurrency(selectedSales.reduce((s, t) => s + t.amountPaid, 0))} · {selectedSales.length} sale(s)</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function StatCard({ title, value, icon: Icon, color, href }: { title: string; value: string | number; icon: React.ElementType; color: string; href?: string }) {
   const card = (
     <div className={`relative bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-all overflow-hidden cursor-pointer`}>
@@ -95,6 +213,9 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Sales Calendar */}
+      {!loading && <SalesCalendar transactions={dashboard?.recentTransactions ?? []} />}
 
       {/* Quick nav */}
       <div>
