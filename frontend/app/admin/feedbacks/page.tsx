@@ -84,7 +84,7 @@ export default function AdminFeedbacksPage() {
   }, [feedbacks, dismissedAlerts])
 
   function dismissAlert(id: string) {
-    setDismissedAlerts(prev => new Set([...prev, id]))
+    setDismissedAlerts(prev => { const next = new Set(prev); next.add(id); return next })
     setLowRatingAlert(null)
   }
 
