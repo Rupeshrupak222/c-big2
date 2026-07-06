@@ -66,7 +66,7 @@ export default function FeedbackPage() {
       if (data.success) {
         setFeedbacks(data.feedbacks || [])
         // Mark unread as read
-        const unread = (data.feedbacks || []).filter((f: any) => !f.readByPoc)
+        const unread = (data.feedbacks || []).filter((f: any) => !f.read_by_poc)
         for (const f of unread) {
           authFetch(`/feedback/${f.id}/read`, { method: 'PATCH' }).catch(() => {})
         }
@@ -80,7 +80,7 @@ export default function FeedbackPage() {
   // Stats
   const avg   = feedbacks.length ? (feedbacks.reduce((s,f) => s + f.rating, 0) / feedbacks.length).toFixed(1) : '—'
   const total = feedbacks.length
-  const unread = feedbacks.filter(f => !f.readByPoc).length
+  const unread = feedbacks.filter(f => !f.read_by_poc).length
   const dist: Record<number, number> = { 5:0, 4:0, 3:0, 2:0, 1:0 }
   feedbacks.forEach(f => { dist[f.rating] = (dist[f.rating] || 0) + 1 })
 
