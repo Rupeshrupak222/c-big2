@@ -68,6 +68,7 @@ export default function LeadsPage() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [dateFilter, setDateFilter] = useState('')
 
   // Upload to self (admin portal / team lead portal)
   const [showUploadSelf, setShowUploadSelf] = useState(false)
@@ -100,7 +101,8 @@ export default function LeadsPage() {
     async function fetchLeads() {
       try {
         const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
-        const res = await authFetch(endpoint)
+        const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
+        const res = await authFetch(`${endpoint}${dateParam}`)
         const data = await res.json()
         if (data.success) setLeads(data.leads || [])
         else if (Array.isArray(data)) setLeads(data)
@@ -111,7 +113,7 @@ export default function LeadsPage() {
       }
     }
     fetchLeads()
-  }, [isAdmin, isTeamMember])
+  }, [isAdmin, isTeamMember, dateFilter])
 
   // Fetch assignable people
   useEffect(() => {
@@ -528,6 +530,18 @@ export default function LeadsPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-11 h-11 bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl text-sm"
           />
+        </div>
+        <div className="flex items-center gap-3">
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => { setDateFilter(e.target.value); setLoading(true) }}
+            max={new Date().toISOString().slice(0, 10)}
+            className="h-11 px-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm text-gray-700 dark:text-gray-300"
+          />
+          {dateFilter && (
+            <button onClick={() => { setDateFilter(''); setLoading(true) }} className="text-xs text-orange-500 font-semibold hover:text-orange-700">Clear</button>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {['all', 'NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (

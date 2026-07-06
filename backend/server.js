@@ -2300,7 +2300,8 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/sales/my-leads') {
-    sendJson(res, 200, await getSalesLeads(prisma, actor.id))
+    const dateParam = url.searchParams.get('date') || null
+    sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
     return
   }
 
@@ -2616,9 +2617,13 @@ async function routeRequest(req, res) {
   // Team Leader: Get leads assigned to them or their team (CRM leads only)
   if (req.method === 'GET' && path === '/api/team-leader/leads') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const dateParam = url.searchParams.get('date')
+    const dateWhere = dateParam
+      ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
+      : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
     const leads = await prisma.lead.findMany({
       where: {
-        firebaseId: null,
+        ...dateWhere,
         OR: [
           { assignedToId: actor.id },
           { teamId: team?.id || undefined },
