@@ -51,7 +51,7 @@ async function getAdminDashboard(prisma) {
     prisma.enrollment.aggregate({ where: { paymentStatus: 'OVERDUE', isDraft: false }, _sum: { pendingAmount: true } }),
     prisma.sale.count(),
     prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
-    prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR'] } } }),
+    prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'ADMIN'] } } }),
     prisma.lead.count(),
     prisma.lead.count({ where: { status: 'CONNECTED' } }),
     prisma.lead.count({ where: { status: 'CONVERTED' } }),
