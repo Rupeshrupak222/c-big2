@@ -20,13 +20,13 @@ const PROTECTED = [
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
-  '/sales', '/payments', '/leads', '/settings', '/notifications',
+  '/sales', '/payments', '/leads', '/settings', '/notifications', '/feedback',
   '/attendance', '/leaves', '/terms-acceptance',
 ]
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
-  '/sales', '/payments', '/leads', '/settings',
+  '/sales', '/payments', '/leads', '/settings', '/feedback',
   '/attendance', '/leaves', '/notifications', '/terms-acceptance', '/feedback',
 ]
 

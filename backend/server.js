@@ -2454,7 +2454,24 @@ async function routeRequest(req, res) {
       orderBy: { createdAt: 'desc' },
       take: 50,
     })
-    sendJson(res, 200, { success: true, feedbacks })
+    // Map to snake_case for frontend
+    const mapped = feedbacks.map(f => ({
+      id: f.id,
+      enrollment_id: f.enrollmentId,
+      student_name: f.studentName,
+      student_mobile: f.studentMobile,
+      course_name: f.courseName,
+      poc_name: f.pocName,
+      poc_email: f.pocEmail,
+      rating: f.rating,
+      feedback_text: f.feedbackText,
+      category: f.category,
+      given_by: f.givenBy,
+      given_by_email: f.givenByEmail,
+      read_by_poc: f.readByPoc,
+      created_at: f.createdAt,
+    }))
+    sendJson(res, 200, { success: true, feedbacks: mapped })
     return
   }
 
