@@ -14,6 +14,24 @@ import { RecentTransaction } from '@/lib/admin-api'
 function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) {
   const [currentMonth, setCurrentMonth] = React.useState(new Date())
   const [selectedDate, setSelectedDate] = React.useState<string | null>(null)
+  const [enrollments, setEnrollments] = React.useState<any[]>([])
+  const [loadingEnrollments, setLoadingEnrollments] = React.useState(true)
+
+  // Fetch all enrollments (operations data) for calendar
+  React.useEffect(() => {
+    async function load() {
+      try {
+        const { authFetch } = await import('@/lib/auth')
+        const res = await authFetch('/admin/enrollments')
+        const data = await res.json()
+        if (data.success && data.enrollments) {
+          setEnrollments(data.enrollments)
+        }
+      } catch { /* ignore */ }
+      finally { setLoadingEnrollments(false) }
+    }
+    load()
+  }, [])
 
   const year = currentMonth.getFullYear()
   const month = currentMonth.getMonth()
@@ -21,13 +39,13 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
   const daysInMonth = new Date(year, month + 1, 0).getDate()
   const monthName = currentMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
-  // Group transactions by date (paidAt)
-  const salesByDate: Record<string, RecentTransaction[]> = {}
-  transactions.forEach(t => {
-    const date = t.paidAt ? t.paidAt.slice(0, 10) : t.createdAt?.slice(0, 10)
+  // Group enrollments by enrollmentDate
+  const salesByDate: Record<string, any[]> = {}
+  enrollments.forEach(e => {
+    const date = e.enrollmentDate ? e.enrollmentDate.slice(0, 10) : e.createdAt?.slice(0, 10)
     if (date) {
       if (!salesByDate[date]) salesByDate[date] = []
-      salesByDate[date].push(t)
+      salesByDate[date].push(e)
     }
   })
 
@@ -43,6 +61,9 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
   return (
     <div>
       <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Sales Calendar</h2>
+      {loadingEnrollments ? (
+        <div className="flex items-center justify-center py-8"><RefreshCw className="w-5 h-5 animate-spin text-orange-500" /></div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Calendar */}
         <div className="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5">
@@ -62,7 +83,6 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
               const isSelected = selectedDate === dateStr
               const isToday = dateStr === new Date().toISOString().slice(0, 10)
               const salesCount = salesByDate[dateStr]?.length || 0
-              const revenue = salesByDate[dateStr]?.reduce((s, t) => s + (t.amountPaid || 0), 0) || 0
 
               return (
                 <button
@@ -98,30 +118,31 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
             {selectedDate ? new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Select a date'}
           </h3>
           {!selectedDate && (
-            <p className="text-xs text-gray-400">Click on a date to see sales details. Green dates have sales.</p>
+            <p className="text-xs text-gray-400">Click on a date to see enrollments. Green dates have sales.</p>
           )}
           {selectedDate && selectedSales.length === 0 && (
-            <p className="text-xs text-gray-400">No sales on this date.</p>
+            <p className="text-xs text-gray-400">No enrollments on this date.</p>
           )}
           {selectedSales.length > 0 && (
             <div className="space-y-3 max-h-64 overflow-y-auto">
-              {selectedSales.map(t => (
-                <div key={t.id} className="border border-gray-100 rounded-xl p-3">
-                  <p className="text-sm font-semibold text-gray-900">{t.studentName}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{t.courseName}</p>
+              {selectedSales.map((e: any) => (
+                <div key={e.id} className="border border-gray-100 rounded-xl p-3">
+                  <p className="text-sm font-semibold text-gray-900">{e.studentName}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{e.courseName}</p>
                   <div className="flex items-center justify-between mt-2">
-                    <span className="text-sm font-bold text-emerald-600">{formatCurrency(t.amountPaid)}</span>
-                    <span className="text-[10px] text-gray-400">{t.salespersonName} · {t.teamName}</span>
+                    <span className="text-sm font-bold text-emerald-600">{formatCurrency(e.paidAmount || 0)}</span>
+                    <span className="text-[10px] text-gray-400">{e.salespersonName} · {e.teamName}</span>
                   </div>
                 </div>
               ))}
               <div className="border-t border-gray-100 pt-2 mt-2">
-                <p className="text-xs font-semibold text-gray-500">Total: {formatCurrency(selectedSales.reduce((s, t) => s + t.amountPaid, 0))} · {selectedSales.length} sale(s)</p>
+                <p className="text-xs font-semibold text-gray-500">Total: {formatCurrency(selectedSales.reduce((s: number, e: any) => s + (e.paidAmount || 0), 0))} · {selectedSales.length} enrollment(s)</p>
               </div>
             </div>
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }
