@@ -1020,6 +1020,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedLeader, setSelectedLeader] = useState<TeamLeader | null>(null)
   const [viewTeamLeader, setViewTeamLeader] = useState<{ id: string; name: string; teamName: string } | null>(null)
+  const [callHistoryLeader, setCallHistoryLeader] = useState<TeamLeader | null>(null)
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -1237,13 +1238,21 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                   </div>
 
                   {/* Footer action hint */}
-                  <div className="mt-4 flex items-center justify-between">
-                    <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'} className="text-[10px]">
-                      {leader.status}
-                    </Badge>
-                    <span className="text-xs font-medium text-orange-500 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                      View Team <ChevronRight className="w-3 h-3" />
-                    </span>
+                  <div className="mt-4 flex flex-col gap-2">
+                    <div className="flex items-center justify-between">
+                      <Badge variant={leader.status === 'Active' ? 'success' : 'secondary'} className="text-[10px]">
+                        {leader.status}
+                      </Badge>
+                      <span className="text-xs font-medium text-orange-500 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                        View Team <ChevronRight className="w-3 h-3" />
+                      </span>
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setCallHistoryLeader(leader) }}
+                      className="w-full text-xs font-semibold text-teal-600 border border-teal-200 rounded-lg py-1.5 hover:bg-teal-50 transition-colors flex items-center justify-center gap-1"
+                    >
+                      <Phone className="w-3 h-3" /> View Calls History
+                    </button>
                   </div>
 
                   {/* Delete button (stop propagation) */}
@@ -1298,6 +1307,33 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           </div>
         </div>
       </Modal>
+
+      {/* Team Leader Call History */}
+      {callHistoryLeader && (
+        <AnimatePresence>
+          <MemberProfile360
+            member={{
+              id: callHistoryLeader.id,
+              name: callHistoryLeader.name,
+              email: callHistoryLeader.email,
+              phone: callHistoryLeader.phone || '',
+              avatar: '',
+              role: 'Team Leader',
+              dbRole: 'TEAM_LEADER',
+              status: callHistoryLeader.status === 'Active' ? 'active' : 'inactive',
+              joinedAt: callHistoryLeader.joinedAt,
+              targetSales: 0,
+              employeeId: callHistoryLeader.employeeId || '',
+              designation: callHistoryLeader.designation || 'Team Leader',
+              specialization: '',
+              employmentType: 'Full Time',
+              performance: { revenue: 0, pendingAmount: 0, salesCount: 0, conversionRate: 0, leadsTotal: 0, leadsConverted: 0, studentsAdded: 0 },
+            }}
+            onClose={() => setCallHistoryLeader(null)}
+            initialTab="history"
+          />
+        </AnimatePresence>
+      )}
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
