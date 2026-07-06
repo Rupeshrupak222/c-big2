@@ -2520,10 +2520,24 @@ async function routeRequest(req, res) {
   }
 
   // ═══════════════ LEAD MANAGEMENT ═══════════════
-  // Admin: Get all CRM leads (excludes Firebase mobile leads)
+  // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
+    const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
+    const where = {}
+
+    if (dateParam) {
+      // Filter by specific date
+      const dayStart = new Date(dateParam + 'T00:00:00.000Z')
+      const dayEnd = new Date(dateParam + 'T23:59:59.999Z')
+      where.createdAt = { gte: dayStart, lte: dayEnd }
+    } else {
+      // Default: show leads from last 10 days
+      const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+      where.createdAt = { gte: tenDaysAgo }
+    }
+
     const leads = await prisma.lead.findMany({
-      where: { firebaseId: null },
+      where,
       include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
       orderBy: { createdAt: 'desc' },
     })
@@ -3484,4 +3498,18 @@ server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
   startFirebaseAttendanceAutoSync(prisma)
   startRealtimeLeadsListener(prisma)
+
+  // Auto-delete leads older than 10 days — runs every 6 hours
+  async function cleanupOldLeads() {
+    try {
+      const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+      const result = await prisma.lead.deleteMany({
+        where: { createdAt: { lt: tenDaysAgo }, status: { notIn: ['CONVERTED'] } },
+      })
+      if (result.count > 0) console.log(`[Lead Cleanup] Deleted ${result.count} leads older than 10 days`)
+    } catch (e) { console.error('[Lead Cleanup] Error:', e.message) }
+  }
+  // Run cleanup on startup and every 6 hours
+  setTimeout(cleanupOldLeads, 30000)
+  setInterval(cleanupOldLeads, 6 * 60 * 60 * 1000)
 })
