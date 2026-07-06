@@ -797,8 +797,9 @@ async function routeRequest(req, res) {
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
       const data = enrollments.map(e => {
-        const date = new Date(e.enrollmentDate)
-        const batch = `${monthNames[date.getMonth()]} ${date.getFullYear()}`
+        const startDate = e.courseStartDate || e.enrollmentDate
+        const batchDate = new Date(startDate)
+        const batch = `${monthNames[batchDate.getMonth()]} ${batchDate.getFullYear()}`
 
         let status = 'PAID'
         const pendingAmount = Number(e.pendingAmount)
