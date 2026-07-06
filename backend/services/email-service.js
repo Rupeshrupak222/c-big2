@@ -26,7 +26,7 @@ if (!isMockMode) {
   console.log('[email-service] SMTP environment variables are missing. Running in MOCK/LOGGING mode.')
 }
 
-function getEmailTemplate(studentName, courseName, certificateType) {
+function getEmailTemplate(studentName, courseName, certificateType, certificateLink) {
   const type = certificateType ? certificateType.trim().toLowerCase() : ''
   let subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
   let bodyHtml = ''
@@ -35,79 +35,114 @@ function getEmailTemplate(studentName, courseName, certificateType) {
     subject = `Congratulations on your Internship Completion! - ADYAPAN`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Greetings from ADYAPAN.</p>
-      <p>We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.</p>
-      <p>Please check your Internship Certificate attached to this email. We congratulate you on this achievement and wish you continued success in your academic and professional journey.</p>
-      <p>Thank you for being a part of ADYAPAN.</p>
-      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on successfully completing your internship with us!</p>
+      <p>It gives us great pleasure to present your Internship Completion Certificate in recognition of your dedication, commitment, and valuable contributions throughout your internship journey. Your enthusiasm for learning and your professional attitude have been truly appreciated by our team.</p>
+      <p>We hope this internship has provided you with valuable practical experience, enhanced your technical and professional skills, and contributed positively to your career growth.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Internship Completion Certificate.</p>
+      <p>We sincerely thank you for being a part of SR'S ADYAPAN Pvt. Ltd. and wish you continued success in your academic pursuits and future career. We look forward to seeing you achieve great milestones and hope our paths cross again in the future.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else if (type === 'course completion' || type === 'course') {
-    subject = `Congratulations on successfully completing the ${courseName} program! - ADYAPAN`
+    subject = `Congratulations on your Course Completion! - ADYAPAN`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Greetings from ADYAPAN.</p>
-      <p>Congratulations on successfully completing the <strong>${courseName}</strong> program. Your hard work, dedication, and commitment to learning have been commendable.</p>
-      <p>Please check your Course Completion Certificate attached to this email. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.</p>
-      <p>We wish you all the best in your future endeavors.</p>
-      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on successfully completing your course with us!</p>
+      <p>It gives us immense pleasure to present your Course Completion Certificate in recognition of your dedication, perseverance, and successful completion of the program. Your commitment to learning and continuous improvement throughout the course has been truly commendable.</p>
+      <p>We hope this course has provided you with valuable knowledge, practical insights, and enhanced skills that will contribute significantly to your academic and professional journey.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Course Completion Certificate.</p>
+      <p>We sincerely thank you for choosing SR'S ADYAPAN Pvt. Ltd. for your learning journey and wish you continued success in your future endeavors. We hope the knowledge and experience gained through this course will help you achieve your career aspirations.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else if (type === 'project completion' || type === 'project') {
     subject = `Congratulations on your Project Completion! - ADYAPAN`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Greetings from ADYAPAN.</p>
-      <p>We are delighted to recognize your successful completion of the <strong>${courseName}</strong> project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.</p>
-      <p>Please check your Project Completion Certificate attached to this email. We congratulate you on this accomplishment and wish you continued success in your future projects and career.</p>
-      <p>Thank you for your valuable contribution.</p>
-      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on successfully completing your project with us!</p>
+      <p>We are delighted to present your Project Completion Certificate in recognition of your hard work, dedication, creativity, and valuable contributions throughout the project duration. Your ability to apply theoretical knowledge to practical implementation has been highly appreciated.</p>
+      <p>We hope this project experience has strengthened your technical expertise, problem-solving abilities, and professional skills, preparing you for future academic and career opportunities.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Project Completion Certificate.</p>
+      <p>Thank you for being a part of SR'S ADYAPAN Pvt. Ltd. We wish you great success in all your future projects and professional endeavors and look forward to witnessing your continued achievements.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else if (type === 'best performer') {
     subject = `Congratulations on being recognized as the Best Performer! - ADYAPAN`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Greetings from ADYAPAN.</p>
-      <p>Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.</p>
-      <p>Please check your Best Performer Certificate attached to this email. We are proud of your achievements and appreciate your remarkable contribution.</p>
-      <p>We wish you continued success and many more accomplishments in the future.</p>
-      <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on being recognized as the Best Performer!</p>
+      <p>It is with great pride and appreciation that we present you with the Best Performer Certificate in recognition of your exceptional dedication, outstanding performance, leadership qualities, and consistent commitment to excellence. Your hard work, enthusiasm, and remarkable contributions have distinguished you as a role model and an inspiration to others.</p>
+      <p>Your achievements reflect your passion for excellence and your ability to exceed expectations. We are confident that your dedication and determination will continue to lead you toward greater accomplishments in the future.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Best Performer Certificate.</p>
+      <p>We sincerely appreciate your valuable contributions and congratulate you once again on this well-deserved recognition. We wish you continued success and many more achievements in your academic and professional journey.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else if (type === 'employee certificate' || type === 'employee') {
     subject = `Congratulations on receiving your Employee Certificate! - ADYAPAN`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Greetings from ADYAPAN.</p>
-      <p>We are pleased to present you with this Employee Certificate in recognition of your dedication, commitment, and valuable contributions to our organization. Your professionalism, hard work, and consistent efforts have played an important role in achieving our organizational goals.</p>
-      <p>Please check your Employee Certificate attached to this email. We sincerely appreciate your contributions and thank you for being an integral part of our team.</p>
-      <p>We wish you continued success, growth, and many more achievements in your professional journey.</p>
-      <p>Congratulations and best wishes for your future endeavors.</p>
-      <p>Warm regards,<br><strong>ADYAPAN</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on receiving your Employee Certificate!</p>
+      <p>It gives us great pleasure to present your Employee Certificate in recognition of your dedication, professionalism, commitment, and valuable contributions to SR'S ADYAPAN Pvt. Ltd. Your hard work, sincerity, and consistent efforts have played an important role in our organization's success, and we truly appreciate your commitment and excellence.</p>
+      <p>We hope that your experience with our organization has contributed significantly to your professional growth, enhanced your skills, and provided you with valuable opportunities for learning and development. Your contributions and achievements are highly valued and appreciated.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Employee Certificate.</p>
+      <p>We sincerely thank you for being a valued member of SR'S ADYAPAN Pvt. Ltd. and wish you continued success and growth in your professional journey. We are confident that your dedication and determination will lead you to many more achievements in the future.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else {
-    // Default fallback (e.g. Employee Certificate or generic)
-    const displayType = (certificateType || 'Certificate').toLowerCase().includes('certificate')
-      ? `<strong>${certificateType || 'Certificate'}</strong>`
-      : `<strong>${certificateType}</strong> certificate`
+    // Default fallback
     subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
     bodyHtml = `
       <p>Dear <strong>${studentName}</strong>,</p>
-      <p>Congratulations! We are absolutely thrilled to present your official ${displayType} for <strong>${courseName}</strong>.</p>
-      <p>Your hard work, dedication, and learning journey have successfully culminated in this achievement. The digital PDF copy of your credential is attached directly to this email.</p>
-      <p>Keep up the fantastic work, and we wish you the absolute best in your future career endeavors!</p>
-      <p>Warm regards,<br><strong>ADYAPAN Team</strong></p>
+      <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
+      <p>Congratulations on successfully receiving your ${certificateType || 'Certificate'}!</p>
+      <p>It gives us great pleasure to present your ${certificateType || 'Certificate'} in recognition of your dedication, commitment, and valuable contributions. We truly appreciate your hard work and consistent efforts.</p>
+      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your ${certificateType || 'Certificate'}.</p>
+      <p>We sincerely thank you and wish you continued success in your professional journey.</p>
+      <p>With best wishes,</p>
+      <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   }
 
   return { subject, bodyHtml }
 }
 
-async function sendCertificateEmail(toEmail, studentName, courseName, certificateType, pdfBuffer, fileName, senderName = null, senderEmail = null) {
-  const { subject, bodyHtml } = getEmailTemplate(studentName, courseName, certificateType)
-  const fromHeader = senderName && senderEmail ? `"${senderName}" <${senderEmail}>` : smtpFrom
-  
+async function sendCertificateEmail(toEmail, studentName, courseName, certificateType, certificateId, senderName = null, senderEmail = null) {
+  const fs = require('fs')
   const appUrl = process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://crm.adyapan.com'
   const baseAppUrl = appUrl.endsWith('/') ? appUrl.slice(0, -1) : appUrl
-  const logoUrl = `${baseAppUrl}/newlogo.png`
+  const certificateLink = `${baseAppUrl}/verify/${certificateId}`
+  const logoUrl = 'https://www.adyapancrm.in/newlogo.png'
+  const footerImageUrl = `${baseAppUrl}/email_footer.png`
+
+  const { subject, bodyHtml } = getEmailTemplate(studentName, courseName, certificateType, certificateLink)
+  const fromHeader = senderName && senderEmail ? `"${senderName}" <${senderEmail}>` : smtpFrom
   
+  const attachments = []
+  let footerImageSrc = footerImageUrl
+
+  // Embed the footer image if it exists in the public directory
+  try {
+    const footerImagePath = path.join(__dirname, '..', '..', 'frontend', 'public', 'email_footer.png')
+    if (fs.existsSync(footerImagePath)) {
+      attachments.push({
+        filename: 'email_footer.png',
+        path: footerImagePath,
+        cid: 'email_footer',
+      })
+      footerImageSrc = 'cid:email_footer'
+    }
+  } catch (err) {
+    console.error('[email-service] Error checking/attaching email footer:', err)
+  }
+
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -115,6 +150,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>${subject}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Outfit:wght@400;600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
       <style>
         body {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -139,16 +175,9 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
         }
         .header {
           background-color: #ffffff;
-          padding: 32px 32px 16px 32px;
+          padding: 24px;
           text-align: center;
           border-bottom: 1px solid #f3f4f6;
-        }
-        .header h1 {
-          margin: 0;
-          font-size: 22px;
-          font-weight: 800;
-          color: #1f2937;
-          letter-spacing: -0.5px;
         }
         .content {
           padding: 32px;
@@ -159,31 +188,6 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
           margin-top: 0;
           margin-bottom: 16px;
           font-size: 16px;
-        }
-        .details-box {
-          background-color: #f3f4f6;
-          border-radius: 12px;
-          padding: 20px;
-          margin: 24px 0;
-          border: 1px solid #e5e7eb;
-        }
-        .details-row {
-          display: flex;
-          margin-bottom: 8px;
-          font-size: 14px;
-        }
-        .details-row:last-child {
-          margin-bottom: 0;
-        }
-        .details-label {
-          width: 130px;
-          font-weight: 600;
-          color: #4b5563;
-        }
-        .details-value {
-          flex: 1;
-          color: #1f2937;
-          font-weight: 500;
         }
         .footer {
           padding: 24px 32px;
@@ -203,27 +207,110 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
       <div class="wrapper">
         <div class="container">
           <div class="header">
-            <img src="cid:adyapanlogo" alt="Adyapan" style="width: 56px; height: 56px; display: block; margin: 0 auto 12px auto; object-fit: contain;" />
-            <h1>Adyapan</h1>
+            <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+              <tr>
+                <td style="vertical-align: middle; padding-right: 10px;">
+                  <img src="${logoUrl}" alt="Adyapan" style="width: 36px; height: 36px; display: block; object-fit: contain;" />
+                </td>
+                <td style="vertical-align: middle; font-size: 22px; font-weight: 800; color: #1f2937; letter-spacing: -0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                  Adyapan
+                </td>
+              </tr>
+            </table>
           </div>
           <div class="content">
             ${bodyHtml}
-            
-            <div class="details-box">
-              <div class="details-row">
-                <div class="details-label">Recipient Name:</div>
-                <div class="details-value">${studentName}</div>
-              </div>
-              <div class="details-row">
-                <div class="details-label">Program/Course:</div>
-                <div class="details-value">${courseName}</div>
-              </div>
-              <div class="details-row">
-                <div class="details-label">Certificate Type:</div>
-                <div class="details-value">${certificateType}</div>
-              </div>
+            <div style="margin-top: 30px; border-top: 1px solid #f3f4f6; padding-top: 24px;">
+              <!-- Interactive Social Media Poster Table -->
+              <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background: linear-gradient(135deg, #ff9800 0%, #ff6b00 100%); background-color: #ff6b00; border-radius: 16px; margin: 0 auto; max-width: 530px; padding: 36px 20px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Outfit', 'Inter', 'Segoe UI', Roboto, sans-serif; box-shadow: 0 4px 12px rgba(0,0,0,0.08); border-collapse: collapse;">
+                <tr>
+                  <td align="center" style="padding-bottom: 12px;">
+                    <!-- Circular Orb Logo -->
+                    <img src="${footerImageSrc}" alt="Adyapan Logo" width="100" height="100" style="display: block; width: 100px; height: 100px; border-radius: 50%;" />
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="font-size: 32px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; padding-bottom: 8px; font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                    Adyapan
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="font-size: 15px; color: #ffffff; line-height: 1.6; padding: 0 20px 24px 20px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                    Adyapan is a learning and growth platform that empowers learners to <strong>Learn, Build and Succeed</strong> in their journey.
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding-bottom: 28px;">
+                    <!-- White Pill Banner -->
+                    <table border="0" cellpadding="0" cellspacing="0" style="background: #ffffff !important; background-image: linear-gradient(#ffffff, #ffffff) !important; background-color: #ffffff !important; border-radius: 30px; padding: 10px 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.03); display: inline-block;">
+                      <tr>
+                        <td style="color: #ff6b00 !important; font-size: 13px; font-weight: 700; text-align: center; font-family: 'Inter', -apple-system, sans-serif; letter-spacing: 0.1px;">
+                          👥 Stay connected for updates, insights and opportunities!
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding-bottom: 28px;">
+                    <!-- Three Social Columns -->
+                    <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 440px; margin: 0 auto;">
+                      <tr>
+                        <!-- LinkedIn -->
+                        <td width="32%" align="center" style="vertical-align: top;">
+                          <a href="https://www.linkedin.com/company/adyapan-edutech-pvt-ltd/posts/?feedView=all" target="_blank" style="text-decoration: none; display: block;">
+                            <img src="https://img.icons8.com/color/96/linkedin.png" width="44" height="44" alt="LinkedIn" style="width: 44px; height: 44px; display: block; margin: 0 auto 8px auto; border: 0;" />
+                            <span style="display: block; font-size: 11px; color: #ffffff; line-height: 1.4; font-weight: 600; font-family: 'Inter', -apple-system, sans-serif;">Follow us<br>on <strong>LinkedIn</strong></span>
+                          </a>
+                        </td>
+                        <!-- Divider -->
+                        <td width="2%" align="center" style="vertical-align: middle;">
+                          <div style="width: 1px; height: 50px; background-color: rgba(255,255,255,0.25); margin: 0 auto;"></div>
+                        </td>
+                        <!-- Instagram -->
+                        <td width="32%" align="center" style="vertical-align: top;">
+                          <a href="https://www.instagram.com/adyapan_?igsh=MWw1NGwwNTIwZXU2eQ%3D%3D" target="_blank" style="text-decoration: none; display: block;">
+                            <img src="https://img.icons8.com/color/96/instagram-new.png" width="44" height="44" alt="Instagram" style="width: 44px; height: 44px; display: block; margin: 0 auto 8px auto; border: 0;" />
+                            <span style="display: block; font-size: 11px; color: #ffffff; line-height: 1.4; font-weight: 600; font-family: 'Inter', -apple-system, sans-serif;">Follow us on<br><strong>Instagram</strong></span>
+                          </a>
+                        </td>
+                        <!-- Divider -->
+                        <td width="2%" align="center" style="vertical-align: middle;">
+                          <div style="width: 1px; height: 50px; background-color: rgba(255,255,255,0.25); margin: 0 auto;"></div>
+                        </td>
+                        <!-- YouTube -->
+                        <td width="32%" align="center" style="vertical-align: top;">
+                          <a href="https://www.youtube.com/@adyapan21" target="_blank" style="text-decoration: none; display: block;">
+                            <img src="https://img.icons8.com/color/96/youtube-play.png" width="44" height="44" alt="YouTube" style="width: 44px; height: 44px; display: block; margin: 0 auto 8px auto; border: 0;" />
+                            <span style="display: block; font-size: 11px; color: #ffffff; line-height: 1.4; font-weight: 600; font-family: 'Inter', -apple-system, sans-serif;">Follow us on<br><strong>YouTube</strong></span>
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="font-family: 'Playball', 'Great Vibes', 'Georgia', cursive, serif; font-size: 26px; color: #ffffff; font-style: italic; padding-bottom: 16px;">
+                    Learn. Build. Succeed.
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center">
+                    <!-- Website -->
+                    <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+                      <tr>
+                        <td style="vertical-align: middle; padding-right: 6px;">
+                          <img src="https://img.icons8.com/ios-glyphs/30/ffffff/globe.png" width="14" height="14" alt="Globe" style="width: 14px; height: 14px; display: block; border: 0;" />
+                        </td>
+                        <td style="vertical-align: middle;">
+                          <a href="https://www.adyapan.com" target="_blank" style="color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 600; font-family: 'Inter', -apple-system, sans-serif; letter-spacing: 0.5px;">www.adyapan.com</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
             </div>
-            
           </div>
           <div class="footer">
             &copy; ${new Date().getFullYear()} Adyapan. All rights reserved.<br>
@@ -241,7 +328,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
     console.log(`From:        ${fromHeader}`);
     console.log(`To:          ${toEmail}`);
     console.log(`Subject:     ${subject}`);
-    console.log(`Attachment:  ${fileName} (${pdfBuffer.length} bytes)`);
+    console.log(`Link:        ${certificateLink}`);
     console.log('=========================================\n');
     return { success: true, message: 'Email sent successfully (Mock Mode)' }
   }
@@ -252,18 +339,7 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
     to: toEmail,
     subject: subject,
     html: htmlContent,
-    attachments: [
-      {
-        filename: fileName,
-        content: pdfBuffer,
-        contentType: 'application/pdf',
-      },
-      {
-        filename: 'newlogo.png',
-        path: path.join(__dirname, '../../frontend/public/newlogo.png'),
-        cid: 'adyapanlogo',
-      },
-    ],
+    attachments: attachments.length > 0 ? attachments : undefined,
   })
 
   return { success: true, message: 'Email sent successfully' }

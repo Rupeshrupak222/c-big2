@@ -8,17 +8,627 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Team {
+  id           String       @id @default(cuid())
+  name         String
+  teamLeaderId String       @unique
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  enrollments  Enrollment[]
+  leads        Lead[]
+  payments     Payment[]
+  sales        Sale[]
+  teamLeader   User         @relation("TeamLeader", fields: [teamLeaderId], references: [id])
+  users        User[]       @relation("TeamUsers")
+
+  @@index([teamLeaderId])
+  @@index([createdAt])
+}
+
+model User {
+  id                   String                @id @default(cuid())
+  name                 String
+  email                String                @unique
+  mobile               String                @unique
+  role                 UserRole
+  teamId               String?
+  isActive             Boolean               @default(true)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  employeeId           String?               @unique
+  designation          String?
+  specialization       String?
+  joiningDate          DateTime?
+  firebaseUid          String?               @unique
+  avatarUrl            String?
+  activeSessionId      String?
+  passwordHash         String?
+  announcements        Announcement[]
+  attendanceRecords    AttendanceRecord[]
+  certificateAuditLogs CertificateAuditLog[]
+  employeeDocuments    EmployeeDocument[]
+  employeeProfile      EmployeeProfile?
+  enrollmentsSold      Enrollment[]          @relation("EnrollmentSalesperson")
+  jobOpeningsCreated   JobOpening[]
+  assignedLeads        Lead[]                @relation("LeadAssignee")
+  reviewedLeaves       LeaveRequest[]        @relation("LeaveReviewer")
+  leaveRequests        LeaveRequest[]        @relation("LeaveEmployee")
+  paymentsCollected    Payment[]             @relation("PaymentSalesperson")
+  payrollRecords       PayrollRecord[]
+  authoredReviews      PerformanceReview[]   @relation("PerformanceReviewer")
+  performanceReviews   PerformanceReview[]   @relation("PerformanceEmployee")
+  sales                Sale[]                @relation("SaleSalesperson")
+  leadingTeam          Team?                 @relation("TeamLeader")
+  team                 Team?                 @relation("TeamUsers", fields: [teamId], references: [id])
+
+  @@index([teamId])
+  @@index([role])
+  @@index([employeeId])
+  @@index([createdAt])
+}
+
+model EmployeeProfile {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  department            String
+  dateOfBirth           DateTime?
+  gender                String?
+  address               String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  employmentType        EmploymentType @default(FULL_TIME)
+  baseSalary            Decimal        @default(0) @db.Decimal(12, 2)
+  bankName              String?
+  bankAccountNumber     String?
+  bankIfsc              String?
+  panNumber             String?
+  uanNumber             String?
+  notes                 String?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([department])
+  @@index([employmentType])
+}
+
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  userId         String
+  date           DateTime
+  checkIn        DateTime?
+  checkOut       DateTime?
+  status         AttendanceStatus @default(PRESENT)
+  workMinutes    Int              @default(0)
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  checkInSelfie  String?
+  checkOutSelfie String?
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date])
+  @@index([status])
+  @@index([userId])
+}
+
+model LeaveRequest {
+  id         String      @id @default(cuid())
+  userId     String
+  startDate  DateTime
+  endDate    DateTime
+  totalDays  Decimal     @db.Decimal(5, 1)
+  reason     String
+  status     LeaveStatus @default(PENDING)
+  reviewerId String?
+  reviewNote String?
+  reviewedAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  leaveType  String
+  reviewer   User?       @relation("LeaveReviewer", fields: [reviewerId], references: [id])
+  user       User        @relation("LeaveEmployee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([startDate])
+}
+
+model JobOpening {
+  id             String           @id @default(cuid())
+  title          String
+  department     String
+  location       String?
+  employmentType EmploymentType   @default(FULL_TIME)
+  vacancies      Int              @default(1)
+  description    String?
+  requirements   String?
+  status         JobStatus        @default(OPEN)
+  closingDate    DateTime?
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  applications   JobApplication[]
+  createdBy      User             @relation(fields: [createdById], references: [id])
+
+  @@index([department])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model JobApplication {
+  id              String           @id @default(cuid())
+  jobOpeningId    String
+  candidateName   String
+  email           String
+  mobile          String
+  resumeUrl       String?
+  currentCompany  String?
+  experienceYears Decimal?         @db.Decimal(4, 1)
+  stage           ApplicationStage @default(APPLIED)
+  interviewAt     DateTime?
+  notes           String?
+  appliedAt       DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  jobOpening      JobOpening       @relation(fields: [jobOpeningId], references: [id], onDelete: Cascade)
+
+  @@index([jobOpeningId])
+  @@index([stage])
+  @@index([appliedAt])
+}
+
+model PayrollRecord {
+  id               String        @id @default(cuid())
+  userId           String
+  payrollMonth     DateTime
+  baseSalary       Decimal       @db.Decimal(12, 2)
+  bonus            Decimal       @default(0) @db.Decimal(12, 2)
+  deductions       Decimal       @default(0) @db.Decimal(12, 2)
+  netSalary        Decimal       @db.Decimal(12, 2)
+  status           PayrollStatus @default(DRAFT)
+  paidAt           DateTime?
+  paymentReference String?
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, payrollMonth])
+  @@index([payrollMonth])
+  @@index([status])
+}
+
+model EmployeeDocument {
+  id           String         @id @default(cuid())
+  userId       String
+  name         String
+  documentType String
+  fileUrl      String
+  issuedAt     DateTime?
+  expiresAt    DateTime?
+  status       DocumentStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([documentType])
+  @@index([status])
+}
+
+model Template {
+  id              String   @id @default(cuid())
+  templateName    String
+  certificateType String
+  filePath        String
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@index([certificateType])
+  @@index([active])
+  @@index([createdAt])
+}
+
+model StudentCertificate {
+  id              String                @id @default(cuid())
+  certificateId   String                @unique
+  studentName     String
+  email           String
+  courseName      String
+  duration        String
+  startDate       DateTime
+  endDate         DateTime
+  issueDate       DateTime
+  certificateType String
+  pdfPath         String
+  status          String
+  createdAt       DateTime              @default(now())
+  contactNumber   String?
+  auditLogs       CertificateAuditLog[]
+
+  @@index([email])
+  @@index([courseName])
+  @@index([certificateType])
+  @@index([status])
+  @@index([issueDate])
+  @@index([createdAt])
+}
+
+model CertificateAuditLog {
+  id            String             @id @default(cuid())
+  action        String
+  userId        String
+  certificateId String
+  createdAt     DateTime           @default(now())
+  certificate   StudentCertificate @relation(fields: [certificateId], references: [certificateId])
+  user          User               @relation(fields: [userId], references: [id])
+
+  @@index([action])
+  @@index([userId])
+  @@index([certificateId])
+  @@index([createdAt])
+}
+
+model PerformanceReview {
+  id               String   @id @default(cuid())
+  userId           String
+  reviewerId       String
+  reviewPeriod     String
+  attendanceScore  Int
+  taskScore        Int
+  punctualityScore Int
+  managerRating    Decimal  @db.Decimal(3, 2)
+  overallScore     Int
+  strengths        String?
+  improvements     String?
+  goals            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  reviewer         User     @relation("PerformanceReviewer", fields: [reviewerId], references: [id])
+  user             User     @relation("PerformanceEmployee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reviewPeriod])
+  @@index([reviewPeriod])
+  @@index([overallScore])
+}
+
+model Announcement {
+  id          String               @id @default(cuid())
+  title       String
+  content     String
+  priority    AnnouncementPriority @default(MEDIUM)
+  audience    String               @default("ALL")
+  isPublished Boolean              @default(true)
+  publishedAt DateTime?
+  createdById String
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  createdBy   User                 @relation(fields: [createdById], references: [id])
+
+  @@index([isPublished])
+  @@index([priority])
+  @@index([createdAt])
+}
+
+model HRSetting {
+  id                 String   @id @default("company")
+  companyName        String   @default("Adyapan")
+  workdayStart       String   @default("09:00")
+  workdayEnd         String   @default("18:00")
+  workingDays        String   @default("MON,TUE,WED,THU,FRI,SAT")
+  casualLeaveDays    Int      @default(12)
+  sickLeaveDays      Int      @default(12)
+  paidLeaveDays      Int      @default(18)
+  payrollDay         Int      @default(7)
+  lateGraceMinutes   Int      @default(15)
+  attendanceTimezone String   @default("Asia/Kolkata")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Course {
+  id             String        @id @default(cuid())
+  name           String
+  category       String
+  price          Decimal       @db.Decimal(12, 2)
+  durationDays   Int
+  instructorName String
+  description    String?
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  enrollments    Enrollment[]
+  leads          Lead[]
+  payments       Payment[]
+  PaymentLink    PaymentLink[]
+  sales          Sale[]
+
+  @@index([createdAt])
+}
+
+model Lead {
+  id                 String     @id @default(cuid())
+  name               String
+  email              String?
+  mobile             String
+  source             String
+  status             LeadStatus @default(NEW)
+  assignedToId       String?
+  teamId             String?
+  courseInterestedId String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  firebaseId         String?    @unique
+  callDuration       Int?
+  assignedTo         User?      @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  courseInterested   Course?    @relation(fields: [courseInterestedId], references: [id])
+  team               Team?      @relation(fields: [teamId], references: [id])
+  student            Student?
+
+  @@index([assignedToId])
+  @@index([teamId])
+  @@index([courseInterestedId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([firebaseId])
+  @@index([mobile])
+  @@index([updatedAt])
+}
+
+model Student {
+  id                String        @id @default(cuid())
+  name              String
+  email             String        @unique
+  mobile            String        @unique
+  createdFromLeadId String?       @unique
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  studentCode       String?       @unique
+  enrollments       Enrollment[]
+  payments          Payment[]
+  PaymentLink       PaymentLink[]
+  sales             Sale[]
+  createdFromLead   Lead?         @relation(fields: [createdFromLeadId], references: [id])
+
+  @@index([createdAt])
+  @@index([studentCode])
+}
+
+model Enrollment {
+  id                 String                  @id @default(cuid())
+  studentId          String
+  courseId           String
+  salespersonId      String
+  teamId             String?
+  totalCourseFee     Decimal                 @db.Decimal(12, 2)
+  paidAmount         Decimal                 @db.Decimal(12, 2)
+  pendingAmount      Decimal                 @db.Decimal(12, 2)
+  paymentStatus      EnrollmentPaymentStatus @default(PENDING)
+  courseStartDate    DateTime
+  courseEndDate      DateTime
+  courseDurationDays Int
+  accessValidTill    DateTime
+  enrollmentDate     DateTime                @default(now())
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  lastCalledAt       DateTime?
+  isDraft            Boolean                 @default(false)
+  course             Course                  @relation(fields: [courseId], references: [id])
+  salesperson        User                    @relation("EnrollmentSalesperson", fields: [salespersonId], references: [id])
+  student            Student                 @relation(fields: [studentId], references: [id])
+  team               Team?                   @relation(fields: [teamId], references: [id])
+  payments           Payment[]
+  PaymentLink        PaymentLink[]
+  sales              Sale[]
+
+  @@index([studentId])
+  @@index([courseId])
+  @@index([salespersonId])
+  @@index([teamId])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  enrollmentId      String
+  studentId         String
+  courseId          String
+  salespersonId     String
+  teamId            String?
+  amountPaid        Decimal       @db.Decimal(12, 2)
+  paymentMode       PaymentMode
+  paymentStatus     PaymentStatus @default(CREATED)
+  cashfreeOrderId   String?       @unique
+  cashfreePaymentId String?       @unique
+  cashfreeSignature String?
+  dueAmount         Decimal       @db.Decimal(12, 2)
+  dueDate           DateTime?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  course            Course        @relation(fields: [courseId], references: [id])
+  enrollment        Enrollment    @relation(fields: [enrollmentId], references: [id])
+  salesperson       User          @relation("PaymentSalesperson", fields: [salespersonId], references: [id])
+  student           Student       @relation(fields: [studentId], references: [id])
+  team              Team?         @relation(fields: [teamId], references: [id])
+  sale              Sale?
+
+  @@index([enrollmentId])
+  @@index([studentId])
+  @@index([courseId])
+  @@index([salespersonId])
+  @@index([teamId])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+model Sale {
+  id            String     @id @default(cuid())
+  enrollmentId  String
+  studentId     String
+  courseId      String
+  salespersonId String
+  teamId        String?
+  amount        Decimal    @db.Decimal(12, 2)
+  saleStatus    SaleStatus @default(SUCCESS)
+  paymentId     String     @unique
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  course        Course     @relation(fields: [courseId], references: [id])
+  enrollment    Enrollment @relation(fields: [enrollmentId], references: [id])
+  payment       Payment    @relation(fields: [paymentId], references: [id])
+  salesperson   User       @relation("SaleSalesperson", fields: [salespersonId], references: [id])
+  student       Student    @relation(fields: [studentId], references: [id])
+  team          Team?      @relation(fields: [teamId], references: [id])
+
+  @@index([enrollmentId])
+  @@index([studentId])
+  @@index([courseId])
+  @@index([salespersonId])
+  @@index([teamId])
+  @@index([saleStatus])
+  @@index([createdAt])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model PaymentLink {
+  id               String            @id
+  enrollmentId     String
+  studentId        String
+  courseId         String
+  salespersonId    String
+  teamId           String?
+  amount           Decimal           @db.Decimal(12, 2)
+  feeType          String            @default("PENDING_FEE")
+  status           PaymentLinkStatus @default(ACTIVE)
+  cashfreeOrderId  String?           @unique
+  paymentSessionId String?
+  expiresAt        DateTime?
+  paidAt           DateTime?
+  sentVia          String?
+  sentAt           DateTime?
+  linkUrl          String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime
+  razorpayOrderId  String?           @unique
+  Course           Course            @relation(fields: [courseId], references: [id])
+  Enrollment       Enrollment        @relation(fields: [enrollmentId], references: [id])
+  Student          Student           @relation(fields: [studentId], references: [id])
+
+  @@index([cashfreeOrderId])
+  @@index([createdAt])
+  @@index([enrollmentId])
+  @@index([razorpayOrderId])
+  @@index([status])
+  @@index([studentId])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model TermsAcceptance {
+  id         String   @id
+  userId     String   @unique
+  userName   String
+  userEmail  String
+  userRole   String
+  acceptedAt DateTime @default(now())
+  ipAddress  String?
+  userAgent  String?
+
+  @@index([acceptedAt])
+  @@index([userRole])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model VisitorLog {
+  id            String   @id
+  sessionId     String
+  name          String?
+  email         String?
+  phone         String?
+  page          String
+  referrer      String?
+  sourceWebsite String?
+  userAgent     String?
+  ipAddress     String?
+  country       String?
+  city          String?
+  deviceType    String?
+  browser       String?
+  os            String?
+  duration      Int?     @default(0)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([email])
+  @@index([page])
+  @@index([phone])
+  @@index([sessionId])
+  @@index([sourceWebsite])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model onboarding_candidates {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  email           String?   @default("")
+  phone           String?   @default("")
+  role            String?   @default("")
+  department      String?   @default("")
+  location        String?   @default("")
+  employment_type String?   @default("FULL_TIME")
+  salary          String?   @default("")
+  joining_date    DateTime? @db.Date
+  offer_sent_date DateTime? @db.Date
+  status          String    @default("PENDING")
+  checklist       Json      @default("{}")
+  notes           String?   @default("")
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_onboarding_created")
+  @@index([status], map: "idx_onboarding_status")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model tech_work_updates {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                String
+  name                 String
+  update_text          String
+  project              String   @default("General")
+  status               String   @default("in-progress")
+  work_date            DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime @default(now()) @db.Timestamptz(6)
+  progress             Int      @default(0)
+  replies              Json     @default("[]")
+  photo_url            String?
+  photo_urls           Json?
+  progress_photo_url   String?
+  submitted_for_review Boolean  @default(false)
+
+  @@index([work_date(sort: Desc)], map: "idx_tech_updates_date")
+  @@index([email], map: "idx_tech_updates_email")
+}
+
 enum UserRole {
-  SUPER_ADMIN
-  HR_MANAGER
   ADMIN
-  HR
-  EMPLOYEE
-  TECH_LEAD
-  TECH
   TEAM_LEADER
   SALES_MEMBER
   STUDENT
+  HR
+  HR_MANAGER
+  TECH
+  TECH_LEAD
+  SUPER_ADMIN
+  EMPLOYEE
   OPERATIONAL_HEAD
 }
 
@@ -44,6 +654,7 @@ enum PaymentMode {
   CASH
   UPI
   BANK_TRANSFER
+  RAZORPAY
 }
 
 enum PaymentStatus {
@@ -118,473 +729,9 @@ enum AnnouncementPriority {
   URGENT
 }
 
-model Team {
-  id           String       @id @default(cuid())
-  name         String
-  teamLeaderId String       @unique
-  teamLeader   User         @relation("TeamLeader", fields: [teamLeaderId], references: [id])
-  users        User[]       @relation("TeamUsers")
-  leads        Lead[]
-  enrollments  Enrollment[]
-  payments     Payment[]
-  sales        Sale[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-
-  @@index([teamLeaderId])
-  @@index([createdAt])
-}
-
-model User {
-  id                   String                @id @default(cuid())
-  name                 String
-  email                String                @unique
-  mobile               String                @unique
-  employeeId           String?               @unique
-  designation          String?
-  specialization       String?
-  joiningDate          DateTime?
-  firebaseUid          String?               @unique
-  role                 UserRole
-  teamId               String?
-  team                 Team?                 @relation("TeamUsers", fields: [teamId], references: [id], onDelete: SetNull)
-  leadingTeam          Team?                 @relation("TeamLeader")
-  isActive             Boolean               @default(true)
-  assignedLeads        Lead[]                @relation("LeadAssignee")
-  enrollmentsSold      Enrollment[]          @relation("EnrollmentSalesperson")
-  paymentsCollected    Payment[]             @relation("PaymentSalesperson")
-  sales                Sale[]                @relation("SaleSalesperson")
-  employeeProfile      EmployeeProfile?
-  attendanceRecords    AttendanceRecord[]
-  leaveRequests        LeaveRequest[]        @relation("LeaveEmployee")
-  reviewedLeaves       LeaveRequest[]        @relation("LeaveReviewer")
-  payrollRecords       PayrollRecord[]
-  employeeDocuments    EmployeeDocument[]
-  performanceReviews   PerformanceReview[]   @relation("PerformanceEmployee")
-  authoredReviews      PerformanceReview[]   @relation("PerformanceReviewer")
-  jobOpeningsCreated   JobOpening[]
-  announcements        Announcement[]
-  certificateAuditLogs CertificateAuditLog[]
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-
-  @@index([teamId])
-  @@index([role])
-  @@index([employeeId])
-  @@index([createdAt])
-}
-
-model EmployeeProfile {
-  id                    String         @id @default(cuid())
-  userId                String         @unique
-  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  department            String
-  dateOfBirth           DateTime?
-  gender                String?
-  address               String?
-  emergencyContactName  String?
-  emergencyContactPhone String?
-  employmentType        EmploymentType @default(FULL_TIME)
-  baseSalary            Decimal        @default(0) @db.Decimal(12, 2)
-  bankName              String?
-  bankAccountNumber     String?
-  bankIfsc              String?
-  panNumber             String?
-  uanNumber             String?
-  notes                 String?
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
-
-  @@index([department])
-  @@index([employmentType])
-}
-
-model AttendanceRecord {
-  id             String           @id @default(cuid())
-  userId         String
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date           DateTime
-  checkIn        DateTime?
-  checkOut       DateTime?
-  status         AttendanceStatus @default(PRESENT)
-  workMinutes    Int              @default(0)
-  notes          String?
-  checkInSelfie  String?
-  checkOutSelfie String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-
-  @@unique([userId, date])
-  @@index([date])
-  @@index([status])
-}
-
-model LeaveRequest {
-  id         String      @id @default(cuid())
-  userId     String
-  user       User        @relation("LeaveEmployee", fields: [userId], references: [id], onDelete: Cascade)
-  leaveType  String
-  startDate  DateTime
-  endDate    DateTime
-  totalDays  Decimal     @db.Decimal(5, 1)
-  reason     String
-  status     LeaveStatus @default(PENDING)
-  reviewerId String?
-  reviewer   User?       @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
-  reviewNote String?
-  reviewedAt DateTime?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-
-  @@index([userId])
-  @@index([status])
-  @@index([startDate])
-}
-
-model JobOpening {
-  id             String           @id @default(cuid())
-  title          String
-  department     String
-  location       String?
-  employmentType EmploymentType   @default(FULL_TIME)
-  vacancies      Int              @default(1)
-  description    String?
-  requirements   String?
-  status         JobStatus        @default(OPEN)
-  closingDate    DateTime?
-  createdById    String
-  createdBy      User             @relation(fields: [createdById], references: [id])
-  applications   JobApplication[]
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-
-  @@index([department])
-  @@index([status])
-  @@index([createdAt])
-}
-
-model JobApplication {
-  id              String           @id @default(cuid())
-  jobOpeningId    String
-  jobOpening      JobOpening       @relation(fields: [jobOpeningId], references: [id], onDelete: Cascade)
-  candidateName   String
-  email           String
-  mobile          String
-  resumeUrl       String?
-  currentCompany  String?
-  experienceYears Decimal?         @db.Decimal(4, 1)
-  stage           ApplicationStage @default(APPLIED)
-  interviewAt     DateTime?
-  notes           String?
-  appliedAt       DateTime         @default(now())
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-
-  @@index([jobOpeningId])
-  @@index([stage])
-  @@index([appliedAt])
-}
-
-model PayrollRecord {
-  id               String        @id @default(cuid())
-  userId           String
-  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  payrollMonth     DateTime
-  baseSalary       Decimal       @db.Decimal(12, 2)
-  bonus            Decimal       @default(0) @db.Decimal(12, 2)
-  deductions       Decimal       @default(0) @db.Decimal(12, 2)
-  netSalary        Decimal       @db.Decimal(12, 2)
-  status           PayrollStatus @default(DRAFT)
-  paidAt           DateTime?
-  paymentReference String?
-  notes            String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-
-  @@unique([userId, payrollMonth])
-  @@index([payrollMonth])
-  @@index([status])
-}
-
-model EmployeeDocument {
-  id           String         @id @default(cuid())
-  userId       String
-  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name         String
-  documentType String
-  fileUrl      String
-  issuedAt     DateTime?
-  expiresAt    DateTime?
-  status       DocumentStatus @default(ACTIVE)
-  notes        String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-
-  @@index([userId])
-  @@index([documentType])
-  @@index([status])
-}
-
-model Template {
-  id              String   @id @default(cuid())
-  templateName    String
-  certificateType String
-  filePath        String
-  active          Boolean  @default(true)
-  createdAt       DateTime @default(now())
-
-  @@index([certificateType])
-  @@index([active])
-  @@index([createdAt])
-}
-
-model StudentCertificate {
-  id              String                @id @default(cuid())
-  certificateId   String                @unique
-  studentName     String
-  email           String
-  contactNumber   String?
-  courseName      String
-  duration        String
-  startDate       DateTime
-  endDate         DateTime
-  issueDate       DateTime
-  certificateType String
-  pdfPath         String
-  status          String
-  createdAt       DateTime              @default(now())
-  auditLogs       CertificateAuditLog[]
-
-  @@index([email])
-  @@index([courseName])
-  @@index([certificateType])
-  @@index([status])
-  @@index([issueDate])
-  @@index([createdAt])
-}
-
-model CertificateAuditLog {
-  id            String             @id @default(cuid())
-  action        String
-  userId        String
-  user          User               @relation(fields: [userId], references: [id])
-  certificateId String
-  certificate   StudentCertificate @relation(fields: [certificateId], references: [certificateId])
-  createdAt     DateTime           @default(now())
-
-  @@index([action])
-  @@index([userId])
-  @@index([certificateId])
-  @@index([createdAt])
-}
-
-model PerformanceReview {
-  id               String   @id @default(cuid())
-  userId           String
-  user             User     @relation("PerformanceEmployee", fields: [userId], references: [id], onDelete: Cascade)
-  reviewerId       String
-  reviewer         User     @relation("PerformanceReviewer", fields: [reviewerId], references: [id])
-  reviewPeriod     String
-  attendanceScore  Int
-  taskScore        Int
-  punctualityScore Int
-  managerRating    Decimal  @db.Decimal(3, 2)
-  overallScore     Int
-  strengths        String?
-  improvements     String?
-  goals            String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-
-  @@unique([userId, reviewPeriod])
-  @@index([reviewPeriod])
-  @@index([overallScore])
-}
-
-model Announcement {
-  id          String               @id @default(cuid())
-  title       String
-  content     String
-  priority    AnnouncementPriority @default(MEDIUM)
-  audience    String               @default("ALL")
-  isPublished Boolean              @default(true)
-  publishedAt DateTime?
-  createdById String
-  createdBy   User                 @relation(fields: [createdById], references: [id])
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
-
-  @@index([isPublished])
-  @@index([priority])
-  @@index([createdAt])
-}
-
-model HRSetting {
-  id                 String   @id @default("company")
-  companyName        String   @default("Adyapan")
-  workdayStart       String   @default("09:00")
-  workdayEnd         String   @default("18:00")
-  workingDays        String   @default("MON,TUE,WED,THU,FRI,SAT")
-  casualLeaveDays    Int      @default(12)
-  sickLeaveDays      Int      @default(12)
-  paidLeaveDays      Int      @default(18)
-  payrollDay         Int      @default(7)
-  lateGraceMinutes   Int      @default(15)
-  attendanceTimezone String   @default("Asia/Kolkata")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-}
-
-model Course {
-  id             String       @id @default(cuid())
-  name           String
-  category       String
-  price          Decimal      @db.Decimal(12, 2)
-  durationDays   Int
-  instructorName String
-  description    String?
-  isActive       Boolean      @default(true)
-  leads          Lead[]
-  enrollments    Enrollment[]
-  payments       Payment[]
-  sales          Sale[]
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-
-  @@index([createdAt])
-}
-
-model Lead {
-  id                 String     @id @default(cuid())
-  name               String
-  email              String?
-  mobile             String
-  source             String
-  status             LeadStatus @default(NEW)
-  assignedToId       String?
-  assignedTo         User?      @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  teamId             String?
-  team               Team?      @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  courseInterestedId String?
-  courseInterested   Course?    @relation(fields: [courseInterestedId], references: [id], onDelete: SetNull)
-  student            Student?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
-
-  @@index([assignedToId])
-  @@index([teamId])
-  @@index([courseInterestedId])
-  @@index([status])
-  @@index([createdAt])
-}
-
-model Student {
-  id                String       @id @default(cuid())
-  name              String
-  email             String       @unique
-  mobile            String       @unique
-  createdFromLeadId String?      @unique
-  createdFromLead   Lead?        @relation(fields: [createdFromLeadId], references: [id], onDelete: SetNull)
-  enrollments       Enrollment[]
-  payments          Payment[]
-  sales             Sale[]
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-
-  @@index([createdAt])
-}
-
-model Enrollment {
-  id                 String                  @id @default(cuid())
-  studentId          String
-  student            Student                 @relation(fields: [studentId], references: [id])
-  courseId           String
-  course             Course                  @relation(fields: [courseId], references: [id])
-  salespersonId      String
-  salesperson        User                    @relation("EnrollmentSalesperson", fields: [salespersonId], references: [id])
-  teamId             String?
-  team               Team?                   @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  totalCourseFee     Decimal                 @db.Decimal(12, 2)
-  paidAmount         Decimal                 @db.Decimal(12, 2)
-  pendingAmount      Decimal                 @db.Decimal(12, 2)
-  paymentStatus      EnrollmentPaymentStatus @default(PENDING)
-  courseStartDate    DateTime
-  courseEndDate      DateTime
-  courseDurationDays Int
-  accessValidTill    DateTime
-  enrollmentDate     DateTime                @default(now())
-  lastCalledAt       DateTime?
-  payments           Payment[]
-  sales              Sale[]
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
-
-  @@index([studentId])
-  @@index([courseId])
-  @@index([salespersonId])
-  @@index([teamId])
-  @@index([paymentStatus])
-  @@index([createdAt])
-}
-
-model Payment {
-  id                String        @id @default(cuid())
-  enrollmentId      String
-  enrollment        Enrollment    @relation(fields: [enrollmentId], references: [id])
-  studentId         String
-  student           Student       @relation(fields: [studentId], references: [id])
-  courseId          String
-  course            Course        @relation(fields: [courseId], references: [id])
-  salespersonId     String
-  salesperson       User          @relation("PaymentSalesperson", fields: [salespersonId], references: [id])
-  teamId            String?
-  team              Team?         @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  amountPaid        Decimal       @db.Decimal(12, 2)
-  paymentMode       PaymentMode
-  paymentStatus     PaymentStatus @default(CREATED)
-  cashfreeOrderId   String?       @unique
-  cashfreePaymentId String?       @unique
-  cashfreeSignature String?
-  dueAmount         Decimal       @db.Decimal(12, 2)
-  dueDate           DateTime?
-  paidAt            DateTime?
-  sale              Sale?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-
-  @@index([enrollmentId])
-  @@index([studentId])
-  @@index([courseId])
-  @@index([salespersonId])
-  @@index([teamId])
-  @@index([paymentStatus])
-  @@index([createdAt])
-}
-
-model Sale {
-  id            String     @id @default(cuid())
-  enrollmentId  String
-  enrollment    Enrollment @relation(fields: [enrollmentId], references: [id])
-  studentId     String
-  student       Student    @relation(fields: [studentId], references: [id])
-  courseId      String
-  course        Course     @relation(fields: [courseId], references: [id])
-  salespersonId String
-  salesperson   User       @relation("SaleSalesperson", fields: [salespersonId], references: [id])
-  teamId        String?
-  team          Team?      @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  amount        Decimal    @db.Decimal(12, 2)
-  saleStatus    SaleStatus @default(SUCCESS)
-  paymentId     String     @unique
-  payment       Payment    @relation(fields: [paymentId], references: [id])
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-
-  @@index([enrollmentId])
-  @@index([studentId])
-  @@index([courseId])
-  @@index([salespersonId])
-  @@index([teamId])
-  @@index([saleStatus])
-  @@index([createdAt])
+enum PaymentLinkStatus {
+  ACTIVE
+  PAID
+  EXPIRED
+  CANCELLED
 }

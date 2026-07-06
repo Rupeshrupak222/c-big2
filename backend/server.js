@@ -198,11 +198,12 @@ function sendError(res, error, reqHeaders = {}) {
   }, reqHeaders)
 }
 
-function sendPdfFile(res, filePath, fileName, reqHeaders = {}) {
+function sendPdfFile(res, filePath, fileName, isAttachment = false, reqHeaders = {}) {
   const corsOrigin = getCorsOrigin(reqHeaders)
+  const disposition = isAttachment ? 'attachment' : 'inline'
   const headers = {
     'Content-Type': 'application/pdf',
-    'Content-Disposition': `inline; filename="${fileName.replace(/[^a-zA-Z0-9._\-]/g, '_')}"`,
+    'Content-Disposition': `${disposition}; filename="${fileName.replace(/[^a-zA-Z0-9._\-]/g, '_')}"`,
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -1498,7 +1499,8 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && publicCertificateDownloadMatch) {
     const download = await getCertificateDownload(prisma, decodeURIComponent(publicCertificateDownloadMatch[1]), null)
     if (download.mode === 'file') {
-      sendPdfFile(res, download.filePath, download.fileName)
+      const isAttachment = url.searchParams.get('download') === 'true'
+      sendPdfFile(res, download.filePath, download.fileName, isAttachment)
     } else {
       sendJson(res, 200, download)
     }
@@ -1509,7 +1511,8 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && certificateDownloadMatch) {
     const download = await getCertificateDownload(prisma, decodeURIComponent(certificateDownloadMatch[1]), actor.id)
     if (download.mode === 'file') {
-      sendPdfFile(res, download.filePath, download.fileName)
+      const isAttachment = url.searchParams.get('download') === 'true'
+      sendPdfFile(res, download.filePath, download.fileName, isAttachment)
     } else {
       sendJson(res, 200, download)
     }
@@ -1524,23 +1527,10 @@ async function routeRequest(req, res) {
       return
     }
 
-    const download = await getCertificateDownload(prisma, certificateId, actor.id)
     const row = await prisma.studentCertificate.findUnique({ where: { certificateId } })
     if (!row) {
       sendJson(res, 404, { success: false, message: 'Certificate details not found' })
       return
-    }
-
-    let pdfBuffer
-    if (download.mode === 'redirect') {
-      const fetchRes = await fetch(download.downloadUrl)
-      if (!fetchRes.ok) {
-        sendJson(res, 500, { success: false, message: 'Failed to retrieve certificate PDF from remote storage' })
-        return
-      }
-      pdfBuffer = Buffer.from(await fetchRes.arrayBuffer())
-    } else {
-      pdfBuffer = fs.readFileSync(download.filePath)
     }
 
     const emailRes = await sendCertificateEmail(
@@ -1548,8 +1538,7 @@ async function routeRequest(req, res) {
       row.studentName,
       row.courseName,
       row.certificateType,
-      pdfBuffer,
-      download.fileName,
+      row.certificateId,
       actor.name,
       actor.email
     )

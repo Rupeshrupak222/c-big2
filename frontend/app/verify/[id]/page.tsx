@@ -25,6 +25,7 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
   const [cert, setCert] = useState<Certificate | null>(null)
   const [valid, setValid] = useState<boolean>(true)
   const [reason, setReason] = useState<string>('')
+  const [showCongrats, setShowCongrats] = useState(false)
 
   useEffect(() => {
     async function fetchCertificate() {
@@ -38,6 +39,13 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
           document.title = data.valid 
             ? `Verified Certificate: ${data.certificate.studentName} — ADYAPAN`
             : `Expired/Revoked Certificate: ${data.certificate.studentName} — ADYAPAN`
+          
+          if (data.valid) {
+            setShowCongrats(true)
+            setTimeout(() => {
+              setShowCongrats(false)
+            }, 6000)
+          }
         } else {
           setError(data.message || 'Certificate Not Found')
           document.title = 'Certificate Not Found — ADYAPAN'
@@ -113,7 +121,44 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
 
   // Render Valid Verified State
   return (
-    <div className="min-h-screen bg-[#fdf8f5] py-10 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#fdf8f5] py-10 px-4 sm:px-6 relative">
+      <style dangerouslySetInnerHTML={{ __html: `
+        @keyframes confetti-fall {
+          0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+          100% { transform: translateY(105vh) rotate(360deg); opacity: 0; }
+        }
+        @keyframes pop-in {
+          0% { transform: scale(0.6); opacity: 0; }
+          70% { transform: scale(1.08); }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes fade-out-delayed {
+          0% { opacity: 1; pointer-events: auto; }
+          80% { opacity: 1; pointer-events: auto; }
+          100% { opacity: 0; pointer-events: none; }
+        }
+        @keyframes slide-up {
+          0% { transform: translateY(20px); opacity: 0; }
+          100% { transform: translateY(0); opacity: 1; }
+        }
+        .animate-confetti-fall {
+          animation: confetti-fall linear infinite;
+        }
+        .animate-pop-in {
+          animation: pop-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+        .animate-fade-out-delayed {
+          animation: fade-out-delayed 5s ease-in-out forwards;
+        }
+        .animate-slide-up {
+          animation: slide-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .animate-slide-up-delayed {
+          animation: slide-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards;
+          opacity: 0;
+        }
+      `}} />
+
       <div className="max-w-5xl mx-auto">
         
         {/* Header Branding */}
@@ -141,7 +186,7 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           
           {/* LEFT SIDE: Verification Details */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="lg:col-span-5 space-y-6 animate-slide-up">
             <div className="bg-white rounded-3xl border border-orange-100 p-8 shadow-sm space-y-6">
               
               {/* Verified Stamp/Badge */}
@@ -210,7 +255,7 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
           </div>
 
           {/* RIGHT SIDE: Preview & Action */}
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-7 animate-slide-up-delayed">
             <div className="bg-white rounded-3xl border border-orange-100 p-6 shadow-sm flex flex-col justify-between h-full">
               
               <div>
@@ -227,6 +272,53 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
                     className="w-full h-full border-none hidden sm:block"
                     title="Certificate PDF Preview"
                   />
+                  
+                  {/* Congratulations Overlay on Certificate */}
+                  {showCongrats && (
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/25 text-white p-6 animate-fade-out-delayed">
+                      {/* Confetti inside the container */}
+                      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                        {[...Array(35)].map((_, i) => {
+                          const size = Math.random() * 8 + 4;
+                          const colors = ['bg-yellow-300', 'bg-white', 'bg-orange-300', 'bg-red-300', 'bg-blue-300', 'bg-pink-300'];
+                          const color = colors[Math.floor(Math.random() * colors.length)];
+                          const left = Math.random() * 100;
+                          const delay = Math.random() * 1.5;
+                          const duration = Math.random() * 2 + 1.5;
+                          const style = {
+                            left: `${left}%`,
+                            animationDelay: `${delay}s`,
+                            animationDuration: `${duration}s`,
+                            width: `${size}px`,
+                            height: `${size}px`,
+                          };
+                          return (
+                            <div
+                              key={i}
+                              className={`absolute top-0 rounded-full opacity-80 animate-confetti-fall ${color}`}
+                              style={style}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      {/* Congratulation Message */}
+                      <div className="text-center space-y-3.5 z-20 animate-pop-in">
+                        <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-3xl mx-auto animate-bounce">
+                          🎉
+                        </div>
+                        <h3 className="text-2xl font-black tracking-tight">Congratulations!</h3>
+                        <p className="text-sm font-medium text-orange-50 max-w-xs mx-auto leading-normal">
+                          Successfully verified certificate for
+                          <span className="block text-base font-extrabold text-white mt-1 select-text">{cert.studentName}</span>
+                        </p>
+                        <div className="inline-block bg-white/20 rounded-xl px-4 py-1.5 text-xs font-bold text-white border border-white/10 mt-1 select-text">
+                          {cert.courseName}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Mobile Fallback Card */}
                   <div className="sm:hidden p-6 text-center">
                     <Award className="w-12 h-12 text-orange-400 mx-auto mb-3" />
@@ -247,9 +339,8 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
               {/* Action Button: Download Certificate */}
               <div className="mt-6 border-t border-gray-50 pt-5">
                 <a
-                  href={downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`${downloadUrl}?download=true`}
+                  download={`${cert.studentName.replace(/[^a-zA-Z0-9]/g, '_')}_Certificate.pdf`}
                   className="w-full flex items-center justify-center gap-2 bg-gradient-to-br from-orange-500 to-orange-600 text-white font-bold py-4 px-4 rounded-2xl hover:from-orange-600 hover:to-orange-700 transition-all shadow-md shadow-orange-500/10 active:scale-[0.98]"
                 >
                   <Download className="w-4 h-4" />
