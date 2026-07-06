@@ -2505,6 +2505,16 @@ async function routeRequest(req, res) {
     return
   }
 
+  // GET /api/admin/feedbacks — All student feedbacks (admin only)
+  if (req.method === 'GET' && path === '/api/admin/feedbacks') {
+    const feedbacks = await prisma.studentFeedback.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    })
+    sendJson(res, 200, { success: true, feedbacks })
+    return
+  }
+
   if (req.method === 'GET' && studentMatch) {
     await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
