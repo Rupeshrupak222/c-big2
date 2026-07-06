@@ -170,19 +170,19 @@ export default function FeedbackPage() {
                       <span className={cn('text-[10px] font-bold border px-2 py-0.5 rounded-full', rl.cls)}>{rl.label}</span>
                       <span className="text-[10px] bg-gray-100 dark:bg-gray-800 text-gray-600 px-2 py-0.5 rounded-full font-medium">{f.category}</span>
                     </div>
-                    <p className="font-bold text-sm text-gray-900 dark:text-white">{f.studentName}</p>
+                    <p className="font-bold text-sm text-gray-900 dark:text-white">{f.student_name}</p>
                     <p className="text-xs text-gray-500 flex items-center gap-3 mt-0.5 flex-wrap">
-                      <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{f.studentMobile}</span>
+                      <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{f.student_mobile}</span>
                       <span className="text-gray-300">·</span>
-                      <span>{f.courseName}</span>
+                      <span>{f.course_name}</span>
                     </p>
-                    {f.feedbackText && (
-                      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 italic line-clamp-2">"{f.feedbackText}"</p>
+                    {f.feedback_text && (
+                      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 italic line-clamp-2">"{f.feedback_text}"</p>
                     )}
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="text-[10px] text-gray-400">{fmtDate(f.createdAt)}</p>
-                    <p className="text-[10px] text-gray-500 mt-0.5">By: {f.givenBy}</p>
+                    <p className="text-[10px] text-gray-400">{fmtDate(f.created_at)}</p>
+                    <p className="text-[10px] text-gray-500 mt-0.5">By: {f.given_by}</p>
                   </div>
                 </div>
               </div>
