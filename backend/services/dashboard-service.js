@@ -213,7 +213,7 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
 
   const [enrollments, payments, sales] = await Promise.all([
     prisma.enrollment.findMany({
-      where: { teamId: team.id },
+      where: { teamId: team.id, isDraft: false },
       include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
     }),
