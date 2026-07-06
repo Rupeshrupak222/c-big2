@@ -708,12 +708,12 @@ model StudentFeedback {
   studentMobile  String
   courseName     String
   pocName        String
-  pocEmail       String   @default('')
+  pocEmail       String   @default("")
   rating         Int
-  feedbackText   String   @default('')
-  category       String   @default('General')
+  feedbackText   String   @default("")
+  category       String   @default("General")
   givenBy        String
-  givenByEmail   String   @default('')
+  givenByEmail   String   @default("")
   readByPoc      Boolean  @default(false)
   createdAt      DateTime @default(now())
 
