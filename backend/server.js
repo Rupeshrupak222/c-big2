@@ -2237,7 +2237,8 @@ async function routeRequest(req, res) {
     const pendingNow = totalFee - paidNow
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
-    const now = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
+    const enrollDate = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
+    const now = new Date()
     const endDate = new Date(now.getTime() + duration * 86400000)
 
     // Check for duplicate enrollment (same student + same course + same salesperson)
@@ -2260,6 +2261,7 @@ async function routeRequest(req, res) {
         paidAmount: paidNow,
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
+        enrollmentDate: enrollDate,
         courseStartDate: now,
         courseEndDate: endDate,
         courseDurationDays: duration,
