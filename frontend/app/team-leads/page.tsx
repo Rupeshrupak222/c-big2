@@ -16,7 +16,7 @@ import {
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
   BookOpen, Activity, ChevronRight, RefreshCw,
 } from 'lucide-react'
-import { TL_PROFILE, TL_ANALYTICS } from '@/data/team-lead-data'
+import { TL_PROFILE } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
