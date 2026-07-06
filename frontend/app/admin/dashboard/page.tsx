@@ -36,6 +36,7 @@ export default function AdminDashboardPage() {
     { title: 'Total Sales',     value: loading ? '…' : (s?.totalSales ?? 0).toLocaleString(),         icon: TrendingUp,    color: 'bg-gradient-to-r from-orange-400 to-orange-500',  href: '/sales' },
     { title: 'Team Leaders',    value: loading ? '...' : (s?.totalTeamLeaders ?? 0).toLocaleString(), icon: Target,        color: 'bg-gradient-to-r from-indigo-400 to-indigo-500',  href: '/team-leads' },
     { title: 'Total Revenue',   value: loading ? '…' : formatCurrency(s?.totalRevenue ?? 0),          icon: DollarSign,    color: 'bg-gradient-to-r from-amber-400 to-amber-500',    href: '/sales' },
+    { title: 'Projected Revenue', value: loading ? '…' : formatCurrency((s?.totalRevenue ?? 0) + (s?.pendingAmount ?? 0)), icon: DollarSign, color: 'bg-gradient-to-r from-emerald-400 to-emerald-500', href: '/sales' },
     { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/sales' },
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
     { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
