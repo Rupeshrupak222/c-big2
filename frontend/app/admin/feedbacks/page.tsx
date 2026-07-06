@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
-import { Star, RefreshCw, Search, ChevronRight, X, Phone, BookOpen } from 'lucide-react'
+import React, { useState, useEffect, useMemo } from 'react'
+import { Star, RefreshCw, Search, ChevronRight, X, Phone, BookOpen, AlertTriangle, Trophy, CheckCircle } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { Badge } from '@/components/ui/badge'
 
@@ -59,7 +59,10 @@ export default function AdminFeedbacksPage() {
   const [feedbacks, setFeedbacks] = useState<Feedback[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [ratingFilter, setRatingFilter] = useState('all')
   const [selectedPoc, setSelectedPoc] = useState<PocGroup | null>(null)
+  const [lowRatingAlert, setLowRatingAlert] = useState<Feedback | null>(null)
+  const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(new Set())
 
   async function loadFeedbacks() {
     setLoading(true)
@@ -73,8 +76,20 @@ export default function AdminFeedbacksPage() {
 
   useEffect(() => { loadFeedbacks() }, [])
 
+  // Show low rating alert popup on load
+  useEffect(() => {
+    const lowRated = feedbacks.find(f => f.rating < 4 && !dismissedAlerts.has(f.id))
+    if (lowRated) setLowRatingAlert(lowRated)
+    else setLowRatingAlert(null)
+  }, [feedbacks, dismissedAlerts])
+
+  function dismissAlert(id: string) {
+    setDismissedAlerts(prev => new Set([...prev, id]))
+    setLowRatingAlert(null)
+  }
+
   // Group feedbacks by POC
-  const pocGroups: PocGroup[] = React.useMemo(() => {
+  const pocGroups: PocGroup[] = useMemo(() => {
     const map: Record<string, Feedback[]> = {}
     feedbacks.forEach(f => {
       const key = f.pocName || 'Unknown'
@@ -91,9 +106,16 @@ export default function AdminFeedbacksPage() {
     })).sort((a, b) => b.avgRating - a.avgRating)
   }, [feedbacks])
 
-  const filteredGroups = pocGroups.filter(g =>
-    !search || g.pocName.toLowerCase().includes(search.toLowerCase())
-  )
+  // Filter by rating
+  const filteredGroups = pocGroups.filter(g => {
+    const matchSearch = !search || g.pocName.toLowerCase().includes(search.toLowerCase())
+    if (ratingFilter === 'all') return matchSearch
+    const targetRating = Number(ratingFilter)
+    return matchSearch && g.feedbacks.some(f => f.rating === targetRating)
+  })
+
+  // Top Performers (avg >= 4)
+  const topPerformers = pocGroups.filter(g => g.avgRating >= 4 && g.totalFeedbacks > 0).slice(0, 5)
 
   // Overall stats
   const avgRating = feedbacks.length ? (feedbacks.reduce((s, f) => s + f.rating, 0) / feedbacks.length).toFixed(1) : '—'
@@ -102,6 +124,43 @@ export default function AdminFeedbacksPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-6">
+      {/* Low Rating Alert Popup */}
+      {lowRatingAlert && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 border-2 border-red-200">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-red-600" />
+              </div>
+              <div>
+                <h3 className="font-bold text-red-700">Low Rating Alert</h3>
+                <p className="text-xs text-red-500">Review is below 4 stars</p>
+              </div>
+            </div>
+            <div className="bg-red-50 border border-red-100 rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-gray-900">{lowRatingAlert.studentName}</p>
+                <StarDisplay rating={lowRatingAlert.rating} />
+              </div>
+              <p className="text-xs text-gray-600 flex items-center gap-1"><Phone className="w-3 h-3" />{lowRatingAlert.studentMobile}</p>
+              <p className="text-xs text-gray-600 flex items-center gap-1"><BookOpen className="w-3 h-3" />{lowRatingAlert.courseName}</p>
+              <div className="border-t border-red-100 pt-2 mt-2">
+                <p className="text-xs text-gray-500">POC: <span className="font-bold text-red-700">{lowRatingAlert.pocName}</span></p>
+                <p className="text-xs text-gray-500">Category: {lowRatingAlert.category}</p>
+                {lowRatingAlert.feedbackText && <p className="text-xs italic text-gray-600 mt-1">"{lowRatingAlert.feedbackText}"</p>}
+              </div>
+            </div>
+            <button
+              onClick={() => dismissAlert(lowRatingAlert.id)}
+              className="w-full mt-4 bg-red-600 hover:bg-red-700 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+            >
+              <CheckCircle className="w-4 h-4" /> Mark as Read
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -133,15 +192,45 @@ export default function AdminFeedbacksPage() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Search POC name..."
-          className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-400 bg-white"
-        />
+      {/* Top Performers */}
+      {topPerformers.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Trophy className="w-5 h-5 text-amber-600" />
+            <h2 className="text-sm font-bold text-amber-900">Top Performers</h2>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {topPerformers.map((p, i) => (
+              <div key={p.pocName} className="flex items-center gap-2 bg-white border border-amber-200 rounded-xl px-3 py-2">
+                <span className="text-xs font-bold text-amber-600">#{i + 1}</span>
+                <span className="text-sm font-semibold text-gray-900">{p.pocName}</span>
+                <StarDisplay rating={Math.round(p.avgRating)} />
+                <span className="text-xs font-bold text-gray-600">{p.avgRating}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Search + Rating Filter */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search POC name..."
+            className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-400 bg-white"
+          />
+        </div>
+        <div className="flex gap-1.5">
+          {['all', '5', '4', '3', '2', '1'].map(r => (
+            <button key={r} onClick={() => setRatingFilter(r)}
+              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${ratingFilter === r ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+              {r === 'all' ? 'All' : `${r}★`}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* POC Cards */}
@@ -154,31 +243,33 @@ export default function AdminFeedbacksPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredGroups.map(group => (
-            <div
-              key={group.pocName}
-              onClick={() => setSelectedPoc(group)}
-              className="bg-white border border-gray-200 rounded-2xl p-5 hover:shadow-lg hover:border-orange-200 transition-all cursor-pointer group"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-gray-900 group-hover:text-orange-600 transition-colors">{group.pocName}</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">{group.totalFeedbacks} review{group.totalFeedbacks !== 1 ? 's' : ''}</p>
+          {filteredGroups.map(group => {
+            const hasLowRating = group.feedbacks.some(f => f.rating < 4)
+            return (
+              <div
+                key={group.pocName}
+                onClick={() => setSelectedPoc(group)}
+                className={`bg-white border rounded-2xl p-5 hover:shadow-lg transition-all cursor-pointer group ${hasLowRating ? 'border-red-200 bg-red-50/30' : 'border-gray-200 hover:border-orange-200'}`}
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className={`text-base font-bold group-hover:text-orange-600 transition-colors ${hasLowRating ? 'text-red-700' : 'text-gray-900'}`}>{group.pocName}</h3>
+                    <p className="text-xs text-gray-400 mt-0.5">{group.totalFeedbacks} review{group.totalFeedbacks !== 1 ? 's' : ''}</p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-gray-300 group-hover:text-orange-500 transition-colors" />
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-300 group-hover:text-orange-500 transition-colors" />
-              </div>
-              <div className="flex items-center gap-3 mt-3">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-3 mt-3">
                   <StarDisplay rating={Math.round(group.avgRating)} />
-                  <span className="text-sm font-bold text-gray-700 ml-1">{group.avgRating}</span>
+                  <span className="text-sm font-bold text-gray-700">{group.avgRating}</span>
+                </div>
+                <div className="flex gap-2 mt-3">
+                  {group.positive > 0 && <Badge className="text-[10px] border-0 bg-emerald-50 text-emerald-700">{group.positive} positive</Badge>}
+                  {group.negative > 0 && <Badge className="text-[10px] border-0 bg-red-50 text-red-700">{group.negative} needs work</Badge>}
+                  {hasLowRating && <Badge className="text-[10px] border-0 bg-red-100 text-red-700">⚠ Low Rating</Badge>}
                 </div>
               </div>
-              <div className="flex gap-2 mt-3">
-                {group.positive > 0 && <Badge className="text-[10px] border-0 bg-emerald-50 text-emerald-700">{group.positive} positive</Badge>}
-                {group.negative > 0 && <Badge className="text-[10px] border-0 bg-red-50 text-red-700">{group.negative} needs work</Badge>}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -187,7 +278,6 @@ export default function AdminFeedbacksPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedPoc(null)} />
           <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
-            {/* Header */}
             <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-6 py-5 text-white flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
@@ -198,7 +288,6 @@ export default function AdminFeedbacksPage() {
               </div>
             </div>
 
-            {/* Rating Distribution */}
             <div className="px-6 py-4 border-b border-gray-100 flex-shrink-0">
               <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">Rating Distribution</p>
               <div className="space-y-1.5">
@@ -214,12 +303,11 @@ export default function AdminFeedbacksPage() {
               </div>
             </div>
 
-            {/* Feedback List */}
             <div className="flex-1 overflow-y-auto px-6 py-4">
               <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">Student Reviews</p>
               <div className="space-y-3">
                 {selectedPoc.feedbacks.map(f => (
-                  <div key={f.id} className="border border-gray-100 rounded-xl p-4">
+                  <div key={f.id} className={`border rounded-xl p-4 ${f.rating < 4 ? 'border-red-200 bg-red-50/50' : 'border-gray-100'}`}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex-1">
                         <p className="text-sm font-bold text-gray-900">{f.studentName}</p>
@@ -240,7 +328,7 @@ export default function AdminFeedbacksPage() {
                     )}
                     <div className="flex items-center gap-2 mt-2">
                       <Badge className="text-[9px] border-0 bg-gray-100 text-gray-600">{f.category}</Badge>
-                      <span className={`text-[9px] font-bold ${f.readByPoc ? 'text-emerald-500' : 'text-yellow-500'}`}>{f.readByPoc ? '✓ Read by POC' : 'Unread'}</span>
+                      {f.rating < 4 && <Badge className="text-[9px] border-0 bg-red-100 text-red-700">Below Standard</Badge>}
                     </div>
                   </div>
                 ))}
