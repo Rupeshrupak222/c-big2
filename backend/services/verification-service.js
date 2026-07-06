@@ -23,14 +23,12 @@ async function verifyCertificate(prisma, certificateId, actorId = null) {
     await writeAuditLog(prisma, 'VERIFY', actorId, row.certificateId)
   }
 
-  const now = new Date()
-  const expiredByDate = row.endDate && row.endDate < now
-  const valid = row.status === 'ISSUED' && !expiredByDate
+  const valid = row.status !== 'REVOKED'
 
   return {
     success: true,
     valid,
-    reason: valid ? 'Certificate is valid' : expiredByDate ? 'Certificate has expired' : `Certificate status is ${row.status}`,
+    reason: valid ? 'Certificate is valid' : 'Certificate has been revoked',
     certificate: certificateShape(row),
   }
 }

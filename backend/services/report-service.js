@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
+const { PDFDocument, rgb, StandardFonts, PDFName, PDFString, PDFArray } = require('pdf-lib')
 const { writeAuditLog } = require('./certificate-service')
 
 function parseWord(word, styleState) {
@@ -239,17 +239,46 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
       dynamicLabel = 'Program'
   }
 
-  // Draw Certificate ID at top right
+  // Draw Certificate ID at top right and make it clickable
   if (row.certificateType !== 'Employee Certificate') {
     const idText = `CERTIFICATE ID: ${row.certificateId}`
     const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
+    const idX = width - 20 - idWidth
+    const idY = 570
+    
     page.drawText(idText, {
-      x: width - 20 - idWidth,
-      y: 570,
+      x: idX,
+      y: idY,
       size: 8,
       font: fontRegular,
       color: rgb(0.3, 0.3, 0.3)
     })
+
+    // Add clickable URI annotation linking to the certificate verification page
+    const appUrl = process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://crm.adyapan.com'
+    const baseAppUrl = appUrl.endsWith('/') ? appUrl.slice(0, -1) : appUrl
+    const verificationUrl = `${baseAppUrl}/verify/${row.certificateId}`
+
+    const linkAnnotation = pdfDoc.context.register(
+      pdfDoc.context.obj({
+        Type: 'Annot',
+        Subtype: 'Link',
+        Rect: [idX, idY - 2, idX + idWidth, idY + 10],
+        Border: [0, 0, 0],
+        A: {
+          Type: 'Action',
+          S: 'URI',
+          URI: PDFString.of(verificationUrl)
+        }
+      })
+    )
+
+    let annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)
+    if (!annots) {
+      annots = pdfDoc.context.obj([])
+      page.node.set(PDFName.of('Annots'), annots)
+    }
+    annots.push(linkAnnotation)
   }
 
   // 1. Student Name (Centered above the template's line)

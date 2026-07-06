@@ -202,7 +202,7 @@ function sendPdfFile(res, filePath, fileName, reqHeaders = {}) {
   const corsOrigin = getCorsOrigin(reqHeaders)
   const headers = {
     'Content-Type': 'application/pdf',
-    'Content-Disposition': `attachment; filename="${fileName.replace(/[^a-zA-Z0-9._\-]/g, '_')}"`,
+    'Content-Disposition': `inline; filename="${fileName.replace(/[^a-zA-Z0-9._\-]/g, '_')}"`,
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -1485,6 +1485,12 @@ async function routeRequest(req, res) {
   const certificateVerifyMatch = path.match(/^\/api\/certificates\/verify\/([^/]+)$/)
   if (req.method === 'GET' && certificateVerifyMatch) {
     sendJson(res, 200, await verifyCertificate(prisma, decodeURIComponent(certificateVerifyMatch[1]), actor.id))
+    return
+  }
+
+  const publicCertificateVerifyMatch = path.match(/^\/api\/public\/certificates\/verify\/([^/]+)$/)
+  if (req.method === 'GET' && publicCertificateVerifyMatch) {
+    sendJson(res, 200, await verifyCertificate(prisma, decodeURIComponent(publicCertificateVerifyMatch[1]), null))
     return
   }
 
@@ -3427,7 +3433,7 @@ async function routeRequest(req, res) {
 // Added to every response (non-PDF). Prevents clickjacking, MIME sniffing, etc.
 function addSecurityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
-  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')
   res.setHeader('X-XSS-Protection', '1; mode=block')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
 }

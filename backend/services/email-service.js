@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer')
+const path = require('path')
 
 const smtpHost = process.env.SMTP_HOST
 const smtpPort = Number(process.env.SMTP_PORT || 587)
@@ -36,7 +37,7 @@ function getEmailTemplate(studentName, courseName, certificateType) {
       <p>Dear <strong>${studentName}</strong>,</p>
       <p>Greetings from ADYAPAN.</p>
       <p>We are pleased to share your Internship Certificate in recognition of your successful completion of the internship program with our organization. Your dedication, commitment, and contributions throughout the internship period have been greatly appreciated.</p>
-      <p>Please find your Internship Certificate attached to this email. We congratulate you on this achievement and wish you continued success in your academic and professional journey.</p>
+      <p>Please check your Internship Certificate attached to this email. We congratulate you on this achievement and wish you continued success in your academic and professional journey.</p>
       <p>Thank you for being a part of ADYAPAN.</p>
       <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
     `
@@ -46,7 +47,7 @@ function getEmailTemplate(studentName, courseName, certificateType) {
       <p>Dear <strong>${studentName}</strong>,</p>
       <p>Greetings from ADYAPAN.</p>
       <p>Congratulations on successfully completing the <strong>${courseName}</strong> program. Your hard work, dedication, and commitment to learning have been commendable.</p>
-      <p>Please find your Course Completion Certificate attached to this email. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.</p>
+      <p>Please check your Course Completion Certificate attached to this email. We hope the knowledge and skills gained during this program contribute significantly to your future growth and success.</p>
       <p>We wish you all the best in your future endeavors.</p>
       <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
     `
@@ -56,7 +57,7 @@ function getEmailTemplate(studentName, courseName, certificateType) {
       <p>Dear <strong>${studentName}</strong>,</p>
       <p>Greetings from ADYAPAN.</p>
       <p>We are delighted to recognize your successful completion of the <strong>${courseName}</strong> project. Your efforts, technical skills, and dedication demonstrated throughout the project have been truly appreciated.</p>
-      <p>Please find your Project Completion Certificate attached to this email. We congratulate you on this accomplishment and wish you continued success in your future projects and career.</p>
+      <p>Please check your Project Completion Certificate attached to this email. We congratulate you on this accomplishment and wish you continued success in your future projects and career.</p>
       <p>Thank you for your valuable contribution.</p>
       <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
     `
@@ -66,7 +67,7 @@ function getEmailTemplate(studentName, courseName, certificateType) {
       <p>Dear <strong>${studentName}</strong>,</p>
       <p>Greetings from ADYAPAN.</p>
       <p>Congratulations on being recognized as the Best Performer. This award reflects your exceptional dedication, outstanding performance, leadership qualities, and commitment to excellence.</p>
-      <p>Please find your Best Performer Certificate attached to this email. We are proud of your achievements and appreciate your remarkable contribution.</p>
+      <p>Please check your Best Performer Certificate attached to this email. We are proud of your achievements and appreciate your remarkable contribution.</p>
       <p>We wish you continued success and many more accomplishments in the future.</p>
       <p>Best regards,<br><strong>ADYAPAN Team</strong></p>
     `
@@ -103,6 +104,10 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   const { subject, bodyHtml } = getEmailTemplate(studentName, courseName, certificateType)
   const fromHeader = senderName && senderEmail ? `"${senderName}" <${senderEmail}>` : smtpFrom
   
+  const appUrl = process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://crm.adyapan.com'
+  const baseAppUrl = appUrl.endsWith('/') ? appUrl.slice(0, -1) : appUrl
+  const logoUrl = `${baseAppUrl}/newlogo.png`
+  
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -133,16 +138,16 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
           border: 1px solid #e5e7eb;
         }
         .header {
-          background-color: #ff6b00;
-          background-image: linear-gradient(135deg, #ff6b00 0%, #ff8c00 100%);
-          padding: 32px;
+          background-color: #ffffff;
+          padding: 32px 32px 16px 32px;
           text-align: center;
-          color: #ffffff;
+          border-bottom: 1px solid #f3f4f6;
         }
         .header h1 {
           margin: 0;
-          font-size: 24px;
+          font-size: 22px;
           font-weight: 800;
+          color: #1f2937;
           letter-spacing: -0.5px;
         }
         .content {
@@ -198,7 +203,8 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
       <div class="wrapper">
         <div class="container">
           <div class="header">
-            <h1>Adyapan Academy</h1>
+            <img src="cid:adyapanlogo" alt="Adyapan" style="width: 56px; height: 56px; display: block; margin: 0 auto 12px auto; object-fit: contain;" />
+            <h1>Adyapan</h1>
           </div>
           <div class="content">
             ${bodyHtml}
@@ -251,6 +257,11 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
         filename: fileName,
         content: pdfBuffer,
         contentType: 'application/pdf',
+      },
+      {
+        filename: 'newlogo.png',
+        path: path.join(__dirname, '../../frontend/public/newlogo.png'),
+        cid: 'adyapanlogo',
       },
     ],
   })
