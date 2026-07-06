@@ -2434,6 +2434,14 @@ async function routeRequest(req, res) {
       sendJson(res, 400, { success: false, message: 'rating must be 1–5' })
       return
     }
+
+    // Check if feedback already exists for this enrollment
+    const existing = await prisma.studentFeedback.findFirst({ where: { enrollmentId } })
+    if (existing) {
+      sendJson(res, 409, { success: false, message: 'Feedback already submitted for this student. Only one feedback per enrollment is allowed.' })
+      return
+    }
+
     const fb = await prisma.studentFeedback.create({
       data: {
         enrollmentId, studentName: studentName || '', studentMobile: studentMobile || '',
@@ -2443,6 +2451,17 @@ async function routeRequest(req, res) {
       },
     })
     sendJson(res, 201, { success: true, feedback: fb })
+    return
+  }
+
+  // GET /api/feedback/by-enrollments — check which enrollments already have feedback
+  if (req.method === 'GET' && path === '/api/feedback/by-enrollments') {
+    const feedbacks = await prisma.studentFeedback.findMany({
+      select: { enrollmentId: true, rating: true, feedbackText: true, category: true, givenBy: true, createdAt: true },
+    })
+    const map = {}
+    feedbacks.forEach(f => { map[f.enrollmentId] = { rating: f.rating, feedbackText: f.feedbackText, category: f.category, givenBy: f.givenBy, createdAt: f.createdAt } })
+    sendJson(res, 200, { success: true, feedbackMap: map })
     return
   }
 

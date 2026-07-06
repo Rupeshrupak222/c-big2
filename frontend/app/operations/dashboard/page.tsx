@@ -147,6 +147,8 @@ export default function OperationsDashboard() {
   const [feedbackCategory, setFeedbackCategory] = useState('General')
   const [submittingFeedback, setSubmittingFeedback] = useState(false)
   const [feedbackSuccess, setFeedbackSuccess] = useState(false)
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, { rating: number; feedbackText: string; category: string; givenBy: string; createdAt: string }>>({})
+  const [viewingFeedback, setViewingFeedback] = useState<{ rating: number; feedbackText: string; category: string; givenBy: string; createdAt: string; studentName?: string; poc?: string } | null>(null)
 
   const { toasts, addToast, removeToast } = useToast()
 
@@ -170,6 +172,10 @@ export default function OperationsDashboard() {
 
   useEffect(() => {
     void fetchDashboardData()
+    // Load existing feedbacks
+    authFetch('/feedback/by-enrollments').then(r => r.json()).then(d => {
+      if (d.success && d.feedbackMap) setFeedbackMap(d.feedbackMap)
+    }).catch(() => {})
   }, [])
 
   // Dynamic filter lists
@@ -684,6 +690,8 @@ export default function OperationsDashboard() {
         description: `${feedbackRating}-star feedback sent for ${feedbackEnrollment.studentName}. POC "${feedbackEnrollment.poc}" will be notified.`,
         type: 'success',
       })
+      // Update local feedbackMap so button shows "Reviewed" immediately
+      setFeedbackMap(prev => ({ ...prev, [feedbackEnrollment.id]: { rating: feedbackRating, feedbackText: feedbackText.trim(), category: feedbackCategory, givenBy: 'Operations Team', createdAt: new Date().toISOString() } }))
       setTimeout(() => {
         setFeedbackModalOpen(false)
         setFeedbackSuccess(false)
@@ -727,6 +735,33 @@ export default function OperationsDashboard() {
   return (
     <div className="p-4 sm:p-5 space-y-5 min-h-screen">
       <ToastContainer toasts={toasts} onClose={removeToast} />
+
+      {/* ═══ VIEW EXISTING FEEDBACK MODAL ═══ */}
+      {viewingFeedback && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setViewingFeedback(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-gray-900">Feedback Submitted</h3>
+              <button onClick={() => setViewingFeedback(null)} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
+            </div>
+            {viewingFeedback.studentName && <p className="text-sm font-semibold text-gray-900 mb-1">{viewingFeedback.studentName}</p>}
+            {viewingFeedback.poc && <p className="text-xs text-gray-500 mb-3">POC: {viewingFeedback.poc}</p>}
+            <div className="flex items-center gap-1 mb-3">
+              {[1,2,3,4,5].map(s => (
+                <Star key={s} className={`w-6 h-6 ${s <= viewingFeedback.rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+              ))}
+              <span className="ml-2 text-sm font-bold text-gray-700">{viewingFeedback.rating}/5</span>
+            </div>
+            <div className="bg-gray-50 rounded-xl p-3 space-y-2">
+              <div className="flex justify-between text-xs"><span className="text-gray-500">Category</span><span className="font-medium">{viewingFeedback.category}</span></div>
+              {viewingFeedback.feedbackText && <div><p className="text-xs text-gray-500 mb-1">Comments</p><p className="text-sm text-gray-700 italic">"{viewingFeedback.feedbackText}"</p></div>}
+              <div className="flex justify-between text-xs"><span className="text-gray-500">Given by</span><span className="font-medium">{viewingFeedback.givenBy || 'Operations Team'}</span></div>
+              {viewingFeedback.createdAt && <div className="flex justify-between text-xs"><span className="text-gray-500">Date</span><span className="font-medium">{new Date(viewingFeedback.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1044,17 +1079,27 @@ export default function OperationsDashboard() {
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setFeedbackEnrollment(item)
-                              setFeedbackRating(0)
-                              setFeedbackText('')
-                              setFeedbackCategory('General')
-                              setFeedbackSuccess(false)
-                              setFeedbackModalOpen(true)
+                              const existing = feedbackMap[item.id]
+                              if (existing) {
+                                // Show existing review
+                                setViewingFeedback({ ...existing, studentName: item.studentName, poc: item.poc })
+                              } else {
+                                // Open feedback form
+                                setFeedbackEnrollment(item)
+                                setFeedbackRating(0)
+                                setFeedbackText('')
+                                setFeedbackCategory('General')
+                                setFeedbackSuccess(false)
+                                setFeedbackModalOpen(true)
+                              }
                             }}
-                            className="bg-yellow-50 hover:bg-yellow-100 text-yellow-600 hover:text-yellow-700 border border-yellow-200 hover:border-yellow-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
-                            title="Give feedback to POC"
+                            className={feedbackMap[item.id]
+                              ? "bg-green-50 hover:bg-green-100 text-green-600 hover:text-green-700 border border-green-200 hover:border-green-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                              : "bg-yellow-50 hover:bg-yellow-100 text-yellow-600 hover:text-yellow-700 border border-yellow-200 hover:border-yellow-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                            }
+                            title={feedbackMap[item.id] ? "View submitted feedback" : "Give feedback to POC"}
                           >
-                            <Star className="h-3 w-3 mr-1" /> Feedback
+                            <Star className="h-3 w-3 mr-1" /> {feedbackMap[item.id] ? `Reviewed ⭐${feedbackMap[item.id].rating}` : 'Feedback'}
                           </Button>
                           <Button
                             size="sm"
