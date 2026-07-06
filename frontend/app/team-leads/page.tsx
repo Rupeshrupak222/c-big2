@@ -1409,6 +1409,7 @@ function TeamLeadDashboard() {
     { title: 'Team Students', value: students.total.toString(), change: students.growth, icon: Users, color: '#3b82f6', light: 'bg-blue-50 text-blue-500', data: students.chartData },
     { title: 'Team Sales', value: sales.total.toString(), change: sales.growth, icon: ShoppingCart, color: '#10b981', light: 'bg-emerald-50 text-emerald-500', data: sales.chartData },
     { title: 'Pending Payments', value: formatCurrency(payments.pending), change: payments.growth, icon: CreditCard, color: '#a855f7', light: 'bg-violet-50 text-violet-500', data: payments.chartData },
+    { title: 'Projected Revenue', value: formatCurrency(revenue.total + payments.pending), change: 0, icon: Target, color: '#0ea5e9', light: 'bg-sky-50 text-sky-500', data: [] as { m: string; v: number }[] },
   ]
 
   const activeMembers = members.filter(m => m.status === 'active')
@@ -1477,7 +1478,7 @@ function TeamLeadDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map((stat, i) => (
           <motion.div key={stat.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
             <Card
