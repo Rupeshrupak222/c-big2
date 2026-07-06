@@ -15,7 +15,7 @@ const PROTECTED = [
   '/team-leads', '/team-members', '/leads', '/reports',
   '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
   '/admin', '/attendance', '/leaves', '/payroll', '/documents',
-  '/announcements', '/terms-acceptance',
+  '/announcements', '/terms-acceptance', '/feedback',
 ]
 
 const TEAM_LEAD_ALLOWED = [
