@@ -24,6 +24,14 @@ const CERTIFICATE_TYPES = [
   'Employee Certificate',
 ]
 
+const TEMPLATE_NAMES = [
+  'Internship Template',
+  'Course Template',
+  'Project Template',
+  'Best Performer',
+  'Employee Certficate',
+]
+
 type Template = {
   id: string
   templateName: string
@@ -139,7 +147,7 @@ export default function CertificateTemplatesPage() {
   }
 
   function openUpload() {
-    setTemplateName('')
+    setTemplateName(TEMPLATE_NAMES[0])
     setCertificateType(CERTIFICATE_TYPES[0])
     setFile(null)
     setFormError('')
@@ -313,13 +321,13 @@ export default function CertificateTemplatesPage() {
       <Modal open={open} onClose={() => setOpen(false)} title="Upload Certificate Template" size="md">
         <form onSubmit={save} className="space-y-4">
           <HRField label="Template Name">
-            <input
-              required
+            <select
               value={templateName}
               onChange={event => setTemplateName(event.target.value)}
               className={hrInputClass}
-              placeholder="Example: Internship Template 2026"
-            />
+            >
+              {TEMPLATE_NAMES.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
           </HRField>
           <HRField label="Certificate Type">
             <select value={certificateType} onChange={event => setCertificateType(event.target.value)} className={hrInputClass}>
