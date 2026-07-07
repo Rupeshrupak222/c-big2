@@ -78,8 +78,8 @@ export default function PaymentsPage() {
   useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
 
   const totalPaid = payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const totalPending = payments.filter(p => p.status === 'pending' || p.status === 'partial').reduce((s, p) => s + p.amount, 0)
-  const totalOverdue = payments.filter(p => p.status === 'overdue' || p.status === 'failed').reduce((s, p) => s + p.amount, 0)
+  const totalPending = payments.filter(p => (p.status as string) === 'pending' || (p.status as string) === 'partial').reduce((s, p) => s + p.amount, 0)
+  const totalOverdue = payments.filter(p => (p.status as string) === 'overdue' || (p.status as string) === 'failed').reduce((s, p) => s + p.amount, 0)
   const collectionRate = (totalPaid + totalPending + totalOverdue) > 0 ? Math.round((totalPaid / (totalPaid + totalPending + totalOverdue)) * 100) : 0
 
   const stats = [
