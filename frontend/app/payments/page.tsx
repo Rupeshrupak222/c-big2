@@ -35,6 +35,8 @@ export default function PaymentsPage() {
   const { toasts, addToast, removeToast } = useToast()
 
   // Fetch real payments from backend
+  const [summaryStats, setSummaryStats] = useState({ totalCollected: 0, pendingPayments: 0, overdueAmount: 0 })
+
   useEffect(() => {
     async function fetchPayments() {
       try {
@@ -53,6 +55,16 @@ export default function PaymentsPage() {
             paymentMethod: p.paymentMode || '',
             salesPerson: p.salespersonName || '',
           })))
+        }
+        // Fetch summary from dashboard for pending/overdue
+        const dashRes = await authFetch('/admin/dashboard')
+        const dashData = await dashRes.json()
+        if (dashData.success && dashData.summary) {
+          setSummaryStats({
+            totalCollected: Number(dashData.summary.paidAmount || 0),
+            pendingPayments: Number(dashData.summary.pendingAmount || 0),
+            overdueAmount: Number(dashData.summary.overdueAmount || 0),
+          })
         }
       } catch (err) { console.error('Failed to load payments:', err) }
     }
@@ -77,10 +89,10 @@ export default function PaymentsPage() {
 
   useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
 
-  const totalPaid = payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const totalPending = payments.filter(p => (p.status as string) === 'pending' || (p.status as string) === 'partial').reduce((s, p) => s + p.amount, 0)
-  const totalOverdue = payments.filter(p => (p.status as string) === 'overdue' || (p.status as string) === 'failed').reduce((s, p) => s + p.amount, 0)
-  const collectionRate = (totalPaid + totalPending + totalOverdue) > 0 ? Math.round((totalPaid / (totalPaid + totalPending + totalOverdue)) * 100) : 0
+  const totalPaid = summaryStats.totalCollected
+  const totalPending = summaryStats.pendingPayments
+  const totalOverdue = summaryStats.overdueAmount
+  const collectionRate = (totalPaid + totalPending) > 0 ? Math.round((totalPaid / (totalPaid + totalPending)) * 100) : 0
 
   const stats = [
     { title: 'Total Collected', value: formatCurrency(totalPaid), change: '0%', icon: CheckCircle, color: 'from-green-500 to-teal-600' },
