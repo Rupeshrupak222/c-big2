@@ -315,7 +315,6 @@ export default function OperationsDashboard() {
     const headers = [
       'S.NO',
       'ENROLLMENT DATE',
-      'START DATE',
       'NAME',
       'MAIL ID',
       'PHONE NO',
@@ -331,7 +330,6 @@ export default function OperationsDashboard() {
     const rows = filteredData.map((item, idx) => [
       idx + 1,
       item.date,
-      item.courseStartDate,
       item.studentName,
       item.studentEmail,
       item.studentMobile,
@@ -993,7 +991,6 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-100">S.N</th>
                 <th className="px-3 py-2.5 border-b border-gray-100">ENROLL DATE</th>
                 <th className="px-3 py-2.5 border-b border-gray-100 font-bold">NAME</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 font-bold">START DATE</th>
                 <th className="px-3 py-2.5 border-b border-gray-100 font-medium">PHONE NO</th>
                 <th className="px-3 py-2.5 border-b border-gray-100">COURSE DETAILS</th>
                 <th className="px-3 py-2.5 border-b border-gray-100 text-right">TOTAL</th>
@@ -1027,7 +1024,6 @@ export default function OperationsDashboard() {
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{globalIndex}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{formatDate(item.date)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-semibold text-gray-600">{formatDate(item.courseStartDate)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
