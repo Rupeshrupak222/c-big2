@@ -49,7 +49,7 @@ export default function CertificateVerifyPage({ params }: { params: { id: string
     fetchCertificate()
   }, [id])
 
-  const downloadUrl = apiUrl(`/public/certificates/download/${id}`)
+  const downloadUrl = `/api/public/certificates/download/${id}`
 
   const formatDateStr = (dateStr?: string) => {
     if (!dateStr) return ''
