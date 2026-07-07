@@ -987,19 +987,19 @@ export default function OperationsDashboard() {
         <div className="overflow-x-auto min-w-full">
           <table className="min-w-full divide-y divide-gray-100 text-left border-collapse">
             <thead>
-              <tr className="bg-gray-50 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                <th className="px-3 py-2.5 border-b border-gray-100">S.N</th>
-                <th className="px-3 py-2.5 border-b border-gray-100">ENROLL DATE</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 font-bold">NAME</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">PHONE NO</th>
-                <th className="px-3 py-2.5 border-b border-gray-100">COURSE DETAILS</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 text-right">TOTAL</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 text-right">PAID</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 text-right">DUE</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">BATCH</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 font-medium">POC</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 text-center">STATUS</th>
-                <th className="px-3 py-2.5 border-b border-gray-100 text-right">ACTION</th>
+              <tr className="bg-gray-50 text-[10px] font-black uppercase text-gray-600 tracking-wider">
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">S.N</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-indigo-700">ENROLL DATE</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">NAME</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">PHONE NO</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">COURSE DETAILS</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">DUE</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">BATCH</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">POC</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-center">STATUS</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">ACTION</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-[11px] text-gray-700 bg-white">
@@ -1022,7 +1022,7 @@ export default function OperationsDashboard() {
                   return (
                     <tr key={item.id} className="hover:bg-orange-50/10 transition-colors">
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{globalIndex}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{formatDate(item.date)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-bold text-indigo-700">{formatDate(item.date)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
