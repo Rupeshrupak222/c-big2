@@ -43,15 +43,15 @@ export default function PaymentsPage() {
         if (data.success && data.payments) {
           setPayments(data.payments.map((p: any) => ({
             id: p.id,
-            transactionId: p.transactionId || p.id?.slice(0, 8) || '',
-            student: { id: p.student?.id || '', name: p.student?.name || 'Unknown', email: p.student?.email || '' },
-            course: { id: p.course?.id || '', title: p.course?.name || 'Unknown' },
-            amount: Number(p.amount || 0),
-            status: (p.status || 'pending').toLowerCase(),
+            transactionId: p.razorpayPaymentId || p.cashfreePaymentId || p.id?.slice(0, 8) || '',
+            student: { id: p.studentId || '', name: p.studentName || 'Unknown', email: '' },
+            course: { id: p.courseId || '', title: p.courseName || 'Unknown' },
+            amount: Number(p.amountPaid || 0),
+            status: (p.paymentStatus || 'PENDING').toLowerCase(),
             dueDate: p.dueDate ? new Date(p.dueDate) : new Date(),
-            paidDate: p.paidDate ? new Date(p.paidDate) : null,
-            paymentMethod: p.paymentMethod || p.method || '',
-            salesPerson: p.salesperson?.name || '',
+            paidDate: p.paidAt ? new Date(p.paidAt) : null,
+            paymentMethod: p.paymentMode || '',
+            salesPerson: p.salespersonName || '',
           })))
         }
       } catch (err) { console.error('Failed to load payments:', err) }
@@ -78,14 +78,15 @@ export default function PaymentsPage() {
   useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
 
   const totalPaid = payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const totalPending = payments.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
-  const totalOverdue = payments.filter(p => p.status === 'overdue').reduce((s, p) => s + p.amount, 0)
+  const totalPending = payments.filter(p => p.status === 'pending' || p.status === 'partial').reduce((s, p) => s + p.amount, 0)
+  const totalOverdue = payments.filter(p => p.status === 'overdue' || p.status === 'failed').reduce((s, p) => s + p.amount, 0)
+  const collectionRate = (totalPaid + totalPending + totalOverdue) > 0 ? Math.round((totalPaid / (totalPaid + totalPending + totalOverdue)) * 100) : 0
 
   const stats = [
     { title: 'Total Collected', value: formatCurrency(totalPaid), change: '0%', icon: CheckCircle, color: 'from-green-500 to-teal-600' },
     { title: 'Pending Payments', value: formatCurrency(totalPending), change: '0%', icon: Clock, color: 'from-yellow-500 to-orange-600' },
     { title: 'Overdue Amount', value: formatCurrency(totalOverdue), change: '0%', icon: AlertTriangle, color: 'from-red-500 to-pink-600' },
-    { title: 'Collection Rate', value: '0%', change: '0%', icon: TrendingUp, color: 'from-purple-500 to-indigo-600' },
+    { title: 'Collection Rate', value: `${collectionRate}%`, change: '0%', icon: TrendingUp, color: 'from-purple-500 to-indigo-600' },
   ]
 
   function handleExport() {
