@@ -1029,7 +1029,30 @@ export default function OperationsDashboard() {
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 font-semibold">{item.batch}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-semibold">
+                        <select
+                          value={item.courseStartDate ? item.courseStartDate.slice(0, 7) : ''}
+                          onChange={async (e) => {
+                            try {
+                              const res = await authFetch('/operations/update-batch', { method: 'POST', body: JSON.stringify({ enrollmentId: item.id, batch: e.target.value }) })
+                              const result = await res.json()
+                              if (result.success) { void fetchDashboardData() }
+                            } catch {}
+                          }}
+                          className="text-xs font-semibold bg-transparent border border-gray-200 rounded-lg px-1.5 py-1 cursor-pointer focus:outline-none focus:ring-1 focus:ring-orange-400"
+                        >
+                          {(() => {
+                            const months = []
+                            for (let i = -3; i <= 12; i++) {
+                              const d = new Date(); d.setMonth(d.getMonth() + i); d.setDate(1)
+                              const val = d.toISOString().slice(0, 7)
+                              const label = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+                              months.push(<option key={val} value={val}>{label}</option>)
+                            }
+                            return months
+                          })()}
+                        </select>
+                      </td>
                       <td className="px-3 py-2 border-b border-gray-100 font-medium">{item.poc}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-center">
                         {item.status === 'PAID' && (

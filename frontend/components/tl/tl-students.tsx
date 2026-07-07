@@ -40,7 +40,7 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '', enrollmentDate: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
@@ -122,8 +122,8 @@ export function TLStudents({
   }
 
   async function handleManualAdd() {
-    if (!addForm.name.trim() || !addForm.phone.trim() || !addForm.courseName.trim() || !addForm.program.trim() || !addForm.duration.trim() || !addForm.amount.trim()) {
-      addToast({ title: 'Error', description: 'Name, Phone, Course, Program, Duration and Total Fee are required.', type: 'error' })
+    if (!addForm.name.trim() || !addForm.email.trim() || !addForm.phone.trim() || !addForm.courseName.trim() || !addForm.program.trim() || !addForm.duration.trim() || !addForm.amount.trim()) {
+      addToast({ title: 'Error', description: 'Name, Email, Phone, Course, Program, Duration and Total Fee are required.', type: 'error' })
       return
     }
     setAddSubmitting(true)
@@ -137,7 +137,7 @@ export function TLStudents({
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', semester: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
         setCourseOtherMode(false)
         setAddOpen(false)
         fetchStudents()
@@ -326,7 +326,7 @@ export function TLStudents({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email *</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
                 <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
                   {courseOtherMode ? (
@@ -377,14 +377,9 @@ export function TLStudents({
                     max={new Date().toISOString().slice(0, 10)}
                   />
                 </div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Semester</label>
-                  <select value={addForm.semester} onChange={e => setAddForm({...addForm, semester: e.target.value})}
-                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100">
-                    <option value="">Select semester</option>
-                    {['1st','2nd','3rd','4th','5th','6th','7th','8th'].map(s => (
-                      <option key={s} value={s}>{s} Semester</option>
-                    ))}
-                  </select>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Batch (Month & Year) *</label>
+                  <input type="month" value={addForm.batch} onChange={e => setAddForm({...addForm, batch: e.target.value})}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100" />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="text-xs font-medium text-gray-600 mb-1 block">POC (Point of Contact)</label>

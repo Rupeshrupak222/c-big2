@@ -936,6 +936,32 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Operations: Update batch (month/year) for an enrollment
+  if (req.method === 'POST' && path === '/api/operations/update-batch') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, batch } = body
+      if (!enrollmentId || !batch) {
+        sendJson(res, 400, { success: false, message: 'Missing enrollmentId or batch' })
+        return
+      }
+      // batch format: "2026-07" → set courseStartDate to 1st of that month
+      const batchDate = new Date(batch + '-01')
+      if (isNaN(batchDate.getTime())) {
+        sendJson(res, 400, { success: false, message: 'Invalid batch format. Use YYYY-MM' })
+        return
+      }
+      await prisma.enrollment.update({
+        where: { id: enrollmentId },
+        data: { courseStartDate: batchDate }
+      })
+      sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
   const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
   if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
@@ -2241,6 +2267,8 @@ async function routeRequest(req, res) {
     }
 
     // Create enrollment
+    // If batch is provided (format: "2026-07"), use 1st of that month as courseStartDate
+    const batchDate = body.batch ? new Date(body.batch + '-01') : now
     const enrollment = await prisma.enrollment.create({
       data: {
         studentId: student.id,
@@ -2252,7 +2280,7 @@ async function routeRequest(req, res) {
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
         enrollmentDate: enrollDate,
-        courseStartDate: now,
+        courseStartDate: batchDate,
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
