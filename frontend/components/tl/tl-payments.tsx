@@ -151,6 +151,28 @@ export function TLPayments() {
     loadOptions()
   }, [])
 
+  // Auto-poll payments list every 30 seconds so new payments appear without manual refresh
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const paymentsRes = await authFetch('/team-leader/payments')
+        const paymentsData = await paymentsRes.json()
+        if (paymentsRes.ok && paymentsData.success && paymentsData.payments) {
+          setPaymentsList(paymentsData.payments.map((p: any) => ({
+            id: p.id,
+            student: p.studentName || 'Unknown',
+            course: p.courseName || 'Unknown',
+            amount: Number(p.amountPaid || 0),
+            status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : (p.paymentStatus || '').toLowerCase() === 'partial' ? 'partial' : 'pending',
+            date: p.paidAt || p.createdAt || '',
+            member: p.salespersonName || '',
+          })))
+        }
+      } catch { /* silent — will retry on next interval */ }
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [])
+
   async function loadOptions() {
     setLoadingOptions(true)
     try {

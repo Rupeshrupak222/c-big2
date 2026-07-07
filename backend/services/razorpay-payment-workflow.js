@@ -393,24 +393,49 @@ async function recordSuccessfulPayment(prisma, input) {
       data: { teamId, paidAmount, pendingAmount, paymentStatus, isDraft: false, courseDurationDays: enrollment.course.durationDays, courseEndDate, accessValidTill: courseEndDate },
     })
 
-    const payment = await tx.payment.create({
-      data: {
-        enrollmentId: enrollment.id,
-        studentId: enrollment.studentId,
-        courseId: enrollment.courseId,
-        salespersonId: enrollment.salespersonId,
-        teamId,
-        amountPaid,
-        paymentMode: input.paymentMode || 'RAZORPAY',
-        paymentStatus: 'PAID',
-        razorpayOrderId,
-        razorpayPaymentId,
-        razorpaySignature: input.razorpaySignature || null,
-        dueAmount: pendingAmount,
-        dueDate: input.dueDate ? new Date(input.dueDate) : null,
-        paidAt: new Date(),
-      },
+    // Look for an existing CREATED payment record (created at link generation time)
+    const existingCreatedPayment = await tx.payment.findFirst({
+      where: { razorpayOrderId, paymentStatus: 'CREATED' },
     })
+
+    let payment
+    if (existingCreatedPayment) {
+      // Update the existing CREATED payment to PAID
+      payment = await tx.payment.update({
+        where: { id: existingCreatedPayment.id },
+        data: {
+          amountPaid,
+          paymentMode: input.paymentMode || 'RAZORPAY',
+          paymentStatus: 'PAID',
+          razorpayPaymentId,
+          razorpaySignature: input.razorpaySignature || null,
+          dueAmount: pendingAmount,
+          dueDate: input.dueDate ? new Date(input.dueDate) : null,
+          paidAt: new Date(),
+          teamId,
+        },
+      })
+    } else {
+      // No existing record — create a new one (e.g. manual payment or webhook without prior link)
+      payment = await tx.payment.create({
+        data: {
+          enrollmentId: enrollment.id,
+          studentId: enrollment.studentId,
+          courseId: enrollment.courseId,
+          salespersonId: enrollment.salespersonId,
+          teamId,
+          amountPaid,
+          paymentMode: input.paymentMode || 'RAZORPAY',
+          paymentStatus: 'PAID',
+          razorpayOrderId,
+          razorpayPaymentId,
+          razorpaySignature: input.razorpaySignature || null,
+          dueAmount: pendingAmount,
+          dueDate: input.dueDate ? new Date(input.dueDate) : null,
+          paidAt: new Date(),
+        },
+      })
+    }
 
     const sale = await tx.sale.create({
       data: {
@@ -429,7 +454,7 @@ async function recordSuccessfulPayment(prisma, input) {
     const lead = await tx.lead.findFirst({
       where: {
         OR: [
-          { student: { id: enrollment.studentId } },
+          { Student: { id: enrollment.studentId } },
           { mobile: enrollment.student.mobile },
           ...(enrollment.student.email ? [{ email: enrollment.student.email }] : []),
         ],
@@ -532,21 +557,40 @@ async function markPaymentFailed(prisma, { enrollmentId, razorpayOrderId, razorp
       data: { paymentStatus: 'FAILED', teamId: enrollment.salesperson.teamId },
     })
 
-    const paymentRecord = await tx.payment.create({
-      data: {
-        enrollmentId,
-        studentId: enrollment.studentId,
-        courseId: enrollment.courseId,
-        salespersonId: enrollment.salespersonId,
-        teamId: enrollment.salesperson.teamId,
-        amountPaid: amountPaid || 0,
-        paymentMode: 'RAZORPAY',
-        paymentStatus: 'FAILED',
-        razorpayOrderId: razorpayOrderId || null,
-        razorpayPaymentId: razorpayPaymentId || null,
-        dueAmount: enrollment.pendingAmount,
-      },
-    })
+    // Look for an existing CREATED payment record (created at link generation time)
+    const existingCreatedPayment = razorpayOrderId
+      ? await tx.payment.findFirst({ where: { razorpayOrderId, paymentStatus: 'CREATED' } })
+      : null
+
+    let paymentRecord
+    if (existingCreatedPayment) {
+      // Update the existing CREATED payment to FAILED
+      paymentRecord = await tx.payment.update({
+        where: { id: existingCreatedPayment.id },
+        data: {
+          amountPaid: amountPaid || 0,
+          paymentStatus: 'FAILED',
+          razorpayPaymentId: razorpayPaymentId || null,
+          dueAmount: enrollment.pendingAmount,
+        },
+      })
+    } else {
+      paymentRecord = await tx.payment.create({
+        data: {
+          enrollmentId,
+          studentId: enrollment.studentId,
+          courseId: enrollment.courseId,
+          salespersonId: enrollment.salespersonId,
+          teamId: enrollment.salesperson.teamId,
+          amountPaid: amountPaid || 0,
+          paymentMode: 'RAZORPAY',
+          paymentStatus: 'FAILED',
+          razorpayOrderId: razorpayOrderId || null,
+          razorpayPaymentId: razorpayPaymentId || null,
+          dueAmount: enrollment.pendingAmount,
+        },
+      })
+    }
 
     return { success: true, payment: paymentRecord }
   })
