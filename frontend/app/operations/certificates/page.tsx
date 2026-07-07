@@ -25,6 +25,59 @@ const CERTIFICATE_TYPES = [
   'Best Performer',
 ]
 
+const COURSE_OPTIONS = [
+  'Web Development (Frontend & Full Stack)',
+  'Python Full Stack',
+  'Machine Learning',
+  'Data Science',
+  'Artificial Intelligence',
+  'Android App Development',
+  'UI/UX Design',
+  'Graphic Design',
+  'AR/VR',
+  'DevOps',
+  'Selenium Testing with Java',
+  'AWS & Cloud Computing',
+  'Java & Python',
+  'Cyber Security',
+  'Embedded Systems',
+  'Hybrid Electric Vehicle',
+  'VLSI',
+  'loT',
+  'Robotics',
+  'Power Systems',
+  'AutoCAD',
+  'CATIA',
+  'Car Design',
+  'Construction Planning',
+  'Structural Analysis',
+  'Finance',
+  'Digital Marketing',
+  'HR Management',
+  'Business Analytics',
+  'Stock Marketing',
+  'SAP FICO',
+  'Supply Chain Management',
+  'Spoken English & Communication Skills',
+  'Investment Banking',
+  'ACCA F4 (Business & Corporate Law)',
+  'Bioinformatics',
+  'Microbiology',
+  'Molecular Biology',
+  'Medical Coding',
+  'Nano Science & Technology',
+  'Genetic Engineering',
+  'Pharmacovigilance',
+]
+
+const DURATION_OPTIONS = [
+  '30 Days',
+  '45 Days',
+  '2 Months',
+  '3 Months',
+  '6 Months',
+]
+
 function getWhatsAppMessage(studentName: string, courseName: string, certificateType: string): string {
   const type = certificateType ? certificateType.trim().toLowerCase() : ''
 
@@ -734,20 +787,32 @@ export default function IssuedCertificatesPage() {
             <HRField label="Course Name">
               <input
                 required
+                list="course-options"
                 value={courseName}
                 onChange={event => setCourseName(event.target.value)}
                 className={hrInputClass}
-                placeholder="Example: Full Stack Web Development"
+                placeholder="Select or type course name"
               />
+              <datalist id="course-options">
+                {COURSE_OPTIONS.map(name => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
             </HRField>
             <HRField label="Course Duration">
               <input
                 required
+                list="duration-options"
                 value={duration}
                 onChange={event => setDuration(event.target.value)}
                 className={hrInputClass}
-                placeholder="Example: 3 Months / 12 Weeks"
+                placeholder="Select or type duration"
               />
+              <datalist id="duration-options">
+                {DURATION_OPTIONS.map(opt => (
+                  <option key={opt} value={opt} />
+                ))}
+              </datalist>
             </HRField>
           </div>
 
