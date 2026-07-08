@@ -261,34 +261,34 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
                 <div className="space-y-4 pt-2">
                   <div>
                     <h1 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Student Name</h1>
-                    <p className="text-xl font-extrabold text-gray-900 mt-0.5">{cert.studentName}</p>
+                    <p className="text-xl font-extrabold text-gray-900 mt-0.5">{cert?.studentName}</p>
                   </div>
 
                   <div className="border-t border-gray-50 pt-3">
                     <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Course Name</h2>
-                    <p className="text-base font-bold text-gray-800 mt-0.5">{cert.courseName}</p>
+                    <p className="text-base font-bold text-gray-800 mt-0.5">{cert?.courseName}</p>
                   </div>
 
                   <div className="border-t border-gray-50 pt-3">
                     <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Certificate Type</h2>
-                    <p className="text-sm font-semibold text-gray-800 mt-0.5">{cert.certificateType}</p>
+                    <p className="text-sm font-semibold text-gray-800 mt-0.5">{cert?.certificateType}</p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4 border-t border-gray-50 pt-3">
                     <div>
                       <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Course Duration</h3>
-                      <p className="text-sm font-semibold text-gray-800 mt-0.5">{cert.duration}</p>
+                      <p className="text-sm font-semibold text-gray-800 mt-0.5">{cert?.duration}</p>
                     </div>
                     <div>
                       <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Issue Date</h3>
-                      <p className="text-sm font-semibold text-gray-800 mt-0.5">{formatDateStr(cert.issueDate)}</p>
+                      <p className="text-sm font-semibold text-gray-800 mt-0.5">{formatDateStr(cert?.issueDate)}</p>
                     </div>
                   </div>
 
                   <div className="border-t border-gray-50 pt-3">
                     <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Certificate ID</h3>
                     <p className="text-xs font-mono bg-orange-50 border border-orange-100 rounded-lg p-2.5 text-orange-700 mt-1 select-all break-all text-center font-semibold">
-                      {cert.certificateId}
+                      {cert?.certificateId}
                     </p>
                   </div>
                 </div>
@@ -372,10 +372,10 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
 
                   {/* PDF Viewer / Preview Container */}
                   <div className="bg-gray-50 border rounded-2xl overflow-hidden aspect-[4/3] flex items-center justify-center relative shadow-inner">
-                    {/* Embedded PDF for desktop */}
+                    {/* Embedded PDF */}
                     <iframe
                       src={`${downloadUrl}#toolbar=0`}
-                      className="w-full h-full border-none hidden sm:block"
+                      className="w-full h-full border-none"
                       title="Certificate PDF Preview"
                     />
                     
@@ -416,29 +416,14 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
                           <h3 className="text-2xl font-black tracking-tight">Congratulations!</h3>
                           <p className="text-sm font-medium text-orange-50 max-w-xs mx-auto leading-normal">
                             Successfully verified certificate for
-                            <span className="block text-base font-extrabold text-white mt-1 select-text">{cert.studentName}</span>
+                            <span className="block text-base font-extrabold text-white mt-1 select-text">{cert?.studentName}</span>
                           </p>
                           <div className="inline-block bg-white/20 rounded-xl px-4 py-1.5 text-xs font-bold text-white border border-white/10 mt-1 select-text">
-                            {cert.courseName}
+                            {cert?.courseName}
                           </div>
                         </div>
                       </div>
                     )}
-
-                    {/* Mobile Fallback Card */}
-                    <div className="sm:hidden p-6 text-center">
-                      <Award className="w-12 h-12 text-orange-400 mx-auto mb-3" />
-                      <span className="text-sm font-bold text-gray-700 block">Certificate Credential PDF</span>
-                      <span className="text-xs text-gray-400 block mt-1">PDF preview is not supported on mobile screens. Click below to view the PDF.</span>
-                      <a
-                        href={downloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-4 inline-flex items-center gap-1.5 bg-orange-50 text-orange-600 text-xs font-bold py-2 px-4 rounded-xl border border-orange-100"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> View PDF
-                      </a>
-                    </div>
                   </div>
                 </div>
 
@@ -446,7 +431,7 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
                 <div className="mt-6 border-t border-gray-50 pt-5">
                   <a
                     href={`${downloadUrl}?download=true`}
-                    download={`${cert.studentName.replace(/[^a-zA-Z0-9]/g, '_')}_Certificate.pdf`}
+                    download={`${cert?.studentName?.replace(/[^a-zA-Z0-9]/g, '_') || 'Certificate'}_Certificate.pdf`}
                     className="w-full flex items-center justify-center gap-2 bg-gradient-to-br from-orange-500 to-orange-600 text-white font-bold py-4 px-4 rounded-2xl hover:from-orange-600 hover:to-orange-700 transition-all shadow-md shadow-orange-500/10 active:scale-[0.98]"
                   >
                     <Download className="w-4 h-4" />

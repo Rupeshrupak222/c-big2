@@ -21,6 +21,8 @@ const {
   getAdminEnrollments,
   getAdminPayments,
   getAdminTeamsPerformance,
+  getEmployeeAnalytics,
+  getEmployeeList,
   getEnrollmentPaymentHistory,
   getSalesDashboard,
   getSalesLeads,
@@ -1377,6 +1379,26 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/admin/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/admin\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/admin/teams/performance') {
     sendJson(res, 200, await getAdminTeamsPerformance(prisma))
     return
@@ -1888,6 +1910,26 @@ async function routeRequest(req, res) {
     return
   }
 
+  // HR Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/hr/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // HR Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/hr\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/hr/announcements') {
     await syncFirebaseAnnouncements(prisma, { actorId: hrActor.id }).catch(error => {
       console.warn('Firebase announcements sync failed:', error.message || error)
@@ -2147,6 +2189,96 @@ async function routeRequest(req, res) {
   const adminTeamLeaderMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)$/)
   if (req.method === 'DELETE' && adminTeamLeaderMatch) {
     sendJson(res, 200, await deleteTeamLeader(prisma, adminTeamLeaderMatch[1]))
+    return
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // ADMIN: Revenue Target Management
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  // GET /api/admin/revenue-targets?month=7&year=2026
+  if (req.method === 'GET' && path === '/api/admin/revenue-targets') {
+    const month = Number(url.searchParams.get('month')) || (new Date().getMonth() + 1)
+    const year = Number(url.searchParams.get('year')) || new Date().getFullYear()
+    const targets = await prisma.revenueTarget.findMany({
+      where: { month, year },
+      orderBy: { createdAt: 'desc' },
+    })
+    const userIds = targets.map(t => t.userId)
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true, email: true, role: true, designation: true },
+    })
+    const userMap = Object.fromEntries(users.map(u => [u.id, u]))
+    const enriched = targets.map(t => ({
+      ...t,
+      amount: Number(t.amount),
+      user: userMap[t.userId] || null,
+    }))
+    sendJson(res, 200, { success: true, targets: enriched, month, year })
+    return
+  }
+
+  // POST /api/admin/revenue-targets — Set target for a user
+  if (req.method === 'POST' && path === '/api/admin/revenue-targets') {
+    const body = await readJsonBody(req)
+    const userId = String(body.userId || '').trim()
+    const amount = Number(body.amount)
+    const month = Number(body.month) || (new Date().getMonth() + 1)
+    const year = Number(body.year) || new Date().getFullYear()
+
+    if (!userId) {
+      sendJson(res, 400, { success: false, message: 'userId is required' })
+      return
+    }
+    if (!amount || amount < 0) {
+      sendJson(res, 400, { success: false, message: 'Valid positive amount is required' })
+      return
+    }
+    if (month < 1 || month > 12) {
+      sendJson(res, 400, { success: false, message: 'month must be between 1 and 12' })
+      return
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true } })
+    if (!user) {
+      sendJson(res, 404, { success: false, message: 'User not found' })
+      return
+    }
+
+    const target = await prisma.revenueTarget.upsert({
+      where: { userId_month_year: { userId, month, year } },
+      update: { amount },
+      create: { userId, amount, month, year },
+    })
+
+    sendJson(res, 200, { success: true, target: { ...target, amount: Number(target.amount) }, user })
+    return
+  }
+
+  // DELETE /api/admin/revenue-targets/:id
+  const adminTargetDeleteMatch = path.match(/^\/api\/admin\/revenue-targets\/([^/]+)$/)
+  if (req.method === 'DELETE' && adminTargetDeleteMatch) {
+    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => {})
+    sendJson(res, 200, { success: true, deleted: true })
+    return
+  }
+
+  // GET /api/admin/target-users — Get all team leaders and members for target assignment
+  if (req.method === 'GET' && path === '/api/admin/target-users') {
+    const users = await prisma.user.findMany({
+      where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] }, isActive: true },
+      select: { id: true, name: true, email: true, role: true, designation: true, teamId: true },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    })
+    const teams = await prisma.team.findMany({ select: { id: true, name: true, teamLeaderId: true } })
+    const teamMap = Object.fromEntries(teams.map(t => [t.id, t.name]))
+    const teamLeaderMap = Object.fromEntries(teams.map(t => [t.teamLeaderId, t.name]))
+    const enriched = users.map(u => ({
+      ...u,
+      teamName: u.role === 'TEAM_LEADER' ? (teamLeaderMap[u.id] || null) : (u.teamId ? teamMap[u.teamId] : null),
+    }))
+    sendJson(res, 200, { success: true, users: enriched })
     return
   }
 

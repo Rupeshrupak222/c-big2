@@ -211,7 +211,11 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
   })
   if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
 
-  const [enrollments, payments, sales] = await Promise.all([
+  const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
+
+  const [enrollments, payments, sales, leaderTarget] = await Promise.all([
     prisma.enrollment.findMany({
       where: { teamId: team.id, isDraft: false },
       include: { student: true, course: true, salesperson: true, team: true },
@@ -227,7 +231,13 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
       where: { teamId: team.id },
       include: { course: true, salesperson: true, team: true },
     }),
+    prisma.revenueTarget.findUnique({
+      where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
+    }).catch(() => null),
   ])
+
+  const teamRevenue = sumDecimal(enrollments, 'paidAmount')
+  const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 
   const result = {
     success: true,
@@ -245,11 +255,16 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
       },
     },
     summary: {
-      teamRevenue: sumDecimal(enrollments, 'paidAmount'),
+      teamRevenue,
       teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
       teamSales: sales.length,
+    },
+    targetProgress: {
+      revenue: teamRevenue,
+      target: targetAmount,
+      percentage: targetAmount > 0 ? Math.round((teamRevenue / targetAmount) * 100) : 0,
     },
     membersPerformance: buildMembersPerformance(team.users, sales, enrollments),
     courseWiseTeamSales: buildCourseSales(sales),
@@ -292,12 +307,22 @@ async function getSalesDashboard(prisma, salespersonId) {
   const salesperson = await prisma.user.findUnique({ where: { id: salespersonId }, include: { team: true } })
   if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
 
-  const [leads, enrollments, payments, sales] = await Promise.all([
+  const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
+
+  const [leads, enrollments, payments, sales, memberTarget] = await Promise.all([
     prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true }, take: 500 }),
+    prisma.revenueTarget.findUnique({
+      where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
+    }).catch(() => null),
   ])
+
+  const ownRevenue = sumDecimal(enrollments, 'paidAmount')
+  const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
 
   return {
     success: true,
@@ -310,7 +335,7 @@ async function getSalesDashboard(prisma, salespersonId) {
       teamName: salesperson.team?.name || null,
     },
     summary: {
-      ownRevenue: sumDecimal(enrollments, 'paidAmount'),
+      ownRevenue,
       ownPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       ownLeads: leads.length,
@@ -321,9 +346,9 @@ async function getSalesDashboard(prisma, salespersonId) {
     courseSales: buildCourseSales(sales),
     recentPayments: payments.map(formatPayment),
     targetProgress: {
-      revenue: sumDecimal(enrollments, 'paidAmount'),
-      target: 0,
-      percentage: 0,
+      revenue: ownRevenue,
+      target: targetAmount,
+      percentage: targetAmount > 0 ? Math.round((ownRevenue / targetAmount) * 100) : 0,
     },
   }
 }
@@ -537,6 +562,221 @@ function formatEnrollment(enrollment) {
   }
 }
 
+// ── Employee Analytics (Power BI-style) ─────────────────────────────────────
+async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { team: { include: { teamLeader: true } }, EmployeeProfile: true },
+  })
+  if (!user) { const e = new Error('Employee not found'); e.statusCode = 404; throw e }
+
+  // Period filter
+  const now = new Date()
+  let periodStart
+  if (period === '7d') periodStart = new Date(now - 7 * 86400000)
+  else if (period === '30d') periodStart = new Date(now - 30 * 86400000)
+  else if (period === '90d') periodStart = new Date(now - 90 * 86400000)
+  else if (period === '6m') periodStart = new Date(now - 180 * 86400000)
+  else if (period === '1y') periodStart = new Date(now - 365 * 86400000)
+  else periodStart = new Date(now - 30 * 86400000)
+
+  const dateFilter = { gte: periodStart }
+
+  const [leads, enrollments, payments, sales, attendance] = await Promise.all([
+    prisma.lead.findMany({
+      where: { assignedToId: userId, createdAt: dateFilter },
+      select: { id: true, status: true, callDuration: true, createdAt: true, source: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.enrollment.findMany({
+      where: { salespersonId: userId, isDraft: false, createdAt: dateFilter },
+      include: { student: true, course: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.payment.findMany({
+      where: { salespersonId: userId, createdAt: dateFilter },
+      select: { id: true, amountPaid: true, paymentMode: true, paymentStatus: true, paidAt: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.sale.findMany({
+      where: { salespersonId: userId, createdAt: dateFilter },
+      include: { course: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.attendanceRecord.findMany({
+      where: { userId, date: dateFilter },
+      select: { id: true, date: true, checkIn: true, checkOut: true, status: true, workMinutes: true },
+      orderBy: { date: 'desc' },
+    }),
+  ])
+
+  // All-time totals for comparison
+  const [allTimeEnrollments, allTimeSales] = await Promise.all([
+    prisma.enrollment.aggregate({ where: { salespersonId: userId, isDraft: false }, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
+    prisma.sale.count({ where: { salespersonId: userId } }),
+  ])
+
+  // Summary KPIs
+  const totalCalls = leads.length
+  const connectedCalls = leads.filter(l => l.callDuration && l.callDuration > 0).length
+  const totalCallDuration = leads.reduce((s, l) => s + (l.callDuration || 0), 0)
+  const avgCallDuration = connectedCalls > 0 ? Math.round(totalCallDuration / connectedCalls) : 0
+  const revenue = sumDecimal(enrollments, 'paidAmount')
+  const pendingAmount = sumDecimal(enrollments, 'pendingAmount')
+  const totalStudents = new Set(enrollments.map(e => e.studentId)).size
+  const conversionRate = totalCalls > 0 ? Math.round((sales.length / totalCalls) * 100) : 0
+
+  // Lead status breakdown
+  const leadsByStatus = {}
+  leads.forEach(l => { leadsByStatus[l.status] = (leadsByStatus[l.status] || 0) + 1 })
+
+  // Lead source breakdown
+  const leadsBySource = {}
+  leads.forEach(l => { const src = l.source || 'Unknown'; leadsBySource[src] = (leadsBySource[src] || 0) + 1 })
+
+  // Daily activity (calls, sales, revenue by date)
+  const dailyMap = {}
+  leads.forEach(l => {
+    const day = l.createdAt.toISOString().slice(0, 10)
+    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    dailyMap[day].calls++
+    dailyMap[day].leads++
+    dailyMap[day].callMinutes += Math.round((l.callDuration || 0) / 60)
+  })
+  sales.forEach(s => {
+    const day = s.createdAt.toISOString().slice(0, 10)
+    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    dailyMap[day].sales++
+    dailyMap[day].revenue += toNumber(s.amount)
+  })
+  const dailyActivity = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date))
+
+  // Weekly aggregation
+  const weeklyMap = {}
+  dailyActivity.forEach(d => {
+    const date = new Date(d.date)
+    const weekStart = new Date(date)
+    weekStart.setDate(date.getDate() - date.getDay())
+    const weekKey = weekStart.toISOString().slice(0, 10)
+    if (!weeklyMap[weekKey]) weeklyMap[weekKey] = { week: weekKey, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    weeklyMap[weekKey].calls += d.calls
+    weeklyMap[weekKey].callMinutes += d.callMinutes
+    weeklyMap[weekKey].sales += d.sales
+    weeklyMap[weekKey].revenue += d.revenue
+    weeklyMap[weekKey].leads += d.leads
+  })
+  const weeklyActivity = Object.values(weeklyMap).sort((a, b) => a.week.localeCompare(b.week))
+
+  // Monthly aggregation
+  const monthlyMap = {}
+  dailyActivity.forEach(d => {
+    const monthKey = d.date.slice(0, 7)
+    if (!monthlyMap[monthKey]) monthlyMap[monthKey] = { month: monthKey, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    monthlyMap[monthKey].calls += d.calls
+    monthlyMap[monthKey].callMinutes += d.callMinutes
+    monthlyMap[monthKey].sales += d.sales
+    monthlyMap[monthKey].revenue += d.revenue
+    monthlyMap[monthKey].leads += d.leads
+  })
+  const monthlyActivity = Object.values(monthlyMap).sort((a, b) => a.month.localeCompare(b.month))
+
+  // Course-wise sales
+  const courseBreakdown = {}
+  sales.forEach(s => {
+    const name = s.course?.name || 'Unknown'
+    if (!courseBreakdown[name]) courseBreakdown[name] = { course: name, count: 0, revenue: 0 }
+    courseBreakdown[name].count++
+    courseBreakdown[name].revenue += toNumber(s.amount)
+  })
+
+  // Attendance summary
+  const presentDays = attendance.filter(a => a.status === 'PRESENT' || a.status === 'HALF_DAY').length
+  const absentDays = attendance.filter(a => a.status === 'ABSENT').length
+  const totalWorkMinutes = attendance.reduce((s, a) => s + (a.workMinutes || 0), 0)
+  const avgWorkHours = presentDays > 0 ? Math.round((totalWorkMinutes / presentDays / 60) * 10) / 10 : 0
+
+  // Recent enrollments
+  const recentEnrollments = enrollments.slice(0, 10).map(e => ({
+    id: e.id,
+    studentName: e.student?.name || 'Unknown',
+    courseName: e.course?.name || 'Unknown',
+    paidAmount: toNumber(e.paidAmount),
+    pendingAmount: toNumber(e.pendingAmount),
+    enrollmentDate: e.enrollmentDate,
+    paymentStatus: e.paymentStatus,
+  }))
+
+  return {
+    success: true,
+    employee: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      mobile: user.mobile,
+      role: user.role,
+      employeeId: user.employeeId,
+      designation: user.designation,
+      specialization: user.specialization,
+      joiningDate: user.joiningDate,
+      avatarUrl: user.avatarUrl,
+      teamName: user.team?.name || null,
+      teamLeader: user.team?.teamLeader?.name || null,
+    },
+    period,
+    summary: {
+      totalCalls,
+      connectedCalls,
+      totalCallDuration,
+      avgCallDuration,
+      revenue,
+      pendingAmount,
+      totalStudents,
+      totalSales: sales.length,
+      totalEnrollments: enrollments.length,
+      conversionRate,
+      allTimeRevenue: toNumber(allTimeEnrollments._sum.paidAmount),
+      allTimePending: toNumber(allTimeEnrollments._sum.pendingAmount),
+      allTimeSales: allTimeSales,
+      allTimeEnrollments: allTimeEnrollments._count.id,
+    },
+    leadsByStatus,
+    leadsBySource,
+    courseBreakdown: Object.values(courseBreakdown).sort((a, b) => b.revenue - a.revenue),
+    dailyActivity,
+    weeklyActivity,
+    monthlyActivity,
+    attendance: {
+      presentDays,
+      absentDays,
+      totalDays: attendance.length,
+      avgWorkHours,
+      records: attendance.slice(0, 30),
+    },
+    recentEnrollments,
+    recentPayments: payments.slice(0, 10).map(p => ({
+      id: p.id,
+      amountPaid: toNumber(p.amountPaid),
+      paymentMode: p.paymentMode,
+      paymentStatus: p.paymentStatus,
+      paidAt: p.paidAt,
+    })),
+  }
+}
+
+async function getEmployeeList(prisma) {
+  const employees = await prisma.user.findMany({
+    where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } },
+    select: { id: true, name: true, email: true, role: true, employeeId: true, designation: true, avatarUrl: true, teamId: true },
+    orderBy: { name: 'asc' },
+  })
+  const teams = await prisma.team.findMany({ select: { id: true, name: true } })
+  const teamMap = new Map(teams.map(t => [t.id, t.name]))
+  return {
+    success: true,
+    employees: employees.map(e => ({ ...e, teamName: teamMap.get(e.teamId) || null })),
+  }
+}
+
 module.exports = {
   getAdminDashboard,
   getAdminTeamsPerformance,
@@ -552,4 +792,6 @@ module.exports = {
   getSalesPayments,
   getStudentFullDetails,
   getEnrollmentPaymentHistory,
+  getEmployeeAnalytics,
+  getEmployeeList,
 }

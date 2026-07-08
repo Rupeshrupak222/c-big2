@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
-  CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
+  CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
   ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star,
 } from 'lucide-react'
@@ -37,6 +37,7 @@ const adminMenuItems = [
   { icon: Megaphone,       label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
+  { icon: BarChart2,       label: 'Employee Analytics', href: '/admin/employee-analytics' },
   { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
   { icon: Shield,          label: 'T&C Accepted',  href: '/terms-acceptance' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },

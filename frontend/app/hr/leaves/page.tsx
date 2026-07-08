@@ -33,8 +33,42 @@ export default function LeavesPage() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [deleting, setDeleting] = useState(false)
 
   const rows = useMemo(() => filter === 'ALL' ? data.leaves : data.leaves.filter(leave => leave.status === filter), [data.leaves, filter])
+
+  const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id))
+
+  function toggleSelect(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleAll() {
+    if (allSelected) {
+      setSelected(new Set())
+    } else {
+      setSelected(new Set(rows.map(r => r.id)))
+    }
+  }
+
+  async function bulkDelete() {
+    if (selected.size === 0) return
+    if (!window.confirm(`Delete ${selected.size} leave request${selected.size > 1 ? 's' : ''}?`)) return
+    setDeleting(true)
+    try {
+      await Promise.all(Array.from(selected).map(id => hrApi(`/leaves/${id}`, { method: 'DELETE' }).catch(() => {})))
+      setSelected(new Set())
+      await reload()
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
@@ -68,20 +102,38 @@ export default function LeavesPage() {
     <div className="space-y-6 p-4 sm:p-6">
       <HRPageHeader title="Leaves" description="Create, approve and reject employee leave requests with a permanent review trail." actionLabel="Add Leave Request" onAction={() => { setFormError(''); setOpen(true) }} onRefresh={reload} />
 
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
-        {['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(value => (
-          <button key={value} onClick={() => setFilter(value)} className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300'}`}>
-            {value.replace(/_/g, ' ')}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex flex-wrap gap-2 flex-1">
+          {['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(value => (
+            <button key={value} onClick={() => { setFilter(value); setSelected(new Set()) }} className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300'}`}>
+              {value.replace(/_/g, ' ')}
+            </button>
+          ))}
+        </div>
+        {selected.size > 0 && (
+          <Button
+            size="sm"
+            variant="destructive"
+            className="bg-red-500 hover:bg-red-600 text-white text-xs"
+            onClick={bulkDelete}
+            disabled={deleting}
+          >
+            <Trash2 className="w-3.5 h-3.5 mr-1" />
+            {deleting ? 'Deleting...' : `Delete ${selected.size} selected`}
+          </Button>
+        )}
       </div>
 
       <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={rows.length === 0} emptyLabel={data.leaves.length ? 'No leave requests match this status.' : 'No leave requests exist in the live database.'} onRetry={reload}>
         <HRTable>
-          <thead><tr><HRTh>Employee</HRTh><HRTh>Leave type</HRTh><HRTh>Dates</HRTh><HRTh>Days</HRTh><HRTh>Reason</HRTh><HRTh>Status</HRTh><HRTh>Reviewed by</HRTh><HRTh>Actions</HRTh></tr></thead>
+          <thead><tr>
+            <HRTh><input type="checkbox" checked={allSelected} onChange={toggleAll} className="w-4 h-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500 cursor-pointer" /></HRTh>
+            <HRTh>Employee</HRTh><HRTh>Leave type</HRTh><HRTh>Dates</HRTh><HRTh>Days</HRTh><HRTh>Reason</HRTh><HRTh>Status</HRTh><HRTh>Reviewed by</HRTh><HRTh>Actions</HRTh>
+          </tr></thead>
           <tbody>
             {rows.map(leave => (
-              <tr key={leave.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+              <tr key={leave.id} className={`border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40 ${selected.has(leave.id) ? 'bg-orange-50/50 dark:bg-orange-900/10' : ''}`}>
+                <HRTd><input type="checkbox" checked={selected.has(leave.id)} onChange={() => toggleSelect(leave.id)} className="w-4 h-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500 cursor-pointer" /></HRTd>
                 <HRTd><p className="font-semibold text-gray-900 dark:text-gray-100">{leave.employeeName}</p><p className="text-xs text-gray-400">{leave.employeeCode || '-'}</p></HRTd>
                 <HRTd>{leave.leaveType}</HRTd>
                 <HRTd>{formatDate(leave.startDate)}<br /><span className="text-xs text-gray-400">to {formatDate(leave.endDate)}</span></HRTd>
