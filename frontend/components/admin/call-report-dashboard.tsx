@@ -40,6 +40,7 @@ type ReportData = {
 
 const COLORS = ['#f97316', '#06b6d4', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#6366f1', '#14b8a6']
 const PIE_COLORS = ['#10b981', '#f97316', '#6366f1', '#ef4444']
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 function formatSeconds(seconds: number) {
   if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
@@ -58,6 +59,7 @@ export function TeamCallReportDashboard({
   onClose: () => void
 }) {
   const [range, setRange] = useState<ReportRange>('daily')
+  const [selectedMonth, setSelectedMonth] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}` })
   const [data, setData] = useState<ReportData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -65,14 +67,15 @@ export function TeamCallReportDashboard({
   const reportRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    fetchReport(range)
-  }, [range])
+    fetchReport(range, selectedMonth)
+  }, [range, selectedMonth])
 
-  async function fetchReport(r: ReportRange) {
+  async function fetchReport(r: ReportRange, month?: string) {
     setLoading(true)
     setError('')
     try {
-      const res = await authFetch(`/admin/team-leaders/${leaderId}/call-report?range=${r}`)
+      const monthParam = r === 'monthly' && month ? `&month=${month}` : ''
+      const res = await authFetch(`/admin/team-leaders/${leaderId}/call-report?range=${r}${monthParam}`)
       const json = await res.json()
       if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load report')
       setData(json)
@@ -234,7 +237,7 @@ export function TeamCallReportDashboard({
         pdf.text(`Page ${i} of ${pageCount}`, pdfWidth - margin, pdfHeight - 4, { align: 'right' })
       }
 
-      const fileRangeLabel = range === 'daily' ? 'today' : range === 'weekly' ? 'weekly' : 'monthly'
+      const fileRangeLabel = range === 'daily' ? 'today' : range === 'weekly' ? 'weekly' : selectedMonth
       pdf.save(`Adyapan-Call-Report-${teamName.replace(/\s+/g, '-')}-${fileRangeLabel}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch (e) {
       console.error('PDF generation failed:', e)
@@ -314,7 +317,7 @@ export function TeamCallReportDashboard({
     URL.revokeObjectURL(url)
   }
 
-  const rangeLabel = range === 'daily' ? 'Today' : range === 'weekly' ? 'Last 7 Days' : 'Last 30 Days'
+  const rangeLabel = range === 'daily' ? 'Today' : range === 'weekly' ? 'Last 7 Days' : (() => { const [yr, mo] = selectedMonth.split('-').map(Number); return `${MONTH_NAMES[mo - 1]} ${yr}` })()
 
   return (
     <>
@@ -356,6 +359,11 @@ export function TeamCallReportDashboard({
                 </button>
               ))}
             </div>
+            {range === 'monthly' && (
+              <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-teal-500">
+                {(() => { const opts: { value: string; label: string }[] = []; const n = new Date(); for (let i = 0; i < 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() - i, 1); opts.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` }) }; return opts })().map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            )}
             <Button size="sm" variant="outline" onClick={handleDownloadCSV} disabled={!data || loading}>
               <Download className="w-3.5 h-3.5 mr-1" /> CSV
             </Button>

@@ -1491,7 +1491,12 @@ async function routeRequest(req, res) {
       // Determine date range
       const now = new Date()
       let startDate
-      if (range === 'weekly') {
+      const monthParam = url.searchParams.get('month') // e.g. "2026-06"
+      if (range === 'monthly' && monthParam) {
+        const [yr, mo] = monthParam.split('-').map(Number)
+        startDate = new Date(yr, mo - 1, 1)
+        var endDate = new Date(yr, mo, 0, 23, 59, 59)
+      } else if (range === 'weekly') {
         startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
       } else if (range === 'monthly') {
         startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
@@ -1506,14 +1511,17 @@ async function routeRequest(req, res) {
         if (member.firebaseUid) {
           try {
             const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
-            calls = (firebaseData || []).filter(c => new Date(c.createdAt) >= startDate)
+            calls = (firebaseData || []).filter(c => {
+              const d = new Date(c.createdAt)
+              return d >= startDate && (typeof endDate !== 'undefined' ? d <= endDate : true)
+            })
           } catch (e) { /* ignore firebase errors */ }
         }
 
         // Fallback to DB leads if no firebase data
         if (calls.length === 0) {
           const dbLeads = await prisma.lead.findMany({
-            where: { assignedToId: member.id, createdAt: { gte: startDate } },
+            where: { assignedToId: member.id, createdAt: { gte: startDate, ...(typeof endDate !== 'undefined' ? { lte: endDate } : {}) } },
           })
           calls = dbLeads.map(l => ({
             name: l.name || 'Unknown',
