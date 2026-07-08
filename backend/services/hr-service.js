@@ -460,21 +460,91 @@ async function deleteAttendance(prisma, id) {
 }
 
 async function getLeaves(prisma) {
-  const rows = await prisma.leaveRequest.findMany({
-    include: { user: true, reviewer: true },
-    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-    take: 500,
+  // Fetch from both Prisma DB and Firebase RTDB in parallel
+  const [prismaRows, firebaseLeaves] = await Promise.all([
+    prisma.leaveRequest.findMany({
+      include: { user: true, reviewer: true },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 500,
+    }),
+    getFirebaseLeavesFromRTDB().catch(() => []),
+  ])
+
+  const prismaLeaves = prismaRows.map(row => ({
+    ...row,
+    totalDays: Number(row.totalDays),
+    employeeName: row.user.name,
+    employeeCode: row.user.employeeId,
+    reviewerName: row.reviewer?.name || '',
+    source: 'database',
+  }))
+
+  // Merge: Firebase leaves that don't exist in Prisma (avoid duplicates by matching userId + startDate)
+  const prismaKeys = new Set(prismaLeaves.map(l => `${l.userId}_${l.startDate?.toISOString?.()?.slice(0, 10) || ''}`))
+  const uniqueFirebaseLeaves = firebaseLeaves.filter(fl => {
+    const key = `${fl.userId}_${fl.startDate?.toISOString?.()?.slice(0, 10) || ''}`
+    return !prismaKeys.has(key)
   })
-  return {
-    success: true,
-    leaves: rows.map(row => ({
-      ...row,
-      totalDays: Number(row.totalDays),
-      employeeName: row.user.name,
-      employeeCode: row.user.employeeId,
-      reviewerName: row.reviewer?.name || '',
-    })),
+
+  const allLeaves = [...prismaLeaves, ...uniqueFirebaseLeaves]
+    .sort((a, b) => {
+      // PENDING first, then by createdAt desc
+      if (a.status === 'PENDING' && b.status !== 'PENDING') return -1
+      if (b.status === 'PENDING' && a.status !== 'PENDING') return 1
+      return new Date(b.createdAt) - new Date(a.createdAt)
+    })
+
+  return { success: true, leaves: allLeaves }
+}
+
+/** Fetch leave requests from Firebase RTDB /rtdb_leaves path */
+async function getFirebaseLeavesFromRTDB() {
+  const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+  if (!hasFirebaseConfig()) return []
+
+  const { getDatabase } = require('firebase-admin/database')
+  initializeFirebase()
+  const rtdb = getDatabase()
+
+  const snap = await rtdb.ref('rtdb_leaves').get()
+  if (!snap.exists()) return []
+
+  const data = snap.val() || {}
+  const leaves = []
+
+  for (const [key, record] of Object.entries(data)) {
+    if (!record || typeof record !== 'object') continue
+
+    // Key format: {userId}_{appliedAtMs}
+    const userId = record.userId || key.split('_').slice(0, -1).join('_') || ''
+    const employeeName = record.employeeName || record.name || record.userName || 'Unknown'
+
+    const startDate = record.startDate ? new Date(record.startDate) : (record.fromDate ? new Date(record.fromDate) : new Date(record.appliedAt || Date.now()))
+    const endDate = record.endDate ? new Date(record.endDate) : (record.toDate ? new Date(record.toDate) : startDate)
+    const totalDays = record.totalDays || record.days || Math.max(1, Math.floor((endDate - startDate) / 86400000) + 1)
+
+    leaves.push({
+      id: `firebase_${key}`,
+      userId,
+      leaveType: record.leaveType || record.type || 'Casual Leave',
+      startDate,
+      endDate,
+      totalDays: Number(totalDays),
+      reason: record.reason || record.message || '',
+      status: (record.status || 'PENDING').toUpperCase(),
+      reviewerId: record.reviewerId || null,
+      reviewNote: record.reviewNote || record.adminNote || '',
+      reviewedAt: record.reviewedAt ? new Date(record.reviewedAt) : null,
+      createdAt: record.appliedAt ? new Date(record.appliedAt) : new Date(),
+      updatedAt: record.updatedAt ? new Date(record.updatedAt) : new Date(),
+      employeeName,
+      employeeCode: record.employeeId || record.employeeCode || '',
+      reviewerName: record.reviewerName || '',
+      source: 'firebase',
+    })
   }
+
+  return leaves
 }
 
 async function createLeave(prisma, input) {

@@ -990,6 +990,8 @@ module.exports = {
   deleteFirebaseAnnouncement,
   getFirebaseAttendanceSyncStatus,
   getFirebaseCallHistory,
+  hasFirebaseConfig,
+  initializeFirebase,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
   startRealtimeLeadsListener,
