@@ -110,13 +110,16 @@ export default function PerformancePage() {
       const html2canvas = (await import('html2canvas')).default
       const { default: jsPDF } = await import('jspdf')
 
-      // Capture the dashboard content
-      const canvas = await html2canvas(dashboardRef.current, {
+      // Capture the dashboard content — ensure full height is captured
+      const element = dashboardRef.current
+      const canvas = await html2canvas(element, {
         scale: 1.5,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
-        windowWidth: 1200, // Fixed width for consistent capture
+        windowWidth: 1200,
+        height: element.scrollHeight,
+        windowHeight: element.scrollHeight,
       })
 
       const imgData = canvas.toDataURL('image/png')
@@ -138,25 +141,14 @@ export default function PerformancePage() {
       logoImg.crossOrigin = 'anonymous'
       await new Promise<void>((resolve) => {
         logoImg.onload = () => resolve()
-        logoImg.onerror = () => resolve() // continue without logo if fails
+        logoImg.onerror = () => resolve()
         logoImg.src = window.location.origin + '/logoooo.jpeg'
       })
 
-      // Add logo (circular logo image)
+      // Add logo image directly (it's already circular in the image)
       if (logoImg.complete && logoImg.naturalWidth > 0) {
         const logoSize = 16
-        // Create a circular canvas for the logo
-        const logoCanvas = document.createElement('canvas')
-        logoCanvas.width = 200
-        logoCanvas.height = 200
-        const lctx = logoCanvas.getContext('2d')!
-        lctx.beginPath()
-        lctx.arc(100, 100, 100, 0, Math.PI * 2)
-        lctx.closePath()
-        lctx.clip()
-        lctx.drawImage(logoImg, 0, 0, 200, 200)
-        const logoData = logoCanvas.toDataURL('image/png')
-        pdf.addImage(logoData, 'PNG', pdfMargin, hY, logoSize, logoSize)
+        pdf.addImage(logoImg, 'JPEG', pdfMargin, hY, logoSize, logoSize)
       }
 
       // Company name & subtitle
