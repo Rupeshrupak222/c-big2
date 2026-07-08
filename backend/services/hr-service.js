@@ -581,6 +581,29 @@ async function createLeave(prisma, input) {
 }
 
 async function updateLeave(prisma, id, input, actorId) {
+  // Handle Firebase-sourced leaves (id starts with "firebase_")
+  if (id.startsWith('firebase_')) {
+    const firestoreId = id.replace('firebase_', '')
+    const status = enumValue(input.status, LEAVE_STATUSES, 'status', 'PENDING')
+    try {
+      const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+      if (hasFirebaseConfig()) {
+        const { getFirestore } = require('firebase-admin/firestore')
+        initializeFirebase()
+        const db = getFirestore()
+        const updateData = {
+          status: status === 'APPROVED' ? 'Approved' : status === 'REJECTED' ? 'Rejected' : status === 'CANCELLED' ? 'Cancelled' : 'Pending',
+          reviewedAt: new Date(),
+        }
+        if (input.reviewNote) updateData.reviewNote = input.reviewNote
+        await db.collection('leaveRequests').doc(firestoreId).update(updateData)
+      }
+    } catch (err) {
+      console.warn('[updateLeave] Firestore update failed:', err.message)
+    }
+    return { success: true, leave: { id, status } }
+  }
+
   const current = await prisma.leaveRequest.findUnique({ where: { id } })
   if (!current) notFound('Leave request not found')
   const status = enumValue(input.status, LEAVE_STATUSES, 'status', current.status)
