@@ -139,7 +139,7 @@ export default function PerformancePage() {
       await new Promise<void>((resolve) => {
         logoImg.onload = () => resolve()
         logoImg.onerror = () => resolve() // continue without logo if fails
-        logoImg.src = '/logoooo.jpeg'
+        logoImg.src = window.location.origin + '/logoooo.jpeg'
       })
 
       // Add logo (circular logo image)
@@ -270,7 +270,7 @@ export default function PerformancePage() {
   }, [data])
 
   return (
-    <div ref={dashboardRef} className="p-4 sm:p-6 lg:p-8 min-h-screen bg-gradient-to-br from-slate-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-gradient-to-br from-slate-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
         <div>
@@ -365,7 +365,7 @@ export default function PerformancePage() {
 
       {/* Analytics Dashboard */}
       {data && !loading && (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+        <motion.div ref={dashboardRef} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
 
           {/* Employee Profile Card */}
           <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm">
