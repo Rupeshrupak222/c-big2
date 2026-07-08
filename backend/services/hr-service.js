@@ -460,14 +460,14 @@ async function deleteAttendance(prisma, id) {
 }
 
 async function getLeaves(prisma) {
-  // Fetch from both Prisma DB and Firebase RTDB in parallel
+  // Fetch from both Prisma DB and Firebase Firestore in parallel
   const [prismaRows, firebaseLeaves] = await Promise.all([
     prisma.leaveRequest.findMany({
       include: { user: true, reviewer: true },
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       take: 500,
     }),
-    getFirebaseLeavesFromRTDB().catch(() => []),
+    getFirestoreLeaves().catch((err) => { console.warn('[getLeaves] Firestore fetch failed:', err.message); return [] }),
   ])
 
   const prismaLeaves = prismaRows.map(row => ({
@@ -479,16 +479,15 @@ async function getLeaves(prisma) {
     source: 'database',
   }))
 
-  // Merge: Firebase leaves that don't exist in Prisma (avoid duplicates by matching userId + startDate)
-  const prismaKeys = new Set(prismaLeaves.map(l => `${l.userId}_${l.startDate?.toISOString?.()?.slice(0, 10) || ''}`))
+  // Merge: Firebase leaves that don't exist in Prisma (avoid duplicates)
+  const prismaKeys = new Set(prismaLeaves.map(l => `${l.userId}_${l.startDate?.toISOString?.()?.slice(0, 10) || ''}_${l.leaveType || ''}`))
   const uniqueFirebaseLeaves = firebaseLeaves.filter(fl => {
-    const key = `${fl.userId}_${fl.startDate?.toISOString?.()?.slice(0, 10) || ''}`
+    const key = `${fl.userId}_${fl.startDate?.toISOString?.()?.slice(0, 10) || ''}_${fl.leaveType || ''}`
     return !prismaKeys.has(key)
   })
 
   const allLeaves = [...prismaLeaves, ...uniqueFirebaseLeaves]
     .sort((a, b) => {
-      // PENDING first, then by createdAt desc
       if (a.status === 'PENDING' && b.status !== 'PENDING') return -1
       if (b.status === 'PENDING' && a.status !== 'PENDING') return 1
       return new Date(b.createdAt) - new Date(a.createdAt)
@@ -497,54 +496,64 @@ async function getLeaves(prisma) {
   return { success: true, leaves: allLeaves }
 }
 
-/** Fetch leave requests from Firebase RTDB /rtdb_leaves path */
-async function getFirebaseLeavesFromRTDB() {
+/** Fetch leave requests from Firestore leaveRequests collection */
+async function getFirestoreLeaves() {
   const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
   if (!hasFirebaseConfig()) return []
 
-  const { getDatabase } = require('firebase-admin/database')
+  const { getFirestore } = require('firebase-admin/firestore')
   initializeFirebase()
-  const rtdb = getDatabase()
+  const db = getFirestore()
 
-  const snap = await rtdb.ref('rtdb_leaves').get()
-  if (!snap.exists()) return []
+  const snap = await db.collection('leaveRequests').orderBy('appliedAt', 'desc').limit(500).get()
+  if (snap.empty) return []
 
-  const data = snap.val() || {}
-  const leaves = []
+  return snap.docs.map(doc => {
+    const d = doc.data()
 
-  for (const [key, record] of Object.entries(data)) {
-    if (!record || typeof record !== 'object') continue
+    // Parse dates — format is "DD/MM/YYYY"
+    const parseDate = (str) => {
+      if (!str) return new Date()
+      const parts = str.split('/')
+      if (parts.length === 3) return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`)
+      return new Date(str)
+    }
 
-    // Key format: {userId}_{appliedAtMs}
-    const userId = record.userId || key.split('_').slice(0, -1).join('_') || ''
-    const employeeName = record.employeeName || record.name || record.userName || 'Unknown'
+    const startDate = parseDate(d.fromDate)
+    const endDate = parseDate(d.toDate)
+    const totalDays = Math.max(1, Math.floor((endDate - startDate) / 86400000) + 1)
 
-    const startDate = record.startDate ? new Date(record.startDate) : (record.fromDate ? new Date(record.fromDate) : new Date(record.appliedAt || Date.now()))
-    const endDate = record.endDate ? new Date(record.endDate) : (record.toDate ? new Date(record.toDate) : startDate)
-    const totalDays = record.totalDays || record.days || Math.max(1, Math.floor((endDate - startDate) / 86400000) + 1)
+    // Convert Firestore Timestamp to Date
+    const appliedAt = d.appliedAt?._seconds ? new Date(d.appliedAt._seconds * 1000) : new Date()
+    const reviewedAt = d.reviewedAt?._seconds ? new Date(d.reviewedAt._seconds * 1000) : null
 
-    leaves.push({
-      id: `firebase_${key}`,
-      userId,
-      leaveType: record.leaveType || record.type || 'Casual Leave',
+    // Map status to match CRM format
+    const statusMap = { 'Pending': 'PENDING', 'Approved': 'APPROVED', 'Rejected': 'REJECTED', 'Cancelled': 'CANCELLED' }
+    const status = statusMap[d.status] || (d.status || 'PENDING').toUpperCase()
+
+    return {
+      id: `firebase_${doc.id}`,
+      firestoreId: doc.id,
+      userId: d.uid || '',
+      leaveType: d.leaveType || 'Casual Leave',
       startDate,
       endDate,
-      totalDays: Number(totalDays),
-      reason: record.reason || record.message || '',
-      status: (record.status || 'PENDING').toUpperCase(),
-      reviewerId: record.reviewerId || null,
-      reviewNote: record.reviewNote || record.adminNote || '',
-      reviewedAt: record.reviewedAt ? new Date(record.reviewedAt) : null,
-      createdAt: record.appliedAt ? new Date(record.appliedAt) : new Date(),
-      updatedAt: record.updatedAt ? new Date(record.updatedAt) : new Date(),
-      employeeName,
-      employeeCode: record.employeeId || record.employeeCode || '',
-      reviewerName: record.reviewerName || '',
+      totalDays,
+      reason: d.reason || '',
+      status,
+      reviewerId: null,
+      reviewNote: '',
+      reviewedAt,
+      createdAt: appliedAt,
+      updatedAt: reviewedAt || appliedAt,
+      employeeName: d.employeeName || 'Unknown',
+      employeeCode: '',
+      employeeEmail: d.employeeEmail || '',
+      reviewerName: '',
+      documentUrl: d.documentUrl || '',
       source: 'firebase',
-    })
-  }
-
-  return leaves
+    }
+  })
 }
 
 async function createLeave(prisma, input) {
