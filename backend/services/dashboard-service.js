@@ -772,7 +772,7 @@ async function getEmployeeList(prisma) {
     select: { id: true, name: true, email: true, role: true, employeeId: true, designation: true, avatarUrl: true, teamId: true },
     orderBy: { name: 'asc' },
   })
-  const teams = await prisma.team.findMany({ select: { id: true, name: true, leaderId: true }, orderBy: { name: 'asc' } })
+  const teams = await prisma.team.findMany({ select: { id: true, name: true, teamLeaderId: true }, orderBy: { name: 'asc' } })
   const teamMap = new Map(teams.map(t => [t.id, t.name]))
   return {
     success: true,
