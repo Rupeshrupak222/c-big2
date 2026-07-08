@@ -824,17 +824,20 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
 }
 
 async function getEmployeeList(prisma) {
+  const HIDDEN_TEAMS = ['Tech Team', 'HR', 'Team Mounika']
   const employees = await prisma.user.findMany({
-    where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } },
+    where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER'] } },
     select: { id: true, name: true, email: true, role: true, employeeId: true, designation: true, avatarUrl: true, teamId: true },
     orderBy: { name: 'asc' },
   })
   const teams = await prisma.team.findMany({ select: { id: true, name: true, teamLeaderId: true }, orderBy: { name: 'asc' } })
   const teamMap = new Map(teams.map(t => [t.id, t.name]))
+  const filteredTeams = teams.filter(t => !HIDDEN_TEAMS.includes(t.name))
+  const hiddenTeamIds = new Set(teams.filter(t => HIDDEN_TEAMS.includes(t.name)).map(t => t.id))
   return {
     success: true,
-    teams: teams.map(t => ({ id: t.id, name: t.name })),
-    employees: employees.map(e => ({ ...e, teamName: teamMap.get(e.teamId) || null })),
+    teams: filteredTeams.map(t => ({ id: t.id, name: t.name })),
+    employees: employees.filter(e => !hiddenTeamIds.has(e.teamId)).map(e => ({ ...e, teamName: teamMap.get(e.teamId) || null })),
   }
 }
 

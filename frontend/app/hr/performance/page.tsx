@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
+import { ADYAPAN_LOGO_BASE64 } from '@/lib/logo-base64'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Employee {
@@ -133,22 +134,19 @@ export default function PerformancePage() {
       const totalPageHeight = headerBlockHeight + contentImgHeight + 15
       const pdf = new jsPDF('p', 'mm', [pdfWidth, Math.max(297, totalPageHeight)])
 
-      // ── Header with actual logo ──
+      // ── Header with logo ──
       const hY = 10
 
-      // Load logo image
+      // Add logo from base64
       const logoImg = new Image()
-      logoImg.crossOrigin = 'anonymous'
+      logoImg.src = ADYAPAN_LOGO_BASE64
       await new Promise<void>((resolve) => {
+        if (logoImg.complete) { resolve(); return }
         logoImg.onload = () => resolve()
         logoImg.onerror = () => resolve()
-        logoImg.src = window.location.origin + '/logoooo.jpeg'
       })
-
-      // Add logo image directly (it's already circular in the image)
       if (logoImg.complete && logoImg.naturalWidth > 0) {
-        const logoSize = 16
-        pdf.addImage(logoImg, 'JPEG', pdfMargin, hY, logoSize, logoSize)
+        pdf.addImage(ADYAPAN_LOGO_BASE64, 'JPEG', pdfMargin, hY, 16, 16)
       }
 
       // Company name & subtitle
