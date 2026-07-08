@@ -119,9 +119,17 @@ export default function PerformancePage() {
       element.style.overflow = 'visible'
       element.style.height = 'auto'
       element.style.maxHeight = 'none'
+      element.style.fontFamily = 'Arial, Helvetica, sans-serif'
 
-      // Wait a tick for layout to settle
-      await new Promise(r => setTimeout(r, 100))
+      // Force all children to use system font for clean PDF rendering
+      const styleTag = document.createElement('style')
+      styleTag.id = 'pdf-font-override'
+      styleTag.textContent = '[data-pdf-capture] * { font-family: Arial, Helvetica, sans-serif !important; }'
+      document.head.appendChild(styleTag)
+      element.setAttribute('data-pdf-capture', 'true')
+
+      // Wait for font/layout to settle
+      await new Promise(r => setTimeout(r, 200))
 
       const canvas = await html2canvas(element, {
         scale: 2,
@@ -134,6 +142,8 @@ export default function PerformancePage() {
 
       // Restore original styles
       element.style.cssText = originalStyle
+      element.removeAttribute('data-pdf-capture')
+      document.getElementById('pdf-font-override')?.remove()
 
       const imgData = canvas.toDataURL('image/png')
       const pdfWidth = 210 // A4 width mm
