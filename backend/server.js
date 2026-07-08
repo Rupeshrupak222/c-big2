@@ -1797,6 +1797,26 @@ async function routeRequest(req, res) {
     return
   }
 
+  // HR Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/hr/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // HR Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/hr\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/hr/announcements') {
     await syncFirebaseAnnouncements(prisma, { actorId: hrActor.id }).catch(error => {
       console.warn('Firebase announcements sync failed:', error.message || error)
