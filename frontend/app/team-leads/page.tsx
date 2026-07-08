@@ -696,9 +696,15 @@ function FormField({
 function TeamMembersView({
   leader,
   onBack,
+  canEdit,
+  targets,
+  onSetTarget,
 }: {
   leader: { id: string; name: string; teamName: string }
   onBack: () => void
+  canEdit?: boolean
+  targets?: Record<string, number>
+  onSetTarget?: (user: { id: string; name: string; role: string }) => void
 }) {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
@@ -996,6 +1002,14 @@ function TeamMembersView({
                     View Calls History
                   </Button>
                 )}
+                {canEdit && !NON_SALES_ROLES.includes(member.dbRole) && onSetTarget && (
+                  <button
+                    onClick={() => onSetTarget({ id: member.id, name: member.name, role: 'SALES_MEMBER' })}
+                    className="w-full mt-2 text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
+                  >
+                    <Target className="w-3 h-3" /> {targets && targets[member.id] ? `Target: ${formatCurrency(targets[member.id])}` : 'Set Target'}
+                  </button>
+                )}
               </div>
             )
           })}
@@ -1024,6 +1038,12 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
 
+  // Revenue Target state
+  const [targetModalOpen, setTargetModalOpen] = useState(false)
+  const [targetUser, setTargetUser] = useState<{ id: string; name: string; role: string } | null>(null)
+  const [targetAmount, setTargetAmount] = useState('')
+  const [targets, setTargets] = useState<Record<string, number>>({}) // userId -> amount
+
   // Always show list view when this page mounts or sidebar link is clicked
   // This handles: sidebar click on "Team Leaders" while already viewing a member
   useEffect(() => {
@@ -1035,7 +1055,48 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
 
   useEffect(() => {
     loadLeaders()
+    loadTargets()
   }, [])
+
+  async function loadTargets() {
+    try {
+      const month = new Date().getMonth() + 1
+      const year = new Date().getFullYear()
+      const response = await authFetch(`/admin/revenue-targets?month=${month}&year=${year}`)
+      const data = await response.json()
+      if (data.success && data.targets) {
+        const map: Record<string, number> = {}
+        data.targets.forEach((t: any) => { map[t.userId] = Number(t.amount) })
+        setTargets(map)
+      }
+    } catch {}
+  }
+
+  async function handleSaveTarget() {
+    if (!targetUser || !targetAmount) return
+    const amount = Number(targetAmount)
+    if (isNaN(amount) || amount <= 0) {
+      addToast({ title: 'Invalid amount', description: 'Enter a valid positive amount', type: 'error' })
+      return
+    }
+    try {
+      const month = new Date().getMonth() + 1
+      const year = new Date().getFullYear()
+      const res = await authFetch('/admin/revenue-targets', {
+        method: 'POST',
+        body: JSON.stringify({ userId: targetUser.id, amount, month, year }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save target')
+      setTargets(prev => ({ ...prev, [targetUser.id]: amount }))
+      setTargetModalOpen(false)
+      setTargetUser(null)
+      setTargetAmount('')
+      addToast({ title: 'Target Saved', description: `₹${amount.toLocaleString('en-IN')} target set for ${targetUser.name}`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to save', type: 'error' })
+    }
+  }
 
   async function loadLeaders() {
     try {
@@ -1143,8 +1204,52 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         <TeamMembersView
           leader={viewTeamLeader}
           onBack={() => setViewTeamLeader(null)}
+          canEdit={canEdit}
+          targets={targets}
+          onSetTarget={(user) => { setTargetUser(user); setTargetAmount(targets[user.id] ? String(targets[user.id]) : ''); setTargetModalOpen(true) }}
         />
         <ToastContainer toasts={toasts} onClose={removeToast} />
+
+        {/* Set Revenue Target Modal */}
+        <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+          <div className="space-y-4">
+            {targetUser && (
+              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ${targetUser.role === 'TEAM_LEADER' ? 'bg-orange-500' : 'bg-blue-500'}`}>
+                  {targetUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-gray-900">{targetUser.name}</p>
+                  <p className="text-xs text-gray-500">{targetUser.role === 'TEAM_LEADER' ? 'Team Leader' : 'Team Member'}</p>
+                </div>
+              </div>
+            )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+              <Input
+                type="number"
+                placeholder="e.g. 500000"
+                value={targetAmount}
+                onChange={(e) => setTargetAmount(e.target.value)}
+                min={0}
+                autoFocus
+              />
+              {targetAmount && Number(targetAmount) > 0 && (
+                <p className="text-xs text-gray-400 mt-1">Target: {formatCurrency(Number(targetAmount))}</p>
+              )}
+            </div>
+            <div className="flex gap-3 pt-2">
+              <Button
+                className="flex-1 bg-orange-500 text-white hover:bg-orange-600"
+                onClick={handleSaveTarget}
+                disabled={!targetAmount || Number(targetAmount) <= 0}
+              >
+                Save Target
+              </Button>
+              <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     )
   }
@@ -1253,6 +1358,14 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     >
                       <Phone className="w-3 h-3" /> View Calls History
                     </button>
+                    {canEdit && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetModalOpen(true) }}
+                        className="w-full text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
+                      >
+                        <Target className="w-3 h-3" /> {targets[leader.id] ? `Target: ${formatCurrency(targets[leader.id])}` : 'Set Target'}
+                      </button>
+                    )}
                   </div>
 
                   {/* Delete button (stop propagation) */}
@@ -1334,6 +1447,47 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           />
         </AnimatePresence>
       )}
+
+      {/* Set Revenue Target Modal */}
+      <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+        <div className="space-y-4">
+          {targetUser && (
+            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+              <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ${targetUser.role === 'TEAM_LEADER' ? 'bg-orange-500' : 'bg-blue-500'}`}>
+                {targetUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-900">{targetUser.name}</p>
+                <p className="text-xs text-gray-500">{targetUser.role === 'TEAM_LEADER' ? 'Team Leader' : 'Team Member'}</p>
+              </div>
+            </div>
+          )}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+            <Input
+              type="number"
+              placeholder="e.g. 500000"
+              value={targetAmount}
+              onChange={(e) => setTargetAmount(e.target.value)}
+              min={0}
+              autoFocus
+            />
+            {targetAmount && Number(targetAmount) > 0 && (
+              <p className="text-xs text-gray-400 mt-1">Target: {formatCurrency(Number(targetAmount))}</p>
+            )}
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button
+              className="flex-1 bg-orange-500 text-white hover:bg-orange-600"
+              onClick={handleSaveTarget}
+              disabled={!targetAmount || Number(targetAmount) <= 0}
+            >
+              Save Target
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

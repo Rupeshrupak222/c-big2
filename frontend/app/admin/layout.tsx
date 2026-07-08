@@ -23,7 +23,6 @@ const adminMenuItems = [
   { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
   { icon: DollarSign,      label: 'Payments',      href: '/admin/payments' },
   { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
-  { icon: TrendingUp,      label: 'Revenue Targets', href: '/admin/revenue-targets' },
   { icon: Users,           label: 'Employees',     href: '/admin/employees' },
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
