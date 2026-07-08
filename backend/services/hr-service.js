@@ -597,6 +597,23 @@ async function updateLeave(prisma, id, input, actorId) {
 }
 
 async function deleteLeave(prisma, id) {
+  // Handle Firebase-sourced leaves (id starts with "firebase_")
+  if (id.startsWith('firebase_')) {
+    const firestoreId = id.replace('firebase_', '')
+    try {
+      const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+      if (hasFirebaseConfig()) {
+        const { getFirestore } = require('firebase-admin/firestore')
+        initializeFirebase()
+        const db = getFirestore()
+        await db.collection('leaveRequests').doc(firestoreId).delete()
+      }
+    } catch (err) {
+      console.warn('[deleteLeave] Firestore delete failed:', err.message)
+    }
+    return { success: true, deletedId: id }
+  }
+
   await prisma.leaveRequest.delete({ where: { id } }).catch(() => notFound('Leave request not found'))
   return { success: true, deletedId: id }
 }
