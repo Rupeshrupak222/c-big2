@@ -1354,11 +1354,12 @@ function TeamLeadDashboard() {
     teamEnrollments: 0,
     teamSales: 0,
   })
+  const [revenueTarget, setRevenueTarget] = useState(0)
   const revenue = { total: dashboardSummary.teamRevenue, growth: 0, chartData: [] as { m: string; v: number }[] }
   const students = { total: dashboardSummary.teamStudents, growth: 0, chartData: [] as { m: string; v: number }[] }
   const sales = { total: dashboardSummary.teamSales, growth: 0, chartData: [] as { m: string; v: number }[] }
   const payments = { pending: dashboardSummary.teamPendingPayments, growth: 0, chartData: [] as { m: string; v: number }[] }
-  const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
+  const targetPct = revenueTarget > 0 ? Math.round((revenue.total / revenueTarget) * 100) : 0
 
   useEffect(() => {
     loadLeaderDashboard()
@@ -1383,6 +1384,11 @@ function TeamLeadDashboard() {
           teamEnrollments: Number(data.summary.teamEnrollments || 0),
           teamSales: Number(data.summary.teamSales || 0),
         })
+      }
+
+      // Set revenue target from API (admin-configured)
+      if (data.targetProgress) {
+        setRevenueTarget(Number(data.targetProgress.target || 0))
       }
 
       const leader = data.team?.teamLeader
@@ -1505,7 +1511,7 @@ function TeamLeadDashboard() {
           </Button>
           <div className="text-right">
             <p className="text-xs text-gray-400">Revenue Target</p>
-            <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {formatCurrency(TL_PROFILE.target)}</p>
+            <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {revenueTarget > 0 ? formatCurrency(revenueTarget) : 'Not set'}</p>
             <p className="text-xs text-gray-500">{profile.company}</p>
           </div>
           <div className="w-24"><Progress value={targetPct} className="h-2" /></div>

@@ -211,7 +211,11 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
   })
   if (!team) return { success: false, message: 'Team not found for team leader', statusCode: 404 }
 
-  const [enrollments, payments, sales] = await Promise.all([
+  const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
+
+  const [enrollments, payments, sales, leaderTarget] = await Promise.all([
     prisma.enrollment.findMany({
       where: { teamId: team.id, isDraft: false },
       include: { student: true, course: true, salesperson: true, team: true },
@@ -227,7 +231,13 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
       where: { teamId: team.id },
       include: { course: true, salesperson: true, team: true },
     }),
+    prisma.revenueTarget.findUnique({
+      where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
+    }).catch(() => null),
   ])
+
+  const teamRevenue = sumDecimal(enrollments, 'paidAmount')
+  const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 
   const result = {
     success: true,
@@ -245,11 +255,16 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
       },
     },
     summary: {
-      teamRevenue: sumDecimal(enrollments, 'paidAmount'),
+      teamRevenue,
       teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
       teamSales: sales.length,
+    },
+    targetProgress: {
+      revenue: teamRevenue,
+      target: targetAmount,
+      percentage: targetAmount > 0 ? Math.round((teamRevenue / targetAmount) * 100) : 0,
     },
     membersPerformance: buildMembersPerformance(team.users, sales, enrollments),
     courseWiseTeamSales: buildCourseSales(sales),
@@ -292,12 +307,22 @@ async function getSalesDashboard(prisma, salespersonId) {
   const salesperson = await prisma.user.findUnique({ where: { id: salespersonId }, include: { team: true } })
   if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
 
-  const [leads, enrollments, payments, sales] = await Promise.all([
+  const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
+
+  const [leads, enrollments, payments, sales, memberTarget] = await Promise.all([
     prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true }, take: 500 }),
+    prisma.revenueTarget.findUnique({
+      where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
+    }).catch(() => null),
   ])
+
+  const ownRevenue = sumDecimal(enrollments, 'paidAmount')
+  const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
 
   return {
     success: true,
@@ -310,7 +335,7 @@ async function getSalesDashboard(prisma, salespersonId) {
       teamName: salesperson.team?.name || null,
     },
     summary: {
-      ownRevenue: sumDecimal(enrollments, 'paidAmount'),
+      ownRevenue,
       ownPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       ownLeads: leads.length,
@@ -321,9 +346,9 @@ async function getSalesDashboard(prisma, salespersonId) {
     courseSales: buildCourseSales(sales),
     recentPayments: payments.map(formatPayment),
     targetProgress: {
-      revenue: sumDecimal(enrollments, 'paidAmount'),
-      target: 0,
-      percentage: 0,
+      revenue: ownRevenue,
+      target: targetAmount,
+      percentage: targetAmount > 0 ? Math.round((ownRevenue / targetAmount) * 100) : 0,
     },
   }
 }
