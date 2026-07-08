@@ -639,17 +639,19 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
   const dailyMap = {}
   leads.forEach(l => {
     const day = l.createdAt.toISOString().slice(0, 10)
-    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
     dailyMap[day].calls++
     dailyMap[day].leads++
-    dailyMap[day].callMinutes += Math.round((l.callDuration || 0) / 60)
+    dailyMap[day].callSeconds += (l.callDuration || 0)
   })
   sales.forEach(s => {
     const day = s.createdAt.toISOString().slice(0, 10)
-    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+    if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
     dailyMap[day].sales++
     dailyMap[day].revenue += toNumber(s.amount)
   })
+  // Convert accumulated seconds to minutes at the end (avoids per-lead rounding loss)
+  Object.values(dailyMap).forEach(d => { d.callMinutes = Math.round(d.callSeconds / 60) })
   const dailyActivity = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date))
 
   // Weekly aggregation
@@ -770,10 +772,11 @@ async function getEmployeeList(prisma) {
     select: { id: true, name: true, email: true, role: true, employeeId: true, designation: true, avatarUrl: true, teamId: true },
     orderBy: { name: 'asc' },
   })
-  const teams = await prisma.team.findMany({ select: { id: true, name: true } })
+  const teams = await prisma.team.findMany({ select: { id: true, name: true, leaderId: true }, orderBy: { name: 'asc' } })
   const teamMap = new Map(teams.map(t => [t.id, t.name]))
   return {
     success: true,
+    teams: teams.map(t => ({ id: t.id, name: t.name })),
     employees: employees.map(e => ({ ...e, teamName: teamMap.get(e.teamId) || null })),
   }
 }

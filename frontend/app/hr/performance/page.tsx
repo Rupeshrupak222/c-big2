@@ -23,6 +23,7 @@ interface Employee {
   employeeId: string | null
   designation: string | null
   avatarUrl: string | null
+  teamId: string | null
   teamName: string | null
 }
 
@@ -79,6 +80,8 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function PerformancePage() {
   const [employees, setEmployees] = useState<Employee[]>([])
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([])
+  const [selectedTeam, setSelectedTeam] = useState<string>('')
   const [selectedId, setSelectedId] = useState<string>('')
   const [period, setPeriod] = useState('30d')
   const [data, setData] = useState<AnalyticsData | null>(null)
@@ -117,12 +120,27 @@ export default function PerformancePage() {
       try {
         const res = await authFetch('/hr/employee-analytics/list')
         const json = await res.json()
-        if (json.success) setEmployees(json.employees)
+        if (json.success) {
+          setEmployees(json.employees)
+          if (json.teams) setTeams(json.teams)
+        }
       } catch { /* ignore */ }
       finally { setListLoading(false) }
     }
     loadEmployees()
   }, [])
+
+  // Reset employee selection when team changes
+  useEffect(() => {
+    setSelectedId('')
+    setData(null)
+  }, [selectedTeam])
+
+  // Filter employees by selected team
+  const filteredEmployees = useMemo(() => {
+    if (!selectedTeam) return employees
+    return employees.filter(e => e.teamId === selectedTeam)
+  }, [employees, selectedTeam])
 
   // Load analytics when employee or period changes
   useEffect(() => {
@@ -183,6 +201,21 @@ export default function PerformancePage() {
 
       {/* Controls Bar */}
       <div className="flex flex-col sm:flex-row gap-3 mb-8">
+        {/* Team Dropdown */}
+        <div className="relative flex-1 max-w-xs">
+          <select
+            value={selectedTeam}
+            onChange={(e) => setSelectedTeam(e.target.value)}
+            className="w-full appearance-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 pr-10 text-sm font-medium text-gray-800 dark:text-gray-200 shadow-sm hover:border-orange-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all cursor-pointer"
+          >
+            <option value="">All Teams</option>
+            {teams.map(t => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+        </div>
+
         {/* Employee Dropdown */}
         <div className="relative flex-1 max-w-md">
           <select
@@ -191,7 +224,7 @@ export default function PerformancePage() {
             className="w-full appearance-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 pr-10 text-sm font-medium text-gray-800 dark:text-gray-200 shadow-sm hover:border-orange-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all cursor-pointer"
           >
             <option value="">Select Employee...</option>
-            {employees.map(emp => (
+            {filteredEmployees.map(emp => (
               <option key={emp.id} value={emp.id}>
                 {emp.name} {emp.designation ? `(${emp.designation})` : ''} {emp.teamName ? `• ${emp.teamName}` : ''}
               </option>
