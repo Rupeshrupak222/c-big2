@@ -345,6 +345,73 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   return { success: true, message: 'Email sent successfully' }
 }
 
+async function sendTargetEmail(toEmail, name, role, amount) {
+  const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
+
+  let subject, bodyHtml
+
+  if (role === 'TEAM_LEADER') {
+    subject = `Monthly Sales Target Assigned – ${formattedAmount}`
+    bodyHtml = `
+      <p>Dear <strong>${name}</strong>,</p>
+      <p>I hope you are doing well.</p>
+      <p>Your sales target for this month has been assigned. As a Team Leader, you are responsible for achieving your team's overall business goals while ensuring every team member performs consistently.</p>
+      <h3 style="margin-top:20px;">Target Summary</h3>
+      <p><strong>Revenue Target:</strong> ${formattedAmount}</p>
+      <h3 style="margin-top:20px;">Key Responsibilities</h3>
+      <ul>
+        <li>Monitor daily team performance.</li>
+        <li>Ensure timely lead allocation and follow-ups.</li>
+        <li>Conduct regular coaching and review sessions.</li>
+        <li>Resolve blockers impacting team productivity.</li>
+        <li>Submit weekly performance reports.</li>
+      </ul>
+      <p>Please review your dashboard daily and ensure your team remains on track to achieve the assigned targets.</p>
+      <p>We wish you and your team a successful month.</p>
+      <p style="margin-top:20px;">Best Regards,<br><strong>Management Team</strong><br>SR's ADYAPAN EDUTECH PVT LTD</p>
+    `
+  } else {
+    subject = `Monthly Sales Target Assigned – ${formattedAmount}`
+    bodyHtml = `
+      <p>Dear <strong>${name}</strong>,</p>
+      <p>I hope you are doing well.</p>
+      <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
+      <h3 style="margin-top:20px;">Target Summary</h3>
+      <p><strong>Revenue Target:</strong> ${formattedAmount}</p>
+      <h3 style="margin-top:20px;">Daily Expectations</h3>
+      <ul>
+        <li>Make 5 hr of calls daily.</li>
+        <li>Complete all scheduled follow-ups.</li>
+        <li>Get 2 Sales daily.</li>
+        <li>Update every interaction in the CRM.</li>
+      </ul>
+      <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
+      <p>Wishing you all the best for a successful month.</p>
+      <p style="margin-top:20px;">Best Regards,<br><strong>Management Team</strong><br>SR's ADYAPAN EDUTECH PVT LTD</p>
+    `
+  }
+
+  if (isMockMode) {
+    console.log(`[email-service] MOCK: Target email to ${toEmail} | ${subject}`)
+    return { success: true, mock: true }
+  }
+
+  try {
+    await transporter.sendMail({
+      from: smtpFrom,
+      to: toEmail,
+      subject,
+      html: bodyHtml,
+    })
+    console.log(`[email-service] Target email sent to ${toEmail}`)
+    return { success: true }
+  } catch (err) {
+    console.error(`[email-service] Failed to send target email to ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
 module.exports = {
   sendCertificateEmail,
+  sendTargetEmail,
 }

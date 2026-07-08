@@ -2248,7 +2248,7 @@ async function routeRequest(req, res) {
       return
     }
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true } })
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true, email: true } })
     if (!user) {
       sendJson(res, 404, { success: false, message: 'User not found' })
       return
@@ -2259,6 +2259,14 @@ async function routeRequest(req, res) {
       update: { amount },
       create: { userId, amount, month, year },
     })
+
+    // Send target assignment email
+    try {
+      const { sendTargetEmail } = require('./services/email-service')
+      await sendTargetEmail(user.email, user.name, user.role, amount)
+    } catch (emailErr) {
+      console.warn('[revenue-targets] Email send failed:', emailErr.message)
+    }
 
     sendJson(res, 200, { success: true, target: { ...target, amount: Number(target.amount) }, user })
     return
