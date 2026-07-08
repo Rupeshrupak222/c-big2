@@ -14,13 +14,16 @@ import {
   ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Phone, Plus,
   Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
-  BookOpen, Activity, ChevronRight, RefreshCw,
+  BookOpen, Activity, ChevronRight, RefreshCw, Download, FileSpreadsheet,
+  BarChart3,
 } from 'lucide-react'
 import { TL_PROFILE } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
+import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
+import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
@@ -360,10 +363,13 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
                 <p className="text-xs text-gray-400">
                   Updated {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                 </p>
-                <button onClick={() => fetchLeads()} disabled={leadsLoading}
-                  className="flex items-center gap-1.5 text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50">
-                  <RefreshCw className={cn('w-3.5 h-3.5', leadsLoading && 'animate-spin')} />Refresh
-                </button>
+                <div className="flex items-center gap-3">
+                  <ExportMemberCallsButton memberId={member.id} memberName={member.name} />
+                  <button onClick={() => fetchLeads()} disabled={leadsLoading}
+                    className="flex items-center gap-1.5 text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50">
+                    <RefreshCw className={cn('w-3.5 h-3.5', leadsLoading && 'animate-spin')} />Refresh
+                  </button>
+                </div>
               </div>
               <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 flex-shrink-0">
                 <button onClick={() => setHistIdx(i => Math.min(i + 1, sortedDays.length - 1))} disabled={histIdx >= sortedDays.length - 1}
@@ -900,9 +906,12 @@ function TeamMembersView({
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{leader.name}'s Team</h1>
           <p className="mt-1 text-sm text-gray-500">{leader.teamName} · {members.length} members</p>
         </div>
-        <div className="relative w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members..." className="pl-10" />
+        <div className="flex items-center gap-3">
+          <ExportCallReportButton leaderId={leader.id} teamName={leader.teamName} />
+          <div className="relative w-64">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members..." className="pl-10" />
+          </div>
         </div>
       </div>
 
@@ -1803,6 +1812,33 @@ function TeamLeadDashboard() {
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
+}
+
+// ─── Export Call Report Button ─────────────────────────────────────────────────
+function ExportCallReportButton({ leaderId, teamName }: { leaderId: string; teamName: string }) {
+  const [showDashboard, setShowDashboard] = useState(false)
+
+  return (
+    <>
+      <Button
+        size="sm"
+        className="bg-teal-600 hover:bg-teal-700 text-white shadow-sm"
+        onClick={() => setShowDashboard(true)}
+      >
+        <BarChart3 className="w-3.5 h-3.5 mr-1.5" /> Call Analytics
+      </Button>
+      <AnimatePresence>
+        {showDashboard && (
+          <TeamCallReportDashboard leaderId={leaderId} teamName={teamName} onClose={() => setShowDashboard(false)} />
+        )}
+      </AnimatePresence>
+    </>
+  )
+}
+
+// ─── Export Individual Member Call History ─────────────────────────────────────
+function ExportMemberCallsButton({ memberId, memberName }: { memberId: string; memberName: string }) {
+  return <MemberCallAnalyticsV2 memberId={memberId} memberName={memberName} />
 }
 
 export default function TeamLeadsPage() {
