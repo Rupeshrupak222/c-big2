@@ -383,6 +383,13 @@ async function sendTargetEmail(toEmail, name, role, amount) {
       <div style="text-align:center;padding:0;">
         <img src="${bannerUrl}" alt="Adyapan" style="width:100%;max-width:600px;display:block;" />
       </div>
+      <div style="text-align:center;padding:16px 0;background:#f97316;">
+        <a href="https://www.linkedin.com/company/adyapan-edutech-pvt-ltd/posts/?feedView=all" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">LinkedIn</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.instagram.com/adyapan_?igsh=MWw1NGwwNTIwZXU2eQ%3D%3D" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">Instagram</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.youtube.com/@adyapan21" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">YouTube</a>
+      </div>
     </div>
   `
 
