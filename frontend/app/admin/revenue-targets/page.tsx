@@ -261,7 +261,7 @@ export default function RevenueTargetsPage() {
 
       {/* Set Target Modal */}
       {modalOpen && editUser && (
-        <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditUser(null) }}>
+        <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditUser(null) }} title="Set Revenue Target">
           <div className="p-6 space-y-5">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Set Revenue Target</h2>
