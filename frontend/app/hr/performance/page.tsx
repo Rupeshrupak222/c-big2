@@ -113,15 +113,29 @@ export default function PerformancePage() {
 
       // Capture the dashboard content — ensure full height is captured
       const element = dashboardRef.current
+
+      // Temporarily ensure full element is visible for capture
+      const originalStyle = element.style.cssText
+      element.style.overflow = 'visible'
+      element.style.height = 'auto'
+      element.style.maxHeight = 'none'
+
+      // Wait a tick for layout to settle
+      await new Promise(r => setTimeout(r, 100))
+
       const canvas = await html2canvas(element, {
         scale: 1.5,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
+        width: 1200,
         windowWidth: 1200,
-        height: element.scrollHeight,
-        windowHeight: element.scrollHeight,
+        scrollX: 0,
+        scrollY: -window.scrollY,
       })
+
+      // Restore original styles
+      element.style.cssText = originalStyle
 
       const imgData = canvas.toDataURL('image/png')
       const pdfWidth = 210 // A4 width mm
