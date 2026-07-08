@@ -372,12 +372,12 @@ async function sendTargetEmail(toEmail, name, role, amount) {
   `
 
   const html = `
-    <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;line-height:1.6;">
+    <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;font-size:15px;line-height:1.7;">
       <div style="text-align:center;padding:16px 0;border-bottom:1px solid #eee;">
         <img src="${logoUrl}" alt="Adyapan" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;" />
-        <strong style="font-size:18px;margin-left:8px;vertical-align:middle;color:#222;">Adyapan</strong>
+        <strong style="font-size:20px;margin-left:8px;vertical-align:middle;color:#222;">Adyapan</strong>
       </div>
-      <div style="padding:24px 20px;">
+      <div style="padding:24px 20px;font-size:15px;">
         ${bodyContent}
       </div>
       <div style="text-align:center;padding:0;">
