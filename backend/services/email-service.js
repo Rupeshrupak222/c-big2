@@ -347,55 +347,34 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
 
 async function sendTargetEmail(toEmail, name, role, amount) {
   const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
-  const appUrl = process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://adyapancrm.in'
+  const appUrl = 'https://adyapancrm.in'
+  const logoUrl = `${appUrl}/logoooo.jpeg`
   const bannerUrl = `${appUrl}/mailbanner.jpeg`
 
   let subject = `Monthly Sales Target Assigned – ${formattedAmount}`
-  let bodyContent
 
-  if (role === 'TEAM_LEADER') {
-    bodyContent = `
-      <p>Dear <strong>${name}</strong>,</p>
-      <p>I hope you are doing well.</p>
-      <p>Your sales target for this month has been assigned. As a Team Leader, you are responsible for achieving your team's overall business goals while ensuring every team member performs consistently.</p>
-      <p><strong>Target Summary:-</strong></p>
-      <p>Revenue Target: <strong>${formattedAmount}</strong></p>
-      <p><strong>Key Responsibilities:-</strong></p>
-      <ul style="margin:0;padding-left:20px;">
-        <li>Monitor daily team performance.</li>
-        <li>Ensure timely lead allocation and follow-ups.</li>
-        <li>Conduct regular coaching and review sessions.</li>
-        <li>Resolve blockers impacting team productivity.</li>
-        <li>Submit weekly performance reports.</li>
-      </ul>
-      <p>Please review your dashboard daily and ensure your team remains on track to achieve the assigned targets.</p>
-      <p>We wish you and your team a successful month.</p>
-      <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
-    `
-  } else {
-    bodyContent = `
-      <p>Dear <strong>${name}</strong>,</p>
-      <p>I hope you are doing well.</p>
-      <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
-      <p><strong>Target Summary:-</strong></p>
-      <p>Revenue Target: <strong>${formattedAmount}</strong></p>
-      <p><strong>Daily Expectations:-</strong></p>
-      <ul style="margin:0;padding-left:20px;">
-        <li>Make 5 hr of calls daily.</li>
-        <li>Complete all scheduled follow-ups.</li>
-        <li>Get 2 Sales daily.</li>
-        <li>Update every interaction in the CRM.</li>
-      </ul>
-      <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
-      <p>Wishing you all the best for a successful month.</p>
-      <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
-    `
-  }
+  const bodyContent = `
+    <p>Dear <strong>${name}</strong>,</p>
+    <p>I hope you are doing well.</p>
+    <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
+    <p><strong>Target Summary:-</strong></p>
+    <p>Revenue Target: <strong>${formattedAmount}</strong></p>
+    <p><strong>Daily Expectations:-</strong></p>
+    <ul style="margin:0;padding-left:20px;">
+      <li>Make 360 min ( 5hr+ ) of calls daily.</li>
+      <li>Complete all scheduled follow-ups.</li>
+      <li>Get 2 Sales daily.</li>
+      <li>Update every interaction in the CRM.</li>
+    </ul>
+    <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
+    <p>Wishing you all the best for a successful month.</p>
+    <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
+  `
 
   const html = `
     <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;line-height:1.6;">
       <div style="text-align:center;padding:16px 0;border-bottom:1px solid #eee;">
-        <img src="${appUrl}/logoooo.jpeg" alt="Adyapan" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;" />
+        <img src="${logoUrl}" alt="Adyapan" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;" />
         <strong style="font-size:18px;margin-left:8px;vertical-align:middle;color:#222;">Adyapan</strong>
       </div>
       <div style="padding:24px 20px;">
