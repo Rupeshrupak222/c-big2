@@ -1364,11 +1364,11 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     <button
                       onClick={(e) => { e.stopPropagation(); setCallHistoryLeader(leader) }}
                       className="w-full text-xs font-semibold text-teal-600 border border-teal-200 rounded-lg py-1.5 hover:bg-teal-50 transition-colors flex items-center justify-center gap-1"
-                      style={{ display: ['nandini@adyapan.com','mounika@adyapan.com','rupeshrupak@adyapan.com'].includes(leader.email?.toLowerCase()) ? 'none' : undefined }}
+                      style={{ display: ['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) ? 'none' : undefined }}
                     >
                       <Phone className="w-3 h-3" /> View Calls History
                     </button>
-                    {canEdit && !['nandini@adyapan.com','mounika@adyapan.com','rupeshrupak@adyapan.com'].includes(leader.email?.toLowerCase()) && (
+                    {canEdit && !['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) && (
                       <button
                         onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetModalOpen(true) }}
                         className="w-full text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
