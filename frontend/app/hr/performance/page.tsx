@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, AreaChart, Area,
@@ -9,7 +9,7 @@ import {
 import {
   Phone, PhoneCall, TrendingUp, Users, DollarSign, Clock, Target,
   Calendar, RefreshCw, ChevronDown, Award, Activity, UserCheck,
-  BookOpen, CreditCard, BarChart2, ArrowUpRight, ArrowDownRight,
+  BookOpen, CreditCard, BarChart2, ArrowUpRight, ArrowDownRight, Download,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
@@ -58,6 +58,7 @@ interface AnalyticsData {
 }
 
 const PERIODS = [
+  { value: '1d', label: 'Today' },
   { value: '7d', label: '7 Days' },
   { value: '30d', label: '30 Days' },
   { value: '90d', label: '90 Days' },
@@ -84,6 +85,31 @@ export default function PerformancePage() {
   const [loading, setLoading] = useState(false)
   const [listLoading, setListLoading] = useState(true)
   const [chartView, setChartView] = useState<'daily' | 'weekly' | 'monthly'>('daily')
+  const [downloading, setDownloading] = useState(false)
+  const dashboardRef = useRef<HTMLDivElement>(null)
+
+  // Download page as image
+  const handleDownload = useCallback(async () => {
+    if (!dashboardRef.current || !data) return
+    setDownloading(true)
+    try {
+      const html2canvas = (await import('html2canvas')).default
+      const canvas = await html2canvas(dashboardRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#f8fafc',
+        logging: false,
+      })
+      const link = document.createElement('a')
+      link.download = `${data.employee.name || 'employee'}-performance-${period}.png`
+      link.href = canvas.toDataURL('image/png')
+      link.click()
+    } catch (err) {
+      console.error('Download failed:', err)
+    } finally {
+      setDownloading(false)
+    }
+  }, [data, period])
 
   // Load employee list
   useEffect(() => {
@@ -133,7 +159,7 @@ export default function PerformancePage() {
   }, [data])
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-gradient-to-br from-slate-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
+    <div ref={dashboardRef} className="p-4 sm:p-6 lg:p-8 min-h-screen bg-gradient-to-br from-slate-50 via-white to-orange-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
         <div>
@@ -143,6 +169,16 @@ export default function PerformancePage() {
           </h1>
           <p className="text-sm text-gray-500 mt-1">Employee performance insights with charts, KPIs, and filters</p>
         </div>
+        {data && !loading && (
+          <button
+            onClick={handleDownload}
+            disabled={downloading}
+            className="flex items-center gap-2 px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-medium shadow-sm transition-all disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            {downloading ? 'Downloading...' : 'Download Report'}
+          </button>
+        )}
       </div>
 
       {/* Controls Bar */}

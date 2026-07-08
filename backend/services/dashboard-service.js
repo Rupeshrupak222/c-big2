@@ -573,7 +573,8 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
   // Period filter
   const now = new Date()
   let periodStart
-  if (period === '7d') periodStart = new Date(now - 7 * 86400000)
+  if (period === '1d') periodStart = new Date(now - 1 * 86400000)
+  else if (period === '7d') periodStart = new Date(now - 7 * 86400000)
   else if (period === '30d') periodStart = new Date(now - 30 * 86400000)
   else if (period === '90d') periodStart = new Date(now - 90 * 86400000)
   else if (period === '6m') periodStart = new Date(now - 180 * 86400000)
