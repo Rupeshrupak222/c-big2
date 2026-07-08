@@ -475,6 +475,7 @@ async function routeRequest(req, res) {
   let allowedRoles = null
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
+  else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
@@ -1435,6 +1436,118 @@ async function routeRequest(req, res) {
   const adminTeamLeaderMembersMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members$/)
   if (req.method === 'GET' && adminTeamLeaderMembersMatch) {
     sendJson(res, 200, await listTeamMembersForLeader(prisma, adminTeamLeaderMembersMatch[1]))
+    return
+  }
+
+  // Admin: Export call report for a team leader's team members
+  const adminTeamCallReportMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/call-report$/)
+  if (req.method === 'GET' && adminTeamCallReportMatch) {
+    const teamLeaderId = adminTeamCallReportMatch[1]
+    const range = url.searchParams.get('range') || 'daily' // daily, weekly, monthly
+
+    try {
+      const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+
+      // Get team and all members (including the TL themselves)
+      const team = await prisma.team.findFirst({
+        where: { teamLeaderId },
+        include: {
+          teamLeader: true,
+          users: { where: { isActive: true }, orderBy: { name: 'asc' } },
+        },
+      })
+      if (!team) { sendJson(res, 404, { success: false, message: 'Team not found' }); return }
+
+      // All people to report on: TL + members (dedup by id)
+      const seen = new Set()
+      const allMembers = [team.teamLeader, ...team.users].filter(m => {
+        if (seen.has(m.id)) return false
+        seen.add(m.id)
+        return true
+      })
+
+      // Determine date range
+      const now = new Date()
+      let startDate
+      if (range === 'weekly') {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+      } else if (range === 'monthly') {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+      } else {
+        // daily — today only
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      }
+
+      const reportData = []
+      for (const member of allMembers) {
+        let calls = []
+        if (member.firebaseUid) {
+          try {
+            const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+            calls = (firebaseData || []).filter(c => new Date(c.createdAt) >= startDate)
+          } catch (e) { /* ignore firebase errors */ }
+        }
+
+        // Fallback to DB leads if no firebase data
+        if (calls.length === 0) {
+          const dbLeads = await prisma.lead.findMany({
+            where: { assignedToId: member.id, createdAt: { gte: startDate } },
+          })
+          calls = dbLeads.map(l => ({
+            name: l.name || 'Unknown',
+            mobile: l.mobile || '',
+            status: l.status || 'NEW',
+            callDuration: l.callDuration || 0,
+            createdAt: l.createdAt,
+          }))
+        }
+
+        const totalCalls = calls.length
+        const totalTalkTimeSeconds = calls.reduce((sum, c) => sum + (c.callDuration || 0), 0)
+        const connected = calls.filter(c => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const interested = calls.filter(c => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const converted = calls.filter(c => c.status === 'CONVERTED').length
+
+        // Daily breakdown
+        const dailyBreakdown = {}
+        calls.forEach(c => {
+          const day = new Date(c.createdAt).toISOString().slice(0, 10)
+          if (!dailyBreakdown[day]) dailyBreakdown[day] = { calls: 0, talkTime: 0, connected: 0, converted: 0 }
+          dailyBreakdown[day].calls += 1
+          dailyBreakdown[day].talkTime += (c.callDuration || 0)
+          if (['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)) dailyBreakdown[day].connected += 1
+          if (c.status === 'CONVERTED') dailyBreakdown[day].converted += 1
+        })
+
+        reportData.push({
+          memberId: member.id,
+          memberName: member.name,
+          role: member.role,
+          designation: member.designation || '',
+          totalCalls,
+          totalTalkTimeSeconds,
+          avgCallDuration: totalCalls > 0 ? Math.round(totalTalkTimeSeconds / totalCalls) : 0,
+          connected,
+          interested,
+          converted,
+          conversionRate: totalCalls > 0 ? Math.round((converted / totalCalls) * 100) : 0,
+          dailyBreakdown,
+        })
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        teamName: team.name,
+        teamLeader: team.teamLeader.name,
+        range,
+        startDate: startDate.toISOString(),
+        endDate: now.toISOString(),
+        members: reportData,
+      })
+    } catch (e) {
+      console.error('[Call Report Error]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to generate call report' })
+    }
     return
   }
 
@@ -2534,6 +2647,7 @@ async function routeRequest(req, res) {
     return
   }
 
+  const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
   if (req.method === 'GET' && studentMatch) {
     await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
