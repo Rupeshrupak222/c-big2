@@ -7,6 +7,8 @@ function sumDecimal(records, field) {
   return records.reduce((sum, record) => sum + toNumber(record[field]), 0)
 }
 
+const { getFirebaseCallHistory } = require('./firebase-sync-service')
+
 // ── Simple in-memory cache to avoid repeated DB hits ─────────────────────────
 // Caches dashboard results for 30 seconds (prevents N+1 page refresh storms)
 const _cache = new Map() // key → { data, expiresAt }
@@ -617,10 +619,25 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
     prisma.sale.count({ where: { salespersonId: userId } }),
   ])
 
-  // Summary KPIs
-  const totalCalls = leads.length
-  const connectedCalls = leads.filter(l => l.callDuration && l.callDuration > 0).length
-  const totalCallDuration = leads.reduce((s, l) => s + (l.callDuration || 0), 0)
+  // Summary KPIs — use Firebase callRecords for accurate call data
+  let totalCalls = leads.length
+  let connectedCalls = leads.filter(l => l.callDuration && l.callDuration > 0).length
+  let totalCallDuration = leads.reduce((s, l) => s + (l.callDuration || 0), 0)
+
+  // Fetch actual call records from Firebase for accurate call duration
+  let firebaseCallRecords = []
+  try {
+    firebaseCallRecords = await getFirebaseCallHistory(user.firebaseUid, user.email)
+    // Filter by period
+    const periodFiltered = firebaseCallRecords.filter(r => r.createdAt >= periodStart)
+    if (periodFiltered.length > 0) {
+      // Use Firebase call records as the source of truth for calls
+      totalCalls = periodFiltered.length
+      connectedCalls = periodFiltered.filter(r => r.callDuration > 0).length
+      totalCallDuration = periodFiltered.reduce((s, r) => s + (r.callDuration || 0), 0)
+    }
+  } catch { /* fallback to lead-based data */ }
+
   const avgCallDuration = connectedCalls > 0 ? Math.round(totalCallDuration / connectedCalls) : 0
   const revenue = sumDecimal(enrollments, 'paidAmount')
   const pendingAmount = sumDecimal(enrollments, 'pendingAmount')
@@ -637,13 +654,33 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
 
   // Daily activity (calls, sales, revenue by date)
   const dailyMap = {}
+
+  // Use Firebase call records for accurate daily call data if available
+  if (firebaseCallRecords.length > 0) {
+    const periodFiltered = firebaseCallRecords.filter(r => r.createdAt >= periodStart)
+    periodFiltered.forEach(r => {
+      const day = r.createdAt.toISOString().slice(0, 10)
+      if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+      dailyMap[day].calls++
+      dailyMap[day].callSeconds += (r.callDuration || 0)
+    })
+  } else {
+    // Fallback: use lead-based data
+    leads.forEach(l => {
+      const day = l.createdAt.toISOString().slice(0, 10)
+      if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
+      dailyMap[day].calls++
+      dailyMap[day].callSeconds += (l.callDuration || 0)
+    })
+  }
+
+  // Add leads count from DB (for leads metric)
   leads.forEach(l => {
     const day = l.createdAt.toISOString().slice(0, 10)
     if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
-    dailyMap[day].calls++
     dailyMap[day].leads++
-    dailyMap[day].callSeconds += (l.callDuration || 0)
   })
+
   sales.forEach(s => {
     const day = s.createdAt.toISOString().slice(0, 10)
     if (!dailyMap[day]) dailyMap[day] = { date: day, calls: 0, callSeconds: 0, callMinutes: 0, sales: 0, revenue: 0, leads: 0 }
