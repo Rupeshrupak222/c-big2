@@ -78,6 +78,17 @@ const STATUS_COLORS: Record<string, string> = {
   LOST: '#ef4444',
 }
 
+// Format seconds to talk time string (e.g., "1h 31m 0s")
+function formatTalkTime(seconds: number): string {
+  if (!seconds || seconds === 0) return '0s'
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+  if (h > 0) return `${h}h ${m}m ${s}s`
+  if (m > 0) return `${m}m ${s}s`
+  return `${s}s`
+}
+
 export default function PerformancePage() {
   const [employees, setEmployees] = useState<Employee[]>([])
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([])
@@ -300,10 +311,10 @@ export default function PerformancePage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <KpiCard icon={Phone} label="Total Calls" value={data.summary.totalCalls} color="blue" />
             <KpiCard icon={PhoneCall} label="Connected" value={data.summary.connectedCalls} color="emerald" />
-            <KpiCard icon={Clock} label="Avg Call (min)" value={Math.round(data.summary.avgCallDuration / 60)} color="purple" />
+            <KpiCard icon={Clock} label="Talk Time" value={formatTalkTime(data.summary.totalCallDuration)} color="purple" />
             <KpiCard icon={DollarSign} label="Revenue" value={formatCurrency(data.summary.revenue)} color="green" />
             <KpiCard icon={CreditCard} label="Pending" value={formatCurrency(data.summary.pendingAmount)} color="amber" />
-            <KpiCard icon={Target} label="Conversion" value={`${data.summary.conversionRate}%`} color="orange" />
+            <KpiCard icon={Target} label="Avg/Call" value={`${Math.round(data.summary.avgCallDuration)}s`} color="orange" />
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -315,10 +326,10 @@ export default function PerformancePage() {
 
           {/* Charts Section */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Main Activity Chart */}
+            {/* Main Activity Chart — Calls & Talk Time */}
             <div className="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-gray-800 dark:text-white">Activity Trends</h3>
+                <h3 className="text-sm font-bold text-gray-800 dark:text-white">Calls & Talk Time</h3>
                 <div className="flex bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5">
                   {(['daily', 'weekly', 'monthly'] as const).map(v => (
                     <button key={v} onClick={() => setChartView(v)}
@@ -329,27 +340,16 @@ export default function PerformancePage() {
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={280}>
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f97316" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="colorCalls" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
+                <BarChart data={chartData} barGap={4}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                   <XAxis dataKey={chartView === 'monthly' ? 'month' : chartView === 'weekly' ? 'week' : 'date'} tick={{ fontSize: 10 }} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 10 }} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10 }} />
+                  <YAxis yAxisId="left" tick={{ fontSize: 10 }} label={{ value: 'Calls', angle: -90, position: 'insideLeft', style: { fontSize: 10 } }} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10 }} label={{ value: 'Minutes', angle: 90, position: 'insideRight', style: { fontSize: 10 } }} />
                   <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 12 }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Area yAxisId="left" type="monotone" dataKey="calls" stroke="#3b82f6" fill="url(#colorCalls)" name="Calls" />
-                  <Area yAxisId="right" type="monotone" dataKey="revenue" stroke="#f97316" fill="url(#colorRevenue)" name="Revenue (₹)" />
-                  <Line yAxisId="left" type="monotone" dataKey="sales" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} name="Sales" />
-                </AreaChart>
+                  <Bar yAxisId="left" dataKey="calls" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Calls" />
+                  <Bar yAxisId="right" dataKey="callMinutes" fill="#f97316" radius={[4, 4, 0, 0]} name="Talk Time (min)" />
+                </BarChart>
               </ResponsiveContainer>
             </div>
 
@@ -461,23 +461,6 @@ export default function PerformancePage() {
           </div>
 
           {/* Call Duration Chart */}
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
-            <h3 className="text-sm font-bold text-gray-800 dark:text-white mb-4">Call Duration (Minutes per Day)</h3>
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey={chartView === 'monthly' ? 'month' : chartView === 'weekly' ? 'week' : 'date'} tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} />
-                  <Bar dataKey="callMinutes" fill="#6366f1" radius={[4, 4, 0, 0]} name="Call Minutes" />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-48 text-gray-400 text-sm">No call data</div>
-            )}
-          </div>
-
           {/* Recent Enrollments & Payments Tables */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Recent Enrollments */}
