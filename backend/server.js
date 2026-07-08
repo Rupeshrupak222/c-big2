@@ -21,6 +21,8 @@ const {
   getAdminEnrollments,
   getAdminPayments,
   getAdminTeamsPerformance,
+  getEmployeeAnalytics,
+  getEmployeeList,
   getEnrollmentPaymentHistory,
   getSalesDashboard,
   getSalesLeads,
@@ -1373,6 +1375,26 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/dashboard') {
     sendJson(res, 200, await getAdminDashboard(prisma))
+    return
+  }
+
+  // Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/admin/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/admin\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
