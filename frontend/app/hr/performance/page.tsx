@@ -124,12 +124,10 @@ export default function PerformancePage() {
       await new Promise(r => setTimeout(r, 100))
 
       const canvas = await html2canvas(element, {
-        scale: 1.5,
+        scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
-        width: 1200,
-        windowWidth: 1200,
         scrollX: 0,
         scrollY: -window.scrollY,
       })
