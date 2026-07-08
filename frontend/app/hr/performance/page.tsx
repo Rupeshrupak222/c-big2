@@ -102,7 +102,7 @@ export default function PerformancePage() {
   const [downloading, setDownloading] = useState(false)
   const dashboardRef = useRef<HTMLDivElement>(null)
 
-  // Download page as PDF with branded header
+  // Download page as PDF with branded header — clean single page layout
   const handleDownload = useCallback(async () => {
     if (!dashboardRef.current || !data) return
     setDownloading(true)
@@ -110,95 +110,88 @@ export default function PerformancePage() {
       const html2canvas = (await import('html2canvas')).default
       const { default: jsPDF } = await import('jspdf')
 
+      // Capture dashboard without the header/controls (only the analytics section)
       const canvas = await html2canvas(dashboardRef.current, {
         scale: 2,
         useCORS: true,
-        backgroundColor: '#f8fafc',
+        backgroundColor: '#ffffff',
         logging: false,
+        // Remove padding for cleaner capture
+        onclone: (doc) => {
+          const el = doc.querySelector('[data-pdf-content]') as HTMLElement
+          if (el) el.style.padding = '0'
+        }
       })
 
-      const imgWidth = 210 // A4 width in mm
-      const imgHeight = (canvas.height * imgWidth) / canvas.width
-      const pdf = new jsPDF('p', 'mm', 'a4')
+      const imgData = canvas.toDataURL('image/png')
+      const imgWidth = canvas.width
+      const imgHeight = canvas.height
+
+      // Calculate PDF dimensions — use landscape if content is wide, else portrait
+      const pdfWidth = 210 // A4 portrait width in mm
+      const pdfMargin = 8
+      const contentWidth = pdfWidth - (pdfMargin * 2)
+      const headerHeight = 30
+      const contentImgHeight = (imgHeight * contentWidth) / imgWidth
+
+      // Total page height needed
+      const totalHeight = headerHeight + contentImgHeight + 10
+      // Use custom page height to fit everything on one page (max reasonable limit)
+      const pageHeight = Math.max(297, totalHeight + 10) // At least A4, or taller
+
+      const pdf = new jsPDF('p', 'mm', [pdfWidth, pageHeight])
 
       // ── Header ──
-      const headerY = 8
-      // Logo circle (orange)
-      pdf.setFillColor(243, 146, 55)
-      pdf.circle(18, headerY + 9, 8, 'F')
-      pdf.setFontSize(7)
-      pdf.setTextColor(255, 255, 255)
-      pdf.text('ady.', 14.5, headerY + 11)
+      const hY = 10
 
-      // Company name
-      pdf.setFontSize(16)
+      // Logo - orange filled circle with "ady." text
+      pdf.setFillColor(243, 156, 55)
+      pdf.circle(pdfMargin + 10, hY + 10, 9, 'F')
+      pdf.setFontSize(9)
+      pdf.setTextColor(255, 255, 255)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text('ady.', pdfMargin + 6.5, hY + 12)
+
+      // Company name & subtitle
+      pdf.setFontSize(18)
       pdf.setTextColor(44, 62, 80)
       pdf.setFont('helvetica', 'bold')
-      pdf.text('ADYAPAN', 30, headerY + 7)
-      pdf.setFontSize(8)
+      pdf.text('ADYAPAN', pdfMargin + 24, hY + 8)
+      pdf.setFontSize(9)
       pdf.setFont('helvetica', 'normal')
-      pdf.setTextColor(120, 120, 120)
-      pdf.text('CRM Call Analytics Report', 30, headerY + 13)
+      pdf.setTextColor(130, 130, 130)
+      pdf.text('CRM Call Analytics Report', pdfMargin + 24, hY + 14)
 
       // Right side info
-      const teamName = data.employee.teamName || selectedTeam ? teams.find(t => t.id === selectedTeam)?.name || '' : ''
+      const rightX = pdfWidth - pdfMargin
+      const teamName = data.employee.teamName || (selectedTeam ? teams.find(t => t.id === selectedTeam)?.name : '') || ''
       const periodLabel = PERIODS.find(p => p.value === period)?.label || period
       const now = new Date()
       const dateStr = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
       const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 
-      pdf.setFontSize(10)
+      pdf.setFontSize(11)
       pdf.setFont('helvetica', 'bold')
       pdf.setTextColor(44, 62, 80)
-      pdf.text(teamName || 'All Teams', 210 - 10, headerY + 5, { align: 'right' })
+      pdf.text(teamName || data.employee.name || '', rightX, hY + 5, { align: 'right' })
+
       pdf.setFontSize(8)
       pdf.setFont('helvetica', 'normal')
       pdf.setTextColor(100, 100, 100)
-      pdf.text(`Period: ${periodLabel}`, 210 - 10, headerY + 10, { align: 'right' })
-      pdf.text(`Generated: ${dateStr}, ${timeStr}`, 210 - 10, headerY + 14.5, { align: 'right' })
-      if (data.employee.name) {
-        pdf.text(`Employee: ${data.employee.name}`, 210 - 10, headerY + 19, { align: 'right' })
+      pdf.text(`Period: ${periodLabel}`, rightX, hY + 10, { align: 'right' })
+      pdf.text(`Generated: ${dateStr}, ${timeStr}`, rightX, hY + 14.5, { align: 'right' })
+      if (teamName && data.employee.name) {
+        pdf.text(`Employee: ${data.employee.name}`, rightX, hY + 19, { align: 'right' })
       }
 
       // Divider line
-      pdf.setDrawColor(200, 200, 200)
-      pdf.setLineWidth(0.5)
-      pdf.line(10, headerY + 22, 200, headerY + 22)
+      pdf.setDrawColor(220, 220, 220)
+      pdf.setLineWidth(0.3)
+      pdf.line(pdfMargin, hY + 23, pdfWidth - pdfMargin, hY + 23)
 
-      // ── Dashboard content ──
-      const contentStartY = headerY + 25
-      const pageHeight = 297 // A4 height
-      const availableHeight = pageHeight - contentStartY - 5
-      const scaledHeight = Math.min(imgHeight, availableHeight)
-      const scaledWidth = (scaledHeight / imgHeight) * imgWidth
-
-      const imgData = canvas.toDataURL('image/png')
-
-      // If content fits on one page
-      if (imgHeight <= availableHeight) {
-        pdf.addImage(imgData, 'PNG', 0, contentStartY, imgWidth, imgHeight)
-      } else {
-        // Multi-page: split the canvas
-        const pageContentHeight = availableHeight
-        const totalPages = Math.ceil(imgHeight / pageContentHeight)
-
-        for (let i = 0; i < totalPages; i++) {
-          if (i > 0) pdf.addPage()
-          const yOffset = i === 0 ? contentStartY : 5
-          const sourceY = i * (canvas.height / totalPages)
-          const sourceHeight = canvas.height / totalPages
-
-          // Create a cropped canvas for this page
-          const pageCanvas = document.createElement('canvas')
-          pageCanvas.width = canvas.width
-          pageCanvas.height = sourceHeight
-          const ctx = pageCanvas.getContext('2d')!
-          ctx.drawImage(canvas, 0, sourceY, canvas.width, sourceHeight, 0, 0, canvas.width, sourceHeight)
-
-          const pageImgData = pageCanvas.toDataURL('image/png')
-          pdf.addImage(pageImgData, 'PNG', 0, yOffset, imgWidth, pageContentHeight)
-        }
-      }
+      // ── Dashboard content — fit to width, maintain aspect ratio ──
+      const contentStartY = hY + headerHeight
+      pdf.addImage(imgData, 'PNG', pdfMargin, contentStartY, contentWidth, contentImgHeight)
 
       pdf.save(`${data.employee.name || 'employee'}-performance-${period}.pdf`)
     } catch (err) {
