@@ -23,6 +23,7 @@ import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
 import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
+import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
@@ -1677,7 +1678,7 @@ function ExportCallReportButton({ leaderId, teamName }: { leaderId: string; team
 
 // ─── Export Individual Member Call History ─────────────────────────────────────
 function ExportMemberCallsButton({ memberId, memberName }: { memberId: string; memberName: string }) {
-  return <MemberCallAnalytics memberId={memberId} memberName={memberName} />
+  return <MemberCallAnalyticsV2 memberId={memberId} memberName={memberName} />
 }
 
 export default function TeamLeadsPage() {

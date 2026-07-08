@@ -90,58 +90,152 @@ export function TeamCallReportDashboard({
       const html2canvas = (await import('html2canvas')).default
       const { jsPDF } = await import('jspdf')
 
+      // Load logo as base64
+      const logoBase64 = await new Promise<string>((resolve) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = img.width
+          c.height = img.height
+          c.getContext('2d')!.drawImage(img, 0, 0)
+          resolve(c.toDataURL('image/png'))
+        }
+        img.onerror = () => resolve('')
+        img.src = '/newlogo.png'
+      })
+
+      // Wait for charts to render fully
+      await new Promise(resolve => setTimeout(resolve, 500))
+
       const element = reportRef.current
+      
+      // Temporarily remove overflow constraint to capture full scrollable content
+      const originalStyle = element.style.cssText
+      const parentEl = element.parentElement
+      const originalParentStyle = parentEl ? parentEl.style.cssText : ''
+      element.style.overflow = 'visible'
+      element.style.maxHeight = 'none'
+      element.style.height = 'auto'
+      if (parentEl) {
+        parentEl.style.overflow = 'visible'
+        parentEl.style.maxHeight = 'none'
+        parentEl.style.height = 'auto'
+      }
+
       const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
+        allowTaint: true,
         backgroundColor: '#ffffff',
         logging: false,
+        width: element.scrollWidth,
+        height: element.scrollHeight,
+        windowWidth: element.scrollWidth,
+        windowHeight: element.scrollHeight,
       })
 
+      // Restore original styles
+      element.style.cssText = originalStyle
+      if (parentEl) parentEl.style.cssText = originalParentStyle
+
       const imgData = canvas.toDataURL('image/png')
-      const pdf = new jsPDF('landscape', 'mm', 'a4')
+      const pdf = new jsPDF('portrait', 'mm', 'a4')
       const pdfWidth = pdf.internal.pageSize.getWidth()
       const pdfHeight = pdf.internal.pageSize.getHeight()
+      const margin = 10
 
+      // --- Branded Header on first page ---
+      const headerHeight = 28
+      // Adyapan Logo
+      if (logoBase64) {
+        pdf.addImage(logoBase64, 'PNG', margin, 7, 14, 14)
+      }
+
+      // Company Name
+      pdf.setTextColor(31, 41, 55)
+      pdf.setFontSize(16)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text('ADYAPAN', margin + 17, 12)
+      pdf.setFontSize(7)
+      pdf.setTextColor(107, 114, 128)
+      pdf.setFont('helvetica', 'normal')
+      pdf.text('CRM Call Analytics Report', margin + 17, 17)
+
+      // Report details - right aligned
+      const rightX = pdfWidth - margin
+      pdf.setFontSize(9)
+      pdf.setTextColor(31, 41, 55)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(teamName, rightX, 10, { align: 'right' })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(7)
+      pdf.setTextColor(107, 114, 128)
+      const periodLabel = range === 'daily' ? 'Today' : range === 'weekly' ? 'Last 7 Days' : 'Last 30 Days'
+      pdf.text(`Period: ${periodLabel}`, rightX, 14.5, { align: 'right' })
+      pdf.text(`Generated: ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, rightX, 18.5, { align: 'right' })
+      pdf.text(`Team Leader: ${data.teamLeader || teamName}`, rightX, 22.5, { align: 'right' })
+
+      // Divider line
+      pdf.setDrawColor(229, 231, 235)
+      pdf.setLineWidth(0.3)
+      pdf.line(margin, headerHeight, pdfWidth - margin, headerHeight)
+
+      // --- Content ---
+      const contentStartY = headerHeight + 3
+      const availableHeight = pdfHeight - contentStartY - 8
       const imgWidth = canvas.width
       const imgHeight = canvas.height
-      const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight)
-      const finalWidth = imgWidth * ratio
-      const finalHeight = imgHeight * ratio
+      const contentWidth = pdfWidth - margin * 2
+      const scaledContentHeight = (imgHeight * contentWidth) / imgWidth
 
-      // If content is too tall, split across pages
-      const pageHeight = pdfHeight - 10
-      const scaledContentHeight = (imgHeight * pdfWidth) / imgWidth
-
-      if (scaledContentHeight <= pageHeight) {
-        pdf.addImage(imgData, 'PNG', 0, 5, pdfWidth, scaledContentHeight)
+      if (scaledContentHeight <= availableHeight) {
+        pdf.addImage(imgData, 'PNG', margin, contentStartY, contentWidth, scaledContentHeight)
       } else {
-        let yOffset = 0
-        let page = 0
-        const totalPages = Math.ceil(scaledContentHeight / pageHeight)
-        while (yOffset < scaledContentHeight) {
-          if (page > 0) pdf.addPage()
-          const sourceY = (yOffset / scaledContentHeight) * imgHeight
-          const sourceH = Math.min((pageHeight / scaledContentHeight) * imgHeight, imgHeight - sourceY)
+        // First page
+        const firstPageContentH = availableHeight
+        const sourceH1 = (firstPageContentH / scaledContentHeight) * imgHeight
+        const sliceCanvas1 = document.createElement('canvas')
+        sliceCanvas1.width = imgWidth
+        sliceCanvas1.height = sourceH1
+        const ctx1 = sliceCanvas1.getContext('2d')
+        if (ctx1) {
+          ctx1.drawImage(canvas, 0, 0, imgWidth, sourceH1, 0, 0, imgWidth, sourceH1)
+          pdf.addImage(sliceCanvas1.toDataURL('image/png'), 'PNG', margin, contentStartY, contentWidth, firstPageContentH)
+        }
+
+        // Subsequent pages
+        let yOffset = sourceH1
+        const pageContentH = pdfHeight - 15
+        while (yOffset < imgHeight) {
+          pdf.addPage()
+          const sourceH = Math.min((pageContentH / scaledContentHeight) * imgHeight, imgHeight - yOffset)
           const destH = (sourceH / imgHeight) * scaledContentHeight
 
-          // Create a slice canvas for this page
           const sliceCanvas = document.createElement('canvas')
           sliceCanvas.width = imgWidth
           sliceCanvas.height = sourceH
           const ctx = sliceCanvas.getContext('2d')
           if (ctx) {
-            ctx.drawImage(canvas, 0, sourceY, imgWidth, sourceH, 0, 0, imgWidth, sourceH)
-            const sliceData = sliceCanvas.toDataURL('image/png')
-            pdf.addImage(sliceData, 'PNG', 0, 5, pdfWidth, destH)
+            ctx.drawImage(canvas, 0, yOffset, imgWidth, sourceH, 0, 0, imgWidth, sourceH)
+            pdf.addImage(sliceCanvas.toDataURL('image/png'), 'PNG', margin, 8, contentWidth, destH)
           }
-          yOffset += pageHeight
-          page++
+          yOffset += sourceH
         }
       }
 
-      const rangeLabel = range === 'daily' ? 'today' : range === 'weekly' ? 'weekly' : 'monthly'
-      pdf.save(`call-analytics-${teamName.replace(/\s+/g, '-').toLowerCase()}-${rangeLabel}-${new Date().toISOString().split('T')[0]}.pdf`)
+      // Footer on last page
+      const pageCount = pdf.getNumberOfPages()
+      for (let i = 1; i <= pageCount; i++) {
+        pdf.setPage(i)
+        pdf.setFontSize(7)
+        pdf.setTextColor(156, 163, 175)
+        pdf.text(`Adyapan CRM - Confidential`, margin, pdfHeight - 4)
+        pdf.text(`Page ${i} of ${pageCount}`, pdfWidth - margin, pdfHeight - 4, { align: 'right' })
+      }
+
+      const fileRangeLabel = range === 'daily' ? 'today' : range === 'weekly' ? 'weekly' : 'monthly'
+      pdf.save(`Adyapan-Call-Report-${teamName.replace(/\s+/g, '-')}-${fileRangeLabel}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch (e) {
       console.error('PDF generation failed:', e)
       alert('PDF download failed. Please try again.')
@@ -451,15 +545,91 @@ export function MemberCallAnalytics({ memberId, memberName }: { memberId: string
     try {
       const html2canvas = (await import('html2canvas')).default
       const { jsPDF } = await import('jspdf')
-      const canvas = await html2canvas(memberReportRef.current, { scale: 2, backgroundColor: '#ffffff', logging: false })
+
+      // Load logo as base64
+      const logoBase64 = await new Promise<string>((resolve) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = img.width
+          c.height = img.height
+          c.getContext('2d')!.drawImage(img, 0, 0)
+          resolve(c.toDataURL('image/png'))
+        }
+        img.onerror = () => resolve('')
+        img.src = '/newlogo.png'
+      })
+
+      // Wait for charts to render fully
+      await new Promise(resolve => setTimeout(resolve, 500))
+
+      const canvas = await html2canvas(memberReportRef.current, {
+        scale: 2,
+        backgroundColor: '#ffffff',
+        logging: false,
+        useCORS: true,
+        allowTaint: true,
+        windowWidth: memberReportRef.current.scrollWidth,
+      })
+
       const imgData = canvas.toDataURL('image/png')
       const pdf = new jsPDF('portrait', 'mm', 'a4')
       const pdfWidth = pdf.internal.pageSize.getWidth()
-      const scaledHeight = (canvas.height * pdfWidth) / canvas.width
-      pdf.addImage(imgData, 'PNG', 0, 5, pdfWidth, scaledHeight)
-      pdf.save(`call-analytics-${memberName.replace(/\s+/g, '-').toLowerCase()}-${range}-${new Date().toISOString().split('T')[0]}.pdf`)
+      const pdfHeight = pdf.internal.pageSize.getHeight()
+      const margin = 10
+
+      // --- Branded Header ---
+      const headerHeight = 28
+      // Adyapan Logo
+      if (logoBase64) {
+        pdf.addImage(logoBase64, 'PNG', margin, 7, 14, 14)
+      }
+
+      // Company Name
+      pdf.setTextColor(31, 41, 55)
+      pdf.setFontSize(16)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text('ADYAPAN', margin + 17, 12)
+      pdf.setFontSize(7)
+      pdf.setTextColor(107, 114, 128)
+      pdf.setFont('helvetica', 'normal')
+      pdf.text('Individual Call Performance Report', margin + 17, 17)
+
+      // Employee name and date - right side
+      const rightX = pdfWidth - margin
+      pdf.setFontSize(11)
+      pdf.setTextColor(31, 41, 55)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(memberName, rightX, 11, { align: 'right' })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(7)
+      pdf.setTextColor(107, 114, 128)
+      const periodLabel = range === 'daily' ? 'Today' : range === 'weekly' ? 'Last 7 Days' : 'Last 30 Days'
+      pdf.text(`Period: ${periodLabel}`, rightX, 15, { align: 'right' })
+      pdf.text(`Generated: ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, rightX, 19, { align: 'right' })
+
+      // Divider
+      pdf.setDrawColor(229, 231, 235)
+      pdf.setLineWidth(0.3)
+      pdf.line(margin, headerHeight, pdfWidth - margin, headerHeight)
+
+      // --- Content ---
+      const contentStartY = headerHeight + 3
+      const contentWidth = pdfWidth - margin * 2
+      const scaledHeight = (canvas.height * contentWidth) / canvas.width
+      pdf.addImage(imgData, 'PNG', margin, contentStartY, contentWidth, scaledHeight)
+
+      // Footer
+      pdf.setFontSize(7)
+      pdf.setTextColor(156, 163, 175)
+      pdf.text('Adyapan CRM - Confidential', margin, pdfHeight - 4)
+      pdf.text('Page 1 of 1', pdfWidth - margin, pdfHeight - 4, { align: 'right' })
+
+      pdf.save(`Adyapan-Call-Report-${memberName.replace(/\s+/g, '-')}-${range}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch (e) {
       console.error('PDF failed:', e)
+      alert('PDF download failed. Please try again.')
     } finally {
       setDownloading(false)
     }
@@ -493,7 +663,10 @@ export function MemberCallAnalytics({ memberId, memberName }: { memberId: string
   const totalCalls = filteredLeads.length
   const totalTalkTime = filteredLeads.reduce((sum, l) => sum + (l.callDuration || 0), 0)
   const connected = filteredLeads.filter(l => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(l.status)).length
+  const interested = filteredLeads.filter(l => ['INTERESTED', 'DEMO_SCHEDULED'].includes(l.status)).length
   const converted = filteredLeads.filter(l => l.status === 'CONVERTED').length
+  const avgCallDuration = totalCalls > 0 ? Math.round(totalTalkTime / totalCalls) : 0
+  const connectionRate = totalCalls > 0 ? Math.round((connected / totalCalls) * 100) : 0
 
   // Daily breakdown for chart
   const dayMap: Record<string, { date: string; calls: number; talkTime: number; connected: number }> = {}
