@@ -113,6 +113,30 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
   // Fetch leads immediately on mount so header stats show without clicking tab
   useEffect(() => { fetchLeads() }, [])
 
+  // Fetch performance data if not provided (e.g. for team leaders)
+  const [perfData, setPerfData] = useState(member.performance)
+  useEffect(() => {
+    if (member.performance.revenue > 0 || member.performance.salesCount > 0 || member.performance.leadsTotal > 0) return
+    async function fetchPerf() {
+      try {
+        const res = await authFetch(`/admin/employee-analytics/${member.id}?period=30d`)
+        const data = await res.json()
+        if (data.success && data.summary) {
+          setPerfData({
+            revenue: data.summary.revenue || 0,
+            pendingAmount: data.summary.pendingAmount || 0,
+            salesCount: data.summary.totalSales || 0,
+            conversionRate: data.summary.conversionRate || 0,
+            leadsTotal: data.summary.totalCalls || 0,
+            leadsConverted: data.summary.totalEnrollments || 0,
+            studentsAdded: data.summary.totalStudents || 0,
+          })
+        }
+      } catch { /* ignore */ }
+    }
+    fetchPerf()
+  }, [member.id])
+
   async function updateLeadStatus(leadId: string, status: string) {
     const prev = leads.find(l => l.id === leadId)?.status
     setLeads(p => p.map(l => l.id === leadId ? { ...l, status } : l))
@@ -147,12 +171,12 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
   )
 
   const salesStats = [
-    { label: 'Revenue', value: formatCurrency(member.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
-    { label: 'Pending', value: formatCurrency(member.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
-    { label: 'Sales', value: member.performance.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
-    { label: 'Students', value: member.performance.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
-    { label: 'Leads', value: member.performance.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
-    { label: 'Converted', value: member.performance.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
+    { label: 'Revenue', value: formatCurrency(perfData.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
+    { label: 'Pending', value: formatCurrency(perfData.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
+    { label: 'Sales', value: perfData.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: 'Students', value: perfData.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
+    { label: 'Leads', value: perfData.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
+    { label: 'Converted', value: perfData.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
   ]
 
   return (
@@ -182,10 +206,10 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
         {!isNonSales && (
           <div className="grid grid-cols-4 gap-2 mt-4">
             {[
-              { label: 'Leads', value: leadStats.total || member.performance.leadsTotal },
+              { label: 'Leads', value: leadStats.total || perfData.leadsTotal },
               { label: 'Connected', value: leadStats.connected },
               { label: 'Interested', value: leadStats.interested },
-              { label: 'Converted', value: leadStats.converted || member.performance.leadsConverted },
+              { label: 'Converted', value: leadStats.converted || perfData.leadsConverted },
             ].map(s => (
               <div key={s.label} className="bg-white/15 rounded-xl p-2 text-center">
                 <p className="text-lg font-bold leading-none">{s.value}</p>
@@ -1401,7 +1425,6 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
           <FormField label="Employee ID" value={form.employeeId} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
-          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
           <FormField label="Team Name" value={form.teamName} onChange={value => setForm(prev => ({ ...prev, teamName: value }))} />
           <FormField label="Designation" value={form.designation} onChange={value => setForm(prev => ({ ...prev, designation: value }))} />
           <FormField label="Specialization" value={form.specialization} onChange={value => setForm(prev => ({ ...prev, specialization: value }))} />
@@ -1786,16 +1809,14 @@ function TeamLeadDashboard() {
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
-          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
-          <FormField label="Target Sales" type="number" value={form.targetSales} onChange={value => setForm(prev => ({ ...prev, targetSales: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Role</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.role} onChange={event => setForm(prev => ({ ...prev, role: event.target.value }))}>
-              <option>Sales Executive</option>
-              <option>Senior Sales Executive</option>
-              <option>Junior Sales</option>
+              <option>Community Development Intern</option>
+              <option>Inside Sales Specialist</option>
             </select>
           </div>
+          <FormField label="Joining Date" type="date" value={(form as any).joiningDate || ''} onChange={value => setForm(prev => ({ ...prev, joiningDate: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as MemberStatus }))}>
