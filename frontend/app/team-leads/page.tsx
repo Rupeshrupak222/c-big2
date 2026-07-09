@@ -1809,6 +1809,7 @@ function TeamLeadDashboard() {
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Employee ID" value={(form as any).employeeId || ''} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Role</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.role} onChange={event => setForm(prev => ({ ...prev, role: event.target.value }))}>

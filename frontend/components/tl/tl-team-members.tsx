@@ -544,7 +544,7 @@ export function TLTeamMembers() {
       {/* Add */}
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Member">
         <div className="space-y-4">
-          {[['Full Name','name','text'],['Email','email','email'],['Phone','phone','tel']].map(([l,f,t]) => (
+          {[['Full Name','name','text'],['Email','email','email'],['Phone','phone','tel'],['Employee ID','employeeId','text']].map(([l,f,t]) => (
             <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><Input type={t} value={(form as any)[f]} onChange={e => setForm(p => ({ ...p, [f]: e.target.value }))} /></div>
           ))}
           <div><label className="text-sm font-semibold text-gray-700 block mb-1">Role</label><select className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" value={form.role} onChange={e => setForm(p => ({ ...p, role: e.target.value }))}><option>Community Development Intern</option><option>Inside Sales Specialist</option></select></div>
