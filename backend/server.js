@@ -192,10 +192,11 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
   res.end(JSON.stringify(data))
 }
 
-// ── Input sanitization: strip HTML tags to prevent stored XSS ────────────────
+// ── Input sanitization: strip HTML to prevent stored XSS ─────────────────────
+const sanitizeHtml = require('sanitize-html')
 function sanitizeInput(value) {
   if (typeof value !== 'string') return value
-  return value.replace(/<[^>]*>/g, '').trim()
+  return sanitizeHtml(value, { allowedTags: [], allowedAttributes: {} }).trim()
 }
 
 function sanitizeObject(obj) {
@@ -678,6 +679,11 @@ async function routeRequest(req, res) {
 
       const sessionId = await activateNewSession(prisma, user.id)
 
+      // Set HttpOnly cookie for secure token transport
+      const isProduction = process.env.NODE_ENV === 'production'
+      const cookieFlags = `Path=/; Max-Age=86400; SameSite=Strict;${isProduction ? ' Secure;' : ''} HttpOnly`
+      res.setHeader('Set-Cookie', `crm_access_token=${token}; ${cookieFlags}`)
+
       sendJson(res, 200, {
         success: true,
         token,
@@ -723,7 +729,8 @@ async function routeRequest(req, res) {
   }
 
   // Public endpoint — returns minimal user list (name + email only) for login form population
-  // No sensitive data exposed. Role must be one of: TEAM_LEADER, SALES_MEMBER, HR, ADMIN
+  // Public endpoint — returns minimal user list for login form population
+  // Email is partially masked to prevent full enumeration while still allowing login form hints
   if (req.method === 'GET' && path === '/api/public/users-by-role') {
     // Rate-limit this endpoint to prevent email enumeration abuse
     if (checkRateLimit(req)) {
@@ -741,7 +748,13 @@ async function routeRequest(req, res) {
       select: { name: true, email: true },
       orderBy: { name: 'asc' },
     })
-    sendJson(res, 200, { success: true, users }, req.headers)
+    // Mask emails: show first 2 chars + domain (e.g. "sa***@gmail.com")
+    const maskedUsers = users.map(u => {
+      const [local, domain] = (u.email || '').split('@')
+      const masked = local.length <= 2 ? local + '***' : local.slice(0, 2) + '***'
+      return { name: u.name, email: `${masked}@${domain || ''}` }
+    })
+    sendJson(res, 200, { success: true, users: maskedUsers }, req.headers)
     return
   }
 
@@ -849,6 +862,11 @@ async function routeRequest(req, res) {
 
   // Verify Razorpay payment (called from frontend after checkout)
   if (req.method === 'POST' && path === '/api/razorpay/verify-payment') {
+    // Rate limit: 10 req/min per IP to prevent signature brute-force
+    if (checkRateLimit(req, 10)) {
+      sendJson(res, 429, { success: false, message: 'Too many payment verification attempts. Please wait.' })
+      return
+    }
     const body = await readJsonBody(req)
     const result = await verifyAndRecordPayment(prisma, body)
 
@@ -867,6 +885,15 @@ async function routeRequest(req, res) {
 
   // Razorpay webhook (no auth — Razorpay calls this)
   if (req.method === 'POST' && path === '/api/razorpay/webhook') {
+    // Webhook replay protection: reject events older than 5 minutes
+    const webhookTimestamp = req.headers['x-razorpay-event-timestamp']
+    if (webhookTimestamp) {
+      const eventAge = Date.now() / 1000 - Number(webhookTimestamp)
+      if (eventAge > 300) { // 5 minutes
+        sendJson(res, 400, { success: false, message: 'Webhook event too old (possible replay)' })
+        return
+      }
+    }
     const rawBody = await readRawBody(req)
     const signature = req.headers['x-razorpay-signature'] || ''
     const result = await handleRazorpayWebhook(prisma, { rawBody, signature })
@@ -2223,8 +2250,8 @@ async function routeRequest(req, res) {
       return
     }
 
-    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      sendJson(res, 400, { success: false, message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number' })
+    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) || !/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(newPassword)) {
+      sendJson(res, 400, { success: false, message: 'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character' })
       return
     }
 
@@ -3865,6 +3892,12 @@ async function routeRequest(req, res) {
   // Public: track a page view (no auth required so unauthenticated visitors are captured)
   // Always allow cross-origin so adyapanschool.com and other sites can call this
   if (req.method === 'POST' && path === '/api/public/track') {
+    // Rate limit: 60 req/min per IP to prevent DB flooding
+    if (checkRateLimit(req, 60)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ success: false, message: 'Rate limited' }))
+      return
+    }
     const body = await readJsonBody(req)
     const result = await trackPageView(prisma, body, req)
     // CORS handled by Nginx — don't add duplicate headers
@@ -3925,21 +3958,38 @@ const server = http.createServer((req, res) => {
 })
 
 const { Server } = require('socket.io')
+const jwt = require('jsonwebtoken')
 io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+    origin: ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS : (process.env.NODE_ENV === 'production' ? false : true),
+    methods: ['GET', 'POST']
+  }
+})
+
+// Socket.IO authentication middleware — verify JWT before allowing connection
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token
+  if (!token) {
+    return next(new Error('Authentication required'))
+  }
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    socket.userId = decoded.id
+    socket.userRole = decoded.role
+    socket.userEmail = decoded.email
+    next()
+  } catch (err) {
+    next(new Error('Invalid or expired token'))
   }
 })
 
 io.on('connection', (socket) => {
-  socket.on('join', (userId) => {
-    socket.join(userId)
-    console.log(`[Socket.IO] User ${userId} joined their private room`)
-  })
+  // Auto-join the authenticated user to their private room
+  socket.join(socket.userId)
+  console.log(`[Socket.IO] User ${socket.userId} connected and joined their private room`)
 
   socket.on('disconnect', () => {
-    // console.log('[Socket.IO] User disconnected')
+    // cleanup handled automatically by Socket.IO
   })
 })
 

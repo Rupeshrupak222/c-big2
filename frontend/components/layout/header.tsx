@@ -141,7 +141,11 @@ export function Header({ onMenuClick }: HeaderProps) {
     }
 
     const socketUrl = getSocketUrl()
-    const socket = socketIO(socketUrl)
+    const socket = socketIO(socketUrl, {
+      auth: {
+        token: localStorage.getItem('crm_access_token') || ''
+      }
+    })
     socketRef.current = socket
 
     socket.on('connect', () => {
