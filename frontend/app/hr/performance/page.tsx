@@ -124,20 +124,21 @@ export default function PerformancePage() {
       // Force all children to use system font for clean PDF rendering
       const styleTag = document.createElement('style')
       styleTag.id = 'pdf-font-override'
-      styleTag.textContent = '[data-pdf-capture] * { font-family: Arial, Helvetica, sans-serif !important; }'
+      styleTag.textContent = '[data-pdf-capture] * { font-family: Arial, Helvetica, sans-serif !important; line-height: 1.4 !important; overflow: visible !important; }'
       document.head.appendChild(styleTag)
       element.setAttribute('data-pdf-capture', 'true')
 
       // Wait for font/layout to settle
-      await new Promise(r => setTimeout(r, 200))
+      await new Promise(r => setTimeout(r, 300))
 
       const canvas = await html2canvas(element, {
-        scale: 2,
+        scale: 2.5,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
         scrollX: 0,
         scrollY: -window.scrollY,
+        windowHeight: element.scrollHeight + 100,
       })
 
       // Restore original styles
