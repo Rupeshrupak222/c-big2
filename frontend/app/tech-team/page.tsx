@@ -420,12 +420,16 @@ export default function TechTeamPage() {
     const userId = user?.id || profile.email
 
     const socketUrl = getSocketUrl()
-    const socket = socketIO(socketUrl)
+    const socket = socketIO(socketUrl, { transports: ['websocket', 'polling'] })
     socketRef.current = socket
 
     socket.on('connect', () => {
       console.log('[Socket.IO] Connected to messaging server')
       if (userId) socket.emit('join', userId)
+    })
+
+    socket.on('connect_error', (err: any) => {
+      console.warn('[Socket.IO] Connection error, falling back to polling:', err.message)
     })
 
     socket.on('receive_message', (newMsg: any) => {
@@ -463,8 +467,34 @@ export default function TechTeamPage() {
       setActiveConversation(prev => prev.map(m => m.id === updatedMsg.id ? { ...m, isRead: true } : m))
     })
 
+    // Fallback: poll for new messages every 5 seconds when chat is open
+    const pollInterval = setInterval(() => {
+      setOpenChatPartner(currentPartner => {
+        if (currentPartner) {
+          const token = localStorage.getItem('crm_access_token')
+          const sessionId = localStorage.getItem('crm_session_id')
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+          if (token) headers['Authorization'] = `Bearer ${token}`
+          const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+          fetch(apiUrl(`/messages/conversation/${currentPartner.id}${queryParams}`), { headers })
+            .then(r => r.json())
+            .then(data => {
+              if (Array.isArray(data)) {
+                setActiveConversation(prev => {
+                  if (data.length !== prev.length) return data
+                  return prev
+                })
+              }
+            })
+            .catch(() => {})
+        }
+        return currentPartner
+      })
+    }, 5000)
+
     return () => {
       socket.disconnect()
+      clearInterval(pollInterval)
     }
   }, [profile?.email, dbTeamMembers])
 
