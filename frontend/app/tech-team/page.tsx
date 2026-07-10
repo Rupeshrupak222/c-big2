@@ -437,7 +437,7 @@ export default function TechTeamPage() {
             if (prev.some(m => m.id === newMsg.id)) return prev
             return [...prev, newMsg]
           })
-          // Mark single message as read
+           // Mark single message as read
           const token = localStorage.getItem('crm_access_token')
           const sessionId = localStorage.getItem('crm_session_id')
           const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
@@ -447,7 +447,13 @@ export default function TechTeamPage() {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`
             }
-          }).catch(console.error)
+          })
+            .then(() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('messages-read'))
+              }
+            })
+            .catch(console.error)
         }
         return currentPartner
       })
@@ -485,6 +491,9 @@ export default function TechTeamPage() {
       // Mark all as read from this partner
       await fetch(apiUrl(`/messages/read-all/${partnerId}${queryParams}`), { method: 'PATCH', headers })
       fetchMessages()
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('messages-read'))
+      }
     } catch (e) {
       console.error('Failed to load conversation:', e)
     } finally {
