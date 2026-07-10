@@ -1674,7 +1674,7 @@ export default function TechTeamPage() {
                             </div>
                             <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                           </div>
-                          <p className="text-sm text-gray-700 dark:text-gray-300 truncate">{msg.message}</p>
+                          <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                         </div>
                       ))}
                     </div>
@@ -1724,7 +1724,7 @@ export default function TechTeamPage() {
                               </div>
                               <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                             </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-300 truncate">{msg.message}</p>
+                            <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                           </div>
                         )
                       })}
