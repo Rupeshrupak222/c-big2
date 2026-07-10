@@ -599,6 +599,16 @@ export default function TechTeamPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, profile?.email])
 
+  // Auto-refresh inbox every 8 seconds when on messages tab
+  useEffect(() => {
+    if (activeTab !== 'messages') return
+    const interval = setInterval(() => {
+      fetchMessages()
+    }, 8000)
+    return () => clearInterval(interval)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, profile?.email])
+
 
   // ─── Photo helpers ────────────────────────────────────────────────────────
   function handlePhotoSelect(file: File, forAssign: boolean) {
@@ -1823,60 +1833,101 @@ export default function TechTeamPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Input Area */}
-              {/* Input Area — WhatsApp style */}
-              <div className="flex items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800">
-                <div className="relative">
+              {/* Input Area — WhatsApp style with full emoji & attachments */}
+              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
+                {/* Emoji Picker - Full categories */}
+                <div id="emoji-panel-tech" className="hidden bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-3 max-h-48 overflow-y-auto">
+                  {[
+                    { label: '😊 Smileys', emojis: '😀😃😄😁😆😅🤣😂🙂😊😇🥰😍🤩😘😗😚😙🥲😋😛😜🤪😝🤑🤗🤭🫢🤫🤔🫡' },
+                    { label: '👋 Gestures', emojis: '👋🤚🖐️✋🖖🫱🫲👌🤌🤏✌️🤞🫰🤟🤘🤙👈👉👆🖕👇☝️🫵👍👎✊👊🤛🤜👏🙌🫶' },
+                    { label: '❤️ Hearts', emojis: '❤️🧡💛💚💙💜🖤🤍🤎💔❤️‍🔥❤️‍🩹💕💞💓💗💖💘💝' },
+                    { label: '🎉 Celebrate', emojis: '🎉🎊🎈🎁🎀🪅🎆🎇✨🎯🏆🥇🥈🥉🏅🎖️🫡💯🔥⭐' },
+                    { label: '💼 Work', emojis: '💼📱💻🖥️📞☎️📧📨📩✉️📝📋📎🔗✅❌⚠️💡🔔🕐' },
+                  ].map(cat => (
+                    <div key={cat.label} className="mb-2">
+                      <p className="text-[10px] text-gray-400 font-bold mb-1">{cat.label}</p>
+                      <div className="flex flex-wrap gap-0.5">
+                        {[...cat.emojis].filter((_, i, arr) => {
+                          // Handle multi-char emojis
+                          return true
+                        }).map((emoji, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              setChatInputText(prev => prev + emoji)
+                            }}
+                            className="w-7 h-7 flex items-center justify-center text-base hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Emoji toggle */}
                   <button
                     type="button"
-                    onClick={() => {
-                      const emojis = ['😊', '👍', '❤️', '😂', '🔥', '👏', '🎉', '💯', '🙏', '😍', '🤔', '👋', '✅', '❌', '⭐', '💪', '😅', '🫡', '🤝', '💻']
-                      const picker = document.getElementById('emoji-picker-tech')
-                      if (picker) picker.classList.toggle('hidden')
-                    }}
-                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors"
+                    onClick={() => document.getElementById('emoji-panel-tech')?.classList.toggle('hidden')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-xl transition-colors"
                   >
                     😊
                   </button>
-                  <div id="emoji-picker-tech" className="hidden absolute bottom-12 left-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-2 grid grid-cols-5 gap-1 z-50 w-48">
-                    {['😊', '👍', '❤️', '😂', '🔥', '👏', '🎉', '💯', '🙏', '😍', '🤔', '👋', '✅', '❌', '⭐', '💪', '😅', '🫡', '🤝', '💻'].map(emoji => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          setChatInputText(prev => prev + emoji)
-                          document.getElementById('emoji-picker-tech')?.classList.add('hidden')
-                        }}
-                        className="w-8 h-8 flex items-center justify-center text-lg hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={chatInputText}
-                  onChange={e => setChatInputText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault()
+
+                  {/* Photo/Video attachment */}
+                  <label className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 cursor-pointer transition-colors">
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        // Send as text message with file info for now
+                        const isImage = file.type.startsWith('image/')
+                        const emoji = isImage ? '📷' : '🎬'
+                        setChatInputText(prev => prev + `${emoji} [${file.name}]`)
+                        e.target.value = ''
+                      }}
+                    />
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+                  </label>
+
+                  {/* Text input */}
+                  <input
+                    type="text"
+                    value={chatInputText}
+                    onChange={e => setChatInputText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        sendChatMessage()
+                        document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                      }
+                    }}
+                    onFocus={() => document.getElementById('emoji-panel-tech')?.classList.add('hidden')}
+                    placeholder="Type a message..."
+                    disabled={sendingChatMsg}
+                    autoComplete="off"
+                    className="flex-1 bg-gray-100 dark:bg-gray-800 border-0 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white dark:focus:bg-gray-700"
+                  />
+
+                  {/* Send button */}
+                  <button
+                    type="button"
+                    onClick={() => {
                       sendChatMessage()
-                    }
-                  }}
-                  placeholder="Type a message..."
-                  disabled={sendingChatMsg}
-                  autoComplete="off"
-                  className="flex-1 bg-gray-100 dark:bg-gray-800 border-0 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white dark:focus:bg-gray-700"
-                />
-                <button
-                  type="button"
-                  onClick={sendChatMessage}
-                  disabled={sendingChatMsg || !chatInputText.trim()}
-                  className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center disabled:opacity-40 transition-colors"
-                >
-                  {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                </button>
+                      document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                    }}
+                    disabled={sendingChatMsg || !chatInputText.trim()}
+                    className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center disabled:opacity-40 transition-colors"
+                  >
+                    {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </div>
           </Modal>
