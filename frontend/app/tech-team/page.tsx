@@ -16,6 +16,9 @@ import { cn } from '@/lib/utils'
 import { getAuthRole } from '@/lib/auth'
 import { getProfile } from '@/lib/profile-store'
 import { createClient } from '@/lib/supabase/client'
+import { apiUrl } from '@/lib/api-base'
+import { io as socketIO } from 'socket.io-client'
+import { Modal } from '@/components/ui/modal'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Reply { by: string; text: string; at: string }
@@ -218,6 +221,28 @@ export default function TechTeamPage() {
   const [sentMessages, setSentMessages] = useState<any[]>([])
   const [loadingMsgs, setLoadingMsgs] = useState(false)
 
+  // Private Messaging Module enhancements
+  const [dbTeamMembers, setDbTeamMembers] = useState<any[]>([])
+  const [memberSearchQuery, setMemberSearchQuery] = useState('')
+  const [chatOpen, setChatOpen] = useState(false)
+  const [openChatPartner, setOpenChatPartner] = useState<{ id: string; name: string; email: string } | null>(null)
+  const [activeConversation, setActiveConversation] = useState<any[]>([])
+  const [loadingChat, setLoadingChat] = useState(false)
+  const [chatInputText, setChatInputText] = useState('')
+  const [sendingChatMsg, setSendingChatMsg] = useState(false)
+  const messagesEndRef = React.useRef<HTMLDivElement>(null)
+  const socketRef = React.useRef<any>(null)
+
+  function getSocketUrl() {
+    if (typeof window === 'undefined') return ''
+    const apiBase = process.env.NEXT_PUBLIC_API_URL
+    if (apiBase) {
+      return apiBase.replace(/\/+$/, '')
+    }
+    return `${window.location.protocol}//${window.location.hostname}:4000`
+  }
+
+
   // Data
   const [updates, setUpdates] = useState<WorkUpdate[]>([])
   const [loading, setLoading] = useState(true)
@@ -337,22 +362,200 @@ export default function TechTeamPage() {
     if (!profile?.email) return
     setLoadingMsgs(true)
     try {
-      const supabase = createClient()
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
       const [inboxRes, sentRes] = await Promise.all([
-        supabase.from('tech_messages').select('*').eq('to_email', profile.email).order('created_at', { ascending: false }).limit(50),
-        supabase.from('tech_messages').select('*').eq('from_email', profile.email).order('created_at', { ascending: false }).limit(50),
+        fetch(apiUrl('/messages/inbox'), { headers }),
+        fetch(apiUrl('/messages/sent'), { headers })
       ])
-      setMyMessages(inboxRes.data || [])
-      setSentMessages(sentRes.data || [])
-    } catch { /* silently ignore */ }
-    finally { setLoadingMsgs(false) }
+
+      const inboxData = await inboxRes.json()
+      const sentData = await sentRes.json()
+
+      setMyMessages(Array.isArray(inboxData) ? inboxData : [])
+      setSentMessages(Array.isArray(sentData) ? sentData : [])
+    } catch (e) {
+      console.error('[fetchMessages] error:', e)
+    } finally {
+      setLoadingMsgs(false)
+    }
   }, [profile?.email])
 
-  // Auto-load messages when switching to messages tab
+  // Load team members
+  const loadMembers = useCallback(async () => {
+    if (!profile?.email) return
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
+      const res = await fetch(apiUrl('/team/members'), { headers })
+      const data = await res.json()
+      if (res.ok && Array.isArray(data)) {
+        setDbTeamMembers(data)
+      }
+    } catch (err) {
+      console.error('Failed to load team members:', err)
+    }
+  }, [profile?.email])
+
+  // Load team members on mount
   useEffect(() => {
-    if (activeTab === 'messages') fetchMessages()
+    loadMembers()
+  }, [loadMembers])
+
+  // Connect to Socket.io and handle real-time events
+  useEffect(() => {
+    if (!profile?.email || dbTeamMembers.length === 0) return
+
+    const user = dbTeamMembers.find(m => m.email.toLowerCase() === profile.email.toLowerCase())
+    const userId = user?.id || profile.email
+
+    const socketUrl = getSocketUrl()
+    const socket = socketIO(socketUrl)
+    socketRef.current = socket
+
+    socket.on('connect', () => {
+      console.log('[Socket.IO] Connected to messaging server')
+      if (userId) socket.emit('join', userId)
+    })
+
+    socket.on('receive_message', (newMsg: any) => {
+      fetchMessages()
+
+      setOpenChatPartner(currentPartner => {
+        if (currentPartner && currentPartner.id === newMsg.senderId) {
+          setActiveConversation(prev => {
+            if (prev.some(m => m.id === newMsg.id)) return prev
+            return [...prev, newMsg]
+          })
+          // Mark single message as read
+          fetch(apiUrl(`/messages/read/${newMsg.id}`), {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${localStorage.getItem('crm_access_token')}`,
+              'x-session-id': localStorage.getItem('crm_session_id') || ''
+            }
+          }).catch(console.error)
+        }
+        return currentPartner
+      })
+    })
+
+    socket.on('message_read', (updatedMsg: any) => {
+      setActiveConversation(prev => prev.map(m => m.id === updatedMsg.id ? { ...m, isRead: true } : m))
+    })
+
+    return () => {
+      socket.disconnect()
+    }
+  }, [profile?.email, dbTeamMembers])
+
+  // Open conversation modal
+  const openChat = async (partnerId: string, partnerName: string, partnerEmail: string) => {
+    const partner = { id: partnerId, name: partnerName, email: partnerEmail }
+    setOpenChatPartner(partner)
+    setChatOpen(true)
+    
+    setLoadingChat(true)
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
+      const res = await fetch(apiUrl(`/messages/conversation/${partnerId}`), { headers })
+      const data = await res.json()
+      if (res.ok) {
+        setActiveConversation(data)
+      }
+
+      // Mark all as read from this partner
+      await fetch(apiUrl(`/messages/read-all/${partnerId}`), { method: 'PATCH', headers })
+      fetchMessages()
+    } catch (e) {
+      console.error('Failed to load conversation:', e)
+    } finally {
+      setLoadingChat(false)
+    }
+  }
+
+  // Send message inside conversation
+  const sendChatMessage = async () => {
+    if (!openChatPartner || !chatInputText.trim() || !profile) return
+    setSendingChatMsg(true)
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
+      const res = await fetch(apiUrl('/messages/send'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          receiverId: openChatPartner.id,
+          message: chatInputText.trim()
+        })
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.message || 'Failed to send')
+
+      setActiveConversation(prev => [...prev, data.message])
+      setChatInputText('')
+      fetchMessages()
+    } catch (e: any) {
+      console.error('Failed to send chat message:', e)
+    } finally {
+      setSendingChatMsg(false)
+    }
+  }
+
+  // Auto scroll to bottom of chat
+  useEffect(() => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [activeConversation, chatOpen])
+
+  // Open chat automatically if query parameter is present
+  useEffect(() => {
+    if (activeTab === 'messages' && dbTeamMembers.length > 0) {
+      const searchParams = new URLSearchParams(window.location.search)
+      const userIdParam = searchParams.get('userId')
+      if (userIdParam) {
+        const partner = dbTeamMembers.find(m => m.id === userIdParam)
+        if (partner) {
+          openChat(partner.id, partner.name, partner.email)
+          const url = new URL(window.location.href)
+          url.searchParams.delete('userId')
+          window.history.replaceState({}, '', url.toString())
+        }
+      }
+    }
+  }, [activeTab, dbTeamMembers])
+
+  // Auto-load messages and team members when switching to messages tab
+  useEffect(() => {
+    if (activeTab === 'messages') {
+      fetchMessages()
+      loadMembers()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, profile?.email])
+
 
   // ─── Photo helpers ────────────────────────────────────────────────────────
   function handlePhotoSelect(file: File, forAssign: boolean) {
@@ -710,13 +913,16 @@ export default function TechTeamPage() {
     m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
   )
 
+  const totalUnreadMessages = myMessages.reduce((sum, msg) => sum + (msg.unreadCount || 0), 0)
+
   const tabs: { key: TechTab; label: string; icon: React.ElementType }[] = [
     { key: 'updates' as const, label: isAdmin ? 'Leader Updates' : 'Daily Updates', icon: FileText },
     ...(isLeader ? [{ key: 'assign' as const, label: 'Assign Work', icon: MessageSquare }] : []),
-    { key: 'messages' as const, label: 'Messages', icon: Mail },
+    { key: 'messages' as const, label: totalUnreadMessages > 0 ? `Messages (${totalUnreadMessages})` : 'Messages', icon: Mail },
     { key: 'projects' as const, label: 'Projects', icon: GitBranch },
     { key: 'team' as const, label: 'Team', icon: Users },
   ]
+
 
   return (
     <div className="p-4 sm:p-5 md:p-8 space-y-6 min-h-screen max-w-[1400px] mx-auto">
@@ -1310,9 +1516,47 @@ export default function TechTeamPage() {
               <select value={msgTo} onChange={e => setMsgTo(e.target.value)}
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
                 <option value="">Select recipient...</option>
-                {TECH_TEAM.map(m => (
-                  <option key={m.id} value={m.email}>{m.name} — {m.role}</option>
-                ))}
+                {(() => {
+                  let list = dbTeamMembers.filter(m => {
+                    const email = m.email.toLowerCase()
+                    const name = m.name.toLowerCase()
+                    if (name.includes('gushan') || email.includes('gushan76542')) return false
+                    if (name.includes('manikanta') || email.includes('manikantalohith')) return false
+                    return true
+                  })
+
+                  const hasRupesh = list.some(m => m.email.toLowerCase() === 'rupeshrupak@adyapan.com')
+                  if (!hasRupesh) {
+                    list.push({
+                      id: 'cmqi07ux20001r9fh708qkihr',
+                      name: 'Rupesh Kumar Rupak',
+                      email: 'rupeshrupak@adyapan.com',
+                      role: 'TECH_LEAD'
+                    })
+                  }
+
+                  list.sort((a, b) => a.name.localeCompare(b.name))
+
+                  return list.map(m => {
+                    const email = m.email.toLowerCase()
+                    let roleName = m.role
+
+                    if (email.includes('gulshan') || m.name.toLowerCase().includes('gulshan')) {
+                      roleName = 'App Developer'
+                    } else if (email === 'rupeshrupak@adyapan.com') {
+                      roleName = 'Tech Team Leader'
+                    } else {
+                      const staticMember = TECH_TEAM.find(t => t.email.toLowerCase() === email)
+                      if (staticMember) {
+                        roleName = staticMember.role
+                      }
+                    }
+
+                    return (
+                      <option key={m.id} value={m.email}>{m.name} — {roleName}</option>
+                    )
+                  })
+                })()}
               </select>
               <textarea value={msgText} onChange={e => setMsgText(e.target.value)}
                 placeholder="Type your message..."
@@ -1325,22 +1569,32 @@ export default function TechTeamPage() {
                     if (!msgTo || !msgText.trim() || !profile) return
                     setSendingMsg(true); setMsgError(null); setMsgSuccess(null)
                     try {
-                      const supabase = createClient()
-                      const { error } = await supabase.from('tech_messages').insert({
-                        from_email: profile.email,
-                        from_name: profile.name,
-                        to_email: msgTo,
-                        message: msgText.trim(),
-                        created_at: new Date().toISOString(),
-                        read: false,
+                      const token = localStorage.getItem('crm_access_token')
+                      const sessionId = localStorage.getItem('crm_session_id')
+                      const headers: Record<string, string> = {
+                        'Content-Type': 'application/json',
+                      }
+                      if (token) headers['Authorization'] = `Bearer ${token}`
+                      if (sessionId) headers['x-session-id'] = sessionId
+
+                      const res = await fetch(apiUrl('/messages/send'), {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({
+                          receiverEmail: msgTo,
+                          message: msgText.trim()
+                        })
                       })
-                      if (error) throw error
+
+                      const data = await res.json()
+                      if (!res.ok) throw new Error(data.message || 'Failed to send')
+
                       setMsgText(''); setMsgTo('')
-                      setMsgSuccess('Message sent!')
+                      setMsgSuccess('Message sent successfully!')
                       setTimeout(() => setMsgSuccess(null), 3000)
                       fetchMessages()
                     } catch (e: any) {
-                      setMsgError(e?.message?.includes('relation') || e?.message?.includes('does not exist') ? 'Messages table not set up yet. Run backend/database/supabase/tech-messages.sql in Supabase.' : (e?.message || 'Failed to send'))
+                      setMsgError(e?.message || 'Failed to send')
                     } finally { setSendingMsg(false) }
                   }}
                   disabled={sendingMsg || !msgTo || !msgText.trim()}
@@ -1388,15 +1642,28 @@ export default function TechTeamPage() {
                   ) : (
                     <div className="space-y-2">
                       {myMessages.map((msg: any) => (
-                        <div key={msg.id} className={cn("rounded-xl p-3.5 border", msg.read ? "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700" : "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800")}>
+                        <div
+                          key={msg.id}
+                          onClick={() => openChat(msg.partnerId, msg.from_name, msg.partnerEmail)}
+                          className={cn(
+                            "rounded-xl p-3.5 border cursor-pointer transition-all",
+                            msg.read 
+                              ? "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:bg-gray-100/70" 
+                              : "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 hover:bg-blue-100/50"
+                          )}
+                        >
                           <div className="flex items-center justify-between mb-1">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-bold text-gray-900 dark:text-white">{msg.from_name}</span>
-                              {!msg.read && <span className="text-[9px] bg-blue-500 text-white font-bold px-1.5 py-0.5 rounded-full">NEW</span>}
+                              {!msg.read && (
+                                <span className="text-[9px] bg-blue-500 text-white font-bold px-1.5 py-0.5 rounded-full uppercase">
+                                  {msg.unreadCount > 1 ? `${msg.unreadCount} new` : 'Unread'}
+                                </span>
+                              )}
                             </div>
                             <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                           </div>
-                          <p className="text-sm text-gray-700 dark:text-gray-300">{msg.message}</p>
+                          <p className="text-sm text-gray-700 dark:text-gray-300 truncate">{msg.message}</p>
                         </div>
                       ))}
                     </div>
@@ -1421,14 +1688,23 @@ export default function TechTeamPage() {
                   ) : (
                     <div className="space-y-2">
                       {sentMessages.map((msg: any) => {
-                        const recipient = TECH_TEAM.find(m => m.email === msg.to_email)
+                        const recipient = dbTeamMembers.find(m => m.email.toLowerCase() === msg.to_email.toLowerCase())
+                        const partnerId = recipient?.id || ''
                         return (
-                          <div key={msg.id} className="rounded-xl p-3.5 border bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+                          <div
+                            key={msg.id}
+                            onClick={() => {
+                              if (partnerId) {
+                                openChat(partnerId, msg.to_name, msg.to_email)
+                              }
+                            }}
+                            className="rounded-xl p-3.5 border bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-100/70 transition-all"
+                          >
                             <div className="flex items-center justify-between mb-1">
                               <div className="flex items-center gap-2">
                                 <span className="text-[10px] text-gray-400">To:</span>
                                 <span className="text-sm font-bold text-gray-900 dark:text-white">
-                                  {recipient?.name || msg.to_email}
+                                  {msg.to_name}
                                 </span>
                                 {msg.read
                                   ? <span className="text-[9px] text-green-600 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" /> Read</span>
@@ -1437,7 +1713,7 @@ export default function TechTeamPage() {
                               </div>
                               <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                             </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-300">{msg.message}</p>
+                            <p className="text-sm text-gray-600 dark:text-gray-300 truncate">{msg.message}</p>
                           </div>
                         )
                       })}
@@ -1448,6 +1724,89 @@ export default function TechTeamPage() {
               </div>
             )}
           </div>
+
+          {/* Conversation Chat Modal */}
+          <Modal 
+            open={chatOpen} 
+            onClose={() => { setChatOpen(false); setOpenChatPartner(null) }} 
+            title={openChatPartner ? `${openChatPartner.name}` : 'Conversation'}
+            size="lg"
+          >
+            <div className="flex flex-col h-[60dvh]">
+              {/* Messages area */}
+              <div className="flex-1 overflow-y-auto pr-1 space-y-4 mb-4 flex flex-col p-4 bg-gray-50 dark:bg-gray-900/50 rounded-2xl border border-gray-100 dark:border-gray-800">
+                {loadingChat ? (
+                  <div className="flex-1 flex items-center justify-center">
+                    <RefreshCw className="w-6 h-6 animate-spin text-orange-500" />
+                  </div>
+                ) : activeConversation.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-gray-400">
+                    <Mail className="w-12 h-12 mb-2 opacity-30" />
+                    <p className="text-sm">No messages yet. Start the conversation!</p>
+                  </div>
+                ) : (
+                  activeConversation.map((msg: any) => {
+                    const myId = typeof window !== 'undefined' ? localStorage.getItem('crm_user_id') : null
+                    const isMe = msg.senderId === myId
+                    const senderName = isMe ? 'You' : (openChatPartner?.name || 'Partner')
+                    return (
+                      <div key={msg.id} className={cn("flex flex-col max-w-[80%]", isMe ? "self-end items-end" : "self-start items-start")}>
+                        <span className="text-[10px] text-gray-400 dark:text-gray-500 mb-0.5 px-1.5 font-medium">
+                          {senderName}
+                        </span>
+                        <div className={cn(
+                          "px-4 py-2.5 rounded-2xl text-sm shadow-sm",
+                          isMe 
+                            ? "bg-orange-500 text-white rounded-tr-none" 
+                            : "bg-white dark:bg-gray-800 text-gray-950 dark:text-gray-50 border border-gray-100 dark:border-gray-700 rounded-tl-none"
+                        )}>
+                          <p className="whitespace-pre-wrap break-words">{msg.message}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 px-1 text-[10px] text-gray-400">
+                          <span>{fmtTime(msg.createdAt)}</span>
+                          {isMe && (
+                            <span>
+                              {msg.isRead 
+                                ? <span className="text-green-600 font-medium">Seen</span> 
+                                : <span>Delivered</span>
+                              }
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Input Area */}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={chatInputText}
+                  onChange={e => setChatInputText(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      sendChatMessage()
+                    }
+                  }}
+                  placeholder="Type your message..."
+                  disabled={sendingChatMsg}
+                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
+                />
+                <Button
+                  onClick={sendChatMessage}
+                  disabled={sendingChatMsg || !chatInputText.trim()}
+                  className="bg-orange-500 hover:bg-orange-600 text-white px-5 rounded-xl flex items-center gap-2"
+                >
+                  {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  Send
+                </Button>
+              </div>
+            </div>
+          </Modal>
         </div>
       )}
 
