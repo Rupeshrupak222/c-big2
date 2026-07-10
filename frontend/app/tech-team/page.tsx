@@ -1838,19 +1838,16 @@ export default function TechTeamPage() {
                 {/* Emoji Picker - Full categories */}
                 <div id="emoji-panel-tech" className="hidden bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-3 max-h-48 overflow-y-auto">
                   {[
-                    { label: '😊 Smileys', emojis: '😀😃😄😁😆😅🤣😂🙂😊😇🥰😍🤩😘😗😚😙🥲😋😛😜🤪😝🤑🤗🤭🫢🤫🤔🫡' },
-                    { label: '👋 Gestures', emojis: '👋🤚🖐️✋🖖🫱🫲👌🤌🤏✌️🤞🫰🤟🤘🤙👈👉👆🖕👇☝️🫵👍👎✊👊🤛🤜👏🙌🫶' },
-                    { label: '❤️ Hearts', emojis: '❤️🧡💛💚💙💜🖤🤍🤎💔❤️‍🔥❤️‍🩹💕💞💓💗💖💘💝' },
-                    { label: '🎉 Celebrate', emojis: '🎉🎊🎈🎁🎀🪅🎆🎇✨🎯🏆🥇🥈🥉🏅🎖️🫡💯🔥⭐' },
-                    { label: '💼 Work', emojis: '💼📱💻🖥️📞☎️📧📨📩✉️📝📋📎🔗✅❌⚠️💡🔔🕐' },
+                    { label: '😊 Smileys', emojis: ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😊','😇','🥰','😍','🤩','😘','😗','😚','😙','🥲','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🫡'] },
+                    { label: '👋 Gestures', emojis: ['👋','🤚','✋','🖖','👌','🤌','🤏','✌️','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝️','👍','👎','✊','👊','🤛','🤜','👏','🙌','🫶','🤝','🙏'] },
+                    { label: '❤️ Hearts', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','💕','💞','💓','💗','💖','💘','💝'] },
+                    { label: '🎉 Celebrate', emojis: ['🎉','🎊','🎈','🎁','🎀','🎆','🎇','✨','🎯','🏆','🥇','🥈','🥉','🏅','💯','🔥','⭐','💪','🫡'] },
+                    { label: '💼 Work', emojis: ['💼','📱','💻','🖥️','📞','📧','📝','📋','📎','🔗','✅','❌','⚠️','💡','🔔','🕐','📌','🗂️','📊','📈'] },
                   ].map(cat => (
                     <div key={cat.label} className="mb-2">
                       <p className="text-[10px] text-gray-400 font-bold mb-1">{cat.label}</p>
                       <div className="flex flex-wrap gap-0.5">
-                        {[...cat.emojis].filter((_, i, arr) => {
-                          // Handle multi-char emojis
-                          return true
-                        }).map((emoji, i) => (
+                        {cat.emojis.map((emoji, i) => (
                           <button
                             key={i}
                             type="button"
