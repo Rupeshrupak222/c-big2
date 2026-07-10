@@ -167,8 +167,14 @@ export function Header({ onMenuClick }: HeaderProps) {
       fetchUnreadMessages()
     })
 
+    const handleMessagesRead = () => {
+      fetchUnreadMessages()
+    }
+    window.addEventListener('messages-read', handleMessagesRead)
+
     return () => {
       socket.disconnect()
+      window.removeEventListener('messages-read', handleMessagesRead)
     }
   }, [profile?.email, isTech])
 
