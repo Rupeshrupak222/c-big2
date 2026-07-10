@@ -460,21 +460,100 @@ async function deleteAttendance(prisma, id) {
 }
 
 async function getLeaves(prisma) {
-  const rows = await prisma.leaveRequest.findMany({
-    include: { user: true, reviewer: true },
-    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-    take: 500,
+  // Fetch from both Prisma DB and Firebase Firestore in parallel
+  const [prismaRows, firebaseLeaves] = await Promise.all([
+    prisma.leaveRequest.findMany({
+      include: { user: true, reviewer: true },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 500,
+    }),
+    getFirestoreLeaves().catch((err) => { console.warn('[getLeaves] Firestore fetch failed:', err.message); return [] }),
+  ])
+
+  const prismaLeaves = prismaRows.map(row => ({
+    ...row,
+    totalDays: Number(row.totalDays),
+    employeeName: row.user.name,
+    employeeCode: row.user.employeeId,
+    reviewerName: row.reviewer?.name || '',
+    source: 'database',
+  }))
+
+  // Merge: Firebase leaves that don't exist in Prisma (avoid duplicates)
+  const prismaKeys = new Set(prismaLeaves.map(l => `${l.userId}_${l.startDate?.toISOString?.()?.slice(0, 10) || ''}_${l.leaveType || ''}`))
+  const uniqueFirebaseLeaves = firebaseLeaves.filter(fl => {
+    const key = `${fl.userId}_${fl.startDate?.toISOString?.()?.slice(0, 10) || ''}_${fl.leaveType || ''}`
+    return !prismaKeys.has(key)
   })
-  return {
-    success: true,
-    leaves: rows.map(row => ({
-      ...row,
-      totalDays: Number(row.totalDays),
-      employeeName: row.user.name,
-      employeeCode: row.user.employeeId,
-      reviewerName: row.reviewer?.name || '',
-    })),
-  }
+
+  const allLeaves = [...prismaLeaves, ...uniqueFirebaseLeaves]
+    .sort((a, b) => {
+      if (a.status === 'PENDING' && b.status !== 'PENDING') return -1
+      if (b.status === 'PENDING' && a.status !== 'PENDING') return 1
+      return new Date(b.createdAt) - new Date(a.createdAt)
+    })
+
+  return { success: true, leaves: allLeaves }
+}
+
+/** Fetch leave requests from Firestore leaveRequests collection */
+async function getFirestoreLeaves() {
+  const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+  if (!hasFirebaseConfig()) return []
+
+  const { getFirestore } = require('firebase-admin/firestore')
+  initializeFirebase()
+  const db = getFirestore()
+
+  const snap = await db.collection('leaveRequests').orderBy('appliedAt', 'desc').limit(500).get()
+  if (snap.empty) return []
+
+  return snap.docs.map(doc => {
+    const d = doc.data()
+
+    // Parse dates — format is "DD/MM/YYYY"
+    const parseDate = (str) => {
+      if (!str) return new Date()
+      const parts = str.split('/')
+      if (parts.length === 3) return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`)
+      return new Date(str)
+    }
+
+    const startDate = parseDate(d.fromDate)
+    const endDate = parseDate(d.toDate)
+    const totalDays = Math.max(1, Math.floor((endDate - startDate) / 86400000) + 1)
+
+    // Convert Firestore Timestamp to Date
+    const appliedAt = d.appliedAt?._seconds ? new Date(d.appliedAt._seconds * 1000) : new Date()
+    const reviewedAt = d.reviewedAt?._seconds ? new Date(d.reviewedAt._seconds * 1000) : null
+
+    // Map status to match CRM format
+    const statusMap = { 'Pending': 'PENDING', 'Approved': 'APPROVED', 'Rejected': 'REJECTED', 'Cancelled': 'CANCELLED' }
+    const status = statusMap[d.status] || (d.status || 'PENDING').toUpperCase()
+
+    return {
+      id: `firebase_${doc.id}`,
+      firestoreId: doc.id,
+      userId: d.uid || '',
+      leaveType: d.leaveType || 'Casual Leave',
+      startDate,
+      endDate,
+      totalDays,
+      reason: d.reason || '',
+      status,
+      reviewerId: null,
+      reviewNote: '',
+      reviewedAt,
+      createdAt: appliedAt,
+      updatedAt: reviewedAt || appliedAt,
+      employeeName: d.employeeName || 'Unknown',
+      employeeCode: '',
+      employeeEmail: d.employeeEmail || '',
+      reviewerName: '',
+      documentUrl: d.documentUrl || '',
+      source: 'firebase',
+    }
+  })
 }
 
 async function createLeave(prisma, input) {
@@ -502,6 +581,29 @@ async function createLeave(prisma, input) {
 }
 
 async function updateLeave(prisma, id, input, actorId) {
+  // Handle Firebase-sourced leaves (id starts with "firebase_")
+  if (id.startsWith('firebase_')) {
+    const firestoreId = id.replace('firebase_', '')
+    const status = enumValue(input.status, LEAVE_STATUSES, 'status', 'PENDING')
+    try {
+      const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+      if (hasFirebaseConfig()) {
+        const { getFirestore } = require('firebase-admin/firestore')
+        initializeFirebase()
+        const db = getFirestore()
+        const updateData = {
+          status: status === 'APPROVED' ? 'Approved' : status === 'REJECTED' ? 'Rejected' : status === 'CANCELLED' ? 'Cancelled' : 'Pending',
+          reviewedAt: new Date(),
+        }
+        if (input.reviewNote) updateData.reviewNote = input.reviewNote
+        await db.collection('leaveRequests').doc(firestoreId).update(updateData)
+      }
+    } catch (err) {
+      console.warn('[updateLeave] Firestore update failed:', err.message)
+    }
+    return { success: true, leave: { id, status } }
+  }
+
   const current = await prisma.leaveRequest.findUnique({ where: { id } })
   if (!current) notFound('Leave request not found')
   const status = enumValue(input.status, LEAVE_STATUSES, 'status', current.status)
@@ -518,6 +620,23 @@ async function updateLeave(prisma, id, input, actorId) {
 }
 
 async function deleteLeave(prisma, id) {
+  // Handle Firebase-sourced leaves (id starts with "firebase_")
+  if (id.startsWith('firebase_')) {
+    const firestoreId = id.replace('firebase_', '')
+    try {
+      const { hasFirebaseConfig, initializeFirebase } = require('./firebase-sync-service')
+      if (hasFirebaseConfig()) {
+        const { getFirestore } = require('firebase-admin/firestore')
+        initializeFirebase()
+        const db = getFirestore()
+        await db.collection('leaveRequests').doc(firestoreId).delete()
+      }
+    } catch (err) {
+      console.warn('[deleteLeave] Firestore delete failed:', err.message)
+    }
+    return { success: true, deletedId: id }
+  }
+
   await prisma.leaveRequest.delete({ where: { id } }).catch(() => notFound('Leave request not found'))
   return { success: true, deletedId: id }
 }

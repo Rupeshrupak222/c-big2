@@ -5,13 +5,14 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
-  CreditCard, Users, UserCheck, BarChart3, Bell, Settings,
+  CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
   ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { getAuthRole, logout } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
 
 interface SidebarProps {
   className?: string
@@ -37,6 +38,7 @@ const adminMenuItems = [
   { icon: Megaphone,       label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
+  { icon: BarChart2,       label: 'Employee Analytics', href: '/admin/employee-analytics' },
   { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
   { icon: Shield,          label: 'T&C Accepted',  href: '/terms-acceptance' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },
@@ -81,6 +83,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
   const isTech = role === 'tech' || role === 'tech_lead'
+  const teamName = (isTeamLead || isTeamMember) ? getProfile().company : ''
   const menuItems = useMemo(() =>
     isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : isTech ? techMenuItems : adminMenuItems
   , [isTeamMember, isTeamLead, isTech])
@@ -124,7 +127,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               <div className="min-w-0">
                 <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                  {isTeamMember ? 'Sales Member' : isTeamLead ? 'Team Marvel' : isTech ? 'Tech Team' : 'Adyapan Hub'}
+                  {isTeamMember ? (teamName || 'Inside Sales Specialist') : isTeamLead ? (teamName || 'Team Leader') : isTech ? 'Team Rupesh' : 'Adyapan Hub'}
                 </p>
               </div>
             </div>

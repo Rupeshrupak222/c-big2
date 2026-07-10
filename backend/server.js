@@ -21,6 +21,8 @@ const {
   getAdminEnrollments,
   getAdminPayments,
   getAdminTeamsPerformance,
+  getEmployeeAnalytics,
+  getEmployeeList,
   getEnrollmentPaymentHistory,
   getSalesDashboard,
   getSalesLeads,
@@ -475,6 +477,7 @@ async function routeRequest(req, res) {
   let allowedRoles = null
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
+  else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
@@ -1391,6 +1394,26 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/admin/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/admin\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/admin/teams/performance') {
     sendJson(res, 200, await getAdminTeamsPerformance(prisma))
     return
@@ -1450,6 +1473,126 @@ async function routeRequest(req, res) {
   const adminTeamLeaderMembersMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members$/)
   if (req.method === 'GET' && adminTeamLeaderMembersMatch) {
     sendJson(res, 200, await listTeamMembersForLeader(prisma, adminTeamLeaderMembersMatch[1]))
+    return
+  }
+
+  // Admin: Export call report for a team leader's team members
+  const adminTeamCallReportMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/call-report$/)
+  if (req.method === 'GET' && adminTeamCallReportMatch) {
+    const teamLeaderId = adminTeamCallReportMatch[1]
+    const range = url.searchParams.get('range') || 'daily' // daily, weekly, monthly
+
+    try {
+      const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+
+      // Get team and all members (including the TL themselves)
+      const team = await prisma.team.findFirst({
+        where: { teamLeaderId },
+        include: {
+          teamLeader: true,
+          users: { where: { isActive: true }, orderBy: { name: 'asc' } },
+        },
+      })
+      if (!team) { sendJson(res, 404, { success: false, message: 'Team not found' }); return }
+
+      // All people to report on: TL + members (dedup by id)
+      const seen = new Set()
+      const allMembers = [team.teamLeader, ...team.users].filter(m => {
+        if (seen.has(m.id)) return false
+        seen.add(m.id)
+        return true
+      })
+
+      // Determine date range
+      const now = new Date()
+      let startDate
+      const monthParam = url.searchParams.get('month') // e.g. "2026-06"
+      if (range === 'monthly' && monthParam) {
+        const [yr, mo] = monthParam.split('-').map(Number)
+        startDate = new Date(yr, mo - 1, 1)
+        var endDate = new Date(yr, mo, 0, 23, 59, 59)
+      } else if (range === 'weekly') {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+      } else if (range === 'monthly') {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+      } else {
+        // daily — today only
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      }
+
+      const reportData = []
+      for (const member of allMembers) {
+        let calls = []
+        if (member.firebaseUid) {
+          try {
+            const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+            calls = (firebaseData || []).filter(c => {
+              const d = new Date(c.createdAt)
+              return d >= startDate && (typeof endDate !== 'undefined' ? d <= endDate : true)
+            })
+          } catch (e) { /* ignore firebase errors */ }
+        }
+
+        // Fallback to DB leads if no firebase data
+        if (calls.length === 0) {
+          const dbLeads = await prisma.lead.findMany({
+            where: { assignedToId: member.id, createdAt: { gte: startDate, ...(typeof endDate !== 'undefined' ? { lte: endDate } : {}) } },
+          })
+          calls = dbLeads.map(l => ({
+            name: l.name || 'Unknown',
+            mobile: l.mobile || '',
+            status: l.status || 'NEW',
+            callDuration: l.callDuration || 0,
+            createdAt: l.createdAt,
+          }))
+        }
+
+        const totalCalls = calls.length
+        const totalTalkTimeSeconds = calls.reduce((sum, c) => sum + (c.callDuration || 0), 0)
+        const connected = calls.filter(c => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const interested = calls.filter(c => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const converted = calls.filter(c => c.status === 'CONVERTED').length
+
+        // Daily breakdown
+        const dailyBreakdown = {}
+        calls.forEach(c => {
+          const day = new Date(c.createdAt).toISOString().slice(0, 10)
+          if (!dailyBreakdown[day]) dailyBreakdown[day] = { calls: 0, talkTime: 0, connected: 0, converted: 0 }
+          dailyBreakdown[day].calls += 1
+          dailyBreakdown[day].talkTime += (c.callDuration || 0)
+          if (['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)) dailyBreakdown[day].connected += 1
+          if (c.status === 'CONVERTED') dailyBreakdown[day].converted += 1
+        })
+
+        reportData.push({
+          memberId: member.id,
+          memberName: member.name,
+          role: member.role,
+          designation: member.designation || '',
+          totalCalls,
+          totalTalkTimeSeconds,
+          avgCallDuration: totalCalls > 0 ? Math.round(totalTalkTimeSeconds / totalCalls) : 0,
+          connected,
+          interested,
+          converted,
+          conversionRate: totalCalls > 0 ? Math.round((converted / totalCalls) * 100) : 0,
+          dailyBreakdown,
+        })
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        teamName: team.name,
+        teamLeader: team.teamLeader.name,
+        range,
+        startDate: startDate.toISOString(),
+        endDate: now.toISOString(),
+        members: reportData,
+      })
+    } catch (e) {
+      console.error('[Call Report Error]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to generate call report' })
+    }
     return
   }
 
@@ -1790,6 +1933,26 @@ async function routeRequest(req, res) {
     return
   }
 
+  // HR Employee Analytics — list all employees for dropdown
+  if (req.method === 'GET' && path === '/api/hr/employee-analytics/list') {
+    const result = await getEmployeeList(prisma)
+    sendJson(res, 200, result)
+    return
+  }
+
+  // HR Employee Analytics — get detailed analytics for a specific employee
+  if (req.method === 'GET' && /^\/api\/hr\/employee-analytics\/[^/]+$/.test(path)) {
+    const userId = path.split('/').pop()
+    const period = url.searchParams.get('period') || '30d'
+    try {
+      const result = await getEmployeeAnalytics(prisma, userId, { period })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/hr/announcements') {
     await syncFirebaseAnnouncements(prisma, { actorId: hrActor.id }).catch(error => {
       console.warn('Firebase announcements sync failed:', error.message || error)
@@ -2049,6 +2212,104 @@ async function routeRequest(req, res) {
   const adminTeamLeaderMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)$/)
   if (req.method === 'DELETE' && adminTeamLeaderMatch) {
     sendJson(res, 200, await deleteTeamLeader(prisma, adminTeamLeaderMatch[1]))
+    return
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // ADMIN: Revenue Target Management
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  // GET /api/admin/revenue-targets?month=7&year=2026
+  if (req.method === 'GET' && path === '/api/admin/revenue-targets') {
+    const month = Number(url.searchParams.get('month')) || (new Date().getMonth() + 1)
+    const year = Number(url.searchParams.get('year')) || new Date().getFullYear()
+    const targets = await prisma.revenueTarget.findMany({
+      where: { month, year },
+      orderBy: { createdAt: 'desc' },
+    })
+    const userIds = targets.map(t => t.userId)
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true, email: true, role: true, designation: true },
+    })
+    const userMap = Object.fromEntries(users.map(u => [u.id, u]))
+    const enriched = targets.map(t => ({
+      ...t,
+      amount: Number(t.amount),
+      user: userMap[t.userId] || null,
+    }))
+    sendJson(res, 200, { success: true, targets: enriched, month, year })
+    return
+  }
+
+  // POST /api/admin/revenue-targets — Set target for a user
+  if (req.method === 'POST' && path === '/api/admin/revenue-targets') {
+    const body = await readJsonBody(req)
+    const userId = String(body.userId || '').trim()
+    const amount = Number(body.amount)
+    const month = Number(body.month) || (new Date().getMonth() + 1)
+    const year = Number(body.year) || new Date().getFullYear()
+
+    if (!userId) {
+      sendJson(res, 400, { success: false, message: 'userId is required' })
+      return
+    }
+    if (!amount || amount < 0) {
+      sendJson(res, 400, { success: false, message: 'Valid positive amount is required' })
+      return
+    }
+    if (month < 1 || month > 12) {
+      sendJson(res, 400, { success: false, message: 'month must be between 1 and 12' })
+      return
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true, email: true } })
+    if (!user) {
+      sendJson(res, 404, { success: false, message: 'User not found' })
+      return
+    }
+
+    const target = await prisma.revenueTarget.upsert({
+      where: { userId_month_year: { userId, month, year } },
+      update: { amount },
+      create: { userId, amount, month, year },
+    })
+
+    // Send target assignment email
+    try {
+      const { sendTargetEmail } = require('./services/email-service')
+      await sendTargetEmail(user.email, user.name, user.role, amount)
+    } catch (emailErr) {
+      console.warn('[revenue-targets] Email send failed:', emailErr.message)
+    }
+
+    sendJson(res, 200, { success: true, target: { ...target, amount: Number(target.amount) }, user })
+    return
+  }
+
+  // DELETE /api/admin/revenue-targets/:id
+  const adminTargetDeleteMatch = path.match(/^\/api\/admin\/revenue-targets\/([^/]+)$/)
+  if (req.method === 'DELETE' && adminTargetDeleteMatch) {
+    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => {})
+    sendJson(res, 200, { success: true, deleted: true })
+    return
+  }
+
+  // GET /api/admin/target-users — Get all team leaders and members for target assignment
+  if (req.method === 'GET' && path === '/api/admin/target-users') {
+    const users = await prisma.user.findMany({
+      where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] }, isActive: true },
+      select: { id: true, name: true, email: true, role: true, designation: true, teamId: true },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    })
+    const teams = await prisma.team.findMany({ select: { id: true, name: true, teamLeaderId: true } })
+    const teamMap = Object.fromEntries(teams.map(t => [t.id, t.name]))
+    const teamLeaderMap = Object.fromEntries(teams.map(t => [t.teamLeaderId, t.name]))
+    const enriched = users.map(u => ({
+      ...u,
+      teamName: u.role === 'TEAM_LEADER' ? (teamLeaderMap[u.id] || null) : (u.teamId ? teamMap[u.teamId] : null),
+    }))
+    sendJson(res, 200, { success: true, users: enriched })
     return
   }
 
@@ -2549,6 +2810,7 @@ async function routeRequest(req, res) {
     return
   }
 
+  const studentMatch = path.match(/^\/api\/students\/([^/]+)\/full-details$/)
   if (req.method === 'GET' && studentMatch) {
     await requireStudentAccess(actor, studentMatch[1])
     const result = await getStudentFullDetails(prisma, studentMatch[1])
@@ -2568,7 +2830,7 @@ async function routeRequest(req, res) {
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
-    const where = {}
+    const where = { firebaseId: null } // Only uploaded leads, not call history from Firebase
 
     if (dateParam) {
       // Filter by specific date
@@ -2668,6 +2930,7 @@ async function routeRequest(req, res) {
     const leads = await prisma.lead.findMany({
       where: {
         ...dateWhere,
+        firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
         OR: [
           { assignedToId: actor.id },
           { teamId: team?.id || undefined },

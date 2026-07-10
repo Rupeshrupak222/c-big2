@@ -381,7 +381,7 @@ async function listEmployees(prisma) {
     employees: users.map(user => {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
-      const revenue = user.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
+      const revenue = user.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
       const leadsTotal = user.Lead.length
       const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
       const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
@@ -511,8 +511,8 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     teamId: team.id,
     teamName: team.name,
     teamMembers: team.users.map(member => {
-      const revenue = member.sales.reduce((sum, sale) => sum + Number(sale.amount), 0)
-      const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount), 0)
+      const revenue = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
+      const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount || 0), 0)
       const leadsTotal = member.Lead.length
       const leadsConverted = member.enrollmentsSold.length
       const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0

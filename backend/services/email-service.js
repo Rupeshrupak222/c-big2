@@ -345,6 +345,75 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   return { success: true, message: 'Email sent successfully' }
 }
 
+async function sendTargetEmail(toEmail, name, role, amount) {
+  const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
+  const appUrl = 'https://adyapancrm.in'
+  const logoUrl = `${appUrl}/logoooo.jpeg`
+  const bannerUrl = `${appUrl}/mailbanner.jpeg`
+
+  let subject = `Monthly Sales Target Assigned – ${formattedAmount}`
+
+  const bodyContent = `
+    <p>Dear <strong>${name}</strong>,</p>
+    <p>I hope you are doing well.</p>
+    <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
+    <p><strong>Target Summary:-</strong></p>
+    <p>Revenue Target: <strong>${formattedAmount}</strong></p>
+    <p><strong>Daily Expectations:-</strong></p>
+    <ul style="margin:0;padding-left:20px;">
+      <li>Make 360 min ( 5hr+ ) of calls daily.</li>
+      <li>Complete all scheduled follow-ups.</li>
+      <li>Get 2 Sales daily.</li>
+      <li>Update every interaction in the CRM.</li>
+    </ul>
+    <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
+    <p>Wishing you all the best for a successful month.</p>
+    <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
+  `
+
+  const html = `
+    <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;font-size:15px;line-height:1.7;">
+      <div style="text-align:center;padding:16px 0;border-bottom:1px solid #eee;">
+        <img src="${logoUrl}" alt="Adyapan" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;" />
+        <strong style="font-size:20px;margin-left:8px;vertical-align:middle;color:#222;">Adyapan</strong>
+      </div>
+      <div style="padding:24px 20px;font-size:15px;">
+        ${bodyContent}
+      </div>
+      <div style="text-align:center;padding:0;">
+        <img src="${bannerUrl}" alt="Adyapan" style="width:100%;max-width:600px;display:block;" />
+      </div>
+      <div style="text-align:center;padding:16px 0;background:#f97316;">
+        <a href="https://www.linkedin.com/company/adyapan-edutech-pvt-ltd/posts/?feedView=all" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">LinkedIn</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.instagram.com/adyapan_?igsh=MWw1NGwwNTIwZXU2eQ%3D%3D" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">Instagram</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.youtube.com/@adyapan21" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">YouTube</a>
+      </div>
+    </div>
+  `
+
+  if (isMockMode) {
+    console.log(`[email-service] MOCK: Target email to ${toEmail} | ${subject}`)
+    return { success: true, mock: true }
+  }
+
+  try {
+    await transporter.sendMail({
+      from: `"Adyapan" <${smtpUser}>`,
+      to: toEmail,
+      subject,
+      html,
+    })
+    console.log(`[email-service] Target email sent to ${toEmail}`)
+    return { success: true }
+  } catch (err) {
+    console.error(`[email-service] Failed to send target email to ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
 module.exports = {
   sendCertificateEmail,
+  sendTargetEmail,
 }

@@ -515,6 +515,12 @@ async function upsertSingleLead(prisma, uid, leadId, lead) {
 }
 
 function startRealtimeLeadsListener(prisma) {
+  // Disabled: call history should NOT be stored in the Lead table.
+  // Lead Management is only for manually uploaded/distributed leads.
+  if (process.env.DISABLE_FIREBASE_LEADS_SYNC === 'true') {
+    console.log('Firebase realtime leads listener DISABLED (DISABLE_FIREBASE_LEADS_SYNC=true)')
+    return
+  }
   if (!hasFirebaseConfig()) return
   if (realtimeLeadListener) return // already running
 
@@ -990,6 +996,8 @@ module.exports = {
   deleteFirebaseAnnouncement,
   getFirebaseAttendanceSyncStatus,
   getFirebaseCallHistory,
+  hasFirebaseConfig,
+  initializeFirebase,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
   startRealtimeLeadsListener,

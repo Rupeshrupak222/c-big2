@@ -14,13 +14,16 @@ import {
   ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Phone, Plus,
   Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
-  BookOpen, Activity, ChevronRight, RefreshCw,
+  BookOpen, Activity, ChevronRight, RefreshCw, Download, FileSpreadsheet,
+  BarChart3,
 } from 'lucide-react'
 import { TL_PROFILE } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
+import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
+import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
@@ -110,6 +113,30 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
   // Fetch leads immediately on mount so header stats show without clicking tab
   useEffect(() => { fetchLeads() }, [])
 
+  // Fetch performance data if not provided (e.g. for team leaders)
+  const [perfData, setPerfData] = useState(member.performance)
+  useEffect(() => {
+    if (member.performance.revenue > 0 || member.performance.salesCount > 0 || member.performance.leadsTotal > 0) return
+    async function fetchPerf() {
+      try {
+        const res = await authFetch(`/admin/employee-analytics/${member.id}?period=30d`)
+        const data = await res.json()
+        if (data.success && data.summary) {
+          setPerfData({
+            revenue: data.summary.revenue || 0,
+            pendingAmount: data.summary.pendingAmount || 0,
+            salesCount: data.summary.totalSales || 0,
+            conversionRate: data.summary.conversionRate || 0,
+            leadsTotal: data.summary.totalCalls || 0,
+            leadsConverted: data.summary.totalEnrollments || 0,
+            studentsAdded: data.summary.totalStudents || 0,
+          })
+        }
+      } catch { /* ignore */ }
+    }
+    fetchPerf()
+  }, [member.id])
+
   async function updateLeadStatus(leadId: string, status: string) {
     const prev = leads.find(l => l.id === leadId)?.status
     setLeads(p => p.map(l => l.id === leadId ? { ...l, status } : l))
@@ -144,12 +171,12 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
   )
 
   const salesStats = [
-    { label: 'Revenue', value: formatCurrency(member.performance.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
-    { label: 'Pending', value: formatCurrency(member.performance.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
-    { label: 'Sales', value: member.performance.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
-    { label: 'Students', value: member.performance.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
-    { label: 'Leads', value: member.performance.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
-    { label: 'Converted', value: member.performance.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
+    { label: 'Revenue', value: formatCurrency(perfData.revenue), icon: DollarSign, color: 'text-orange-500', bg: 'bg-orange-50' },
+    { label: 'Pending', value: formatCurrency(perfData.pendingAmount), icon: CreditCard, color: 'text-purple-500', bg: 'bg-purple-50' },
+    { label: 'Sales', value: perfData.salesCount, icon: ShoppingCart, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: 'Students', value: perfData.studentsAdded, icon: Users, color: 'text-blue-500', bg: 'bg-blue-50' },
+    { label: 'Leads', value: perfData.leadsTotal, icon: Target, color: 'text-indigo-500', bg: 'bg-indigo-50' },
+    { label: 'Converted', value: perfData.leadsConverted, icon: UserCheck, color: 'text-teal-500', bg: 'bg-teal-50' },
   ]
 
   return (
@@ -179,10 +206,10 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
         {!isNonSales && (
           <div className="grid grid-cols-4 gap-2 mt-4">
             {[
-              { label: 'Leads', value: leadStats.total || member.performance.leadsTotal },
+              { label: 'Leads', value: leadStats.total || perfData.leadsTotal },
               { label: 'Connected', value: leadStats.connected },
               { label: 'Interested', value: leadStats.interested },
-              { label: 'Converted', value: leadStats.converted || member.performance.leadsConverted },
+              { label: 'Converted', value: leadStats.converted || perfData.leadsConverted },
             ].map(s => (
               <div key={s.label} className="bg-white/15 rounded-xl p-2 text-center">
                 <p className="text-lg font-bold leading-none">{s.value}</p>
@@ -360,10 +387,13 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
                 <p className="text-xs text-gray-400">
                   Updated {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                 </p>
-                <button onClick={() => fetchLeads()} disabled={leadsLoading}
-                  className="flex items-center gap-1.5 text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50">
-                  <RefreshCw className={cn('w-3.5 h-3.5', leadsLoading && 'animate-spin')} />Refresh
-                </button>
+                <div className="flex items-center gap-3">
+                  <ExportMemberCallsButton memberId={member.id} memberName={member.name} />
+                  <button onClick={() => fetchLeads()} disabled={leadsLoading}
+                    className="flex items-center gap-1.5 text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50">
+                    <RefreshCw className={cn('w-3.5 h-3.5', leadsLoading && 'animate-spin')} />Refresh
+                  </button>
+                </div>
               </div>
               <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 flex-shrink-0">
                 <button onClick={() => setHistIdx(i => Math.min(i + 1, sortedDays.length - 1))} disabled={histIdx >= sortedDays.length - 1}
@@ -696,9 +726,15 @@ function FormField({
 function TeamMembersView({
   leader,
   onBack,
+  canEdit,
+  targets,
+  onSetTarget,
 }: {
   leader: { id: string; name: string; teamName: string }
   onBack: () => void
+  canEdit?: boolean
+  targets?: Record<string, number>
+  onSetTarget?: (user: { id: string; name: string; role: string }) => void
 }) {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
@@ -894,9 +930,12 @@ function TeamMembersView({
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{leader.name}'s Team</h1>
           <p className="mt-1 text-sm text-gray-500">{leader.teamName} · {members.length} members</p>
         </div>
-        <div className="relative w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members..." className="pl-10" />
+        <div className="flex items-center gap-3">
+          <ExportCallReportButton leaderId={leader.id} teamName={leader.teamName} />
+          <div className="relative w-64">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members..." className="pl-10" />
+          </div>
         </div>
       </div>
 
@@ -996,6 +1035,14 @@ function TeamMembersView({
                     View Calls History
                   </Button>
                 )}
+                {canEdit && !NON_SALES_ROLES.includes(member.dbRole) && onSetTarget && (
+                  <button
+                    onClick={() => onSetTarget({ id: member.id, name: member.name, role: 'SALES_MEMBER' })}
+                    className="w-full mt-2 text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
+                  >
+                    <Target className="w-3 h-3" /> {targets && targets[member.id] ? `Target: ${formatCurrency(targets[member.id])}` : 'Set Target'}
+                  </button>
+                )}
               </div>
             )
           })}
@@ -1024,6 +1071,12 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [form, setForm] = useState(emptyLeaderForm)
   const { toasts, addToast, removeToast } = useToast()
 
+  // Revenue Target state
+  const [targetModalOpen, setTargetModalOpen] = useState(false)
+  const [targetUser, setTargetUser] = useState<{ id: string; name: string; role: string } | null>(null)
+  const [targetAmount, setTargetAmount] = useState('')
+  const [targets, setTargets] = useState<Record<string, number>>({}) // userId -> amount
+
   // Always show list view when this page mounts or sidebar link is clicked
   // This handles: sidebar click on "Team Leaders" while already viewing a member
   useEffect(() => {
@@ -1035,7 +1088,48 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
 
   useEffect(() => {
     loadLeaders()
+    loadTargets()
   }, [])
+
+  async function loadTargets() {
+    try {
+      const month = new Date().getMonth() + 1
+      const year = new Date().getFullYear()
+      const response = await authFetch(`/admin/revenue-targets?month=${month}&year=${year}`)
+      const data = await response.json()
+      if (data.success && data.targets) {
+        const map: Record<string, number> = {}
+        data.targets.forEach((t: any) => { map[t.userId] = Number(t.amount) })
+        setTargets(map)
+      }
+    } catch {}
+  }
+
+  async function handleSaveTarget() {
+    if (!targetUser || !targetAmount) return
+    const amount = Number(targetAmount)
+    if (isNaN(amount) || amount <= 0) {
+      addToast({ title: 'Invalid amount', description: 'Enter a valid positive amount', type: 'error' })
+      return
+    }
+    try {
+      const month = new Date().getMonth() + 1
+      const year = new Date().getFullYear()
+      const res = await authFetch('/admin/revenue-targets', {
+        method: 'POST',
+        body: JSON.stringify({ userId: targetUser.id, amount, month, year }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save target')
+      setTargets(prev => ({ ...prev, [targetUser.id]: amount }))
+      setTargetModalOpen(false)
+      setTargetUser(null)
+      setTargetAmount('')
+      addToast({ title: 'Target Saved', description: `₹${amount.toLocaleString('en-IN')} target set for ${targetUser.name}`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to save', type: 'error' })
+    }
+  }
 
   async function loadLeaders() {
     try {
@@ -1143,8 +1237,52 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         <TeamMembersView
           leader={viewTeamLeader}
           onBack={() => setViewTeamLeader(null)}
+          canEdit={canEdit}
+          targets={targets}
+          onSetTarget={(user) => { setTargetUser(user); setTargetAmount(targets[user.id] ? String(targets[user.id]) : ''); setTargetModalOpen(true) }}
         />
         <ToastContainer toasts={toasts} onClose={removeToast} />
+
+        {/* Set Revenue Target Modal */}
+        <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+          <div className="space-y-4">
+            {targetUser && (
+              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ${targetUser.role === 'TEAM_LEADER' ? 'bg-orange-500' : 'bg-blue-500'}`}>
+                  {targetUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-gray-900">{targetUser.name}</p>
+                  <p className="text-xs text-gray-500">{targetUser.role === 'TEAM_LEADER' ? 'Team Leader' : 'Team Member'}</p>
+                </div>
+              </div>
+            )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+              <Input
+                type="number"
+                placeholder="e.g. 500000"
+                value={targetAmount}
+                onChange={(e) => setTargetAmount(e.target.value)}
+                min={0}
+                autoFocus
+              />
+              {targetAmount && Number(targetAmount) > 0 && (
+                <p className="text-xs text-gray-400 mt-1">Target: {formatCurrency(Number(targetAmount))}</p>
+              )}
+            </div>
+            <div className="flex gap-3 pt-2">
+              <Button
+                className="flex-1 bg-orange-500 text-white hover:bg-orange-600"
+                onClick={handleSaveTarget}
+                disabled={!targetAmount || Number(targetAmount) <= 0}
+              >
+                Save Target
+              </Button>
+              <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     )
   }
@@ -1250,9 +1388,18 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     <button
                       onClick={(e) => { e.stopPropagation(); setCallHistoryLeader(leader) }}
                       className="w-full text-xs font-semibold text-teal-600 border border-teal-200 rounded-lg py-1.5 hover:bg-teal-50 transition-colors flex items-center justify-center gap-1"
+                      style={{ display: ['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) ? 'none' : undefined }}
                     >
                       <Phone className="w-3 h-3" /> View Calls History
                     </button>
+                    {canEdit && !['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetModalOpen(true) }}
+                        className="w-full text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
+                      >
+                        <Target className="w-3 h-3" /> {targets[leader.id] ? `Target: ${formatCurrency(targets[leader.id])}` : 'Set Target'}
+                      </button>
+                    )}
                   </div>
 
                   {/* Delete button (stop propagation) */}
@@ -1278,7 +1425,6 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
           <FormField label="Employee ID" value={form.employeeId} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
-          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
           <FormField label="Team Name" value={form.teamName} onChange={value => setForm(prev => ({ ...prev, teamName: value }))} />
           <FormField label="Designation" value={form.designation} onChange={value => setForm(prev => ({ ...prev, designation: value }))} />
           <FormField label="Specialization" value={form.specialization} onChange={value => setForm(prev => ({ ...prev, specialization: value }))} />
@@ -1335,6 +1481,47 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         </AnimatePresence>
       )}
 
+      {/* Set Revenue Target Modal */}
+      <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+        <div className="space-y-4">
+          {targetUser && (
+            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+              <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ${targetUser.role === 'TEAM_LEADER' ? 'bg-orange-500' : 'bg-blue-500'}`}>
+                {targetUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-900">{targetUser.name}</p>
+                <p className="text-xs text-gray-500">{targetUser.role === 'TEAM_LEADER' ? 'Team Leader' : 'Team Member'}</p>
+              </div>
+            </div>
+          )}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+            <Input
+              type="number"
+              placeholder="e.g. 500000"
+              value={targetAmount}
+              onChange={(e) => setTargetAmount(e.target.value)}
+              min={0}
+              autoFocus
+            />
+            {targetAmount && Number(targetAmount) > 0 && (
+              <p className="text-xs text-gray-400 mt-1">Target: {formatCurrency(Number(targetAmount))}</p>
+            )}
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button
+              className="flex-1 bg-orange-500 text-white hover:bg-orange-600"
+              onClick={handleSaveTarget}
+              disabled={!targetAmount || Number(targetAmount) <= 0}
+            >
+              Save Target
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
@@ -1354,11 +1541,12 @@ function TeamLeadDashboard() {
     teamEnrollments: 0,
     teamSales: 0,
   })
+  const [revenueTarget, setRevenueTarget] = useState(0)
   const revenue = { total: dashboardSummary.teamRevenue, growth: 0, chartData: [] as { m: string; v: number }[] }
   const students = { total: dashboardSummary.teamStudents, growth: 0, chartData: [] as { m: string; v: number }[] }
   const sales = { total: dashboardSummary.teamSales, growth: 0, chartData: [] as { m: string; v: number }[] }
   const payments = { pending: dashboardSummary.teamPendingPayments, growth: 0, chartData: [] as { m: string; v: number }[] }
-  const targetPct = TL_PROFILE.target > 0 ? Math.round((revenue.total / TL_PROFILE.target) * 100) : 0
+  const targetPct = revenueTarget > 0 ? Math.round((revenue.total / revenueTarget) * 100) : 0
 
   useEffect(() => {
     loadLeaderDashboard()
@@ -1383,6 +1571,11 @@ function TeamLeadDashboard() {
           teamEnrollments: Number(data.summary.teamEnrollments || 0),
           teamSales: Number(data.summary.teamSales || 0),
         })
+      }
+
+      // Set revenue target from API (admin-configured)
+      if (data.targetProgress) {
+        setRevenueTarget(Number(data.targetProgress.target || 0))
       }
 
       const leader = data.team?.teamLeader
@@ -1505,7 +1698,7 @@ function TeamLeadDashboard() {
           </Button>
           <div className="text-right">
             <p className="text-xs text-gray-400">Revenue Target</p>
-            <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {formatCurrency(TL_PROFILE.target)}</p>
+            <p className="text-sm font-bold text-gray-900">{formatCurrency(revenue.total)} / {revenueTarget > 0 ? formatCurrency(revenueTarget) : 'Not set'}</p>
             <p className="text-xs text-gray-500">{profile.company}</p>
           </div>
           <div className="w-24"><Progress value={targetPct} className="h-2" /></div>
@@ -1616,16 +1809,15 @@ function TeamLeadDashboard() {
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
           <FormField label="Phone" type="tel" value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
-          <FormField label="Login Password" type="password" value={form.password} onChange={value => setForm(prev => ({ ...prev, password: value }))} />
-          <FormField label="Target Sales" type="number" value={form.targetSales} onChange={value => setForm(prev => ({ ...prev, targetSales: value }))} />
+          <FormField label="Employee ID" value={(form as any).employeeId || ''} onChange={value => setForm(prev => ({ ...prev, employeeId: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Role</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.role} onChange={event => setForm(prev => ({ ...prev, role: event.target.value }))}>
-              <option>Sales Executive</option>
-              <option>Senior Sales Executive</option>
-              <option>Junior Sales</option>
+              <option>Community Development Intern</option>
+              <option>Inside Sales Specialist</option>
             </select>
           </div>
+          <FormField label="Joining Date" type="date" value={(form as any).joiningDate || ''} onChange={value => setForm(prev => ({ ...prev, joiningDate: value }))} />
           <div>
             <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
             <select className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as MemberStatus }))}>
@@ -1643,6 +1835,33 @@ function TeamLeadDashboard() {
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )
+}
+
+// ─── Export Call Report Button ─────────────────────────────────────────────────
+function ExportCallReportButton({ leaderId, teamName }: { leaderId: string; teamName: string }) {
+  const [showDashboard, setShowDashboard] = useState(false)
+
+  return (
+    <>
+      <Button
+        size="sm"
+        className="bg-teal-600 hover:bg-teal-700 text-white shadow-sm"
+        onClick={() => setShowDashboard(true)}
+      >
+        <BarChart3 className="w-3.5 h-3.5 mr-1.5" /> Call Analytics
+      </Button>
+      <AnimatePresence>
+        {showDashboard && (
+          <TeamCallReportDashboard leaderId={leaderId} teamName={teamName} onClose={() => setShowDashboard(false)} />
+        )}
+      </AnimatePresence>
+    </>
+  )
+}
+
+// ─── Export Individual Member Call History ─────────────────────────────────────
+function ExportMemberCallsButton({ memberId, memberName }: { memberId: string; memberName: string }) {
+  return <MemberCallAnalyticsV2 memberId={memberId} memberName={memberName} />
 }
 
 export default function TeamLeadsPage() {
