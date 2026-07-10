@@ -43,6 +43,19 @@ function roleLabel(role: string) {
   return map[role] || role.replace(/_/g, ' ')
 }
 
+function roleBadgeColor(role: string) {
+  const colors: Record<string, string> = {
+    SALES_MEMBER: 'bg-red-50 text-red-700 border-red-200',
+    TEAM_LEADER: 'bg-blue-50 text-blue-700 border-blue-200',
+    HR: 'bg-orange-50 text-orange-700 border-orange-200',
+    TECH: 'bg-green-50 text-green-700 border-green-200',
+    TECH_LEAD: 'bg-green-50 text-green-700 border-green-200',
+    ADMIN: 'bg-purple-50 text-purple-700 border-purple-200',
+    SUPER_ADMIN: 'bg-purple-50 text-purple-700 border-purple-200',
+  }
+  return colors[role] || 'bg-gray-50 text-gray-700 border-gray-200'
+}
+
 export default function AdminEmployeesPage() {
   const { data, loading, error, reload } = useHrFoundationData<Payload>('/employees', { success: true, employees: [], teams: [] })
   const [query, setQuery] = useState('')
@@ -114,7 +127,7 @@ export default function AdminEmployeesPage() {
             <tr key={e.id} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
               <HRTd><div className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700">{initials(e.name)}</AvatarFallback></Avatar><div><p className="font-semibold text-gray-900 dark:text-white">{e.name}</p><p className="text-xs text-gray-400">{e.employeeId || e.email}</p></div></div></HRTd>
               <HRTd><p className="font-medium">{e.department}</p><p className="text-xs text-gray-400">{e.designation}</p></HRTd>
-              <HRTd><HRStatus value={roleLabel(e.role)} /></HRTd>
+              <HRTd><span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${roleBadgeColor(e.role)}`}>{roleLabel(e.role)}</span></HRTd>
               <HRTd>{e.teamName || '—'}</HRTd>
               <HRTd>{formatDate(e.joiningDate)}</HRTd>
               <HRTd><HRStatus value={e.isActive ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
