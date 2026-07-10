@@ -257,7 +257,7 @@ function EmployeesPageInner() {
                     </div>
                   </div>
                 </HRTd>
-                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : 'Sales Member')}</p></HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : 'Inside Sales Specialist')}</p></HRTd>
                 <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : 'No manager')}</p></HRTd>
                 <HRTd>{formatDate(employee.joiningDate)}</HRTd>
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
@@ -287,7 +287,7 @@ function EmployeesPageInner() {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
-                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : 'Sales Member')} · {viewing.employeeId || 'No ID'}</p>
+                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
               <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
@@ -315,7 +315,7 @@ function EmployeesPageInner() {
               <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
                 <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
                 <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
-                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.designation || 'Sales Member'} />
+                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.designation || 'Inside Sales Specialist'} />
               </Section>
 
               {/* Personal */}
@@ -400,7 +400,7 @@ function EmployeesPageInner() {
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="OPERATIONAL_HEAD">Operational Head</option></select></HRField>
+              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="TEAM_LEADER">Team Leader</option><option value="OPERATIONAL_HEAD">Operational Head</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
