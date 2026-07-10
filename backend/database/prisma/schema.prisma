@@ -40,8 +40,11 @@ model User {
   PayrollRecord       PayrollRecord[]
   sales               Sale[]
   CertificateAuditLog CertificateAuditLog[]
+  sentMessages        Message[]             @relation("SentMessages")
+  receivedMessages    Message[]             @relation("ReceivedMessages")
 
   LeaveRequest_reviewer LeaveRequest[] @relation("LeaveRequest_reviewerIdToUser")
+
   LeaveRequest_user     LeaveRequest[] @relation("LeaveRequest_userIdToUser")
 
   PerformanceReview_reviewer PerformanceReview[] @relation("PerformanceReview_reviewerIdToUser")
@@ -737,3 +740,21 @@ model StudentFeedback {
   @@index([createdAt])
   @@index([readByPoc])
 }
+
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  message    String
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+

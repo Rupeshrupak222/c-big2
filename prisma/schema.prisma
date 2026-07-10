@@ -60,6 +60,8 @@ model User {
   sales                Sale[]                @relation("SaleSalesperson")
   leadingTeam          Team?                 @relation("TeamLeader")
   team                 Team?                 @relation("TeamUsers", fields: [teamId], references: [id])
+  sentMessages         Message[]             @relation("SentMessages")
+  receivedMessages     Message[]             @relation("ReceivedMessages")
 
   @@index([teamId])
   @@index([role])
@@ -734,4 +736,21 @@ enum PaymentLinkStatus {
   PAID
   EXPIRED
   CANCELLED
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  message    String
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
 }
