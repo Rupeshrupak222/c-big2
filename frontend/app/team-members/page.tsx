@@ -96,7 +96,7 @@ export default function TeamMembersPage() {
           .map((employee: EmployeeApiItem) => ({
             id: employee.id,
             name: employee.name,
-            role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Sales Member',
+            role: employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.designation || 'Inside Sales Specialist',
             employeeId: employee.employeeId || '',
             designation: employee.designation || '',
             specialization: employee.specialization || '',

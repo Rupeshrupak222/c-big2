@@ -127,7 +127,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               <div className="min-w-0">
                 <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                  {isTeamMember ? (teamName || 'Sales Member') : isTeamLead ? (teamName || 'Team Leader') : isTech ? 'Team Rupesh' : 'Adyapan Hub'}
+                  {isTeamMember ? (teamName || 'Inside Sales Specialist') : isTeamLead ? (teamName || 'Team Leader') : isTech ? 'Tech Team' : 'Adyapan Hub'}
                 </p>
               </div>
             </div>
