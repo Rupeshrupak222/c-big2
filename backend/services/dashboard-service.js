@@ -358,7 +358,7 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
     ? { createdAt: { gte: new Date(dateFilter + 'T00:00:00.000Z'), lte: new Date(dateFilter + 'T23:59:59.999Z') } }
     : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
   const leads = await prisma.lead.findMany({
-    where: { assignedToId: salespersonId, ...dateWhere },
+    where: { assignedToId: salespersonId, firebaseId: null, ...dateWhere },
     include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
     orderBy: { createdAt: 'desc' },
   })
