@@ -508,6 +508,21 @@ async function routeRequest(req, res) {
     }
   }
 
+  // ── PRIVATE MESSAGING MODULE ──
+  if (path.startsWith('/api/messages') || path === '/api/team/members') {
+    const allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+    try {
+      actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
+    } catch (err) {
+      sendError(res, err)
+      return
+    }
+
+    const { handleMessageRequest } = require('./routes/message-routes')
+    await handleMessageRequest(req, res, path, url, prisma, actor, io, { sendJson, sendError, readJsonBody })
+    return
+  }
+
   if (req.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {
     sendJson(res, 200, {
       status: 'ok',
@@ -3786,9 +3801,30 @@ function addSecurityHeaders(res) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
 }
 
+let io = null
+
 const server = http.createServer((req, res) => {
   addSecurityHeaders(res)
   routeRequest(req, res).catch(error => sendError(res, error, req.headers))
+})
+
+const { Server } = require('socket.io')
+io = new Server(server, {
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  }
+})
+
+io.on('connection', (socket) => {
+  socket.on('join', (userId) => {
+    socket.join(userId)
+    console.log(`[Socket.IO] User ${userId} joined their private room`)
+  })
+
+  socket.on('disconnect', () => {
+    // console.log('[Socket.IO] User disconnected')
+  })
 })
 
 server.listen(PORT, () => {

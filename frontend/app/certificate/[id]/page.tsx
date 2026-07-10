@@ -233,12 +233,26 @@ export default function CertificateVerifyPage({ params }: { params: { id: string
 
                 {/* PDF Viewer / Preview Container */}
                 <div className="bg-gray-50 border rounded-2xl overflow-hidden aspect-[4/3] flex items-center justify-center relative shadow-inner">
-                  {/* Embedded PDF */}
+                  {/* Embedded PDF for supported devices */}
                   <iframe
                     src={`${downloadUrl}#toolbar=0`}
-                    className="w-full h-full border-none"
+                    className="w-full h-full border-none hidden sm:block"
                     title="Certificate PDF Preview"
                   />
+                  {/* Mobile Fallback Card */}
+                  <div className="sm:hidden p-6 text-center">
+                    <Award className="w-12 h-12 text-orange-400 mx-auto mb-3" />
+                    <span className="text-sm font-bold text-gray-700 block">Certificate Credential PDF</span>
+                    <span className="text-xs text-gray-400 block mt-1">PDF view is disabled on mobile devices. Click below to view the PDF.</span>
+                    <a
+                      href={downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-4 inline-flex items-center gap-1.5 bg-orange-50 text-orange-600 text-xs font-bold py-2 px-4 rounded-xl border border-orange-100"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View PDF
+                    </a>
+                  </div>
                 </div>
               </div>
 

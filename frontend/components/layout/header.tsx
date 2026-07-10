@@ -1,7 +1,11 @@
 "use client"
 
-import React, { useState } from 'react'
-import { Search, Bell, Plus, Moon, Sun, Menu, X } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Search, Bell, Plus, Moon, Sun, Menu, X, MessageSquare, Mail } from 'lucide-react'
+import { io as socketIO } from 'socket.io-client'
+import { apiUrl } from '@/lib/api-base'
+
+
 import { useTheme } from 'next-themes'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
@@ -100,6 +104,75 @@ export function Header({ onMenuClick }: HeaderProps) {
 
   const initials = profile.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
+  // Direct messages unread notifications state
+  const [unreadMsgThreads, setUnreadMsgThreads] = useState<any[]>([])
+  const socketRef = React.useRef<any>(null)
+
+  const fetchUnreadMessages = async () => {
+    if (!profile?.email || !isTech) return
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
+      const res = await fetch(apiUrl('/messages/inbox'), { headers })
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data)) {
+          setUnreadMsgThreads(data.filter((t: any) => !t.read))
+        }
+      }
+    } catch (e) {
+      console.error('[Header fetchUnreadMessages] error:', e)
+    }
+  }
+
+  useEffect(() => {
+    if (!profile?.email || !isTech) return
+    fetchUnreadMessages()
+    
+    // Connect to Socket.IO for real-time notifications in header
+    const getSocketUrl = () => {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL
+      if (apiBase) return apiBase.replace(/\/+$/, '')
+      return `${window.location.protocol}//${window.location.hostname}:4000`
+    }
+
+    const socketUrl = getSocketUrl()
+    const socket = socketIO(socketUrl)
+    socketRef.current = socket
+
+    socket.on('connect', () => {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (sessionId) headers['x-session-id'] = sessionId
+
+      fetch(apiUrl('/team/members'), { headers })
+        .then(r => r.json())
+        .then(members => {
+          if (Array.isArray(members)) {
+            const user = members.find((m: any) => m.email.toLowerCase() === profile.email.toLowerCase())
+            const userId = user?.id || profile.email
+            socket.emit('join', userId)
+          }
+        })
+        .catch(() => socket.emit('join', profile.email))
+    })
+
+    socket.on('receive_message', () => {
+      fetchUnreadMessages()
+    })
+
+    return () => {
+      socket.disconnect()
+    }
+  }, [profile?.email, isTech])
+
+
   const searchResults = searchQuery.length > 0
     ? searchRoutes.filter(r => r.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : []
@@ -184,8 +257,57 @@ export function Header({ onMenuClick }: HeaderProps) {
               </Button>
             </div>
 
+            {/* Direct Messages Section */}
+            {isTech && (
+              <div className="flex items-center px-1">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
+                      <Mail className="h-4 w-4" />
+                      {unreadMsgThreads.length > 0 && (
+                        <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }}
+                          className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-blue-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                          {unreadMsgThreads.reduce((sum, t) => sum + (t.unreadCount || 0), 0)}
+                        </motion.span>
+                      )}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1rem))] rounded-xl shadow-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                      <span className="font-semibold text-gray-900 dark:text-gray-100">Private Messages</span>
+                      {unreadMsgThreads.length > 0 && (
+                        <Badge className="bg-blue-100 text-blue-700 text-xs font-semibold border-0">
+                          {unreadMsgThreads.length} conversation{unreadMsgThreads.length > 1 ? 's' : ''}
+                        </Badge>
+                      )}
+                    </div>
+                    {unreadMsgThreads.length === 0 && (
+                      <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                        No unread messages
+                      </div>
+                    )}
+                    {unreadMsgThreads.slice(0, 5).map((t) => (
+                      <DropdownMenuItem key={t.partnerId}
+                        className="flex flex-col items-start gap-1 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-b-0 cursor-pointer"
+                        onClick={() => router.push(`/tech-team?tab=messages&userId=${t.partnerId}`)}>
+                        <div className="flex w-full items-start justify-between gap-2">
+                          <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t.from_name}</p>
+                          <span className="w-1.5 h-1.5 mt-1.5 rounded-full bg-blue-500 flex-shrink-0" />
+                        </div>
+                        <p className="text-xs text-gray-500 truncate w-full">{t.message}</p>
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuItem className="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer" onClick={() => router.push('/tech-team?tab=messages')}>
+                      <span className="w-full text-center text-sm font-semibold text-blue-600">View inbox</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
+
             {/* Separator */}
             <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
+
 
             {/* Notifications Section */}
             <div className="flex items-center px-1">
