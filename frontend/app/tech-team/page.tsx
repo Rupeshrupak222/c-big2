@@ -259,6 +259,25 @@ export default function TechTeamPage() {
   const [savingProject, setSavingProject] = useState(false)
   const [projectSaveMsg, setProjectSaveMsg] = useState<string | null>(null)
 
+  const [projectOverrides, setProjectOverrides] = useState<Record<string, { progress: number; status: string }>>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}')
+      }
+    } catch {}
+    return {}
+  })
+
+  // Merge static PROJECTS with customProjects and apply local storage overrides
+  const mergedProjects = (() => {
+    return [...PROJECTS, ...customProjects].map(p => {
+      const override = projectOverrides[p.id]
+      return override
+        ? { ...p, progress: override.progress, status: override.status as typeof p.status }
+        : p
+    })
+  })()
+
   useEffect(() => {
     const p = getProfile()
     let name = p.name || ''
@@ -311,6 +330,44 @@ export default function TechTeamPage() {
   React.useEffect(() => { isTechRef.current = isTech }, [isTech])
   React.useEffect(() => { canSeeAllRef.current = canSeeAll }, [canSeeAll])
 
+  const fetchProjectOverrides = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/project-overrides${queryParams}`), { headers })
+      const data = await res.json()
+      if (res.ok && data.success && data.data) {
+        const overrides: Record<string, { progress: number; status: string }> = {}
+        data.data.forEach((row: any) => {
+          if (row.project) {
+            const project = PROJECTS.find(p => p.name.toLowerCase() === row.project.toLowerCase())
+            const projectId = project ? project.id : `custom-${row.project.replace(/[^a-z0-9]/gi, '-').toLowerCase()}`
+            overrides[projectId] = { progress: row.progress, status: row.status }
+          }
+        })
+
+        // Merge with local storage overrides
+        const localOverrides = (() => {
+          try {
+            return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}')
+          } catch {
+            return {}
+          }
+        })()
+
+        const merged = { ...localOverrides, ...overrides }
+        setProjectOverrides(merged)
+        localStorage.setItem('tech_project_overrides', JSON.stringify(merged))
+      }
+    } catch (e) {
+      console.error('fetchProjectOverrides exception:', e)
+    }
+  }, [])
+
   const fetchUpdates = useCallback(async () => {
     if (!profileEmailRef.current && !canSeeAllRef.current) return
     setLoading(true)
@@ -334,16 +391,22 @@ export default function TechTeamPage() {
 
   // Trigger fetch when profile first loads or date changes
   useEffect(() => {
-    if (profile && (profile.email || canSeeAll)) fetchUpdates()
+    if (profile && (profile.email || canSeeAll)) {
+      fetchUpdates()
+      fetchProjectOverrides()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchUpdates, profile?.email, canSeeAll])
+  }, [fetchUpdates, fetchProjectOverrides, profile?.email, canSeeAll])
 
   // Realtime — stable channel, not re-subscribed on every render
   useEffect(() => {
     const supabase = createClient()
     const ch = supabase.channel('tech-updates-rt')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tech_work_updates' },
-        () => { fetchUpdates() })
+        () => {
+          fetchUpdates()
+          fetchProjectOverrides()
+        })
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -896,31 +959,43 @@ export default function TechTeamPage() {
         setCustomProjects(updated)
         localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
       } else {
-        // For built-in PROJECTS, save override in localStorage
-        const overrides: Record<string, { progress: number; status: string }> = JSON.parse(
-          localStorage.getItem('tech_project_overrides') || '{}'
-        )
-        overrides[editingProject.id] = { progress: newProgress, status: newStatus }
+        // For built-in PROJECTS, save override in localStorage and update state
+        const overrides = { ...projectOverrides, [editingProject.id]: { progress: newProgress, status: newStatus } }
+        setProjectOverrides(overrides)
         localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
       }
 
-      // Save project update to Supabase for admin visibility
-      const supabase = createClient()
+      // Save project update to Express Backend (bypasses Supabase restrictions)
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
       const note = editProjectData.note.trim()
       const isComplete = newProgress >= 100
-      await supabase.from('tech_work_updates').insert({
-        email: profile.email,
-        name: profile.name,
-        update_text: `[PROJECT UPDATE] ${editingProject.name} — Progress: ${newProgress}%${isComplete ? ' 🎉 COMPLETED' : ''}${note ? ` | Note: ${note}` : ''}`,
-        project: editingProject.name,
-        status: isComplete ? 'completed' : 'in-progress',
-        work_date: today(),
-        progress: newProgress,
-        replies: [],
-        submitted_for_review: isComplete,
+
+      const res = await fetch(apiUrl(`/messages/save-project-edit${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          projectName: editingProject.name,
+          progress: newProgress,
+          status: newStatus,
+          note: note
+        })
       })
+
+      if (!res.ok) {
+        const errData = await res.json()
+        throw new Error(errData.message || 'Failed to save progress on backend server')
+      }
+
+      // Sync project overrides state dynamically from backend data
+      await fetchProjectOverrides()
+
       setProjectSaveMsg(isComplete
-        ? '🎉 Project marked as complete! Admin will be notified.'
+        ? `🎉 Congratulations! ${editingProject.name} has got live!`
         : '✅ Project progress updated!')
       setTimeout(() => { setEditProjectOpen(false); setProjectSaveMsg(null) }, 2000)
       // Refresh updates so leader/admin sees the new entry
@@ -1010,7 +1085,7 @@ export default function TechTeamPage() {
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Team</p>
             </div>
             <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
-              <p className="text-lg sm:text-2xl font-bold text-white">{PROJECTS.length}</p>
+              <p className="text-lg sm:text-2xl font-bold text-white">{mergedProjects.length}</p>
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Projects</p>
             </div>
           </div>
@@ -1035,7 +1110,7 @@ export default function TechTeamPage() {
       {activeTab === 'updates' && (
         <div className="space-y-5">
           {/* Charts — shown for leader and admin */}
-          {(isLeader || isAdmin) && <DashboardCharts updates={updates} />}
+          {(isLeader || isAdmin) && <DashboardCharts updates={updates} mergedProjects={mergedProjects} />}
           {/* Post form — tech members + tech leader both post updates */}
           {(isTech || isLeader) && (
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
@@ -1174,7 +1249,7 @@ export default function TechTeamPage() {
               <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} max={today()}
                 className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
             </div>
-            <button onClick={fetchUpdates} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-500 transition-colors">
+            <button onClick={() => { fetchUpdates(); fetchProjectOverrides(); }} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-500 transition-colors">
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
           </div>
@@ -1980,7 +2055,7 @@ export default function TechTeamPage() {
                 <CalendarDays className="w-4 h-4 text-gray-400" />
                 <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)}
                   className="text-xs border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300" />
-                <Button variant="ghost" size="sm" onClick={fetchUpdates} className="h-7 text-xs gap-1">
+                <Button variant="ghost" size="sm" onClick={() => { fetchUpdates(); fetchProjectOverrides(); }} className="h-7 text-xs gap-1">
                   <RefreshCw className="w-3 h-3" /> Refresh
                 </Button>
               </div>
@@ -1997,19 +2072,11 @@ export default function TechTeamPage() {
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[...PROJECTS, ...customProjects].map(project => {
-            // Apply any saved progress/status overrides for built-in projects
-            const overrides: Record<string, { progress: number; status: string }> = (() => {
-              try { return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}') } catch { return {} }
-            })()
-            const override = overrides[project.id]
-            const displayProject = override
-              ? { ...project, progress: override.progress, status: override.status as typeof project.status }
-              : project
+          {mergedProjects.map(displayProject => {
             const cfg = STATUS_CFG[displayProject.status] || STATUS_CFG['in-progress']
             const SI = cfg.icon; const PI = PROJECT_ICONS[displayProject.name] || Code
             return (
-              <div key={project.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
+              <div key={displayProject.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md flex-shrink-0"><PI className="w-5 h-5 text-white" /></div>
@@ -2043,8 +2110,13 @@ export default function TechTeamPage() {
                   {displayProject.tech.map(t => <span key={t} className="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600">{t}</span>)}
                 </div>
                 {displayProject.progress >= 100 && (
-                  <div className="mt-3 flex items-center gap-1.5 text-green-600 text-xs font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Project Complete
+                  <div className="mt-3">
+                    <div className="flex items-center gap-1.5 text-green-600 text-xs font-medium mb-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Project Complete
+                    </div>
+                    <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
+                      🎉 Congratulations! {displayProject.name} has got live!
+                    </div>
                   </div>
                 )}
               </div>
@@ -2203,7 +2275,7 @@ export default function TechTeamPage() {
                 <GitBranch className="w-4 h-4 text-blue-500" /> Project Progress
               </h3>
               <div className="space-y-3">
-                {PROJECTS.map(p => (
+                {mergedProjects.map(p => (
                   <div key={p.id}>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{p.name}</span>
@@ -2250,28 +2322,28 @@ export default function TechTeamPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div className="text-center bg-green-50 dark:bg-green-900/20 rounded-xl p-4">
                   <CheckCircle2 className="w-6 h-6 text-green-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-green-700">{PROJECTS.filter(p=>p.status==='live').length}</p>
+                  <p className="text-2xl font-bold text-green-700">{mergedProjects.filter(p=>p.status==='live').length}</p>
                   <p className="text-[10px] text-green-600 font-medium uppercase">Live</p>
                 </div>
                 <div className="text-center bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4">
                   <Clock className="w-6 h-6 text-blue-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-blue-700">{PROJECTS.filter(p=>p.status==='in-progress').length}</p>
+                  <p className="text-2xl font-bold text-blue-700">{mergedProjects.filter(p=>p.status==='in-progress').length}</p>
                   <p className="text-[10px] text-blue-600 font-medium uppercase">In Progress</p>
                 </div>
                 <div className="text-center bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-4">
                   <AlertCircle className="w-6 h-6 text-yellow-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-yellow-700">{PROJECTS.filter(p=>p.status==='planning').length}</p>
+                  <p className="text-2xl font-bold text-yellow-700">{mergedProjects.filter(p=>p.status==='planning').length}</p>
                   <p className="text-[10px] text-yellow-600 font-medium uppercase">Planning</p>
                 </div>
               </div>
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-gray-500 font-medium">Overall Completion</span>
-                  <span className="text-xs font-bold text-gray-700">{Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%</span>
+                  <span className="text-xs font-bold text-gray-700">{Math.round(mergedProjects.reduce((s,p)=>s+p.progress,0)/mergedProjects.length)}%</span>
                 </div>
                 <div className="h-3 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
                   <div className="h-full rounded-full bg-gradient-to-r from-green-500 via-blue-500 to-indigo-500"
-                    style={{width:`${Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%`}} />
+                    style={{width:`${Math.round(mergedProjects.reduce((s,p)=>s+p.progress,0)/mergedProjects.length)}%`}} />
                 </div>
               </div>
             </div>
@@ -2401,22 +2473,42 @@ export default function TechTeamPage() {
               {/* Projects this member works on */}
               <div>
                 <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Assigned Projects</h4>
-                <div className="space-y-2">
-                  {PROJECTS.filter(p => p.status !== 'planning').map(p => (
-                    <div key={p.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
-                        {React.createElement(PROJECT_ICONS[p.name] || Code, { className: "w-4 h-4 text-white" })}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{p.name}</p>
-                        <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden mt-1">
-                          <div className={cn("h-full rounded-full", p.progress===100?"bg-green-500":"bg-blue-500")} style={{width:`${p.progress}%`}} />
+                {(() => {
+                  const assigned = mergedProjects
+                    .filter(p => p.status !== 'planning')
+                    .filter(p => {
+                      if (!selectedMember) return false
+                      return selectedMember.skills.some(skill => 
+                        skill.toLowerCase().includes(p.name.toLowerCase()) || 
+                        skill.toLowerCase().includes('all projects')
+                      )
+                    })
+
+                  if (assigned.length === 0) {
+                    return (
+                      <p className="text-xs text-gray-400 italic py-2">No active projects assigned.</p>
+                    )
+                  }
+
+                  return (
+                    <div className="space-y-2">
+                      {assigned.map(p => (
+                        <div key={p.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
+                          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                            {React.createElement(PROJECT_ICONS[p.name] || Code, { className: "w-4 h-4 text-white" })}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{p.name}</p>
+                            <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden mt-1">
+                              <div className={cn("h-full rounded-full", p.progress===100?"bg-green-500":"bg-blue-500")} style={{width:`${p.progress}%`}} />
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-bold text-gray-500">{p.progress}%</span>
                         </div>
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-500">{p.progress}%</span>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )
+                })()}
               </div>
             </div>
           </div>
@@ -2872,7 +2964,7 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
 }
 
 // ─── Dashboard Charts Component ──────────────────────────────────────────────
-function DashboardCharts({ updates }: { updates: WorkUpdate[] }) {
+function DashboardCharts({ updates, mergedProjects }: { updates: WorkUpdate[]; mergedProjects: any[] }) {
   const [Chart, setChart] = useState<any>(null)
 
   useEffect(() => {
@@ -2899,7 +2991,7 @@ function DashboardCharts({ updates }: { updates: WorkUpdate[] }) {
   const memberData = Object.entries(byMember).map(([name, count]) => ({ name: name.split(' ')[0], updates: count }))
 
   // Project progress for bar chart
-  const progressData = PROJECTS.map(p => ({ name: p.name.length > 10 ? p.name.slice(0,10)+'…' : p.name, progress: p.progress }))
+  const progressData = mergedProjects.map(p => ({ name: p.name.length > 10 ? p.name.slice(0,10)+'…' : p.name, progress: p.progress }))
 
   if (!Chart) {
     return (
