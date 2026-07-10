@@ -145,7 +145,6 @@ function clearAuthRole(): void {
   window.dispatchEvent(new CustomEvent(AUTH_STATE_CHANGED, { detail: { role: null } }))
 }
 
-/** Instantly clear all local auth state without any network calls */
 export function clearLocalSession(): void {
   if (typeof window === 'undefined') return
   localStorage.removeItem(ROLE_KEY)
@@ -153,6 +152,9 @@ export function clearLocalSession(): void {
   localStorage.removeItem(SESSION_ID_KEY)
   localStorage.removeItem(DEMO_SESSION_KEY)
   localStorage.removeItem('crm_access_token')
+  localStorage.removeItem('crm_profile_admin')
+  localStorage.removeItem('crm_profile_teamlead')
+  localStorage.removeItem('crm_profile_tech')
   document.cookie = 'crm_access_token=; path=/; max-age=0'
   _authCache = null
 }
