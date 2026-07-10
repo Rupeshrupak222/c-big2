@@ -368,11 +368,11 @@ export default function TechTeamPage() {
         'Content-Type': 'application/json',
       }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
       const [inboxRes, sentRes] = await Promise.all([
-        fetch(apiUrl('/messages/inbox'), { headers }),
-        fetch(apiUrl('/messages/sent'), { headers })
+        fetch(apiUrl(`/messages/inbox${queryParams}`), { headers }),
+        fetch(apiUrl(`/messages/sent${queryParams}`), { headers })
       ])
 
       const inboxData = await inboxRes.json()
@@ -395,9 +395,9 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl('/team/members'), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/team/members${queryParams}`), { headers })
       const data = await res.json()
       if (res.ok && Array.isArray(data)) {
         setDbTeamMembers(data)
@@ -438,12 +438,14 @@ export default function TechTeamPage() {
             return [...prev, newMsg]
           })
           // Mark single message as read
-          fetch(apiUrl(`/messages/read/${newMsg.id}`), {
+          const token = localStorage.getItem('crm_access_token')
+          const sessionId = localStorage.getItem('crm_session_id')
+          const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+          fetch(apiUrl(`/messages/read/${newMsg.id}${queryParams}`), {
             method: 'PATCH',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${localStorage.getItem('crm_access_token')}`,
-              'x-session-id': localStorage.getItem('crm_session_id') || ''
+              'Authorization': `Bearer ${token}`
             }
           }).catch(console.error)
         }
@@ -472,16 +474,16 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl(`/messages/conversation/${partnerId}`), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/messages/conversation/${partnerId}${queryParams}`), { headers })
       const data = await res.json()
       if (res.ok) {
         setActiveConversation(data)
       }
 
       // Mark all as read from this partner
-      await fetch(apiUrl(`/messages/read-all/${partnerId}`), { method: 'PATCH', headers })
+      await fetch(apiUrl(`/messages/read-all/${partnerId}${queryParams}`), { method: 'PATCH', headers })
       fetchMessages()
     } catch (e) {
       console.error('Failed to load conversation:', e)
@@ -499,9 +501,9 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl('/messages/send'), {
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/messages/send${queryParams}`), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -1575,9 +1577,9 @@ export default function TechTeamPage() {
                         'Content-Type': 'application/json',
                       }
                       if (token) headers['Authorization'] = `Bearer ${token}`
-                      if (sessionId) headers['x-session-id'] = sessionId
 
-                      const res = await fetch(apiUrl('/messages/send'), {
+                      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+                      const res = await fetch(apiUrl(`/messages/send${queryParams}`), {
                         method: 'POST',
                         headers,
                         body: JSON.stringify({
