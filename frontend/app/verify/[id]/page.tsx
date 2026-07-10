@@ -75,7 +75,7 @@ export default function VerifyPage({ params }: { params: { id: string } }) {
     document.title = 'Verify Certificate — ADYAPAN'
   }
 
-  const downloadUrl = `/api/public/certificates/download/${encodeURIComponent(cert?.certificateId || certId)}`
+  const downloadUrl = apiUrl(`/public/certificates/download/${encodeURIComponent(cert?.certificateId || certId)}`)
 
   const formatDateStr = (dateStr?: string) => {
     if (!dateStr) return ''

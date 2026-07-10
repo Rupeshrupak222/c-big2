@@ -1,5 +1,33 @@
 const { prisma } = require('../db/prisma')
 
+async function ensureTechWorkUpdatesTable(dbPrisma) {
+  try {
+    await dbPrisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS public.tech_work_updates (
+        id SERIAL PRIMARY KEY,
+        email text NOT NULL,
+        name text NOT NULL,
+        update_text text NOT NULL,
+        project text NOT NULL,
+        status text NOT NULL,
+        work_date date NOT NULL,
+        progress integer,
+        replies jsonb DEFAULT '[]'::jsonb,
+        submitted_for_review boolean DEFAULT false,
+        created_at timestamp with time zone DEFAULT NOW() NOT NULL
+      );
+    `)
+    await dbPrisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS idx_tech_updates_date ON public.tech_work_updates (work_date DESC);
+    `)
+    await dbPrisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS idx_tech_updates_email ON public.tech_work_updates (email);
+    `)
+  } catch (err) {
+    console.error('Error ensuring tech_work_updates table exists:', err)
+  }
+}
+
 async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, helpers) {
   const { sendJson, sendError, readJsonBody } = helpers
   const currentUserId = actor.id
@@ -210,6 +238,138 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
       }
 
       sendJson(res, 200, { success: true, count: updateResult.count })
+      return
+    }
+
+    // GET /api/messages/project-overrides
+    if (req.method === 'GET' && path === '/api/messages/project-overrides') {
+      try {
+        await ensureTechWorkUpdatesTable(dbPrisma)
+        const rows = await dbPrisma.$queryRaw`
+          SELECT project, progress, status 
+          FROM public.tech_work_updates 
+          WHERE progress IS NOT NULL 
+          ORDER BY created_at ASC
+        `
+        sendJson(res, 200, { success: true, data: rows })
+      } catch (err) {
+        console.error('Error fetching project overrides:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/save-project-edit
+    if (req.method === 'POST' && path === '/api/messages/save-project-edit') {
+      try {
+        await ensureTechWorkUpdatesTable(dbPrisma)
+        const body = await readJsonBody(req)
+        const { projectName, progress, status, note } = body
+        const newProgress = Math.min(100, Math.max(0, Number(progress) || 0))
+        const cleanNote = String(note || '').trim()
+        const isComplete = newProgress >= 100
+
+        // Find the sender user (leader)
+        const sender = await dbPrisma.user.findUnique({ where: { id: currentUserId } })
+        if (!sender) {
+          sendJson(res, 404, { success: false, message: 'User not found' })
+          return
+        }
+
+        const updateText = `[PROJECT UPDATE] ${projectName} — Progress: ${newProgress}%${isComplete ? ' 🎉 COMPLETED' : ''}${cleanNote ? ` | Note: ${cleanNote}` : ''}`
+        const workDateStr = new Date().toISOString().slice(0, 10)
+
+        // Insert into public.tech_work_updates table
+        await dbPrisma.$executeRaw`
+          INSERT INTO public.tech_work_updates (
+            email, name, update_text, project, status, work_date, progress, submitted_for_review, replies
+          ) VALUES (
+            ${sender.email}, 
+            ${sender.name}, 
+            ${updateText}, 
+            ${projectName}, 
+            ${isComplete ? 'completed' : 'in-progress'}, 
+            CAST(${workDateStr} AS date), 
+            ${newProgress}, 
+            ${isComplete}, 
+            CAST('[]' AS jsonb)
+          )
+        `
+
+        // Send note to Admin as a direct message
+        const admins = await dbPrisma.user.findMany({
+          where: {
+            role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+            isActive: true
+          }
+        })
+
+        const messageText = `[PROJECT UPDATE: ${projectName} (${newProgress}%)] ${cleanNote ? `Note: ${cleanNote}` : 'Progress updated'}`
+        for (const admin of admins) {
+          if (admin.id === currentUserId) continue
+          const msg = await dbPrisma.message.create({
+            data: {
+              senderId: currentUserId,
+              receiverId: admin.id,
+              message: messageText
+            }
+          })
+          if (io) {
+            io.to(admin.id).emit('receive_message', msg)
+          }
+        }
+
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error saving project edit:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/send-project-note
+    if (req.method === 'POST' && path === '/api/messages/send-project-note') {
+      const body = await readJsonBody(req)
+      const { projectName, progress, note } = body
+      const cleanNote = String(note || '').trim()
+
+      if (!projectName) {
+        sendJson(res, 400, { success: false, message: 'Project name is required' })
+        return
+      }
+
+      // Find all admins and super admins
+      const admins = await dbPrisma.user.findMany({
+        where: {
+          role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+          isActive: true
+        }
+      })
+
+      const sender = await dbPrisma.user.findUnique({ where: { id: currentUserId } })
+      const senderName = sender ? sender.name : 'Tech Lead'
+      
+      const messageText = `[PROJECT UPDATE: ${projectName} (${progress}%)] ${cleanNote ? `Note: ${cleanNote}` : 'Progress updated'}`
+
+      const createdMessages = []
+      for (const admin of admins) {
+        if (admin.id === currentUserId) continue
+
+        const msg = await dbPrisma.message.create({
+          data: {
+            senderId: currentUserId,
+            receiverId: admin.id,
+            message: messageText
+          }
+        })
+        createdMessages.push(msg)
+
+        if (io) {
+          io.to(admin.id).emit('receive_message', msg)
+        }
+      }
+
+      sendJson(res, 200, { success: true, count: createdMessages.length })
       return
     }
 

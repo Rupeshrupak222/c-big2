@@ -10,7 +10,8 @@
     "start": "node server.js",
     "dev": "node server.js",
     "migrate:deploy": "prisma migrate deploy --schema=database/prisma/schema.prisma",
-    "prisma:generate": "prisma generate --schema=database/prisma/schema.prisma"
+    "prisma:generate": "prisma generate --schema=database/prisma/schema.prisma",
+    "postinstall": "npm run prisma:generate"
   },
   "prisma": {
     "schema": "database/prisma/schema.prisma"

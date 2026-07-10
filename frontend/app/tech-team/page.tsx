@@ -259,6 +259,25 @@ export default function TechTeamPage() {
   const [savingProject, setSavingProject] = useState(false)
   const [projectSaveMsg, setProjectSaveMsg] = useState<string | null>(null)
 
+  const [projectOverrides, setProjectOverrides] = useState<Record<string, { progress: number; status: string }>>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}')
+      }
+    } catch {}
+    return {}
+  })
+
+  // Merge static PROJECTS with customProjects and apply local storage overrides
+  const mergedProjects = (() => {
+    return [...PROJECTS, ...customProjects].map(p => {
+      const override = projectOverrides[p.id]
+      return override
+        ? { ...p, progress: override.progress, status: override.status as typeof p.status }
+        : p
+    })
+  })()
+
   useEffect(() => {
     const p = getProfile()
     let name = p.name || ''
@@ -311,6 +330,44 @@ export default function TechTeamPage() {
   React.useEffect(() => { isTechRef.current = isTech }, [isTech])
   React.useEffect(() => { canSeeAllRef.current = canSeeAll }, [canSeeAll])
 
+  const fetchProjectOverrides = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/project-overrides${queryParams}`), { headers })
+      const data = await res.json()
+      if (res.ok && data.success && data.data) {
+        const overrides: Record<string, { progress: number; status: string }> = {}
+        data.data.forEach((row: any) => {
+          if (row.project) {
+            const project = PROJECTS.find(p => p.name.toLowerCase() === row.project.toLowerCase())
+            const projectId = project ? project.id : `custom-${row.project.replace(/[^a-z0-9]/gi, '-').toLowerCase()}`
+            overrides[projectId] = { progress: row.progress, status: row.status }
+          }
+        })
+
+        // Merge with local storage overrides
+        const localOverrides = (() => {
+          try {
+            return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}')
+          } catch {
+            return {}
+          }
+        })()
+
+        const merged = { ...localOverrides, ...overrides }
+        setProjectOverrides(merged)
+        localStorage.setItem('tech_project_overrides', JSON.stringify(merged))
+      }
+    } catch (e) {
+      console.error('fetchProjectOverrides exception:', e)
+    }
+  }, [])
+
   const fetchUpdates = useCallback(async () => {
     if (!profileEmailRef.current && !canSeeAllRef.current) return
     setLoading(true)
@@ -334,16 +391,22 @@ export default function TechTeamPage() {
 
   // Trigger fetch when profile first loads or date changes
   useEffect(() => {
-    if (profile && (profile.email || canSeeAll)) fetchUpdates()
+    if (profile && (profile.email || canSeeAll)) {
+      fetchUpdates()
+      fetchProjectOverrides()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchUpdates, profile?.email, canSeeAll])
+  }, [fetchUpdates, fetchProjectOverrides, profile?.email, canSeeAll])
 
   // Realtime — stable channel, not re-subscribed on every render
   useEffect(() => {
     const supabase = createClient()
     const ch = supabase.channel('tech-updates-rt')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tech_work_updates' },
-        () => { fetchUpdates() })
+        () => {
+          fetchUpdates()
+          fetchProjectOverrides()
+        })
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -368,11 +431,11 @@ export default function TechTeamPage() {
         'Content-Type': 'application/json',
       }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
       const [inboxRes, sentRes] = await Promise.all([
-        fetch(apiUrl('/messages/inbox'), { headers }),
-        fetch(apiUrl('/messages/sent'), { headers })
+        fetch(apiUrl(`/messages/inbox${queryParams}`), { headers }),
+        fetch(apiUrl(`/messages/sent${queryParams}`), { headers })
       ])
 
       const inboxData = await inboxRes.json()
@@ -395,9 +458,9 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl('/team/members'), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/team/members${queryParams}`), { headers })
       const data = await res.json()
       if (res.ok && Array.isArray(data)) {
         setDbTeamMembers(data)
@@ -420,12 +483,16 @@ export default function TechTeamPage() {
     const userId = user?.id || profile.email
 
     const socketUrl = getSocketUrl()
-    const socket = socketIO(socketUrl)
+    const socket = socketIO(socketUrl, { transports: ['websocket', 'polling'] })
     socketRef.current = socket
 
     socket.on('connect', () => {
       console.log('[Socket.IO] Connected to messaging server')
       if (userId) socket.emit('join', userId)
+    })
+
+    socket.on('connect_error', (err: any) => {
+      console.warn('[Socket.IO] Connection error, falling back to polling:', err.message)
     })
 
     socket.on('receive_message', (newMsg: any) => {
@@ -437,15 +504,23 @@ export default function TechTeamPage() {
             if (prev.some(m => m.id === newMsg.id)) return prev
             return [...prev, newMsg]
           })
-          // Mark single message as read
-          fetch(apiUrl(`/messages/read/${newMsg.id}`), {
+           // Mark single message as read
+          const token = localStorage.getItem('crm_access_token')
+          const sessionId = localStorage.getItem('crm_session_id')
+          const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+          fetch(apiUrl(`/messages/read/${newMsg.id}${queryParams}`), {
             method: 'PATCH',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${localStorage.getItem('crm_access_token')}`,
-              'x-session-id': localStorage.getItem('crm_session_id') || ''
+              'Authorization': `Bearer ${token}`
             }
-          }).catch(console.error)
+          })
+            .then(() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('messages-read'))
+              }
+            })
+            .catch(console.error)
         }
         return currentPartner
       })
@@ -455,8 +530,34 @@ export default function TechTeamPage() {
       setActiveConversation(prev => prev.map(m => m.id === updatedMsg.id ? { ...m, isRead: true } : m))
     })
 
+    // Fallback: poll for new messages every 5 seconds when chat is open
+    const pollInterval = setInterval(() => {
+      setOpenChatPartner(currentPartner => {
+        if (currentPartner) {
+          const token = localStorage.getItem('crm_access_token')
+          const sessionId = localStorage.getItem('crm_session_id')
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+          if (token) headers['Authorization'] = `Bearer ${token}`
+          const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+          fetch(apiUrl(`/messages/conversation/${currentPartner.id}${queryParams}`), { headers })
+            .then(r => r.json())
+            .then(data => {
+              if (Array.isArray(data)) {
+                setActiveConversation(prev => {
+                  if (data.length !== prev.length) return data
+                  return prev
+                })
+              }
+            })
+            .catch(() => {})
+        }
+        return currentPartner
+      })
+    }, 5000)
+
     return () => {
       socket.disconnect()
+      clearInterval(pollInterval)
     }
   }, [profile?.email, dbTeamMembers])
 
@@ -472,17 +573,20 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl(`/messages/conversation/${partnerId}`), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/messages/conversation/${partnerId}${queryParams}`), { headers })
       const data = await res.json()
       if (res.ok) {
         setActiveConversation(data)
       }
 
       // Mark all as read from this partner
-      await fetch(apiUrl(`/messages/read-all/${partnerId}`), { method: 'PATCH', headers })
+      await fetch(apiUrl(`/messages/read-all/${partnerId}${queryParams}`), { method: 'PATCH', headers })
       fetchMessages()
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('messages-read'))
+      }
     } catch (e) {
       console.error('Failed to load conversation:', e)
     } finally {
@@ -499,9 +603,9 @@ export default function TechTeamPage() {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl('/messages/send'), {
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/messages/send${queryParams}`), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -526,9 +630,11 @@ export default function TechTeamPage() {
   // Auto scroll to bottom of chat
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 100)
     }
-  }, [activeConversation, chatOpen])
+  }, [activeConversation, chatOpen, loadingChat])
 
   // Open chat automatically if query parameter is present
   useEffect(() => {
@@ -553,6 +659,16 @@ export default function TechTeamPage() {
       fetchMessages()
       loadMembers()
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, profile?.email])
+
+  // Auto-refresh inbox every 8 seconds when on messages tab
+  useEffect(() => {
+    if (activeTab !== 'messages') return
+    const interval = setInterval(() => {
+      fetchMessages()
+    }, 8000)
+    return () => clearInterval(interval)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, profile?.email])
 
@@ -843,31 +959,43 @@ export default function TechTeamPage() {
         setCustomProjects(updated)
         localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
       } else {
-        // For built-in PROJECTS, save override in localStorage
-        const overrides: Record<string, { progress: number; status: string }> = JSON.parse(
-          localStorage.getItem('tech_project_overrides') || '{}'
-        )
-        overrides[editingProject.id] = { progress: newProgress, status: newStatus }
+        // For built-in PROJECTS, save override in localStorage and update state
+        const overrides = { ...projectOverrides, [editingProject.id]: { progress: newProgress, status: newStatus } }
+        setProjectOverrides(overrides)
         localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
       }
 
-      // Save project update to Supabase for admin visibility
-      const supabase = createClient()
+      // Save project update to Express Backend (bypasses Supabase restrictions)
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
       const note = editProjectData.note.trim()
       const isComplete = newProgress >= 100
-      await supabase.from('tech_work_updates').insert({
-        email: profile.email,
-        name: profile.name,
-        update_text: `[PROJECT UPDATE] ${editingProject.name} — Progress: ${newProgress}%${isComplete ? ' 🎉 COMPLETED' : ''}${note ? ` | Note: ${note}` : ''}`,
-        project: editingProject.name,
-        status: isComplete ? 'completed' : 'in-progress',
-        work_date: today(),
-        progress: newProgress,
-        replies: [],
-        submitted_for_review: isComplete,
+
+      const res = await fetch(apiUrl(`/messages/save-project-edit${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          projectName: editingProject.name,
+          progress: newProgress,
+          status: newStatus,
+          note: note
+        })
       })
+
+      if (!res.ok) {
+        const errData = await res.json()
+        throw new Error(errData.message || 'Failed to save progress on backend server')
+      }
+
+      // Sync project overrides state dynamically from backend data
+      await fetchProjectOverrides()
+
       setProjectSaveMsg(isComplete
-        ? '🎉 Project marked as complete! Admin will be notified.'
+        ? `🎉 Congratulations! ${editingProject.name} has got live!`
         : '✅ Project progress updated!')
       setTimeout(() => { setEditProjectOpen(false); setProjectSaveMsg(null) }, 2000)
       // Refresh updates so leader/admin sees the new entry
@@ -957,7 +1085,7 @@ export default function TechTeamPage() {
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Team</p>
             </div>
             <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
-              <p className="text-lg sm:text-2xl font-bold text-white">{PROJECTS.length}</p>
+              <p className="text-lg sm:text-2xl font-bold text-white">{mergedProjects.length}</p>
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Projects</p>
             </div>
           </div>
@@ -982,7 +1110,7 @@ export default function TechTeamPage() {
       {activeTab === 'updates' && (
         <div className="space-y-5">
           {/* Charts — shown for leader and admin */}
-          {(isLeader || isAdmin) && <DashboardCharts updates={updates} />}
+          {(isLeader || isAdmin) && <DashboardCharts updates={updates} mergedProjects={mergedProjects} />}
           {/* Post form — tech members + tech leader both post updates */}
           {(isTech || isLeader) && (
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm">
@@ -1121,7 +1249,7 @@ export default function TechTeamPage() {
               <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} max={today()}
                 className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400" />
             </div>
-            <button onClick={fetchUpdates} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-500 transition-colors">
+            <button onClick={() => { fetchUpdates(); fetchProjectOverrides(); }} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-500 transition-colors">
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
           </div>
@@ -1575,9 +1703,9 @@ export default function TechTeamPage() {
                         'Content-Type': 'application/json',
                       }
                       if (token) headers['Authorization'] = `Bearer ${token}`
-                      if (sessionId) headers['x-session-id'] = sessionId
 
-                      const res = await fetch(apiUrl('/messages/send'), {
+                      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+                      const res = await fetch(apiUrl(`/messages/send${queryParams}`), {
                         method: 'POST',
                         headers,
                         body: JSON.stringify({
@@ -1663,7 +1791,7 @@ export default function TechTeamPage() {
                             </div>
                             <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                           </div>
-                          <p className="text-sm text-gray-700 dark:text-gray-300 truncate">{msg.message}</p>
+                          <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                         </div>
                       ))}
                     </div>
@@ -1713,7 +1841,7 @@ export default function TechTeamPage() {
                               </div>
                               <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                             </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-300 truncate">{msg.message}</p>
+                            <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                           </div>
                         )
                       })}
@@ -1780,30 +1908,98 @@ export default function TechTeamPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Input Area */}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={chatInputText}
-                  onChange={e => setChatInputText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
+              {/* Input Area — WhatsApp style with full emoji & attachments */}
+              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
+                {/* Emoji Picker - Full categories */}
+                <div id="emoji-panel-tech" className="hidden bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-3 max-h-48 overflow-y-auto">
+                  {[
+                    { label: '😊 Smileys', emojis: ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😊','😇','🥰','😍','🤩','😘','😗','😚','😙','🥲','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🫡'] },
+                    { label: '👋 Gestures', emojis: ['👋','🤚','✋','🖖','👌','🤌','🤏','✌️','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝️','👍','👎','✊','👊','🤛','🤜','👏','🙌','🫶','🤝','🙏'] },
+                    { label: '❤️ Hearts', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','💕','💞','💓','💗','💖','💘','💝'] },
+                    { label: '🎉 Celebrate', emojis: ['🎉','🎊','🎈','🎁','🎀','🎆','🎇','✨','🎯','🏆','🥇','🥈','🥉','🏅','💯','🔥','⭐','💪','🫡'] },
+                    { label: '💼 Work', emojis: ['💼','📱','💻','🖥️','📞','📧','📝','📋','📎','🔗','✅','❌','⚠️','💡','🔔','🕐','📌','🗂️','📊','📈'] },
+                  ].map(cat => (
+                    <div key={cat.label} className="mb-2">
+                      <p className="text-[10px] text-gray-400 font-bold mb-1">{cat.label}</p>
+                      <div className="flex flex-wrap gap-0.5">
+                        {cat.emojis.map((emoji, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              setChatInputText(prev => prev + emoji)
+                            }}
+                            className="w-7 h-7 flex items-center justify-center text-base hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Emoji toggle */}
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('emoji-panel-tech')?.classList.toggle('hidden')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-xl transition-colors"
+                  >
+                    😊
+                  </button>
+
+                  {/* Photo/Video attachment */}
+                  <label className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 cursor-pointer transition-colors">
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        // Send as text message with file info for now
+                        const isImage = file.type.startsWith('image/')
+                        const emoji = isImage ? '📷' : '🎬'
+                        setChatInputText(prev => prev + `${emoji} [${file.name}]`)
+                        e.target.value = ''
+                      }}
+                    />
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+                  </label>
+
+                  {/* Text input */}
+                  <input
+                    type="text"
+                    value={chatInputText}
+                    onChange={e => setChatInputText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        sendChatMessage()
+                        document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                      }
+                    }}
+                    onFocus={() => document.getElementById('emoji-panel-tech')?.classList.add('hidden')}
+                    placeholder="Type a message..."
+                    disabled={sendingChatMsg}
+                    autoComplete="off"
+                    className="flex-1 bg-gray-100 dark:bg-gray-800 border-0 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white dark:focus:bg-gray-700"
+                  />
+
+                  {/* Send button */}
+                  <button
+                    type="button"
+                    onClick={() => {
                       sendChatMessage()
-                    }
-                  }}
-                  placeholder="Type your message..."
-                  disabled={sendingChatMsg}
-                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
-                />
-                <Button
-                  onClick={sendChatMessage}
-                  disabled={sendingChatMsg || !chatInputText.trim()}
-                  className="bg-orange-500 hover:bg-orange-600 text-white px-5 rounded-xl flex items-center gap-2"
-                >
-                  {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Send
-                </Button>
+                      document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                    }}
+                    disabled={sendingChatMsg || !chatInputText.trim()}
+                    className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center disabled:opacity-40 transition-colors"
+                  >
+                    {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </div>
           </Modal>
@@ -1859,7 +2055,7 @@ export default function TechTeamPage() {
                 <CalendarDays className="w-4 h-4 text-gray-400" />
                 <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)}
                   className="text-xs border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300" />
-                <Button variant="ghost" size="sm" onClick={fetchUpdates} className="h-7 text-xs gap-1">
+                <Button variant="ghost" size="sm" onClick={() => { fetchUpdates(); fetchProjectOverrides(); }} className="h-7 text-xs gap-1">
                   <RefreshCw className="w-3 h-3" /> Refresh
                 </Button>
               </div>
@@ -1876,19 +2072,11 @@ export default function TechTeamPage() {
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[...PROJECTS, ...customProjects].map(project => {
-            // Apply any saved progress/status overrides for built-in projects
-            const overrides: Record<string, { progress: number; status: string }> = (() => {
-              try { return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}') } catch { return {} }
-            })()
-            const override = overrides[project.id]
-            const displayProject = override
-              ? { ...project, progress: override.progress, status: override.status as typeof project.status }
-              : project
+          {mergedProjects.map(displayProject => {
             const cfg = STATUS_CFG[displayProject.status] || STATUS_CFG['in-progress']
             const SI = cfg.icon; const PI = PROJECT_ICONS[displayProject.name] || Code
             return (
-              <div key={project.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
+              <div key={displayProject.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md flex-shrink-0"><PI className="w-5 h-5 text-white" /></div>
@@ -1922,8 +2110,13 @@ export default function TechTeamPage() {
                   {displayProject.tech.map(t => <span key={t} className="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px] font-medium text-gray-600">{t}</span>)}
                 </div>
                 {displayProject.progress >= 100 && (
-                  <div className="mt-3 flex items-center gap-1.5 text-green-600 text-xs font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Project Complete
+                  <div className="mt-3">
+                    <div className="flex items-center gap-1.5 text-green-600 text-xs font-medium mb-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Project Complete
+                    </div>
+                    <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
+                      🎉 Congratulations! {displayProject.name} has got live!
+                    </div>
                   </div>
                 )}
               </div>
@@ -2082,7 +2275,7 @@ export default function TechTeamPage() {
                 <GitBranch className="w-4 h-4 text-blue-500" /> Project Progress
               </h3>
               <div className="space-y-3">
-                {PROJECTS.map(p => (
+                {mergedProjects.map(p => (
                   <div key={p.id}>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{p.name}</span>
@@ -2129,28 +2322,28 @@ export default function TechTeamPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div className="text-center bg-green-50 dark:bg-green-900/20 rounded-xl p-4">
                   <CheckCircle2 className="w-6 h-6 text-green-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-green-700">{PROJECTS.filter(p=>p.status==='live').length}</p>
+                  <p className="text-2xl font-bold text-green-700">{mergedProjects.filter(p=>p.status==='live').length}</p>
                   <p className="text-[10px] text-green-600 font-medium uppercase">Live</p>
                 </div>
                 <div className="text-center bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4">
                   <Clock className="w-6 h-6 text-blue-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-blue-700">{PROJECTS.filter(p=>p.status==='in-progress').length}</p>
+                  <p className="text-2xl font-bold text-blue-700">{mergedProjects.filter(p=>p.status==='in-progress').length}</p>
                   <p className="text-[10px] text-blue-600 font-medium uppercase">In Progress</p>
                 </div>
                 <div className="text-center bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-4">
                   <AlertCircle className="w-6 h-6 text-yellow-500 mx-auto mb-1" />
-                  <p className="text-2xl font-bold text-yellow-700">{PROJECTS.filter(p=>p.status==='planning').length}</p>
+                  <p className="text-2xl font-bold text-yellow-700">{mergedProjects.filter(p=>p.status==='planning').length}</p>
                   <p className="text-[10px] text-yellow-600 font-medium uppercase">Planning</p>
                 </div>
               </div>
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-gray-500 font-medium">Overall Completion</span>
-                  <span className="text-xs font-bold text-gray-700">{Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%</span>
+                  <span className="text-xs font-bold text-gray-700">{Math.round(mergedProjects.reduce((s,p)=>s+p.progress,0)/mergedProjects.length)}%</span>
                 </div>
                 <div className="h-3 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
                   <div className="h-full rounded-full bg-gradient-to-r from-green-500 via-blue-500 to-indigo-500"
-                    style={{width:`${Math.round(PROJECTS.reduce((s,p)=>s+p.progress,0)/PROJECTS.length)}%`}} />
+                    style={{width:`${Math.round(mergedProjects.reduce((s,p)=>s+p.progress,0)/mergedProjects.length)}%`}} />
                 </div>
               </div>
             </div>
@@ -2280,22 +2473,42 @@ export default function TechTeamPage() {
               {/* Projects this member works on */}
               <div>
                 <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Assigned Projects</h4>
-                <div className="space-y-2">
-                  {PROJECTS.filter(p => p.status !== 'planning').map(p => (
-                    <div key={p.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
-                        {React.createElement(PROJECT_ICONS[p.name] || Code, { className: "w-4 h-4 text-white" })}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{p.name}</p>
-                        <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden mt-1">
-                          <div className={cn("h-full rounded-full", p.progress===100?"bg-green-500":"bg-blue-500")} style={{width:`${p.progress}%`}} />
+                {(() => {
+                  const assigned = mergedProjects
+                    .filter(p => p.status !== 'planning')
+                    .filter(p => {
+                      if (!selectedMember) return false
+                      return selectedMember.skills.some(skill => 
+                        skill.toLowerCase().includes(p.name.toLowerCase()) || 
+                        skill.toLowerCase().includes('all projects')
+                      )
+                    })
+
+                  if (assigned.length === 0) {
+                    return (
+                      <p className="text-xs text-gray-400 italic py-2">No active projects assigned.</p>
+                    )
+                  }
+
+                  return (
+                    <div className="space-y-2">
+                      {assigned.map(p => (
+                        <div key={p.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
+                          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                            {React.createElement(PROJECT_ICONS[p.name] || Code, { className: "w-4 h-4 text-white" })}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{p.name}</p>
+                            <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden mt-1">
+                              <div className={cn("h-full rounded-full", p.progress===100?"bg-green-500":"bg-blue-500")} style={{width:`${p.progress}%`}} />
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-bold text-gray-500">{p.progress}%</span>
                         </div>
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-500">{p.progress}%</span>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )
+                })()}
               </div>
             </div>
           </div>
@@ -2751,7 +2964,7 @@ function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
 }
 
 // ─── Dashboard Charts Component ──────────────────────────────────────────────
-function DashboardCharts({ updates }: { updates: WorkUpdate[] }) {
+function DashboardCharts({ updates, mergedProjects }: { updates: WorkUpdate[]; mergedProjects: any[] }) {
   const [Chart, setChart] = useState<any>(null)
 
   useEffect(() => {
@@ -2778,7 +2991,7 @@ function DashboardCharts({ updates }: { updates: WorkUpdate[] }) {
   const memberData = Object.entries(byMember).map(([name, count]) => ({ name: name.split(' ')[0], updates: count }))
 
   // Project progress for bar chart
-  const progressData = PROJECTS.map(p => ({ name: p.name.length > 10 ? p.name.slice(0,10)+'…' : p.name, progress: p.progress }))
+  const progressData = mergedProjects.map(p => ({ name: p.name.length > 10 ? p.name.slice(0,10)+'…' : p.name, progress: p.progress }))
 
   if (!Chart) {
     return (

@@ -115,9 +115,9 @@ export function Header({ onMenuClick }: HeaderProps) {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      const res = await fetch(apiUrl('/messages/inbox'), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const res = await fetch(apiUrl(`/messages/inbox${queryParams}`), { headers })
       if (res.ok) {
         const data = await res.json()
         if (Array.isArray(data)) {
@@ -149,9 +149,9 @@ export function Header({ onMenuClick }: HeaderProps) {
       const sessionId = localStorage.getItem('crm_session_id')
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      if (sessionId) headers['x-session-id'] = sessionId
 
-      fetch(apiUrl('/team/members'), { headers })
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      fetch(apiUrl(`/team/members${queryParams}`), { headers })
         .then(r => r.json())
         .then(members => {
           if (Array.isArray(members)) {
@@ -167,8 +167,14 @@ export function Header({ onMenuClick }: HeaderProps) {
       fetchUnreadMessages()
     })
 
+    const handleMessagesRead = () => {
+      fetchUnreadMessages()
+    }
+    window.addEventListener('messages-read', handleMessagesRead)
+
     return () => {
       socket.disconnect()
+      window.removeEventListener('messages-read', handleMessagesRead)
     }
   }, [profile?.email, isTech])
 
