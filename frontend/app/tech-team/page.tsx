@@ -537,9 +537,11 @@ export default function TechTeamPage() {
   // Auto scroll to bottom of chat
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 100)
     }
-  }, [activeConversation, chatOpen])
+  }, [activeConversation, chatOpen, loadingChat])
 
   // Open chat automatically if query parameter is present
   useEffect(() => {
@@ -1792,29 +1794,59 @@ export default function TechTeamPage() {
               </div>
 
               {/* Input Area */}
-              <div className="flex gap-2">
+              {/* Input Area — WhatsApp style */}
+              <div className="flex items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const emojis = ['😊', '👍', '❤️', '😂', '🔥', '👏', '🎉', '💯', '🙏', '😍', '🤔', '👋', '✅', '❌', '⭐', '💪', '😅', '🫡', '🤝', '💻']
+                      const picker = document.getElementById('emoji-picker-tech')
+                      if (picker) picker.classList.toggle('hidden')
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors"
+                  >
+                    😊
+                  </button>
+                  <div id="emoji-picker-tech" className="hidden absolute bottom-12 left-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-2 grid grid-cols-5 gap-1 z-50 w-48">
+                    {['😊', '👍', '❤️', '😂', '🔥', '👏', '🎉', '💯', '🙏', '😍', '🤔', '👋', '✅', '❌', '⭐', '💪', '😅', '🫡', '🤝', '💻'].map(emoji => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          setChatInputText(prev => prev + emoji)
+                          document.getElementById('emoji-picker-tech')?.classList.add('hidden')
+                        }}
+                        className="w-8 h-8 flex items-center justify-center text-lg hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
                   type="text"
                   value={chatInputText}
                   onChange={e => setChatInputText(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault()
                       sendChatMessage()
                     }
                   }}
-                  placeholder="Type your message..."
+                  placeholder="Type a message..."
                   disabled={sendingChatMsg}
-                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
+                  autoComplete="off"
+                  className="flex-1 bg-gray-100 dark:bg-gray-800 border-0 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white dark:focus:bg-gray-700"
                 />
-                <Button
+                <button
+                  type="button"
                   onClick={sendChatMessage}
                   disabled={sendingChatMsg || !chatInputText.trim()}
-                  className="bg-orange-500 hover:bg-orange-600 text-white px-5 rounded-xl flex items-center gap-2"
+                  className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center disabled:opacity-40 transition-colors"
                 >
                   {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Send
-                </Button>
+                </button>
               </div>
             </div>
           </Modal>

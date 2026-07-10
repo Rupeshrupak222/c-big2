@@ -3810,12 +3810,10 @@ const server = http.createServer((req, res) => {
 
 const { Server } = require('socket.io')
 io = new Server(server, {
-  cors: process.env.NODE_ENV === 'production'
-    ? false
-    : {
-        origin: '*',
-        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-      }
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  }
 })
 
 io.on('connection', (socket) => {
