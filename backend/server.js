@@ -192,6 +192,33 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
   res.end(JSON.stringify(data))
 }
 
+// ── Input sanitization: strip HTML tags to prevent stored XSS ────────────────
+function sanitizeInput(value) {
+  if (typeof value !== 'string') return value
+  return value.replace(/<[^>]*>/g, '').trim()
+}
+
+function sanitizeObject(obj) {
+  if (!obj || typeof obj !== 'object') return obj
+  if (Array.isArray(obj)) return obj.map(item => sanitizeObject(item))
+  const sanitized = {}
+  for (const [key, value] of Object.entries(obj)) {
+    // Skip sanitization for password fields (they may contain special chars)
+    if (key === 'password' || key === 'currentPassword' || key === 'newPassword' || key === 'passwordHash') {
+      sanitized[key] = value
+    } else if (typeof value === 'string') {
+      sanitized[key] = sanitizeInput(value)
+    } else if (Array.isArray(value)) {
+      sanitized[key] = value.map(item => typeof item === 'string' ? sanitizeInput(item) : sanitizeObject(item))
+    } else if (typeof value === 'object' && value !== null) {
+      sanitized[key] = sanitizeObject(value)
+    } else {
+      sanitized[key] = value
+    }
+  }
+  return sanitized
+}
+
 function sendError(res, error, reqHeaders = {}) {
   const statusCode = error.statusCode || error.status || 500
   sendJson(res, statusCode, {
@@ -257,7 +284,8 @@ async function readJsonBody(req) {
   const rawBody = await readRawBody(req)
   if (!rawBody) return {}
   try {
-    return JSON.parse(rawBody)
+    const parsed = JSON.parse(rawBody)
+    return sanitizeObject(parsed)
   } catch {
     const error = new Error('Invalid JSON body')
     error.statusCode = 400
@@ -430,14 +458,20 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
 // NOTE: For multi-process deployments, use Redis-backed rate limiting instead.
 const _rateLimitStore = new Map() // ip → { count, resetAt }
 const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
-const RATE_LIMIT_MAX = 20 // max requests per window
+const RATE_LIMIT_MAX_PUBLIC = 20 // max requests per window for public endpoints
+const RATE_LIMIT_MAX_API = 300 // max requests per window for authenticated API
 
-function checkRateLimit(req) {
-  const ip = String(
+function getClientIp(req) {
+  return String(
     req.headers['x-forwarded-for']?.split(',')[0] ||
     req.socket?.remoteAddress ||
     'unknown'
   ).trim()
+}
+
+function checkRateLimit(req, maxRequests) {
+  const ip = getClientIp(req)
+  const limit = maxRequests || RATE_LIMIT_MAX_PUBLIC
   const now = Date.now()
   const entry = _rateLimitStore.get(ip)
   if (!entry || now > entry.resetAt) {
@@ -445,8 +479,51 @@ function checkRateLimit(req) {
     return false // not limited
   }
   entry.count += 1
-  if (entry.count > RATE_LIMIT_MAX) return true // limited
+  if (entry.count > limit) return true // limited
   return false
+}
+
+// ── Login lockout: 5 failed attempts → 3 min block ──────────────────────────
+const _loginAttempts = new Map() // email → { count, lockedUntil }
+const LOGIN_MAX_ATTEMPTS = 5
+const LOGIN_LOCKOUT_MS = 3 * 60 * 1000 // 3 minutes
+
+// Cleanup stale lockout entries every 10 minutes
+setInterval(() => {
+  const now = Date.now()
+  for (const [email, entry] of _loginAttempts) {
+    if (entry.lockedUntil < now && entry.count === 0) _loginAttempts.delete(email)
+  }
+}, 10 * 60 * 1000)
+
+function checkLoginLockout(email) {
+  const entry = _loginAttempts.get(email)
+  if (!entry) return { locked: false, attemptsRemaining: LOGIN_MAX_ATTEMPTS }
+  if (entry.lockedUntil > Date.now()) {
+    const remainingSec = Math.ceil((entry.lockedUntil - Date.now()) / 1000)
+    return { locked: true, remainingSec }
+  }
+  if (entry.lockedUntil > 0 && entry.lockedUntil <= Date.now()) {
+    _loginAttempts.delete(email)
+    return { locked: false, attemptsRemaining: LOGIN_MAX_ATTEMPTS }
+  }
+  return { locked: false, attemptsRemaining: LOGIN_MAX_ATTEMPTS - entry.count }
+}
+
+function recordFailedLogin(email) {
+  const entry = _loginAttempts.get(email) || { count: 0, lockedUntil: 0 }
+  entry.count += 1
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+    entry.lockedUntil = Date.now() + LOGIN_LOCKOUT_MS
+    entry.count = 0
+  }
+  _loginAttempts.set(email, entry)
+  const remaining = LOGIN_MAX_ATTEMPTS - entry.count
+  return { attemptsRemaining: remaining > 0 ? remaining : 0 }
+}
+
+function clearLoginAttempts(email) {
+  _loginAttempts.delete(email)
 }
 
 async function routeRequest(req, res) {
@@ -475,6 +552,15 @@ async function routeRequest(req, res) {
   }
 
   let allowedRoles = null
+
+  // ── General API rate limit: 300 req/min per IP for all routes ──────────────
+  if (!path.startsWith('/api/razorpay/webhook') && path !== '/health' && path !== '/' && path !== '/api/health') {
+    if (checkRateLimit(req, RATE_LIMIT_MAX_API)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests. Please slow down.' })
+      return
+    }
+  }
+
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
@@ -534,6 +620,12 @@ async function routeRequest(req, res) {
 
   if (req.method === 'POST' && path === '/api/auth/login') {
     try {
+      // Rate limit login endpoint: 20 attempts per minute per IP
+      if (checkRateLimit(req, 20)) {
+        sendJson(res, 429, { success: false, message: 'Too many requests. Please wait a moment.' })
+        return
+      }
+
       const body = await readJsonBody(req)
       const email = String(body.email || '').trim().toLowerCase()
       const password = String(body.password || '').trim()
@@ -543,8 +635,16 @@ async function routeRequest(req, res) {
         return
       }
 
+      // Check if this email is locked out
+      const lockout = checkLoginLockout(email)
+      if (lockout.locked) {
+        sendJson(res, 429, { success: false, message: `Account temporarily locked due to too many failed attempts. Try again in ${lockout.remainingSec} seconds.`, lockedFor: lockout.remainingSec })
+        return
+      }
+
       const user = await prisma.user.findUnique({ where: { email } })
       if (!user || !user.isActive) {
+        recordFailedLogin(email)
         sendJson(res, 401, { success: false, message: 'Invalid credentials or inactive account' })
         return
       }
@@ -557,14 +657,22 @@ async function routeRequest(req, res) {
       const bcrypt = require('bcryptjs')
       const isMatch = await bcrypt.compare(password, user.passwordHash)
       if (!isMatch) {
-        sendJson(res, 401, { success: false, message: 'Invalid credentials' })
+        const result = recordFailedLogin(email)
+        const msg = result.attemptsRemaining > 0
+          ? `Invalid credentials. ${result.attemptsRemaining} attempt${result.attemptsRemaining === 1 ? '' : 's'} remaining before lockout.`
+          : 'Account temporarily locked due to too many failed attempts. Try again in 3 minutes.'
+        const status = result.attemptsRemaining > 0 ? 401 : 429
+        sendJson(res, status, { success: false, message: msg, attemptsRemaining: result.attemptsRemaining })
         return
       }
+
+      // Successful login — clear any failed attempts
+      clearLoginAttempts(email)
 
       const jwt = require('jsonwebtoken')
       const token = jwt.sign(
         { id: user.id, email: user.email, role: user.role, name: user.name },
-        process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV',
+        process.env.JWT_SECRET,
         { expiresIn: '24h' }
       )
 
@@ -2110,8 +2218,13 @@ async function routeRequest(req, res) {
       return
     }
 
-    if (newPassword.length < 6) {
-      sendJson(res, 400, { success: false, message: 'New password must be at least 6 characters' })
+    if (newPassword.length < 8) {
+      sendJson(res, 400, { success: false, message: 'New password must be at least 8 characters' })
+      return
+    }
+
+    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      sendJson(res, 400, { success: false, message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number' })
       return
     }
 
@@ -3799,6 +3912,9 @@ function addSecurityHeaders(res) {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN')
   res.setHeader('X-XSS-Protection', '1; mode=block')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.razorpay.com; frame-ancestors 'self'")
 }
 
 let io = null

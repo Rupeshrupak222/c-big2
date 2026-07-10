@@ -66,18 +66,10 @@ function makePassword(inputPassword, existingPassword) {
 }
 
 function saveLoginCredential({ email, password, role, employeeId, name, teamName }) {
-  const existingCredentials = readExistingCredentials()
-  const finalPassword = makePassword(password, existingCredentials.get(email))
-  if (existingCredentials.has(email)) return { password: finalPassword, saved: false }
-
-  fs.mkdirSync(path.dirname(credentialsPath), { recursive: true })
-  const line = [email, finalPassword, role, employeeId || '', name, teamName || ''].map(csvCell).join(',')
-  if (!fs.existsSync(credentialsPath) || fs.readFileSync(credentialsPath, 'utf8').trim() === '') {
-    fs.writeFileSync(credentialsPath, '"email","password","role","employeeId","name","teamName"\n')
-  }
-  const current = fs.readFileSync(credentialsPath, 'utf8')
-  fs.appendFileSync(credentialsPath, `${current.endsWith('\n') ? '' : '\n'}${line}\n`)
-  return { password: finalPassword, saved: true }
+  // SECURITY FIX: No longer writes plaintext passwords to disk.
+  // Only generates/resolves the password for hashing purposes.
+  const finalPassword = makePassword(password, null)
+  return { password: finalPassword, saved: false }
 }
 
 const { prisma: dbPrisma } = require('../db/prisma')
