@@ -12,6 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { getAuthRole, logout } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
 
 interface SidebarProps {
   className?: string
@@ -82,6 +83,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
   const isTech = role === 'tech' || role === 'tech_lead'
+  const teamName = (isTeamLead || isTeamMember) ? getProfile().company : ''
   const menuItems = useMemo(() =>
     isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : isTech ? techMenuItems : adminMenuItems
   , [isTeamMember, isTeamLead, isTech])
@@ -125,7 +127,7 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
               <div className="min-w-0">
                 <h1 className="text-gray-900 dark:text-white font-bold text-base leading-none tracking-tight">ADYAPAN</h1>
                 <p className="text-gray-500 text-[10px] font-medium uppercase tracking-widest mt-0.5">
-                  {isTeamMember ? 'Sales Member' : isTeamLead ? 'Team Marvel' : isTech ? 'Tech Team' : 'Adyapan Hub'}
+                  {isTeamMember ? (teamName || 'Inside Sales Specialist') : isTeamLead ? (teamName || 'Team Leader') : isTech ? 'Tech Team' : 'Adyapan Hub'}
                 </p>
               </div>
             </div>
