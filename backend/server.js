@@ -2575,7 +2575,7 @@ async function routeRequest(req, res) {
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
-    const where = {}
+    const where = { firebaseId: null } // Only uploaded leads, not call history from Firebase
 
     if (dateParam) {
       // Filter by specific date
@@ -2675,6 +2675,7 @@ async function routeRequest(req, res) {
     const leads = await prisma.lead.findMany({
       where: {
         ...dateWhere,
+        firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
         OR: [
           { assignedToId: actor.id },
           { teamId: team?.id || undefined },
