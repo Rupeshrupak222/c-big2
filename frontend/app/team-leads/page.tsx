@@ -1024,7 +1024,7 @@ function TeamMembersView({
                   View Details
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </Button>
-                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && member.performance.leadsTotal > 0 && (
+                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && (
                   <Button
                     size="sm"
                     variant="outline"
