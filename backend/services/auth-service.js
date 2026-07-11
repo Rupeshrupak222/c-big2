@@ -62,7 +62,11 @@ async function validateActiveSession(actor, req, prisma) {
 }
 
 const jwt = require('jsonwebtoken')
-const JWT_SECRET = process.env.JWT_SECRET || 'X81KpOqPi7wmix3xNyKuKBJ1Obq6yGB8AZUiSzHOcGsonbGRjjsLI7P76IHtWBSV'
+const JWT_SECRET = process.env.JWT_SECRET
+if (!JWT_SECRET) {
+  console.error('[CRITICAL] JWT_SECRET environment variable is not set. Server cannot start securely.')
+  process.exit(1)
+}
 
 async function getAuthenticatedActor(prisma, req) {
   const token = getBearerToken(req)
