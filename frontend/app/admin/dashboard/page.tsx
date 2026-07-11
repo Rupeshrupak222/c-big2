@@ -164,10 +164,8 @@ function StatCard({ title, value, icon: Icon, color, href }: { title: string; va
     <div className={`relative bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-all overflow-hidden cursor-pointer`}>
       <div className={`absolute top-0 left-0 right-0 h-1 ${color}`} />
       <div className="flex items-center justify-between mb-3">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{title}</p>
-        <div className={`w-9 h-9 rounded-xl bg-gray-50 dark:bg-gray-800 flex items-center justify-center`}>
-          <Icon className="w-5 h-5 text-gray-500" />
-        </div>
+        <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{title}</p>
+        <Icon className="w-4 h-4 text-gray-400" strokeWidth={1.5} />
       </div>
       <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
     </div>
