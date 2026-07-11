@@ -182,8 +182,6 @@ export default function AdminDashboardPage() {
 
   const stats = [
     { title: 'Employees',       value: loading ? '...' : (s?.totalEmployees ?? 0).toLocaleString(),   icon: Briefcase,     color: 'bg-gradient-to-r from-blue-400 to-blue-500',     href: '/admin/employees' },
-    { title: 'Total Leads',     value: loading ? '...' : (s?.totalLeads ?? 0).toLocaleString(),       icon: PhoneCall,     color: 'bg-gradient-to-r from-purple-400 to-purple-500', href: '/leads' },
-    { title: 'Connected',       value: loading ? '...' : (s?.connectedLeads ?? 0).toLocaleString(),   icon: PhoneIncoming, color: 'bg-gradient-to-r from-green-400 to-green-500',   href: '/leads' },
     { title: 'Total Sales',     value: loading ? '…' : (s?.totalSales ?? 0).toLocaleString(),         icon: TrendingUp,    color: 'bg-gradient-to-r from-orange-400 to-orange-500',  href: '/sales' },
     { title: 'Team Leaders',    value: loading ? '...' : (s?.totalTeamLeaders ?? 0).toLocaleString(), icon: Target,        color: 'bg-gradient-to-r from-indigo-400 to-indigo-500',  href: '/team-leads' },
     { title: 'Total Revenue',   value: loading ? '…' : formatCurrency(s?.totalRevenue ?? 0),          icon: DollarSign,    color: 'bg-gradient-to-r from-amber-400 to-amber-500',    href: '/sales' },
