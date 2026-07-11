@@ -187,7 +187,7 @@ export default function TechTeamPage() {
 
   // Update form
   const [updateText, setUpdateText] = useState('')
-  const [updateProject, setUpdateProject] = useState(PROJECT_NAMES[0])
+  const [updateProject, setUpdateProject] = useState('Adyapan CRM')
   const [updateStatus, setUpdateStatus] = useState('in-progress')
   const [submitting, setSubmitting] = useState(false)
   // Photo upload — member submit (mandatory, supports multiple)
@@ -198,7 +198,7 @@ export default function TechTeamPage() {
   // Assign work form (leader only)
   const [assignTo, setAssignTo] = useState('')
   const [assignText, setAssignText] = useState('')
-  const [assignProject, setAssignProject] = useState(PROJECT_NAMES[0])
+  const [assignProject, setAssignProject] = useState('Adyapan CRM')
   const [assigning, setAssigning] = useState(false)
   const [customAssignTo, setCustomAssignTo] = useState('')
   // Photo upload — leader assign (optional, supports multiple)
@@ -278,6 +278,10 @@ export default function TechTeamPage() {
     })
   })()
 
+  const projectNames = React.useMemo(() => {
+    return [...PROJECTS.map(p => p.name), ...customProjects.map(p => p.name), 'General', 'Other']
+  }, [customProjects])
+
   useEffect(() => {
     const p = getProfile()
     let name = p.name || ''
@@ -330,6 +334,42 @@ export default function TechTeamPage() {
   React.useEffect(() => { isTechRef.current = isTech }, [isTech])
   React.useEffect(() => { canSeeAllRef.current = canSeeAll }, [canSeeAll])
 
+  const fetchCustomProjects = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/custom-projects${queryParams}`), { headers })
+      const data = await res.json()
+      if (res.ok && data.success && data.data) {
+        const dbProjects = data.data.map((row: any) => {
+          let parsedTech: string[] = []
+          try {
+            parsedTech = Array.isArray(row.tech) ? row.tech : JSON.parse(row.tech || '[]')
+          } catch {
+            parsedTech = []
+          }
+          return {
+            id: row.id,
+            name: row.name,
+            description: row.description || '',
+            status: row.status as 'live' | 'in-progress' | 'planning',
+            progress: Number(row.progress) || 0,
+            tech: parsedTech,
+            url: row.url || undefined
+          }
+        })
+        setCustomProjects(dbProjects)
+        localStorage.setItem('tech_custom_projects', JSON.stringify(dbProjects))
+      }
+    } catch (e) {
+      console.error('fetchCustomProjects exception:', e)
+    }
+  }, [])
+
   const fetchProjectOverrides = useCallback(async () => {
     try {
       const token = localStorage.getItem('crm_access_token')
@@ -350,18 +390,8 @@ export default function TechTeamPage() {
           }
         })
 
-        // Merge with local storage overrides
-        const localOverrides = (() => {
-          try {
-            return JSON.parse(localStorage.getItem('tech_project_overrides') || '{}')
-          } catch {
-            return {}
-          }
-        })()
-
-        const merged = { ...localOverrides, ...overrides }
-        setProjectOverrides(merged)
-        localStorage.setItem('tech_project_overrides', JSON.stringify(merged))
+        setProjectOverrides(overrides)
+        localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
       }
     } catch (e) {
       console.error('fetchProjectOverrides exception:', e)
@@ -394,9 +424,10 @@ export default function TechTeamPage() {
     if (profile && (profile.email || canSeeAll)) {
       fetchUpdates()
       fetchProjectOverrides()
+      fetchCustomProjects()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchUpdates, fetchProjectOverrides, profile?.email, canSeeAll])
+  }, [fetchUpdates, fetchProjectOverrides, fetchCustomProjects, profile?.email, canSeeAll])
 
   // Realtime — stable channel, not re-subscribed on every render
   useEffect(() => {
@@ -406,11 +437,12 @@ export default function TechTeamPage() {
         () => {
           fetchUpdates()
           fetchProjectOverrides()
+          fetchCustomProjects()
         })
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate]) // only re-subscribe when date changes
+  }, [selectedDate, fetchCustomProjects]) // only re-subscribe when date changes
 
   // Load custom projects from localStorage
   useEffect(() => {
@@ -918,10 +950,11 @@ export default function TechTeamPage() {
     )
   }
 
-  function handleAddProject() {
+  async function handleAddProject() {
     if (!newProject.name.trim()) return
+    const projectId = `custom-${newProject.name.trim().replace(/[^a-z0-9]/gi, '-').toLowerCase()}`
     const project: Project = {
-      id: `custom-${Date.now()}`,
+      id: projectId,
       name: newProject.name.trim(),
       description: newProject.description.trim(),
       status: newProject.status as 'live' | 'in-progress' | 'planning',
@@ -929,11 +962,44 @@ export default function TechTeamPage() {
       tech: newProject.tech.split(',').map(t => t.trim()).filter(Boolean),
       url: newProject.url.trim() || undefined,
     }
-    const updated = [...customProjects, project]
-    setCustomProjects(updated)
-    localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
-    setNewProject({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
-    setAddProjectOpen(false)
+
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      // Save to backend database
+      const res = await fetch(apiUrl(`/messages/custom-projects${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(project)
+      })
+
+      if (!res.ok) {
+        throw new Error('Failed to save project to backend database')
+      }
+
+      // Insert an update entry in tech_work_updates so it syncs via realtime
+      const updateTextForCreate = `[PROJECT CREATED] ${project.name} — Status: ${project.status}`
+      const supabase = createClient()
+      await supabase.from('tech_work_updates').insert({
+        email: profile?.email || LEADER_EMAIL,
+        name: profile?.name || 'Leader',
+        update_text: updateTextForCreate,
+        project: project.name,
+        status: project.status,
+        work_date: today(),
+        progress: project.progress,
+      })
+
+      await fetchCustomProjects()
+      setNewProject({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
+      setAddProjectOpen(false)
+    } catch (err) {
+      console.error('Error adding custom project:', err)
+    }
   }
 
   function openEditProject(project: Project) {
@@ -1199,7 +1265,7 @@ export default function TechTeamPage() {
               <div className="flex flex-col sm:flex-row gap-3 mt-3">
                 <select value={updateProject} onChange={e => setUpdateProject(e.target.value)}
                   className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
-                  {PROJECT_NAMES.map(p => <option key={p} value={p}>{p}</option>)}
+                  {projectNames.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
                 <select value={updateStatus} onChange={e => setUpdateStatus(e.target.value)}
                   className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
@@ -1274,6 +1340,11 @@ export default function TechTeamPage() {
                           </div>
                           <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{u.update_text}</p>
                           <PhotoGrid u={u} label="Work proof" />
+                          {u.progress === 100 && (
+                            <div className="mt-3 bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
+                              🎉 Congratulations! Project {u.project} has got live!
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1395,6 +1466,11 @@ export default function TechTeamPage() {
                         <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{u.update_text}</p>
+                      {u.progress === 100 && (
+                        <div className="mt-3 bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
+                          🎉 Congratulations! Project {u.project} has got live!
+                        </div>
+                      )}
                       {/* ── Photos submitted by the leader ── */}
                       {photos.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -1542,7 +1618,7 @@ export default function TechTeamPage() {
               <div className="flex gap-3">
                 <select value={assignProject} onChange={e => setAssignProject(e.target.value)}
                   className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
-                  {PROJECT_NAMES.map(p => <option key={p} value={p}>{p}</option>)}
+                  {projectNames.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
                 <Button onClick={assignWork} disabled={assigning || !assignText.trim() || (!assignTo || (assignTo === '__custom__' && !customAssignTo.trim()))}
                   className="bg-orange-500 hover:bg-orange-600 text-white gap-2 px-5">
