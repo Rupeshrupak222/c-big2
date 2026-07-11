@@ -28,6 +28,25 @@ async function ensureTechWorkUpdatesTable(dbPrisma) {
   }
 }
 
+async function ensureTechProjectsTable(dbPrisma) {
+  try {
+    await dbPrisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS public.tech_projects (
+        id text PRIMARY KEY,
+        name text NOT NULL UNIQUE,
+        description text,
+        status text NOT NULL,
+        progress integer NOT NULL DEFAULT 0,
+        tech jsonb DEFAULT '[]'::jsonb,
+        url text,
+        created_at timestamp with time zone DEFAULT NOW() NOT NULL
+      );
+    `)
+  } catch (err) {
+    console.error('Error ensuring tech_projects table exists:', err)
+  }
+}
+
 async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, helpers) {
   const { sendJson, sendError, readJsonBody } = helpers
   const currentUserId = actor.id
@@ -249,6 +268,8 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
           SELECT project, progress, status 
           FROM public.tech_work_updates 
           WHERE progress IS NOT NULL 
+            AND email = 'rupeshrupak@adyapan.com'
+            AND update_text LIKE '[PROJECT UPDATE]%'
           ORDER BY created_at ASC
         `
         sendJson(res, 200, { success: true, data: rows })
@@ -319,9 +340,68 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
           }
         }
 
+        // If it's a custom project, update it in public.tech_projects as well
+        if (projectName) {
+          await ensureTechProjectsTable(dbPrisma)
+          await dbPrisma.$executeRaw`
+            UPDATE public.tech_projects 
+            SET progress = ${newProgress}, status = ${isComplete ? 'completed' : 'in-progress'}
+            WHERE name = ${projectName}
+          `
+        }
+
         sendJson(res, 200, { success: true })
       } catch (err) {
         console.error('Error saving project edit:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // GET /api/messages/custom-projects
+    if (req.method === 'GET' && path === '/api/messages/custom-projects') {
+      try {
+        await ensureTechProjectsTable(dbPrisma)
+        const rows = await dbPrisma.$queryRaw`
+          SELECT id, name, description, status, progress, tech, url 
+          FROM public.tech_projects 
+          ORDER BY created_at ASC
+        `
+        sendJson(res, 200, { success: true, data: rows })
+      } catch (err) {
+        console.error('Error fetching custom projects:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/custom-projects
+    if (req.method === 'POST' && path === '/api/messages/custom-projects') {
+      try {
+        await ensureTechProjectsTable(dbPrisma)
+        const body = await readJsonBody(req)
+        const { id, name, description, status, progress, tech, url } = body
+        if (!id || !name) {
+          sendJson(res, 400, { success: false, message: 'Project id and name are required' })
+          return
+        }
+
+        const techJson = Array.isArray(tech) ? JSON.stringify(tech) : '[]'
+
+        await dbPrisma.$executeRaw`
+          INSERT INTO public.tech_projects (id, name, description, status, progress, tech, url)
+          VALUES (${id}, ${name}, ${description || ''}, ${status || 'in-progress'}, ${Number(progress) || 0}, CAST(${techJson} AS jsonb), ${url || null})
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            description = EXCLUDED.description,
+            status = EXCLUDED.status,
+            progress = EXCLUDED.progress,
+            tech = EXCLUDED.tech,
+            url = EXCLUDED.url
+        `
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error saving custom project:', err)
         sendJson(res, 500, { success: false, message: err.message })
       }
       return
