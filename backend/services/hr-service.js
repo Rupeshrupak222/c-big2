@@ -442,6 +442,22 @@ async function saveAttendance(prisma, input) {
     include: { User: { include: { EmployeeProfile: true } } },
   })
 
+  // Mirror the change to Firebase so the mobile app stays in sync.
+  // Runs in the background — we don't await so the HTTP response is not delayed.
+  if (employee.firebaseUid) {
+    const { writeFirebaseAttendance } = require('./firebase-sync-service')
+    const dateKey = String(input.date).slice(0, 10)
+    writeFirebaseAttendance({
+      firebaseUid: employee.firebaseUid,
+      dateKey,
+      checkIn,
+      checkOut,
+      status,
+      notes: optional(input.notes),
+      workMinutes,
+    }).catch(err => console.warn('[saveAttendance] Firebase write failed (non-fatal):', err.message))
+  }
+
   return {
     success: true,
     attendance: {

@@ -504,7 +504,12 @@ export default function TechTeamPage() {
     const userId = user?.id || profile.email
 
     const socketUrl = getSocketUrl()
-    const socket = socketIO(socketUrl)
+    const socket = socketIO(socketUrl, {
+      transports: ['websocket', 'polling'],
+      auth: {
+        token: localStorage.getItem('crm_access_token') || ''
+      }
+    })
     socketRef.current = socket
 
     socket.on('connect', () => {
@@ -516,6 +521,8 @@ export default function TechTeamPage() {
       fetchUpdates()
       fetchProjectOverrides()
       fetchCustomProjects()
+    socket.on('connect_error', (err: any) => {
+      console.warn('[Socket.IO] Connection error, falling back to polling:', err.message)
     })
 
     socket.on('receive_message', (newMsg: any) => {
@@ -553,8 +560,34 @@ export default function TechTeamPage() {
       setActiveConversation(prev => prev.map(m => m.id === updatedMsg.id ? { ...m, isRead: true } : m))
     })
 
+    // Fallback: poll for new messages every 5 seconds when chat is open
+    const pollInterval = setInterval(() => {
+      setOpenChatPartner(currentPartner => {
+        if (currentPartner) {
+          const token = localStorage.getItem('crm_access_token')
+          const sessionId = localStorage.getItem('crm_session_id')
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+          if (token) headers['Authorization'] = `Bearer ${token}`
+          const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+          fetch(apiUrl(`/messages/conversation/${currentPartner.id}${queryParams}`), { headers })
+            .then(r => r.json())
+            .then(data => {
+              if (Array.isArray(data)) {
+                setActiveConversation(prev => {
+                  if (data.length !== prev.length) return data
+                  return prev
+                })
+              }
+            })
+            .catch(() => {})
+        }
+        return currentPartner
+      })
+    }, 5000)
+
     return () => {
       socket.disconnect()
+      clearInterval(pollInterval)
     }
   }, [profile?.email, dbTeamMembers])
 
@@ -627,9 +660,11 @@ export default function TechTeamPage() {
   // Auto scroll to bottom of chat
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 100)
     }
-  }, [activeConversation, chatOpen])
+  }, [activeConversation, chatOpen, loadingChat])
 
   // Open chat automatically if query parameter is present
   useEffect(() => {
@@ -654,6 +689,16 @@ export default function TechTeamPage() {
       fetchMessages()
       loadMembers()
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, profile?.email])
+
+  // Auto-refresh inbox every 8 seconds when on messages tab
+  useEffect(() => {
+    if (activeTab !== 'messages') return
+    const interval = setInterval(() => {
+      fetchMessages()
+    }, 8000)
+    return () => clearInterval(interval)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, profile?.email])
 
@@ -1841,7 +1886,7 @@ export default function TechTeamPage() {
                             </div>
                             <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                           </div>
-                          <p className="text-sm text-gray-700 dark:text-gray-300 truncate">{msg.message}</p>
+                          <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                         </div>
                       ))}
                     </div>
@@ -1891,7 +1936,7 @@ export default function TechTeamPage() {
                               </div>
                               <span className="text-[10px] text-gray-400">{fmtTime(msg.created_at)}</span>
                             </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-300 truncate">{msg.message}</p>
+                            <p className="text-xs text-gray-400 italic">Tap to view conversation</p>
                           </div>
                         )
                       })}
@@ -1958,30 +2003,98 @@ export default function TechTeamPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Input Area */}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={chatInputText}
-                  onChange={e => setChatInputText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
+              {/* Input Area — WhatsApp style with full emoji & attachments */}
+              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
+                {/* Emoji Picker - Full categories */}
+                <div id="emoji-panel-tech" className="hidden bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg p-3 max-h-48 overflow-y-auto">
+                  {[
+                    { label: '😊 Smileys', emojis: ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😊','😇','🥰','😍','🤩','😘','😗','😚','😙','🥲','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🫡'] },
+                    { label: '👋 Gestures', emojis: ['👋','🤚','✋','🖖','👌','🤌','🤏','✌️','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝️','👍','👎','✊','👊','🤛','🤜','👏','🙌','🫶','🤝','🙏'] },
+                    { label: '❤️ Hearts', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','💕','💞','💓','💗','💖','💘','💝'] },
+                    { label: '🎉 Celebrate', emojis: ['🎉','🎊','🎈','🎁','🎀','🎆','🎇','✨','🎯','🏆','🥇','🥈','🥉','🏅','💯','🔥','⭐','💪','🫡'] },
+                    { label: '💼 Work', emojis: ['💼','📱','💻','🖥️','📞','📧','📝','📋','📎','🔗','✅','❌','⚠️','💡','🔔','🕐','📌','🗂️','📊','📈'] },
+                  ].map(cat => (
+                    <div key={cat.label} className="mb-2">
+                      <p className="text-[10px] text-gray-400 font-bold mb-1">{cat.label}</p>
+                      <div className="flex flex-wrap gap-0.5">
+                        {cat.emojis.map((emoji, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              setChatInputText(prev => prev + emoji)
+                            }}
+                            className="w-7 h-7 flex items-center justify-center text-base hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Emoji toggle */}
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('emoji-panel-tech')?.classList.toggle('hidden')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-xl transition-colors"
+                  >
+                    😊
+                  </button>
+
+                  {/* Photo/Video attachment */}
+                  <label className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 cursor-pointer transition-colors">
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        // Send as text message with file info for now
+                        const isImage = file.type.startsWith('image/')
+                        const emoji = isImage ? '📷' : '🎬'
+                        setChatInputText(prev => prev + `${emoji} [${file.name}]`)
+                        e.target.value = ''
+                      }}
+                    />
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+                  </label>
+
+                  {/* Text input */}
+                  <input
+                    type="text"
+                    value={chatInputText}
+                    onChange={e => setChatInputText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        sendChatMessage()
+                        document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                      }
+                    }}
+                    onFocus={() => document.getElementById('emoji-panel-tech')?.classList.add('hidden')}
+                    placeholder="Type a message..."
+                    disabled={sendingChatMsg}
+                    autoComplete="off"
+                    className="flex-1 bg-gray-100 dark:bg-gray-800 border-0 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white dark:focus:bg-gray-700"
+                  />
+
+                  {/* Send button */}
+                  <button
+                    type="button"
+                    onClick={() => {
                       sendChatMessage()
-                    }
-                  }}
-                  placeholder="Type your message..."
-                  disabled={sendingChatMsg}
-                  className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
-                />
-                <Button
-                  onClick={sendChatMessage}
-                  disabled={sendingChatMsg || !chatInputText.trim()}
-                  className="bg-orange-500 hover:bg-orange-600 text-white px-5 rounded-xl flex items-center gap-2"
-                >
-                  {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Send
-                </Button>
+                      document.getElementById('emoji-panel-tech')?.classList.add('hidden')
+                    }}
+                    disabled={sendingChatMsg || !chatInputText.trim()}
+                    className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center disabled:opacity-40 transition-colors"
+                  >
+                    {sendingChatMsg ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </div>
           </Modal>

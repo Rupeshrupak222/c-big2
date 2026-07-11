@@ -366,6 +366,65 @@ async function syncRecentFirebaseAttendance(prisma) {
   return results
 }
 
+/**
+ * Write / update a single attendance record back to Firebase Firestore.
+ * Called by HR when manually saving attendance from the web dashboard so that
+ * the mobile app and Firebase console also reflect the corrected check-in /
+ * check-out times.
+ *
+ * @param {object} params
+ * @param {string} params.firebaseUid   - Firebase UID of the employee
+ * @param {string} params.dateKey       - YYYY-MM-DD date string
+ * @param {Date|null} params.checkIn    - check-in DateTime (or null)
+ * @param {Date|null} params.checkOut   - check-out DateTime (or null)
+ * @param {string} params.status        - attendance status (PRESENT, LATE, …)
+ * @param {string|null} params.notes    - optional notes
+ * @param {number} params.workMinutes   - computed work duration in minutes
+ */
+async function writeFirebaseAttendance({ firebaseUid, dateKey, checkIn, checkOut, status, notes, workMinutes }) {
+  if (!hasFirebaseConfig()) return   // Firebase not configured — skip silently
+  if (!firebaseUid || !dateKey) return
+
+  initializeFirebase()
+  const db = getFirestore()
+
+  // Convert status to the format the mobile app expects (Title Case for some,
+  // raw SCREAMING_SNAKE for others — mirror what syncFirebaseAttendance reads back)
+  const mobileStatus = {
+    PRESENT: 'Present',
+    LATE: 'Late',
+    HALF_DAY: 'Half Day',
+    ABSENT: 'Absent',
+    LEAVE: 'Leave',
+    WORK_FROM_HOME: 'Work From Home',
+  }[status] || status
+
+  const data = {
+    userId: firebaseUid,
+    date: dateKey,
+    status: mobileStatus,
+    isLate: status === 'LATE',
+    // Store timestamps as milliseconds so parseAttendanceDateTime reads them back correctly
+    punchInMs: checkIn ? checkIn.getTime() : null,
+    punchOutMs: checkOut ? checkOut.getTime() : null,
+    // Human-readable HH:MM strings (redundant fallback used by older app versions)
+    checkIn: checkIn
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(checkIn)
+      : null,
+    checkOut: checkOut
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(checkOut)
+      : null,
+    workMinutes: workMinutes || 0,
+    notes: notes || null,
+    updatedAt: Date.now(),
+    source: 'HR_WEB',
+  }
+
+  // Flat doc pattern: {firebaseUid}_{YYYY-MM-DD}  (matches mobile app write pattern)
+  const docId = `${firebaseUid}_${dateKey}`
+  await db.collection('attendance').doc(docId).set(data, { merge: true })
+}
+
 // ─── Lead status mapping ──────────────────────────────────────────────────────
 // Mobile app uses plain-English strings; Supabase uses SCREAMING_SNAKE_CASE enums
 function mapLeadStatus(value) {
@@ -1005,4 +1064,5 @@ module.exports = {
   syncFirebaseAttendance,
   syncFirebaseAnnouncements,
   syncFirebaseLeads,
+  writeFirebaseAttendance,
 }

@@ -79,6 +79,16 @@ async function trackPageView(prisma, body, req) {
     throw err
   }
 
+  // Input length validation to prevent oversized data storage
+  const MAX_SHORT = 100   // sessionId, country, city, browser, etc.
+  const MAX_MEDIUM = 255  // page, referrer, email, name
+  const MAX_LONG = 500    // userAgent, sourceWebsite
+
+  function truncate(val, max) {
+    if (!val || typeof val !== 'string') return val
+    return val.slice(0, max)
+  }
+
   // For geo enrichment updates — just update an existing record if possible
   // rather than creating a duplicate row
   if (_geoEnrich && country) {
@@ -110,17 +120,17 @@ async function trackPageView(prisma, body, req) {
 
   const log = await prisma.visitorLog.create({
     data: {
-      sessionId: String(sessionId),
-      page: String(page),
-      referrer: referrer ? String(referrer) : null,
-      sourceWebsite: resolvedSource,
-      name: name ? String(name) : null,
-      email: email ? String(email).toLowerCase() : null,
-      phone: phone ? String(phone) : null,
-      userAgent,
-      ipAddress,
-      country: country ? String(country) : null,
-      city: city ? String(city) : null,
+      sessionId: truncate(String(sessionId), MAX_SHORT),
+      page: truncate(String(page), MAX_MEDIUM),
+      referrer: referrer ? truncate(String(referrer), MAX_MEDIUM) : null,
+      sourceWebsite: resolvedSource ? truncate(resolvedSource, MAX_MEDIUM) : null,
+      name: name ? truncate(String(name), MAX_MEDIUM) : null,
+      email: email ? truncate(String(email).toLowerCase(), MAX_MEDIUM) : null,
+      phone: phone ? truncate(String(phone), MAX_SHORT) : null,
+      userAgent: userAgent ? truncate(userAgent, MAX_LONG) : null,
+      ipAddress: ipAddress ? truncate(ipAddress, MAX_SHORT) : null,
+      country: country ? truncate(String(country), MAX_SHORT) : null,
+      city: city ? truncate(String(city), MAX_SHORT) : null,
       browser,
       os,
       deviceType,
