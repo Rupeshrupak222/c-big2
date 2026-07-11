@@ -316,30 +316,6 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
             CAST('[]' AS jsonb)
           )
         `
-
-        // Send note to Admin as a direct message
-        const admins = await dbPrisma.user.findMany({
-          where: {
-            role: { in: ['ADMIN', 'SUPER_ADMIN'] },
-            isActive: true
-          }
-        })
-
-        const messageText = `[PROJECT UPDATE: ${projectName} (${newProgress}%)] ${cleanNote ? `Note: ${cleanNote}` : 'Progress updated'}`
-        for (const admin of admins) {
-          if (admin.id === currentUserId) continue
-          const msg = await dbPrisma.message.create({
-            data: {
-              senderId: currentUserId,
-              receiverId: admin.id,
-              message: messageText
-            }
-          })
-          if (io) {
-            io.to(admin.id).emit('receive_message', msg)
-          }
-        }
-
         // If it's a custom project, update it in public.tech_projects as well
         if (projectName) {
           await ensureTechProjectsTable(dbPrisma)
