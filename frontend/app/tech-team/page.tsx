@@ -521,6 +521,8 @@ export default function TechTeamPage() {
       fetchUpdates()
       fetchProjectOverrides()
       fetchCustomProjects()
+    })
+
     socket.on('connect_error', (err: any) => {
       console.warn('[Socket.IO] Connection error, falling back to polling:', err.message)
     })
