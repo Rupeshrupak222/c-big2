@@ -515,7 +515,12 @@ export default function TechTeamPage() {
     const userId = user?.id || profile.email
 
     const socketUrl = getSocketUrl()
-    const socket = socketIO(socketUrl, { transports: ['websocket', 'polling'] })
+    const socket = socketIO(socketUrl, {
+      transports: ['websocket', 'polling'],
+      auth: {
+        token: localStorage.getItem('crm_access_token') || ''
+      }
+    })
     socketRef.current = socket
 
     socket.on('connect', () => {

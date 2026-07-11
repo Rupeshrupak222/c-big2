@@ -26,20 +26,34 @@ if (!isMockMode) {
   console.log('[email-service] SMTP environment variables are missing. Running in MOCK/LOGGING mode.')
 }
 
+// ── HTML escape utility to prevent injection via user-supplied values ─────────
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 function getEmailTemplate(studentName, courseName, certificateType, certificateLink) {
   const type = certificateType ? certificateType.trim().toLowerCase() : ''
-  let subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
+  const safeName = escapeHtml(studentName)
+  const safeCourseName = escapeHtml(courseName)
+  const safeCertType = escapeHtml(certificateType)
+  const safeLink = encodeURI(certificateLink)
+  let subject = `Congratulations! Your ${safeCertType || 'Certificate'} is Ready`
   let bodyHtml = ''
 
   if (type === 'internship completion' || type === 'internship') {
     subject = `Congratulations on your Internship Completion! - ADYAPAN`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
       <p>Congratulations on successfully completing your internship with us!</p>
       <p>It gives us great pleasure to present your Internship Completion Certificate in recognition of your dedication, commitment, and valuable contributions throughout your internship journey. Your enthusiasm for learning and your professional attitude have been truly appreciated by our team.</p>
       <p>We hope this internship has provided you with valuable practical experience, enhanced your technical and professional skills, and contributed positively to your career growth.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Internship Completion Certificate.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Internship Completion Certificate.</p>
       <p>We sincerely thank you for being a part of SR'S ADYAPAN Pvt. Ltd. and wish you continued success in your academic pursuits and future career. We look forward to seeing you achieve great milestones and hope our paths cross again in the future.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
@@ -47,12 +61,12 @@ function getEmailTemplate(studentName, courseName, certificateType, certificateL
   } else if (type === 'course completion' || type === 'course') {
     subject = `Congratulations on your Course Completion! - ADYAPAN`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
       <p>Congratulations on successfully completing your course with us!</p>
       <p>It gives us immense pleasure to present your Course Completion Certificate in recognition of your dedication, perseverance, and successful completion of the program. Your commitment to learning and continuous improvement throughout the course has been truly commendable.</p>
       <p>We hope this course has provided you with valuable knowledge, practical insights, and enhanced skills that will contribute significantly to your academic and professional journey.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Course Completion Certificate.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Course Completion Certificate.</p>
       <p>We sincerely thank you for choosing SR'S ADYAPAN Pvt. Ltd. for your learning journey and wish you continued success in your future endeavors. We hope the knowledge and experience gained through this course will help you achieve your career aspirations.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
@@ -60,12 +74,12 @@ function getEmailTemplate(studentName, courseName, certificateType, certificateL
   } else if (type === 'project completion' || type === 'project') {
     subject = `Congratulations on your Project Completion! - ADYAPAN`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
       <p>Congratulations on successfully completing your project with us!</p>
       <p>We are delighted to present your Project Completion Certificate in recognition of your hard work, dedication, creativity, and valuable contributions throughout the project duration. Your ability to apply theoretical knowledge to practical implementation has been highly appreciated.</p>
       <p>We hope this project experience has strengthened your technical expertise, problem-solving abilities, and professional skills, preparing you for future academic and career opportunities.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Project Completion Certificate.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Project Completion Certificate.</p>
       <p>Thank you for being a part of SR'S ADYAPAN Pvt. Ltd. We wish you great success in all your future projects and professional endeavors and look forward to witnessing your continued achievements.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
@@ -73,12 +87,12 @@ function getEmailTemplate(studentName, courseName, certificateType, certificateL
   } else if (type === 'best performer') {
     subject = `Congratulations on being recognized as the Best Performer! - ADYAPAN`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
       <p>Congratulations on being recognized as the Best Performer!</p>
       <p>It is with great pride and appreciation that we present you with the Best Performer Certificate in recognition of your exceptional dedication, outstanding performance, leadership qualities, and consistent commitment to excellence. Your hard work, enthusiasm, and remarkable contributions have distinguished you as a role model and an inspiration to others.</p>
       <p>Your achievements reflect your passion for excellence and your ability to exceed expectations. We are confident that your dedication and determination will continue to lead you toward greater accomplishments in the future.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Best Performer Certificate.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Best Performer Certificate.</p>
       <p>We sincerely appreciate your valuable contributions and congratulate you once again on this well-deserved recognition. We wish you continued success and many more achievements in your academic and professional journey.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
@@ -86,25 +100,25 @@ function getEmailTemplate(studentName, courseName, certificateType, certificateL
   } else if (type === 'employee certificate' || type === 'employee') {
     subject = `Congratulations on receiving your Employee Certificate! - ADYAPAN`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
       <p>Congratulations on receiving your Employee Certificate!</p>
       <p>It gives us great pleasure to present your Employee Certificate in recognition of your dedication, professionalism, commitment, and valuable contributions to SR'S ADYAPAN Pvt. Ltd. Your hard work, sincerity, and consistent efforts have played an important role in our organization's success, and we truly appreciate your commitment and excellence.</p>
       <p>We hope that your experience with our organization has contributed significantly to your professional growth, enhanced your skills, and provided you with valuable opportunities for learning and development. Your contributions and achievements are highly valued and appreciated.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Employee Certificate.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your Employee Certificate.</p>
       <p>We sincerely thank you for being a valued member of SR'S ADYAPAN Pvt. Ltd. and wish you continued success and growth in your professional journey. We are confident that your dedication and determination will lead you to many more achievements in the future.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
     `
   } else {
     // Default fallback
-    subject = `Congratulations! Your ${certificateType || 'Certificate'} is Ready`
+    subject = `Congratulations! Your ${safeCertType || 'Certificate'} is Ready`
     bodyHtml = `
-      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Dear <strong>${safeName}</strong>,</p>
       <p>Greetings from SR'S ADYAPAN Pvt. Ltd., Hyderabad.</p>
-      <p>Congratulations on successfully receiving your ${certificateType || 'Certificate'}!</p>
-      <p>It gives us great pleasure to present your ${certificateType || 'Certificate'} in recognition of your dedication, commitment, and valuable contributions. We truly appreciate your hard work and consistent efforts.</p>
-      <p>Please <a href="${certificateLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your ${certificateType || 'Certificate'}.</p>
+      <p>Congratulations on successfully receiving your ${safeCertType || 'Certificate'}!</p>
+      <p>It gives us great pleasure to present your ${safeCertType || 'Certificate'} in recognition of your dedication, commitment, and valuable contributions. We truly appreciate your hard work and consistent efforts.</p>
+      <p>Please <a href="${safeLink}" style="color: #0000FF; text-decoration: underline; font-weight: bold;">click here</a> to view and verify your ${safeCertType || 'Certificate'}.</p>
       <p>We sincerely thank you and wish you continued success in your professional journey.</p>
       <p>With best wishes,</p>
       <p><strong>Team Adyapan</strong><br>SR'S ADYAPAN Pvt. Ltd.<br>Hyderabad, Telangana</p>
@@ -350,11 +364,12 @@ async function sendTargetEmail(toEmail, name, role, amount) {
   const appUrl = 'https://adyapancrm.in'
   const logoUrl = `${appUrl}/logoooo.jpeg`
   const bannerUrl = `${appUrl}/mailbanner.jpeg`
+  const safeName = escapeHtml(name)
 
   let subject = `Monthly Sales Target Assigned – ${formattedAmount}`
 
   const bodyContent = `
-    <p>Dear <strong>${name}</strong>,</p>
+    <p>Dear <strong>${safeName}</strong>,</p>
     <p>I hope you are doing well.</p>
     <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
     <p><strong>Target Summary:-</strong></p>

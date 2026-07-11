@@ -164,7 +164,8 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
     if (req.method === 'POST' && path === '/api/messages/send') {
       const body = await readJsonBody(req)
       const { receiverId, receiverEmail, message } = body
-      const cleanMessage = String(message || '').trim()
+      // Strip HTML tags to prevent stored XSS
+      const cleanMessage = String(message || '').replace(/<[^>]*>/g, '').trim()
 
       if (!cleanMessage) {
         sendJson(res, 400, { success: false, message: 'Message content cannot be empty' })

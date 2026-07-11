@@ -320,7 +320,7 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
 
   const token = data.token
   localStorage.setItem('crm_access_token', token)
-  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Lax`
+  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Strict; Secure`
   if (data.sessionId) {
     localStorage.setItem(SESSION_ID_KEY, data.sessionId)
   }
@@ -410,7 +410,7 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   const token = data.token
   localStorage.setItem('crm_access_token', token)
-  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Lax`
+  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Strict; Secure`
   if (data.sessionId) {
     localStorage.setItem(SESSION_ID_KEY, data.sessionId)
   }
