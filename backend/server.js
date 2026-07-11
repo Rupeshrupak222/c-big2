@@ -459,8 +459,8 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
 // NOTE: For multi-process deployments, use Redis-backed rate limiting instead.
 const _rateLimitStore = new Map() // ip → { count, resetAt }
 const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
-const RATE_LIMIT_MAX_PUBLIC = 20 // max requests per window for public endpoints
-const RATE_LIMIT_MAX_API = 300 // max requests per window for authenticated API
+const RATE_LIMIT_MAX_PUBLIC = 60 // max requests per window for public endpoints
+const RATE_LIMIT_MAX_API = 1000 // max requests per window for authenticated API (high for shared office WiFi)
 
 function getClientIp(req) {
   return String(
@@ -621,8 +621,10 @@ async function routeRequest(req, res) {
 
   if (req.method === 'POST' && path === '/api/auth/login') {
     try {
-      // Rate limit login endpoint: 20 attempts per minute per IP
-      if (checkRateLimit(req, 20)) {
+      // Rate limit login endpoint: 100 attempts per minute per IP
+      // High limit because many users may share the same office WiFi/public IP
+      // Per-email lockout (5 attempts → 3 min block) is the real brute-force protection
+      if (checkRateLimit(req, 100)) {
         sendJson(res, 429, { success: false, message: 'Too many requests. Please wait a moment.' })
         return
       }
