@@ -17,6 +17,15 @@ async function ensureTechWorkUpdatesTable(dbPrisma) {
         created_at timestamp with time zone DEFAULT NOW() NOT NULL
       );
     `)
+    // Alter table to add any missing columns in production / live DB
+    await dbPrisma.$executeRawUnsafe(`
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress integer DEFAULT 0;
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS replies jsonb DEFAULT '[]'::jsonb;
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS submitted_for_review boolean DEFAULT false;
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_url text;
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_urls jsonb;
+      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress_photo_url text;
+    `)
     await dbPrisma.$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS idx_tech_updates_date ON public.tech_work_updates (work_date DESC);
     `)
@@ -427,6 +436,238 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
       }
 
       sendJson(res, 200, { success: true, count: createdMessages.length })
+      return
+    }
+
+    // GET /api/messages/tech-updates
+    if (req.method === 'GET' && path === '/api/messages/tech-updates') {
+      try {
+        await ensureTechWorkUpdatesTable(dbPrisma)
+        const dateStr = url.searchParams.get('date') || new Date().toISOString().slice(0, 10)
+        
+        // Filter by user if it's a tech member
+        const isTechMember = actor.role === 'TECH' && actor.email !== 'rupeshrupak@adyapan.com'
+        
+        let rows
+        if (isTechMember) {
+          rows = await dbPrisma.$queryRaw`
+            SELECT id, email, name, update_text, project, status, work_date, progress, replies, submitted_for_review, photo_url, photo_urls, progress_photo_url, created_at
+            FROM public.tech_work_updates 
+            WHERE work_date = CAST(${dateStr} AS date) AND email = ${actor.email}
+            ORDER BY created_at DESC
+          `
+        } else {
+          rows = await dbPrisma.$queryRaw`
+            SELECT id, email, name, update_text, project, status, work_date, progress, replies, submitted_for_review, photo_url, photo_urls, progress_photo_url, created_at
+            FROM public.tech_work_updates 
+            WHERE work_date = CAST(${dateStr} AS date)
+            ORDER BY created_at DESC
+          `
+        }
+        
+        // Formatter to match Supabase expectations
+        const formattedRows = rows.map(r => ({
+          ...r,
+          id: String(r.id),
+          replies: typeof r.replies === 'string' ? JSON.parse(r.replies) : (Array.isArray(r.replies) ? r.replies : []),
+          photo_urls: typeof r.photo_urls === 'string' ? JSON.parse(r.photo_urls) : (Array.isArray(r.photo_urls) ? r.photo_urls : null)
+        }))
+
+        sendJson(res, 200, { success: true, data: formattedRows })
+      } catch (err) {
+        console.error('Error fetching tech updates:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/tech-updates
+    if (req.method === 'POST' && path === '/api/messages/tech-updates') {
+      try {
+        await ensureTechWorkUpdatesTable(dbPrisma)
+        const body = await readJsonBody(req)
+        const { email, name, update_text, project, status, work_date, progress, replies, photo_url, photo_urls } = body
+
+        const progressVal = Number(progress) || 0
+        const repliesJson = replies ? JSON.stringify(replies) : '[]'
+        const photoUrlsJson = photo_urls ? JSON.stringify(photo_urls) : null
+
+        await dbPrisma.$executeRaw`
+          INSERT INTO public.tech_work_updates (
+            email, name, update_text, project, status, work_date, progress, replies, photo_url, photo_urls
+          ) VALUES (
+            ${email || actor.email},
+            ${name || actor.name},
+            ${update_text || ''},
+            ${project || 'General'},
+            ${status || 'in-progress'},
+            CAST(${work_date || new Date().toISOString().slice(0, 10)} AS date),
+            ${progressVal},
+            CAST(${repliesJson} AS jsonb),
+            ${photo_url || null},
+            CAST(${photoUrlsJson} AS jsonb)
+          )
+        `
+
+        if (io) {
+          io.emit('tech_update_changed')
+        }
+
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error creating tech update:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // DELETE /api/messages/tech-updates/:id
+    const deleteUpdateMatch = path.match(/^\/api\/messages\/tech-updates\/([^/]+)$/)
+    if (req.method === 'DELETE' && deleteUpdateMatch) {
+      try {
+        const updateId = deleteUpdateMatch[1]
+        const isNumeric = /^\d+$/.test(updateId)
+        
+        if (isNumeric) {
+          await dbPrisma.$executeRaw`
+            DELETE FROM public.tech_work_updates WHERE id = ${parseInt(updateId)}
+          `
+        } else {
+          await dbPrisma.$executeRaw`
+            DELETE FROM public.tech_work_updates WHERE id = CAST(${updateId} AS uuid)
+          `
+        }
+
+        if (io) {
+          io.emit('tech_update_changed')
+        }
+
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error deleting tech update:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/tech-updates/reply
+    if (req.method === 'POST' && path === '/api/messages/tech-updates/reply') {
+      try {
+        const body = await readJsonBody(req)
+        const { updateId, replyText } = body
+        if (!updateId || !replyText) {
+          sendJson(res, 400, { success: false, message: 'updateId and replyText are required' })
+          return
+        }
+
+        const isNumeric = /^\d+$/.test(updateId)
+        
+        let rows
+        if (isNumeric) {
+          rows = await dbPrisma.$queryRaw`
+            SELECT replies FROM public.tech_work_updates WHERE id = ${parseInt(updateId)}
+          `
+        } else {
+          rows = await dbPrisma.$queryRaw`
+            SELECT replies FROM public.tech_work_updates WHERE id = CAST(${updateId} AS uuid)
+          `
+        }
+
+        if (!rows || rows.length === 0) {
+          sendJson(res, 404, { success: false, message: 'Update not found' })
+          return
+        }
+
+        const repliesObj = rows[0].replies
+        const existingReplies = typeof repliesObj === 'string' ? JSON.parse(repliesObj) : (Array.isArray(repliesObj) ? repliesObj : [])
+        
+        const newReply = {
+          by: actor.name,
+          text: replyText.trim(),
+          at: new Date().toISOString()
+        }
+
+        const updatedRepliesJson = JSON.stringify([...existingReplies, newReply])
+
+        if (isNumeric) {
+          await dbPrisma.$executeRaw`
+            UPDATE public.tech_work_updates 
+            SET replies = CAST(${updatedRepliesJson} AS jsonb) 
+            WHERE id = ${parseInt(updateId)}
+          `
+        } else {
+          await dbPrisma.$executeRaw`
+            UPDATE public.tech_work_updates 
+            SET replies = CAST(${updatedRepliesJson} AS jsonb) 
+            WHERE id = CAST(${updateId} AS uuid)
+          `
+        }
+
+        if (io) {
+          io.emit('tech_update_changed')
+        }
+
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error replying to tech update:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // POST /api/messages/tech-updates/progress
+    if (req.method === 'POST' && path === '/api/messages/tech-updates/progress') {
+      try {
+        const body = await readJsonBody(req)
+        const { updateId, progress, status, progress_photo_url, submitted_for_review } = body
+        if (!updateId) {
+          sendJson(res, 400, { success: false, message: 'updateId is required' })
+          return
+        }
+
+        const isNumeric = /^\d+$/.test(updateId)
+        const progressVal = Number(progress) || 0
+        const submitVal = Boolean(submitted_for_review)
+
+        if (isNumeric) {
+          if (progress_photo_url) {
+            await dbPrisma.$executeRaw`
+              UPDATE public.tech_work_updates 
+              SET progress = ${progressVal}, status = ${status}, progress_photo_url = ${progress_photo_url}, submitted_for_review = ${submitVal}
+              WHERE id = ${parseInt(updateId)}
+            `
+          } else {
+            await dbPrisma.$executeRaw`
+              UPDATE public.tech_work_updates 
+              SET progress = ${progressVal}, status = ${status}, submitted_for_review = ${submitVal}
+              WHERE id = ${parseInt(updateId)}
+            `
+          }
+        } else {
+          if (progress_photo_url) {
+            await dbPrisma.$executeRaw`
+              UPDATE public.tech_work_updates 
+              SET progress = ${progressVal}, status = ${status}, progress_photo_url = ${progress_photo_url}, submitted_for_review = ${submitVal}
+              WHERE id = CAST(${updateId} AS uuid)
+            `
+          } else {
+            await dbPrisma.$executeRaw`
+              UPDATE public.tech_work_updates 
+              SET progress = ${progressVal}, status = ${status}, submitted_for_review = ${submitVal}
+              WHERE id = CAST(${updateId} AS uuid)
+            `
+          }
+        }
+
+        if (io) {
+          io.emit('tech_update_changed')
+        }
+
+        sendJson(res, 200, { success: true })
+      } catch (err) {
+        console.error('Error updating progress on tech update:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
       return
     }
 
