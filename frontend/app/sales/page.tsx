@@ -204,7 +204,7 @@ export default function SalesPage() {
 
   // Build per-team monthly-style chart data from teamWiseRevenue
   const teamChartData = (dashboard?.teamWiseRevenue ?? []).slice(0, 12).map(t => ({
-    month: t.teamName.split(' ')[0],
+    month: t.teamName.replace('Team ', ''),
     revenue: t.revenue,
     sales: t.totalSales,
   }))
