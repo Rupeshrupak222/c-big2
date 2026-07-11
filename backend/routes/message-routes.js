@@ -18,14 +18,12 @@ async function ensureTechWorkUpdatesTable(dbPrisma) {
       );
     `)
     // Alter table to add any missing columns in production / live DB
-    await dbPrisma.$executeRawUnsafe(`
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress integer DEFAULT 0;
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS replies jsonb DEFAULT '[]'::jsonb;
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS submitted_for_review boolean DEFAULT false;
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_url text;
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_urls jsonb;
-      ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress_photo_url text;
-    `)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress integer DEFAULT 0`)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS replies jsonb DEFAULT '[]'::jsonb`)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS submitted_for_review boolean DEFAULT false`)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_url text`)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS photo_urls jsonb`)
+    await dbPrisma.$executeRawUnsafe(`ALTER TABLE public.tech_work_updates ADD COLUMN IF NOT EXISTS progress_photo_url text`)
     await dbPrisma.$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS idx_tech_updates_date ON public.tech_work_updates (work_date DESC);
     `)
