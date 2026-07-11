@@ -160,12 +160,39 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
 }
 
 function StatCard({ title, value, icon: Icon, color, href }: { title: string; value: string | number; icon: React.ElementType; color: string; href?: string }) {
+  // Extract color for icon from gradient class
+  const iconColor = color.includes('blue') ? 'text-blue-500' 
+    : color.includes('orange') ? 'text-orange-500'
+    : color.includes('indigo') ? 'text-indigo-500'
+    : color.includes('amber') ? 'text-amber-500'
+    : color.includes('emerald') ? 'text-emerald-500'
+    : color.includes('violet') ? 'text-violet-500'
+    : color.includes('sky') ? 'text-sky-500'
+    : color.includes('teal') ? 'text-teal-500'
+    : color.includes('red') ? 'text-red-500'
+    : color.includes('cyan') ? 'text-cyan-500'
+    : 'text-gray-500'
+
+  const iconBg = color.includes('blue') ? 'bg-blue-50' 
+    : color.includes('orange') ? 'bg-orange-50'
+    : color.includes('indigo') ? 'bg-indigo-50'
+    : color.includes('amber') ? 'bg-amber-50'
+    : color.includes('emerald') ? 'bg-emerald-50'
+    : color.includes('violet') ? 'bg-violet-50'
+    : color.includes('sky') ? 'bg-sky-50'
+    : color.includes('teal') ? 'bg-teal-50'
+    : color.includes('red') ? 'bg-red-50'
+    : color.includes('cyan') ? 'bg-cyan-50'
+    : 'bg-gray-50'
+
   const card = (
     <div className={`relative bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-all overflow-hidden cursor-pointer`}>
       <div className={`absolute top-0 left-0 right-0 h-1 ${color}`} />
       <div className="flex items-center justify-between mb-3">
         <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{title}</p>
-        <Icon className="w-4 h-4 text-gray-400" strokeWidth={1.5} />
+        <div className={`w-10 h-10 rounded-xl ${iconBg} dark:bg-gray-800 flex items-center justify-center`}>
+          <Icon className={`w-5 h-5 ${iconColor}`} strokeWidth={1.8} />
+        </div>
       </div>
       <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
     </div>
