@@ -402,21 +402,24 @@ export default function TechTeamPage() {
     if (!profileEmailRef.current && !canSeeAllRef.current) return
     setLoading(true)
     try {
-      const supabase = createClient()
-      let query = supabase.from('tech_work_updates').select('*')
-        .eq('work_date', selectedDate).order('created_at', { ascending: false })
-      // Tech member: see own only. Leader and Admin: see all.
-      if (isTechRef.current && profileEmailRef.current) {
-        query = query.eq('email', profileEmailRef.current)
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates?date=${selectedDate}${queryParams}`), { headers })
+      const data = await res.json()
+      if (res.ok && data.success && data.data) {
+        setUpdates(data.data as WorkUpdate[])
+      } else {
+        console.error('fetchUpdates error:', data.message)
       }
-      const { data, error } = await query
-      if (error) {
-        console.error('fetchUpdates error:', error)
-      } else if (data) {
-        setUpdates(data as WorkUpdate[])
-      }
-    } catch (e) { console.error('fetchUpdates exception:', e) }
-    finally { setLoading(false) }
+    } catch (e) {
+      console.error('fetchUpdates exception:', e)
+    } finally {
+      setLoading(false)
+    }
   }, [selectedDate]) // only re-create when date changes
 
   // Trigger fetch when profile first loads or date changes
@@ -429,20 +432,6 @@ export default function TechTeamPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchUpdates, fetchProjectOverrides, fetchCustomProjects, profile?.email, canSeeAll])
 
-  // Realtime — stable channel, not re-subscribed on every render
-  useEffect(() => {
-    const supabase = createClient()
-    const ch = supabase.channel('tech-updates-rt')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tech_work_updates' },
-        () => {
-          fetchUpdates()
-          fetchProjectOverrides()
-          fetchCustomProjects()
-        })
-      .subscribe()
-    return () => { supabase.removeChannel(ch) }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, fetchCustomProjects]) // only re-subscribe when date changes
 
   // Load custom projects from localStorage
   useEffect(() => {
@@ -521,6 +510,12 @@ export default function TechTeamPage() {
     socket.on('connect', () => {
       console.log('[Socket.IO] Connected to messaging server')
       if (userId) socket.emit('join', userId)
+    })
+
+    socket.on('tech_update_changed', () => {
+      fetchUpdates()
+      fetchProjectOverrides()
+      fetchCustomProjects()
     })
 
     socket.on('receive_message', (newMsg: any) => {
@@ -732,8 +727,6 @@ export default function TechTeamPage() {
     setSubmitError(null)
     setSubmitSuccess(null)
     try {
-      const supabase = createClient()
-
       // Upload all photos (mandatory for tech members — at least 1, optional for leader)
       let photoUrls: string[] = []
       if (updatePhotos.length > 0) {
@@ -751,46 +744,34 @@ export default function TechTeamPage() {
         photoUrls = results.map(r => r.url as string)
       }
 
-      // Try with photo_urls jsonb array column first (requires migration)
-      // Fall back to encoding all URLs as a JSON array string in photo_url (no migration needed)
-      let result = await supabase.from('tech_work_updates').insert({
-        email: profile.email, name: profile.name,
-        update_text: updateText.trim(), project: updateProject,
-        status: updateStatus, work_date: today(),
-        progress: 0, replies: [],
-        photo_urls: photoUrls.length > 0 ? photoUrls : null,
-        photo_url: photoUrls.length > 1 ? JSON.stringify(photoUrls) : (photoUrls[0] || null),
-      })
-      if (result.error?.message?.includes('photo_urls')) {
-        // photo_urls column not added yet — store all URLs as JSON string in photo_url
-        result = await supabase.from('tech_work_updates').insert({
-          email: profile.email, name: profile.name,
-          update_text: updateText.trim(), project: updateProject,
-          status: updateStatus, work_date: today(),
-          progress: 0, replies: [],
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          email: profile.email,
+          name: profile.name,
+          update_text: updateText.trim(),
+          project: updateProject,
+          status: updateStatus,
+          work_date: today(),
+          progress: 0,
+          replies: [],
+          photo_urls: photoUrls.length > 0 ? photoUrls : null,
           photo_url: photoUrls.length > 1 ? JSON.stringify(photoUrls) : (photoUrls[0] || null),
         })
+      })
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.message || 'Failed to post update to backend')
       }
-      if (result.error?.message?.includes('column') || result.error?.message?.includes('photo_url')) {
-        result = await supabase.from('tech_work_updates').insert({
-          email: profile.email, name: profile.name,
-          update_text: updateText.trim(), project: updateProject,
-          status: updateStatus, work_date: today(),
-          progress: 0, replies: [],
-        })
-      }
-      if (result.error?.message?.includes('replies') || result.error?.message?.includes('progress')) {
-        result = await supabase.from('tech_work_updates').insert({
-          email: profile.email, name: profile.name,
-          update_text: updateText.trim(), project: updateProject,
-          status: updateStatus, work_date: today(),
-        })
-      }
-      if (result.error) {
-        console.error('Submit error:', result.error)
-        setSubmitError(result.error.message || 'Failed to post update. Please try again.')
-        return
-      }
+
       setUpdateText('')
       setUpdateStatus('in-progress')
       clearPhoto(false)
@@ -814,7 +795,6 @@ export default function TechTeamPage() {
     try {
       const member = TECH_TEAM.find(m => m.email === targetEmail)
       const assignedByName = profile?.name || 'Leader'
-      const supabase = createClient()
 
       // Upload photos if provided (optional for leader — if it fails, proceed without them)
       let assignPhotoUrls: string[] = []
@@ -835,20 +815,16 @@ export default function TechTeamPage() {
         ? JSON.stringify(assignPhotoUrls)
         : (assignPhotoUrls[0] || null)
 
-      // Try with all columns first; fall back without progress/replies/photo_url if column doesn't exist
-      let result = await supabase.from('tech_work_updates').insert({
-        email: targetEmail,
-        name: member?.name || targetEmail,
-        update_text: `[ASSIGNED BY LEADER:${assignedByName}] ${assignText.trim()}`,
-        project: assignProject,
-        status: 'in-progress',
-        work_date: today(),
-        progress: 0,
-        replies: [],
-        photo_url: photoUrlValue,
-      })
-      if (result.error?.message?.includes('photo_url')) {
-        result = await supabase.from('tech_work_updates').insert({
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
           email: targetEmail,
           name: member?.name || targetEmail,
           update_text: `[ASSIGNED BY LEADER:${assignedByName}] ${assignText.trim()}`,
@@ -857,23 +833,16 @@ export default function TechTeamPage() {
           work_date: today(),
           progress: 0,
           replies: [],
+          photo_urls: assignPhotoUrls.length > 0 ? assignPhotoUrls : null,
+          photo_url: photoUrlValue,
         })
+      })
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.message || 'Failed to assign work to backend')
       }
-      if (result.error?.message?.includes('column') || result.error?.message?.includes('replies') || result.error?.message?.includes('progress')) {
-        result = await supabase.from('tech_work_updates').insert({
-          email: targetEmail,
-          name: member?.name || targetEmail,
-          update_text: `[ASSIGNED BY LEADER:${assignedByName}] ${assignText.trim()}`,
-          project: assignProject,
-          status: 'in-progress',
-          work_date: today(),
-        })
-      }
-      if (result.error) {
-        console.error('Assign error:', result.error)
-        setAssignError(result.error.message || 'Failed to assign work. Please try again.')
-        return
-      }
+
       setAssignText('')
       setAssignTo('')
       setCustomAssignTo('')
@@ -889,9 +858,25 @@ export default function TechTeamPage() {
   }
 
   async function deleteUpdate(id: string) {
-    const supabase = createClient()
-    await supabase.from('tech_work_updates').delete().eq('id', id)
-    fetchUpdates()
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates/${id}${queryParams}`), {
+        method: 'DELETE',
+        headers
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.message || 'Failed to delete update from backend')
+      }
+      await fetchUpdates()
+    } catch (err: any) {
+      console.error('Error deleting update:', err)
+    }
   }
 
   // Access check
@@ -1034,22 +1019,53 @@ export default function TechTeamPage() {
   // ─── Reply & Progress handlers ─────────────────────────────────────────────
   async function handleReply(updateId: string, replyText: string) {
     if (!replyText.trim() || !profile) return
-    const supabase = createClient()
-    const { data } = await supabase.from('tech_work_updates').select('replies').eq('id', updateId).single()
-    const existing: Reply[] = (data?.replies as Reply[]) || []
-    const newReply: Reply = { by: profile.name, text: replyText.trim(), at: new Date().toISOString() }
-    await supabase.from('tech_work_updates').update({ replies: [...existing, newReply] }).eq('id', updateId)
-    fetchUpdates()
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates/reply${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ updateId, replyText })
+      })
+      if (!res.ok) {
+        throw new Error('Failed to post reply')
+      }
+      await fetchUpdates()
+    } catch (err) {
+      console.error('Error replying to update:', err)
+    }
   }
 
   async function handleProgress(updateId: string, progress: number, newStatus: string, photoUrl?: string, submitForReview?: boolean) {
-    const supabase = createClient()
-    const updateData: Record<string, unknown> = { progress, status: newStatus }
-    // Member's proof photo goes into progress_photo_url (separate from leader's reference photo_url)
-    if (photoUrl) updateData.progress_photo_url = photoUrl
-    if (submitForReview !== undefined) updateData.submitted_for_review = submitForReview
-    await supabase.from('tech_work_updates').update(updateData).eq('id', updateId)
-    fetchUpdates()
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/tech-updates/progress${queryParams}`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          updateId,
+          progress,
+          status: newStatus,
+          progress_photo_url: photoUrl || undefined,
+          submitted_for_review: submitForReview
+        })
+      })
+      if (!res.ok) {
+        throw new Error('Failed to update progress')
+      }
+      await fetchUpdates()
+    } catch (err) {
+      console.error('Error saving progress:', err)
+    }
   }
 
   // Group updates
