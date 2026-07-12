@@ -151,8 +151,6 @@ export default function ContactPage() {
           <div className="flex items-center gap-4 text-xs text-gray-400">
             <Link href="/privacy" className="hover:text-orange-500 transition-colors">Privacy Policy</Link>
             <span>·</span>
-            <Link href="/refund" className="hover:text-orange-500 transition-colors">Refund Policy</Link>
-            <span>·</span>
             <Link href="/terms" className="hover:text-orange-500 transition-colors">Terms of Use</Link>
           </div>
         </div>
