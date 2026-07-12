@@ -298,8 +298,6 @@ export default function LoginPage() {
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
                   <span className="text-gray-300 text-[10px]">·</span>
-                  <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
-                  <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </motion.div>
                 <motion.div
@@ -433,8 +431,6 @@ export default function LoginPage() {
                   <a href="/privacy" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Privacy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/terms" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Terms</a>
-                  <span className="text-gray-300 text-[10px]">·</span>
-                  <a href="/refund" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Refund Policy</a>
                   <span className="text-gray-300 text-[10px]">·</span>
                   <a href="/contact" className="text-[10px] text-gray-400 hover:text-orange-500 transition-colors">Contact Support</a>
                 </div>
