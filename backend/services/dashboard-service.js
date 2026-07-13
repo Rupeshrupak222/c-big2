@@ -48,13 +48,12 @@ async function getAdminDashboard(prisma) {
     convertedLeadsCount,
   ] = await Promise.all([
     prisma.enrollment.aggregate({ where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true } }),
-    prisma.enrollment.aggregate({
+    prisma.enrollment.count({
       where: {
         isDraft: false,
         pendingAmount: { gt: 0 },
-        enrollmentDate: { lt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        enrollmentDate: { lt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
       },
-      _sum: { pendingAmount: true },
     }),
     prisma.sale.count(),
     prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
@@ -99,7 +98,7 @@ async function getAdminDashboard(prisma) {
 
   const paidAmount    = toNumber(enrollmentAgg._sum.paidAmount)
   const pendingAmount = toNumber(enrollmentAgg._sum.pendingAmount)
-  const overdueAmount = toNumber(overdueAgg._sum.pendingAmount)
+  const overdueCount  = overdueAgg // this is now a count, not an aggregate
 
   const teamEnrollMap = new Map(teamEnrollments.map(t => [t.teamId, t]))
   const teamSalesMap  = new Map(teamSalesRaw.map(t => [t.teamId, t]))
@@ -155,7 +154,8 @@ async function getAdminDashboard(prisma) {
       totalRevenue:     paidAmount,
       paidAmount,
       pendingAmount,
-      overdueAmount,
+      overdueAmount: overdueCount,
+      overdueCount,
       totalStudents:    studentsCount,
       totalEnrollments,
       totalSales:       salesCount || convertedLeadsCount,

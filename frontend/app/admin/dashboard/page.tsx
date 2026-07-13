@@ -159,7 +159,7 @@ function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) 
   )
 }
 
-function StatCard({ title, value, icon: Icon, color, href }: { title: string; value: string | number; icon: React.ElementType; color: string; href?: string }) {
+function StatCard({ title, value, icon: Icon, color, href, onClick }: { title: string; value: string | number; icon: React.ElementType; color: string; href?: string; onClick?: () => void }) {
   // Extract color for icon from gradient class
   const iconColor = color.includes('blue') ? 'text-blue-500' 
     : color.includes('orange') ? 'text-orange-500'
@@ -197,13 +197,30 @@ function StatCard({ title, value, icon: Icon, color, href }: { title: string; va
       <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
     </div>
   )
-  return href ? <Link href={href}>{card}</Link> : card
+  return href ? <Link href={href}>{card}</Link> : onClick ? <div onClick={onClick}>{card}</div> : card
 }
 
 export default function AdminDashboardPage() {
   const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData()
   const { stats: visitorStats, loading: visitorLoading } = useVisitorStats()
   const s = dashboard?.summary
+
+  const [overdueOpen, setOverdueOpen] = React.useState(false)
+  const [overdueStudents, setOverdueStudents] = React.useState<any[]>([])
+  const [overdueLoading, setOverdueLoading] = React.useState(false)
+
+  async function fetchOverdueStudents() {
+    setOverdueLoading(true)
+    try {
+      const { authFetch } = await import('@/lib/auth')
+      const res = await authFetch('/admin/overdue-students')
+      const data = await res.json()
+      if (data.success) setOverdueStudents(data.overdueStudents || [])
+    } catch (e) { console.error('Failed to fetch overdue:', e) }
+    finally { setOverdueLoading(false) }
+  }
+
+  React.useEffect(() => { if (overdueOpen) fetchOverdueStudents() }, [overdueOpen])
 
   const stats = [
     { title: 'Employees',       value: loading ? '...' : (s?.totalEmployees ?? 0).toLocaleString(),   icon: Briefcase,     color: 'bg-gradient-to-r from-blue-400 to-blue-500',     href: '/admin/employees' },
@@ -214,7 +231,7 @@ export default function AdminDashboardPage() {
     { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/sales' },
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
     { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
-    { title: 'Overdue',         value: loading ? '…' : formatCurrency(s?.overdueAmount ?? 0),         icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        href: '/payments' },
+    { title: 'Overdue',         value: loading ? '…' : (s?.overdueCount ?? 0).toString(),              icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        onClick: () => setOverdueOpen(true) },
     { title: 'Visitors',        value: visitorLoading ? '…' : (visitorStats?.totalVisitors ?? 0).toLocaleString(), icon: Globe, color: 'bg-gradient-to-r from-cyan-400 to-cyan-500', href: '/admin/visitors' },
   ]
 
@@ -302,6 +319,56 @@ export default function AdminDashboardPage() {
           ))}
         </div>
       </div>
+
+      {/* Overdue Students Popup */}
+      {overdueOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setOverdueOpen(false)} />
+          <div className="relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
+            <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between flex-shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Overdue Students</h3>
+                <p className="text-xs text-gray-500 mt-0.5">Students with pending payments overdue by more than 10 days</p>
+              </div>
+              <button onClick={() => setOverdueOpen(false)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none p-1">×</button>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {overdueLoading && (
+                <div className="flex items-center justify-center py-12">
+                  <div className="w-6 h-6 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
+                </div>
+              )}
+              {!overdueLoading && overdueStudents.length === 0 && (
+                <div className="flex flex-col items-center py-12 text-gray-400">
+                  <Clock className="w-10 h-10 mb-2 opacity-30" />
+                  <p className="text-sm">No overdue students found</p>
+                </div>
+              )}
+              {!overdueLoading && overdueStudents.map((student: any) => (
+                <div key={student.id} className="px-6 py-4 border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-gray-900 dark:text-white">{student.studentName}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">{student.studentEmail} • {student.studentMobile}</p>
+                      <p className="text-xs text-gray-400 mt-0.5">{student.courseName} • POC: {student.salesperson}</p>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-sm font-bold text-red-600">₹{student.pendingAmount.toLocaleString()}</p>
+                      <p className="text-[10px] text-red-500 font-medium mt-0.5">{student.daysOverdue} days overdue</p>
+                      <p className="text-[10px] text-gray-400 mt-0.5">Enrolled: {student.enrollmentDate}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {!overdueLoading && overdueStudents.length > 0 && (
+              <div className="px-6 py-3 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex-shrink-0">
+                <p className="text-xs font-semibold text-gray-500">{overdueStudents.length} student{overdueStudents.length !== 1 ? 's' : ''} overdue • Total pending: ₹{overdueStudents.reduce((s: number, st: any) => s + st.pendingAmount, 0).toLocaleString()}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

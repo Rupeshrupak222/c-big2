@@ -1536,6 +1536,41 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Overdue students (>10 days with pending amount)
+  if (req.method === 'GET' && path === '/api/admin/overdue-students') {
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+    const enrollments = await prisma.enrollment.findMany({
+      where: {
+        isDraft: false,
+        pendingAmount: { gt: 0 },
+        enrollmentDate: { lt: tenDaysAgo },
+      },
+      include: {
+        student: { select: { id: true, name: true, email: true, mobile: true } },
+        course: { select: { id: true, name: true } },
+        salesperson: { select: { id: true, name: true } },
+        team: { select: { id: true, name: true } },
+      },
+      orderBy: { enrollmentDate: 'asc' },
+    })
+    const data = enrollments.map(e => ({
+      id: e.id,
+      studentName: e.student?.name || 'Unknown',
+      studentEmail: e.student?.email || '',
+      studentMobile: e.student?.mobile || '',
+      courseName: e.course?.name || 'Unknown',
+      totalFee: Number(e.totalCourseFee),
+      paidAmount: Number(e.paidAmount),
+      pendingAmount: Number(e.pendingAmount),
+      enrollmentDate: e.enrollmentDate?.toISOString().slice(0, 10) || '',
+      daysOverdue: Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)),
+      salesperson: e.salesperson?.name || 'Unknown',
+      teamName: e.team?.name || '',
+    }))
+    sendJson(res, 200, { success: true, overdueStudents: data, count: data.length })
+    return
+  }
+
   // Employee Analytics — list all employees for dropdown
   if (req.method === 'GET' && path === '/api/admin/employee-analytics/list') {
     const result = await getEmployeeList(prisma)
