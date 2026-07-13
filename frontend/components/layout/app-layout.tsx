@@ -31,7 +31,7 @@ const TEAM_MEMBER_ALLOWED = [
 ]
 
 const TECH_ALLOWED = [
-  '/tech-team', '/settings', '/notifications', '/terms-acceptance',
+  '/tech-team', '/tech-team/team-members', '/settings', '/notifications', '/terms-acceptance',
 ]
 
 export function AppLayout({ children }: AppLayoutProps) {

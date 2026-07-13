@@ -18,6 +18,7 @@ import { getProfile } from '@/lib/profile-store'
 import { createClient } from '@/lib/supabase/client'
 import { apiUrl } from '@/lib/api-base'
 import { io as socketIO } from 'socket.io-client'
+import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Modal } from '@/components/ui/modal'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -237,7 +238,7 @@ export default function TechTeamPage() {
   function getSocketUrl() {
     if (typeof window === 'undefined') return ''
     const apiBase = process.env.NEXT_PUBLIC_API_URL
-    if (apiBase) {
+    if (apiBase && !apiBase.startsWith('/')) {
       return apiBase.replace(/\/+$/, '')
     }
     return `${window.location.protocol}//${window.location.hostname}:4000`
@@ -269,6 +270,15 @@ export default function TechTeamPage() {
   const [editingMember, setEditingMember] = useState<TechMember | null>(null)
   const [projectSaveMsg, setProjectSaveMsg] = useState<string | null>(null)
 
+  const { toasts, addToast, removeToast } = useToast()
+
+  // Deletion project state
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deleteVerifyOpen, setDeleteVerifyOpen] = useState(false)
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null)
+  const [verificationInput, setVerificationInput] = useState('')
+  const [isDeleting, setIsDeleting] = useState(false)
+
   const [projectOverrides, setProjectOverrides] = useState<Record<string, { progress: number; status: string }>>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -280,12 +290,14 @@ export default function TechTeamPage() {
 
   // Merge static PROJECTS with customProjects and apply local storage overrides
   const mergedProjects = (() => {
-    return [...PROJECTS, ...customProjects].map(p => {
-      const override = projectOverrides[p.id]
-      return override
-        ? { ...p, progress: override.progress, status: override.status as typeof p.status }
-        : p
-    })
+    return [...PROJECTS, ...customProjects]
+      .map(p => {
+        const override = projectOverrides[p.id]
+        return override
+          ? { ...p, progress: override.progress, status: override.status as typeof p.status }
+          : p
+      })
+      .filter(p => p.status !== 'deleted')
   })()
 
   const projectNames = React.useMemo(() => {
@@ -414,7 +426,7 @@ export default function TechTeamPage() {
     try {
       const token = localStorage.getItem('crm_access_token')
       const sessionId = localStorage.getItem('crm_session_id')
-      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const queryParams = sessionId ? `&sessionId=${sessionId}` : ''
       const headers: Record<string, string> = {}
       if (token) headers['Authorization'] = `Bearer ${token}`
 
@@ -561,6 +573,7 @@ export default function TechTeamPage() {
               if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('messages-read'))
               }
+              fetchMessages()
             })
             .catch(console.error)
         }
@@ -570,6 +583,11 @@ export default function TechTeamPage() {
 
     socket.on('message_read', (updatedMsg: any) => {
       setActiveConversation(prev => prev.map(m => m.id === updatedMsg.id ? { ...m, isRead: true } : m))
+      fetchMessages()
+    })
+
+    socket.on('messages_read_all', () => {
+      fetchMessages()
     })
 
     // Fallback: poll for new messages every 5 seconds when chat is open
@@ -602,6 +620,33 @@ export default function TechTeamPage() {
       clearInterval(pollInterval)
     }
   }, [profile?.email, dbTeamMembers])
+
+  // Auto-mark conversation as read when active conversation has new unread messages
+  useEffect(() => {
+    if (!chatOpen || !openChatPartner || !profile?.email || dbTeamMembers.length === 0 || activeConversation.length === 0) return
+
+    const user = dbTeamMembers.find(m => m.email.toLowerCase() === profile.email.toLowerCase())
+    const currentUserId = user?.id || profile.email
+
+    const hasUnread = activeConversation.some(m => m.receiverId === currentUserId && !m.isRead)
+    
+    if (hasUnread) {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      fetch(apiUrl(`/messages/read-all/${openChatPartner.id}${queryParams}`), { method: 'PATCH', headers })
+        .then(() => {
+          fetchMessages()
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('messages-read'))
+          }
+        })
+        .catch(console.error)
+    }
+  }, [activeConversation, chatOpen, openChatPartner, profile?.email, dbTeamMembers])
 
   // Open conversation modal
   const openChat = async (partnerId: string, partnerName: string, partnerEmail: string) => {
@@ -1007,6 +1052,74 @@ export default function TechTeamPage() {
     setEditProjectData({ progress: String(project.progress), status: project.status, note: '' })
     setProjectSaveMsg(null)
     setEditProjectOpen(true)
+  }
+
+  function openDeleteProject(project: Project) {
+    setDeletingProject(project)
+    setDeleteConfirmOpen(true)
+  }
+
+  function handleConfirmDelete() {
+    setDeleteConfirmOpen(false)
+    setVerificationInput('')
+    setDeleteVerifyOpen(true)
+  }
+
+  async function handleDeleteProject() {
+    if (!deletingProject) return
+    setIsDeleting(true)
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const nameParam = `&name=${encodeURIComponent(deletingProject.name)}`
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/projects/${deletingProject.id}${queryParams}${nameParam}`), {
+        method: 'DELETE',
+        headers
+      })
+
+      if (!res.ok) {
+        throw new Error('Unable to delete project')
+      }
+
+      // Success
+      setDeleteVerifyOpen(false)
+      setDeletingProject(null)
+      
+      // Update customProjects locally by filtering out the deleted custom project
+      if (deletingProject.id.startsWith('custom-')) {
+        const updated = customProjects.filter(p => p.id !== deletingProject.id)
+        setCustomProjects(updated)
+        localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
+      }
+
+      // Update overrides locally by setting status to 'deleted'
+      const overrides = { ...projectOverrides, [deletingProject.id]: { progress: 0, status: 'deleted' } }
+      setProjectOverrides(overrides)
+      localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
+
+      addToast({
+        title: 'Success',
+        description: 'Project deleted successfully.',
+        type: 'success'
+      })
+
+      // Refresh overrides & updates from backend
+      await fetchProjectOverrides()
+      await fetchUpdates()
+    } catch (e: any) {
+      console.error(e)
+      addToast({
+        title: 'Error',
+        description: 'Unable to delete project. Please try again.',
+        type: 'error'
+      })
+    } finally {
+      setIsDeleting(false)
+    }
   }
 
   async function saveProjectEdit() {
@@ -2201,6 +2314,13 @@ export default function TechTeamPage() {
                         <Pencil className="w-4 h-4" />
                       </button>
                     )}
+                    {/* Delete button — Tech Team Leader or Admin can delete projects */}
+                    {(isLeader || isAdmin) && (
+                      <button onClick={() => openDeleteProject(displayProject)}
+                        className="text-gray-300 hover:text-red-500 transition-colors" title="Delete Project">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <p className="text-xs text-gray-500 mb-4 leading-relaxed">{displayProject.description}</p>
@@ -2368,6 +2488,77 @@ export default function TechTeamPage() {
               </div>
             </div>
           )}
+
+          {/* Delete Project Confirmation Modal (Step 1) */}
+          {deleteConfirmOpen && deletingProject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDeleteConfirmOpen(false)} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6 animate-in fade-in zoom-in-95 duration-200">
+                <h2 className="text-lg font-bold text-red-600 dark:text-red-400 mb-3 flex items-center gap-2">
+                  <AlertCircle className="w-5 h-5" /> Delete Project
+                </h2>
+                <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">
+                  Are you sure you want to permanently delete this project?
+                </p>
+                <p className="text-sm font-semibold text-red-600 dark:text-red-400 mb-5">
+                  This action cannot be undone.
+                </p>
+                <div className="flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setDeleteConfirmOpen(false)}>Cancel</Button>
+                  <Button className="flex-1 bg-red-600 hover:bg-red-700 text-white animate-pulse-once" onClick={handleConfirmDelete}>Delete</Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Confirm Project Deletion Modal (Step 2) */}
+          {deleteVerifyOpen && deletingProject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDeleteVerifyOpen(false)} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6 animate-in fade-in zoom-in-95 duration-200">
+                <h2 className="text-lg font-bold text-red-600 dark:text-red-400 mb-3">Confirm Project Deletion</h2>
+                
+                <p className="text-xs text-gray-500 mb-2">
+                  To permanently delete this project, type the project name exactly in CAPITAL LETTERS.
+                </p>
+                <div className="bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 mb-4">
+                  <span className="text-[10px] text-gray-400 font-semibold block uppercase">Project Name:</span>
+                  <span className="text-sm font-bold text-gray-900 dark:text-white select-all">{deletingProject.name}</span>
+                  <span className="text-[10px] text-gray-400 block mt-2">User must type:</span>
+                  <span className="text-xs font-mono font-bold text-orange-600 dark:text-orange-400 block">{deletingProject.name.toUpperCase()}</span>
+                </div>
+
+                <div className="space-y-3">
+                  <Input 
+                    value={verificationInput}
+                    onChange={e => setVerificationInput(e.target.value)}
+                    placeholder="Enter project name in CAPITAL LETTERS"
+                    disabled={isDeleting}
+                    className="w-full text-sm placeholder:text-gray-400 uppercase font-mono"
+                  />
+                  {verificationInput !== '' && verificationInput !== deletingProject.name.toUpperCase() && (
+                    <p className="text-xs text-red-600 flex items-center gap-1 font-medium">
+                      <AlertCircle className="w-3.5 h-3.5" /> Project name does not match.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex gap-3 mt-5">
+                  <Button variant="outline" className="flex-1" onClick={() => setDeleteVerifyOpen(false)} disabled={isDeleting}>Cancel</Button>
+                  <Button 
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white gap-2" 
+                    onClick={handleDeleteProject}
+                    disabled={isDeleting || verificationInput !== deletingProject.name.toUpperCase()}
+                  >
+                    {isDeleting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                    Delete Project
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <ToastContainer toasts={toasts} onClose={removeToast} />
         </div>
       )}
 
@@ -2749,10 +2940,10 @@ export default function TechTeamPage() {
 
 // ─── TaskCard Component (with reply & progress) ──────────────────────────────
 function TaskCard({ u, profile, isLeader, onDelete, onReply, onProgress }: {
-  u: WorkUpdate; profile: { name: string; email: string }; isLeader: boolean
-  onDelete: (id: string) => void
-  onReply: (id: string, text: string) => void
-  onProgress: (id: string, progress: number, status: string, photoUrl?: string, submitForReview?: boolean) => void
+  u: WorkUpdate; profile: { name: string; email: string }; isLeader: boolean;
+  onDelete: (id: string) => void;
+  onReply: (id: string, text: string) => void;
+  onProgress: (id: string, progress: number, status: string, photoUrl?: string, submitForReview?: boolean) => void;
 }) {
   const [showReply, setShowReply] = useState(false)
   const [showProgress, setShowProgress] = useState(false)
