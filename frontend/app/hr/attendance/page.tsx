@@ -254,7 +254,7 @@ export default function AttendancePage() {
         </div>
       </div>
 
-      <HRDataState loading={loading || employeesData.loading} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+      <HRDataState loading={(loading || employeesData.loading) && data.attendance.length === 0} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
         {statusFilter && (
           <div className="flex items-center gap-2 mb-3">
             <p className="text-sm text-gray-500">Filtered by: <span className="font-semibold text-orange-600">{statusFilter.replace('_', ' ')}</span> — <span className="font-bold text-gray-900">{filteredAttendanceList.length} records</span></p>

@@ -873,20 +873,9 @@ function startFirebaseAttendanceAutoSync(prisma) {
   }
 
   // ── Check if current IST time is within allowed sync windows ──
-  // Window 1: 11:00 AM to 11:30 AM IST (login data)
-  // Window 2: 7:45 PM to 10:00 PM IST (logout data)
+  // Sync runs every 5 minutes without time restrictions
   function isInSyncWindow() {
-    const now = new Date()
-    const istHour = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }))
-    const istMinute = parseInt(now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', minute: '2-digit' }))
-    const totalMinutes = istHour * 60 + istMinute
-
-    // Window 1: 11:00 to 11:30 (660 to 690 minutes)
-    if (totalMinutes >= 660 && totalMinutes <= 690) return true
-    // Window 2: 19:45 to 22:00 (1185 to 1320 minutes)
-    if (totalMinutes >= 1185 && totalMinutes <= 1320) return true
-
-    return false
+    return true
   }
 
   // Check every 5 minutes, but only sync during allowed windows
@@ -939,7 +928,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
   firstRunTimer.unref?.()
   interval.unref?.()
 
-  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs only during 11:00-11:30 AM & 7:45-10:00 PM IST`)
+  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs always`)
 
   return { interval, run }
 }

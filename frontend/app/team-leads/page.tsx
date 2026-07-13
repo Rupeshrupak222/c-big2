@@ -995,8 +995,7 @@ function TeamMembersView({
                     </div>
                   </div>
                 ) : (
-                  /* Sales member: show revenue/sales/conv — only if has data */
-                  (member.performance.revenue > 0 || member.performance.salesCount > 0 || member.performance.leadsTotal > 0) ? (
+                  /* Sales member: show revenue/sales/conv */
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                     <div className="bg-gray-50 dark:bg-gray-800 rounded-lg py-2">
                       <p className="text-xs font-bold text-gray-900 dark:text-white">{formatCurrency(member.performance.revenue)}</p>
@@ -1011,7 +1010,6 @@ function TeamMembersView({
                       <p className="text-[10px] text-gray-400">Conv.</p>
                     </div>
                   </div>
-                  ) : null
                 )}
 
                 {/* View Details Button */}
@@ -1024,7 +1022,7 @@ function TeamMembersView({
                   View Details
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </Button>
-                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && member.performance.leadsTotal > 0 && (
+                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && (
                   <Button
                     size="sm"
                     variant="outline"

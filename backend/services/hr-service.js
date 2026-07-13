@@ -259,7 +259,7 @@ async function updateEmployee(prisma, id, input) {
       designation: optional(input.designation),
       specialization: optional(input.specialization),
       joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : existing.joiningDate,
-      teamId: existing.role === 'SALES_MEMBER' ? optional(input.teamId) : existing.teamId,
+      teamId: input.teamId !== undefined ? (input.teamId || null) : existing.teamId,
       isActive: input.isActive !== false,
       EmployeeProfile: {
         upsert: {
