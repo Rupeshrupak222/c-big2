@@ -186,24 +186,6 @@ export default function TechTeamPage() {
   })
   const [selectedDate, setSelectedDate] = useState(today())
 
-  // Sync activeTab when URL query changes (e.g. sidebar nav)
-  useEffect(() => {
-    function handleUrlChange() {
-      // Small delay to allow Next.js to update the URL
-      setTimeout(() => {
-        const t = new URLSearchParams(window.location.search).get('tab')
-        if (t === 'assign' || t === 'projects' || t === 'team' || t === 'messages') setActiveTab(t)
-        else if (!t) setActiveTab('updates')
-      }, 50)
-    }
-    window.addEventListener('sidebar-nav', handleUrlChange)
-    window.addEventListener('popstate', handleUrlChange)
-    return () => {
-      window.removeEventListener('sidebar-nav', handleUrlChange)
-      window.removeEventListener('popstate', handleUrlChange)
-    }
-  }, [])
-
   // Update form
   const [updateText, setUpdateText] = useState('')
   const [updateProject, setUpdateProject] = useState('Adyapan CRM')

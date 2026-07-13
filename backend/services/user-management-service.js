@@ -581,16 +581,210 @@ async function updateTeamMember(prisma, teamLeaderId, memberId, input) {
   }
 }
 
+// ─── Tech Team Member Management (TECH_LEAD only) ────────────────────────────
+
+async function listTechTeamMembers(prisma, techLeaderId) {
+  const leaderId = requireString(techLeaderId, 'techLeaderId')
+
+  // Find team where this tech lead is the leader
+  let team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
+
+  // If no team exists, find tech members by role (fallback for when tech lead has no formal team record)
+  if (!team) {
+    const techMembers = await prisma.user.findMany({
+      where: { role: { in: ['TECH', 'TECH_LEAD'] }, isActive: true },
+      orderBy: { name: 'asc' },
+    })
+    return {
+      success: true,
+      teamId: null,
+      teamName: 'Tech Team',
+      teamMembers: techMembers.map(m => ({
+        id: m.id,
+        name: m.name,
+        email: m.email,
+        mobile: m.mobile,
+        employeeId: m.employeeId,
+        designation: m.designation,
+        specialization: m.specialization,
+        joiningDate: m.joiningDate,
+        role: m.role,
+        isActive: m.isActive,
+      })),
+    }
+  }
+
+  const members = await prisma.user.findMany({
+    where: { teamId: team.id },
+    orderBy: { name: 'asc' },
+  })
+
+  // Also include the leader themselves
+  const leader = await prisma.user.findUnique({ where: { id: leaderId } })
+
+  const allMembers = leader ? [leader, ...members.filter(m => m.id !== leaderId)] : members
+
+  return {
+    success: true,
+    teamId: team.id,
+    teamName: team.name,
+    teamMembers: allMembers.map(m => ({
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      mobile: m.mobile,
+      employeeId: m.employeeId,
+      designation: m.designation,
+      specialization: m.specialization,
+      joiningDate: m.joiningDate,
+      role: m.role,
+      isActive: m.isActive,
+    })),
+  }
+}
+
+async function createTechTeamMember(prisma, techLeaderId, input) {
+  const leaderId = requireString(techLeaderId, 'techLeaderId')
+  const name = requireString(input.name, 'name')
+  const email = normalizeEmail(input.email)
+  const mobile = normalizePhone(input.mobile || input.phone || '0000000000')
+
+  // Find or create a team for the tech leader
+  let team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
+  if (!team) {
+    // Create a tech team for this leader
+    const crypto = require('crypto')
+    team = await prisma.team.create({
+      data: {
+        id: crypto.randomUUID(),
+        name: 'Tech Team',
+        teamLeaderId: leaderId,
+        updatedAt: new Date(),
+      },
+    })
+  }
+
+  const member = await prisma.user.create({
+    data: {
+      name,
+      email,
+      mobile,
+      employeeId: input.employeeId || null,
+      designation: input.designation || input.role || 'Software Developer',
+      specialization: input.specialization || input.skills || null,
+      joiningDate: input.joiningDate ? new Date(input.joiningDate) : new Date(),
+      role: 'TECH',
+      teamId: team.id,
+      isActive: input.isActive !== false,
+    },
+  })
+
+  const result = {
+    success: true,
+    teamMember: {
+      id: member.id,
+      name: member.name,
+      email: member.email,
+      mobile: member.mobile,
+      employeeId: member.employeeId,
+      designation: member.designation,
+      specialization: member.specialization,
+      joiningDate: member.joiningDate,
+      role: member.role,
+      teamId: member.teamId,
+      teamName: team.name,
+      isActive: member.isActive,
+      createdAt: member.createdAt,
+    },
+  }
+
+  // Provision login credentials
+  if (input.password) {
+    const login = await provisionLogin({
+      email: member.email,
+      password: input.password,
+      role: 'TECH',
+      employeeId: member.employeeId,
+      name: member.name,
+      teamName: team.name,
+    })
+    return { ...result, login }
+  }
+
+  return result
+}
+
+async function updateTechTeamMember(prisma, techLeaderId, memberId, input) {
+  const leaderId = requireString(techLeaderId, 'techLeaderId')
+  const userId = requireString(memberId, 'memberId')
+
+  const member = await prisma.user.findUnique({ where: { id: userId } })
+  if (!member || !['TECH', 'TECH_LEAD'].includes(member.role)) {
+    const error = new Error('Tech team member not found')
+    error.statusCode = 404
+    throw error
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(input.name ? { name: requireString(input.name, 'name') } : {}),
+      ...(input.mobile ? { mobile: normalizePhone(input.mobile) } : {}),
+      ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
+      ...(input.specialization !== undefined ? { specialization: input.specialization || null } : {}),
+      ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+    },
+  })
+
+  return {
+    success: true,
+    teamMember: {
+      id: updated.id,
+      name: updated.name,
+      email: updated.email,
+      mobile: updated.mobile,
+      employeeId: updated.employeeId,
+      designation: updated.designation,
+      specialization: updated.specialization,
+      joiningDate: updated.joiningDate,
+      role: updated.role,
+      teamId: updated.teamId,
+      isActive: updated.isActive,
+      updatedAt: updated.updatedAt,
+    },
+  }
+}
+
+async function deleteTechTeamMember(prisma, techLeaderId, memberId) {
+  const leaderId = requireString(techLeaderId, 'techLeaderId')
+  const userId = requireString(memberId, 'memberId')
+
+  const member = await prisma.user.findUnique({ where: { id: userId } })
+  if (!member || member.role !== 'TECH') {
+    const error = new Error('Tech team member not found')
+    error.statusCode = 404
+    throw error
+  }
+
+  // Soft delete (deactivate) instead of hard delete to preserve data
+  await prisma.user.update({ where: { id: userId }, data: { isActive: false, teamId: null } })
+  return { success: true, deletedId: userId, softDeleted: true }
+}
+
 module.exports = {
   createTeamLeader,
   createTeamMember,
+  createTechTeamMember,
   updateTeamMember,
+  updateTechTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  deleteTechTeamMember,
   findUserByEmail,
   findUserById,
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
+  listTechTeamMembers,
   provisionLogin,
 }

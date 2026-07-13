@@ -43,6 +43,10 @@ const {
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
+  createTechTeamMember,
+  updateTechTeamMember,
+  deleteTechTeamMember,
+  listTechTeamMembers,
 } = require('./services/user-management-service')
 const { requireAuthenticatedActor, activateNewSession, getSessionId } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
@@ -571,6 +575,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
+  else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -2481,6 +2486,30 @@ async function routeRequest(req, res) {
   }
   if (req.method === 'DELETE' && teamMemberMatch) {
     sendJson(res, 200, await deleteTeamMember(prisma, actor.id, teamMemberMatch[1]))
+    return
+  }
+
+  // ── TECH LEADER: Team Member CRUD ──────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/tech-leader/team-members') {
+    const result = await listTechTeamMembers(prisma, actor.id)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/tech-leader/team-members') {
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createTechTeamMember(prisma, actor.id, body))
+    return
+  }
+
+  const techMemberMatch = path.match(/^\/api\/tech-leader\/team-members\/([^/]+)$/)
+  if (req.method === 'PUT' && techMemberMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTechTeamMember(prisma, actor.id, techMemberMatch[1], body))
+    return
+  }
+  if (req.method === 'DELETE' && techMemberMatch) {
+    sendJson(res, 200, await deleteTechTeamMember(prisma, actor.id, techMemberMatch[1]))
     return
   }
 
