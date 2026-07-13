@@ -71,6 +71,7 @@ const teamMemberMenuItems = [
 
 const techMenuItems = [
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
+  { icon: Users, label: 'Team Member', href: '/tech-team/team-members' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
