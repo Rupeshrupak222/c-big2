@@ -250,6 +250,7 @@ export default function TechTeamPage() {
   const [expandedMember, setExpandedMember] = useState<string|null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedMember, setSelectedMember] = useState<TechMember|null>(null)
+  const [rolePopup, setRolePopup] = useState<string|null>(null)
   const [addProjectOpen, setAddProjectOpen] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', description: '', status: 'in-progress', progress: '0', tech: '', url: '' })
   const [customProjects, setCustomProjects] = useState<Project[]>([])
@@ -2404,7 +2405,7 @@ export default function TechTeamPage() {
               </h3>
               <div className="space-y-3">
                 {Object.entries(teamMembers.reduce<Record<string,number>>((acc, m) => { acc[m.role] = (acc[m.role]||0) + 1; return acc }, {})).map(([r, count]) => (
-                  <div key={r} className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg p-1.5 -m-1.5 transition-colors" onClick={() => setSearchQuery(r)}>
+                  <div key={r} className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg p-1.5 -m-1.5 transition-colors" onClick={() => setRolePopup(r)}>
                     <div className="flex-1">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600">{r}</span>
@@ -2535,6 +2536,41 @@ export default function TechTeamPage() {
                   </div>
                 )
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ ROLE MEMBERS POPUP ═══ */}
+      {rolePopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setRolePopup(null)} />
+          <div className="relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] overflow-hidden flex flex-col">
+            <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between flex-shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-gray-900 dark:text-white">{rolePopup}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{teamMembers.filter(m => m.role === rolePopup).length} member{teamMembers.filter(m => m.role === rolePopup).length !== 1 ? 's' : ''}</p>
+              </div>
+              <button onClick={() => setRolePopup(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1">×</button>
+            </div>
+            <div className="overflow-y-auto flex-1 p-4 space-y-3">
+              {teamMembers.filter(m => m.role === rolePopup).map(member => (
+                <div key={member.id} className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer" onClick={() => { setRolePopup(null); setSelectedMember(member) }}>
+                  <div className={cn('w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0',
+                    member.role.includes('Leader') ? 'bg-gradient-to-br from-orange-500 to-red-500' : 'bg-gradient-to-br from-blue-500 to-indigo-600')}>
+                    <span className="text-white text-sm font-bold">{member.name.split(' ').map(n => n[0]).join('').slice(0, 2)}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{member.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{member.email}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1 max-w-[120px]">
+                    {member.skills.slice(0, 2).map(s => (
+                      <span key={s} className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-[9px] font-medium text-blue-600 dark:text-blue-400">{s}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
