@@ -281,7 +281,11 @@ export default function TechTeamPage() {
 
   // Merge static PROJECTS with customProjects and apply local storage overrides
   const mergedProjects = (() => {
-    return [...PROJECTS, ...customProjects]
+    // Filter out custom projects that have the same name as a static project to prevent duplicates
+    const filteredCustom = customProjects.filter(cp => 
+      !PROJECTS.some(sp => sp.name.toLowerCase() === cp.name.toLowerCase())
+    )
+    return [...PROJECTS, ...filteredCustom]
       .map(p => {
         const override = projectOverrides[p.id]
         return override
