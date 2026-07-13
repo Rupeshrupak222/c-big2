@@ -531,9 +531,9 @@ export function TLTeamMembers() {
                   <div className="bg-gray-50 rounded-lg p-2"><p className="text-sm font-bold text-blue-600">{m.performance.conversionRate}%</p><p className="text-[10px] text-gray-400">Conv.</p></div>
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" className="flex-1 text-xs" onClick={() => { setSelected(m); setViewTab('overview'); setViewLeads([]); setViewLeadStats({ total:0,connected:0,interested:0,demoScheduled:0,converted:0,lost:0 }); setViewLeadFilter('all'); setViewLeadSearch(''); setLastRefreshed(null); setViewOpen(true); fetchMemberLeads(m.id) }}><Eye className="h-3 w-3 mr-1" />View</Button>
-                  <Button size="sm" variant="outline" className="flex-1 text-xs" onClick={() => openEdit(m)}><Edit className="h-3 w-3 mr-1" />Edit</Button>
-                  <Button size="sm" variant="outline" className="flex-1 text-xs text-red-500 hover:bg-red-50" onClick={() => { setSelected(m); setDeleteOpen(true) }}><Trash2 className="h-3 w-3 mr-1" />Delete</Button>
+                  <Button size="sm" variant="outline" className="flex-1 text-xs border-blue-200 text-blue-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300" onClick={() => { setSelected(m); setViewTab('overview'); setViewLeads([]); setViewLeadStats({ total:0,connected:0,interested:0,demoScheduled:0,converted:0,lost:0 }); setViewLeadFilter('all'); setViewLeadSearch(''); setLastRefreshed(null); setViewOpen(true); fetchMemberLeads(m.id) }}><Eye className="h-3 w-3 mr-1" />View</Button>
+                  <Button size="sm" variant="outline" className="flex-1 text-xs border-orange-200 text-orange-600 hover:bg-orange-50 hover:text-orange-700 hover:border-orange-300" onClick={() => openEdit(m)}><Edit className="h-3 w-3 mr-1" />Edit</Button>
+                  <Button size="sm" variant="outline" className="flex-1 text-xs border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600 hover:border-red-300" onClick={() => { setSelected(m); setDeleteOpen(true) }}><Trash2 className="h-3 w-3 mr-1" />Delete</Button>
                 </div>
               </CardContent>
             </Card>

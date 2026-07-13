@@ -10,7 +10,7 @@ import {
   ExternalLink, Users, Zap, GitBranch, Layout, Smartphone,
   Lock, FileText, TrendingUp, Send, Trash2, ChevronDown,
   ChevronUp, CalendarDays, RefreshCw, MessageSquare, Plus,
-  Camera, ImagePlus, X, Image, Pencil, Flag,
+  Camera, ImagePlus, X, Image, Pencil, Flag, Edit2, Eye,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole } from '@/lib/auth'
@@ -186,6 +186,24 @@ export default function TechTeamPage() {
   })
   const [selectedDate, setSelectedDate] = useState(today())
 
+  // Sync activeTab when URL query changes (e.g. sidebar nav)
+  useEffect(() => {
+    function handleUrlChange() {
+      // Small delay to allow Next.js to update the URL
+      setTimeout(() => {
+        const t = new URLSearchParams(window.location.search).get('tab')
+        if (t === 'assign' || t === 'projects' || t === 'team' || t === 'messages') setActiveTab(t)
+        else if (!t) setActiveTab('updates')
+      }, 50)
+    }
+    window.addEventListener('sidebar-nav', handleUrlChange)
+    window.addEventListener('popstate', handleUrlChange)
+    return () => {
+      window.removeEventListener('sidebar-nav', handleUrlChange)
+      window.removeEventListener('popstate', handleUrlChange)
+    }
+  }, [])
+
   // Update form
   const [updateText, setUpdateText] = useState('')
   const [updateProject, setUpdateProject] = useState('Adyapan CRM')
@@ -258,6 +276,14 @@ export default function TechTeamPage() {
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [editProjectData, setEditProjectData] = useState({ progress: '0', status: 'in-progress', note: '' })
   const [savingProject, setSavingProject] = useState(false)
+
+  // Team member management (tech lead only)
+  const [teamMembers, setTeamMembers] = useState<TechMember[]>(TECH_TEAM)
+  const [addMemberOpen, setAddMemberOpen] = useState(false)
+  const [editMemberOpen, setEditMemberOpen] = useState(false)
+  const [deleteMemberOpen, setDeleteMemberOpen] = useState(false)
+  const [memberForm, setMemberForm] = useState({ name: '', role: '', email: '', phone: '', skills: '', joinedAt: '' })
+  const [editingMember, setEditingMember] = useState<TechMember | null>(null)
   const [projectSaveMsg, setProjectSaveMsg] = useState<string | null>(null)
 
   const [projectOverrides, setProjectOverrides] = useState<Record<string, { progress: number; status: string }>>(() => {
@@ -841,7 +867,7 @@ export default function TechTeamPage() {
     setAssignError(null)
     setAssignSuccess(null)
     try {
-      const member = TECH_TEAM.find(m => m.email === targetEmail)
+      const member = teamMembers.find(m => m.email === targetEmail)
       const assignedByName = profile?.name || 'Leader'
 
       // Upload photos if provided (optional for leader — if it fails, proceed without them)
@@ -1121,9 +1147,9 @@ export default function TechTeamPage() {
   const leaderUpdates = updates.filter(u => u.email === LEADER_EMAIL)
   const updatesByMember: Record<string,WorkUpdate[]> = {}
   memberUpdates.forEach(u => { updatesByMember[u.email] = updatesByMember[u.email] || []; updatesByMember[u.email].push(u) })
-  const membersSubmitted = TECH_TEAM.filter(m => m.email && m.email !== LEADER_EMAIL && updatesByMember[m.email])
-  const membersPending = TECH_TEAM.filter(m => m.email && m.email !== LEADER_EMAIL && !updatesByMember[m.email])
-  const filteredMembers = TECH_TEAM.filter(m =>
+  const membersSubmitted = teamMembers.filter(m => m.email && m.email !== LEADER_EMAIL && updatesByMember[m.email])
+  const membersPending = teamMembers.filter(m => m.email && m.email !== LEADER_EMAIL && !updatesByMember[m.email])
+  const filteredMembers = teamMembers.filter(m =>
     m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -1169,7 +1195,7 @@ export default function TechTeamPage() {
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Pending</p>
             </div>}
             <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
-              <p className="text-lg sm:text-2xl font-bold text-white">{TECH_TEAM.length}</p>
+              <p className="text-lg sm:text-2xl font-bold text-white">{teamMembers.length}</p>
               <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase">Team</p>
             </div>
             <div className="text-center bg-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2">
@@ -1563,7 +1589,7 @@ export default function TechTeamPage() {
               <select value={assignTo} onChange={e => setAssignTo(e.target.value)}
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                 <option value="">Select team member...</option>
-                {TECH_TEAM.filter(m => m.email !== LEADER_EMAIL).map(m => (
+                {teamMembers.filter(m => m.email !== LEADER_EMAIL).map(m => (
                   <option key={m.id} value={m.email}>{m.name} — {m.role}</option>
                 ))}
                 <option value="__custom__">Other (type manually)</option>
@@ -1772,7 +1798,7 @@ export default function TechTeamPage() {
                     } else if (email === 'rupeshrupak@adyapan.com') {
                       roleName = 'Tech Team Leader'
                     } else {
-                      const staticMember = TECH_TEAM.find(t => t.email.toLowerCase() === email)
+                      const staticMember = teamMembers.find(t => t.email.toLowerCase() === email)
                       if (staticMember) {
                         roleName = staticMember.role
                       }
@@ -2395,7 +2421,7 @@ export default function TechTeamPage() {
                 <Users className="w-4 h-4 text-orange-500" /> Team by Role
               </h3>
               <div className="space-y-3">
-                {Object.entries(TECH_TEAM.reduce<Record<string,number>>((acc, m) => { acc[m.role] = (acc[m.role]||0) + 1; return acc }, {})).map(([r, count]) => (
+                {Object.entries(teamMembers.reduce<Record<string,number>>((acc, m) => { acc[m.role] = (acc[m.role]||0) + 1; return acc }, {})).map(([r, count]) => (
                   <div key={r} className="flex items-center gap-3">
                     <div className="flex-1">
                       <div className="flex items-center justify-between mb-1">
@@ -2404,7 +2430,7 @@ export default function TechTeamPage() {
                       </div>
                       <div className="h-2.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
                         <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"
-                          style={{width:`${(count/TECH_TEAM.length)*100}%`}} />
+                          style={{width:`${(count/teamMembers.length)*100}%`}} />
                       </div>
                     </div>
                   </div>
@@ -2453,19 +2479,19 @@ export default function TechTeamPage() {
               </h3>
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.length}</p>
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{teamMembers.length}</p>
                   <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Total Members</p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m=>m.status==='active').length}</p>
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{teamMembers.filter(m=>m.status==='active').length}</p>
                   <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Active</p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{TECH_TEAM.filter(m=>m.role.includes('Developer')).length}</p>
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{teamMembers.filter(m=>m.role.includes('Developer')).length}</p>
                   <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Developers</p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{new Set(TECH_TEAM.flatMap(m=>m.skills)).size}</p>
+                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{new Set(teamMembers.flatMap(m=>m.skills)).size}</p>
                   <p className="text-[10px] text-gray-500 font-medium uppercase mt-1">Unique Skills</p>
                 </div>
               </div>
@@ -2476,10 +2502,17 @@ export default function TechTeamPage() {
           <div>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wide">Team Members</h3>
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <Input placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                  className="pl-9 h-9 bg-gray-50 border-gray-200 rounded-xl text-sm" />
+              <div className="flex items-center gap-3">
+                {isLeader && (
+                  <Button className="bg-orange-500 hover:bg-orange-600 text-white text-xs h-9 px-3 rounded-xl" onClick={() => { setMemberForm({ name: '', role: '', email: '', phone: '', skills: '', joinedAt: new Date().toISOString().slice(0,10) }); setAddMemberOpen(true) }}>
+                    <Plus className="h-3.5 w-3.5 mr-1.5" />Add Member
+                  </Button>
+                )}
+                <div className="relative w-full sm:w-64">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                  <Input placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                    className="pl-9 h-9 bg-gray-50 border-gray-200 rounded-xl text-sm" />
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -2487,11 +2520,11 @@ export default function TechTeamPage() {
                 const RI = ROLE_ICONS[member.role] || Code
                 const isL = member.role.includes('Team Leader')
                 return (
-                  <div key={member.id} onClick={() => setSelectedMember(member)}
-                    className={cn('bg-white dark:bg-gray-900 border rounded-2xl p-5 shadow-sm hover:shadow-md transition-all cursor-pointer',
+                  <div key={member.id}
+                    className={cn('bg-white dark:bg-gray-900 border rounded-2xl p-5 shadow-sm hover:shadow-md transition-all',
                     isL ? 'border-orange-300 ring-1 ring-orange-200' : 'border-gray-200 hover:border-blue-200')}>
                     {isL && <Badge className="bg-orange-100 text-orange-700 border-0 text-[10px] font-bold uppercase mb-3">★ Team Leader</Badge>}
-                    <div className="flex items-center gap-3 mb-3">
+                    <div className="flex items-center gap-3 mb-3 cursor-pointer" onClick={() => setSelectedMember(member)}>
                       <div className={cn('w-12 h-12 rounded-xl flex items-center justify-center shadow-md', isL ? 'bg-gradient-to-br from-orange-500 to-red-500' : 'bg-gradient-to-br from-blue-500 to-indigo-600')}>
                         <span className="text-white text-base font-bold">{member.name.split(' ').map(n=>n[0]).join('').slice(0,2)}</span>
                       </div>
@@ -2501,13 +2534,21 @@ export default function TechTeamPage() {
                       </div>
                     </div>
                     {member.email && <p className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-2"><Mail className="h-3 w-3 text-gray-400" /><span className="truncate">{member.email}</span></p>}
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1 mb-3">
                       {member.skills.slice(0,3).map(s => <span key={s} className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-medium text-gray-600">{s}</span>)}
                       {member.skills.length > 3 && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-medium text-gray-500">+{member.skills.length-3}</span>}
                     </div>
-                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
                       <span className="text-[10px] text-gray-400">Joined {new Date(member.joinedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</span>
-                      <span className="text-[10px] text-blue-500 font-medium">View Details →</span>
+                      {isLeader && !isL ? (
+                        <div className="flex items-center gap-1.5">
+                          <button onClick={(e) => { e.stopPropagation(); setSelectedMember(member) }} className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 transition-colors" title="View"><Eye className="w-3.5 h-3.5" /></button>
+                          <button onClick={(e) => { e.stopPropagation(); setEditingMember(member); setMemberForm({ name: member.name, role: member.role, email: member.email, phone: member.phone, skills: member.skills.join(', '), joinedAt: member.joinedAt }); setEditMemberOpen(true) }} className="p-1.5 rounded-lg text-orange-500 hover:bg-orange-50 transition-colors" title="Edit"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={(e) => { e.stopPropagation(); setEditingMember(member); setDeleteMemberOpen(true) }} className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-blue-500 font-medium cursor-pointer" onClick={() => setSelectedMember(member)}>View Details →</span>
+                      )}
                     </div>
                   </div>
                 )
@@ -2516,6 +2557,77 @@ export default function TechTeamPage() {
           </div>
         </div>
       )}
+
+      {/* ═══ ADD MEMBER MODAL (Tech Lead Only) ═══ */}
+      <Modal open={addMemberOpen} onClose={() => setAddMemberOpen(false)} title="Add Team Member">
+        <div className="space-y-4">
+          {[['Full Name','name','text'],['Role / Designation','role','text'],['Email','email','email'],['Phone','phone','tel'],['Skills (comma-separated)','skills','text'],['Joining Date','joinedAt','date']].map(([l,f,t]) => (
+            <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><Input type={t} value={(memberForm as any)[f]} onChange={e => setMemberForm(p => ({ ...p, [f]: e.target.value }))} placeholder={l} /></div>
+          ))}
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={() => {
+              if (!memberForm.name || !memberForm.email) return
+              const newMember: TechMember = {
+                id: `tm-${Date.now()}`,
+                name: memberForm.name.trim(),
+                role: memberForm.role.trim() || 'Software Developer',
+                email: memberForm.email.trim().toLowerCase(),
+                phone: memberForm.phone.trim(),
+                skills: memberForm.skills.split(',').map(s => s.trim()).filter(Boolean),
+                status: 'active',
+                joinedAt: memberForm.joinedAt || new Date().toISOString().slice(0,10),
+              }
+              setTeamMembers(prev => [...prev, newMember])
+              setAddMemberOpen(false)
+              setMemberForm({ name: '', role: '', email: '', phone: '', skills: '', joinedAt: '' })
+            }}>Add Member</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setAddMemberOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ═══ EDIT MEMBER MODAL (Tech Lead Only) ═══ */}
+      <Modal open={editMemberOpen} onClose={() => setEditMemberOpen(false)} title="Edit Team Member">
+        <div className="space-y-4">
+          {[['Full Name','name','text'],['Role / Designation','role','text'],['Email','email','email'],['Phone','phone','tel'],['Skills (comma-separated)','skills','text'],['Joining Date','joinedAt','date']].map(([l,f,t]) => (
+            <div key={f}><label className="text-sm font-semibold text-gray-700 block mb-1">{l}</label><Input type={t} value={(memberForm as any)[f]} onChange={e => setMemberForm(p => ({ ...p, [f]: e.target.value }))} placeholder={l} /></div>
+          ))}
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={() => {
+              if (!editingMember || !memberForm.name) return
+              setTeamMembers(prev => prev.map(m => m.id === editingMember.id ? {
+                ...m,
+                name: memberForm.name.trim(),
+                role: memberForm.role.trim() || m.role,
+                email: memberForm.email.trim().toLowerCase() || m.email,
+                phone: memberForm.phone.trim(),
+                skills: memberForm.skills.split(',').map(s => s.trim()).filter(Boolean),
+                joinedAt: memberForm.joinedAt || m.joinedAt,
+              } : m))
+              setEditMemberOpen(false)
+              setEditingMember(null)
+            }}>Save Changes</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setEditMemberOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ═══ DELETE MEMBER MODAL (Tech Lead Only) ═══ */}
+      <Modal open={deleteMemberOpen} onClose={() => setDeleteMemberOpen(false)} title="Remove Team Member">
+        <div className="space-y-4">
+          <p className="text-gray-600">Are you sure you want to remove <strong>{editingMember?.name}</strong> from the tech team?</p>
+          <p className="text-xs text-gray-400">This will remove the member from the team list.</p>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-red-500 hover:bg-red-600 text-white" onClick={() => {
+              if (!editingMember) return
+              setTeamMembers(prev => prev.filter(m => m.id !== editingMember.id))
+              setDeleteMemberOpen(false)
+              setEditingMember(null)
+            }}>Yes, Remove</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setDeleteMemberOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* ═══ EMPLOYEE DETAIL MODAL ═══ */}
       {selectedMember && (

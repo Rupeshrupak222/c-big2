@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { 
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
@@ -71,6 +71,7 @@ const teamMemberMenuItems = [
 
 const techMenuItems = [
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
+  { icon: UserCheck, label: 'Team Members', href: '/tech-team?tab=team' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
@@ -78,6 +79,7 @@ const techMenuItems = [
 export function Sidebar({ className, onCollapsedChange, isMobile = false, onClose, onNavigate }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const router = useRouter()
   const role = getAuthRole()
   const isTeamLead = role === 'teamlead'
@@ -150,7 +152,21 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
         {menuItems.map((item) => {
           const Icon = item.icon
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+          // Handle href with query params (e.g. /tech-team?tab=team)
+          const [itemPath, itemQuery] = item.href.split('?')
+          const itemTab = itemQuery ? new URLSearchParams(itemQuery).get('tab') : null
+          const currentTab = searchParams.get('tab')
+          
+          let isActive: boolean
+          if (itemTab) {
+            // For query-based routes, active only when both path and tab match
+            isActive = pathname === itemPath && currentTab === itemTab
+          } else if (menuItems.some(m => m.href.includes('?') && m.href.startsWith(itemPath))) {
+            // For the base path that has sibling query-based routes, only active when no tab is set
+            isActive = (pathname === itemPath && !currentTab) || pathname.startsWith(itemPath + '/')
+          } else {
+            isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+          }
 
           return (
             <Link key={item.href} href={item.href} onClick={() => { onNavigate?.(); window.dispatchEvent(new Event('sidebar-nav')) }} prefetch={true}>
