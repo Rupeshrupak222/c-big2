@@ -589,16 +589,48 @@ async function listTechTeamMembers(prisma, techLeaderId) {
   // Find team where this tech lead is the leader
   let team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
 
-  // If no team exists, find tech members by role (fallback for when tech lead has no formal team record)
-  if (!team) {
-    const techMembers = await prisma.user.findMany({
-      where: { role: { in: ['TECH', 'TECH_LEAD'] }, isActive: true },
+  // If team exists, get members from it
+  if (team) {
+    const members = await prisma.user.findMany({
+      where: { teamId: team.id },
       orderBy: { name: 'asc' },
     })
+    // Also include the leader themselves
+    const leader = await prisma.user.findUnique({ where: { id: leaderId } })
+    const allMembers = leader ? [leader, ...members.filter(m => m.id !== leaderId)] : members
+
+    if (allMembers.length > 0) {
+      return {
+        success: true,
+        teamId: team.id,
+        teamName: team.name,
+        teamMembers: allMembers.map(m => ({
+          id: m.id,
+          name: m.name,
+          email: m.email,
+          mobile: m.mobile,
+          employeeId: m.employeeId,
+          designation: m.designation,
+          specialization: m.specialization,
+          joiningDate: m.joiningDate,
+          role: m.role,
+          isActive: m.isActive,
+        })),
+      }
+    }
+  }
+
+  // Fallback: find all tech users by role (covers cases where team isn't set up yet)
+  const techMembers = await prisma.user.findMany({
+    where: { role: { in: ['TECH', 'TECH_LEAD'] }, isActive: true },
+    orderBy: [{ role: 'desc' }, { name: 'asc' }], // TECH_LEAD first
+  })
+
+  if (techMembers.length > 0) {
     return {
       success: true,
-      teamId: null,
-      teamName: 'Tech Team',
+      teamId: team ? team.id : null,
+      teamName: team ? team.name : 'Tech Team',
       teamMembers: techMembers.map(m => ({
         id: m.id,
         name: m.name,
@@ -614,32 +646,12 @@ async function listTechTeamMembers(prisma, techLeaderId) {
     }
   }
 
-  const members = await prisma.user.findMany({
-    where: { teamId: team.id },
-    orderBy: { name: 'asc' },
-  })
-
-  // Also include the leader themselves
-  const leader = await prisma.user.findUnique({ where: { id: leaderId } })
-
-  const allMembers = leader ? [leader, ...members.filter(m => m.id !== leaderId)] : members
-
+  // No members in DB at all — return empty (user needs to run seed script or add members)
   return {
     success: true,
-    teamId: team.id,
-    teamName: team.name,
-    teamMembers: allMembers.map(m => ({
-      id: m.id,
-      name: m.name,
-      email: m.email,
-      mobile: m.mobile,
-      employeeId: m.employeeId,
-      designation: m.designation,
-      specialization: m.specialization,
-      joiningDate: m.joiningDate,
-      role: m.role,
-      isActive: m.isActive,
-    })),
+    teamId: null,
+    teamName: 'Tech Team',
+    teamMembers: [],
   }
 }
 
