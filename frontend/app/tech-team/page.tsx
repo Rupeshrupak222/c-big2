@@ -292,7 +292,7 @@ export default function TechTeamPage() {
           ? { ...p, progress: override.progress, status: override.status as typeof p.status }
           : p
       })
-      .filter(p => p.status !== 'deleted')
+      .filter(p => (p.status as string) !== 'deleted')
   })()
 
   const projectNames = React.useMemo(() => {
