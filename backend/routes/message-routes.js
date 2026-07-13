@@ -272,13 +272,25 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
     if (req.method === 'GET' && path === '/api/messages/project-overrides') {
       try {
         await ensureTechWorkUpdatesTable(dbPrisma)
+        await ensureTechProjectsTable(dbPrisma)
         const rows = await dbPrisma.$queryRaw`
-          SELECT project, progress, status 
-          FROM public.tech_work_updates 
-          WHERE progress IS NOT NULL 
-            AND email = 'rupeshrupak@adyapan.com'
-            AND update_text LIKE '[PROJECT UPDATE]%'
-          ORDER BY created_at ASC
+          WITH combined AS (
+            SELECT name AS project, progress, 
+              CASE WHEN status = 'completed' THEN 'live' ELSE status END AS status,
+              1 AS priority
+            FROM public.tech_projects
+            UNION ALL
+            SELECT project, progress, 
+              CASE WHEN status = 'completed' THEN 'live' ELSE status END AS status,
+              2 AS priority
+            FROM public.tech_work_updates
+            WHERE progress IS NOT NULL 
+              AND email = 'rupeshrupak@adyapan.com'
+              AND update_text LIKE '[PROJECT UPDATE]%'
+          )
+          SELECT DISTINCT ON (project) project, progress, status
+          FROM combined
+          ORDER BY project, priority ASC
         `
         sendJson(res, 200, { success: true, data: rows })
       } catch (err) {
@@ -324,13 +336,22 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
             CAST('[]' AS jsonb)
           )
         `
-        // If it's a custom project, update it in public.tech_projects as well
+        // Update/Insert the project in public.tech_projects to keep it as the source of truth
         if (projectName) {
           await ensureTechProjectsTable(dbPrisma)
+          let projectStatus = status
+          if (!projectStatus) {
+            projectStatus = isComplete ? 'live' : 'in-progress'
+          } else if (projectStatus === 'completed') {
+            projectStatus = 'live'
+          }
+          const generatedId = `p-${projectName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`
           await dbPrisma.$executeRaw`
-            UPDATE public.tech_projects 
-            SET progress = ${newProgress}, status = ${isComplete ? 'completed' : 'in-progress'}
-            WHERE name = ${projectName}
+            INSERT INTO public.tech_projects (id, name, status, progress, description, tech)
+            VALUES (${generatedId}, ${projectName}, ${projectStatus}, ${newProgress}, '', CAST('[]' AS jsonb))
+            ON CONFLICT (name) DO UPDATE SET
+              progress = EXCLUDED.progress,
+              status = EXCLUDED.status
           `
         }
 

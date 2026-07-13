@@ -610,6 +610,97 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── DELETE PROJECT API ──
+  if (req.method === 'DELETE' && path.startsWith('/api/projects/')) {
+    const allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TECH_LEAD', 'TECH']
+    try {
+      actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
+      
+      const isLeader = actor.role === 'TECH_LEAD' || (actor.role === 'TECH' && actor.email === 'rupeshrupak@adyapan.com')
+      const isAdmin = actor.role === 'ADMIN' || actor.role === 'SUPER_ADMIN'
+      if (!isLeader && !isAdmin) {
+        sendJson(res, 403, { success: false, message: 'Forbidden: Only Tech Leaders or Admins can delete projects.' })
+        return
+      }
+
+      const projectId = path.replace('/api/projects/', '')
+      if (!projectId) {
+        sendJson(res, 400, { success: false, message: 'Project ID is required' })
+        return
+      }
+
+      const urlObj = new URL(req.url, 'http://localhost')
+      const projectName = urlObj.searchParams.get('name')
+      if (!projectName) {
+        sendJson(res, 400, { success: false, message: 'Project name is required' })
+        return
+      }
+
+      // Check if project exists
+      let projectExists = false
+      if (projectId.startsWith('custom-')) {
+        const rows = await prisma.$queryRaw`
+          SELECT id FROM public.tech_projects WHERE id = ${projectId}
+        `
+        if (rows && rows.length > 0) projectExists = true
+      } else {
+        const builtInProjects = [
+          'Adyapan CRM', 'Adyapan.com', 'AdyapanSchool.com',
+          'Adyapan App (Android)', 'Adyapan School App (Android)',
+          'Adyapan App (iOS)', 'Adyapan School App (iOS)'
+        ]
+        if (builtInProjects.includes(projectName)) projectExists = true
+      }
+
+      if (!projectExists) {
+        sendJson(res, 404, { success: false, message: 'Project does not exist' })
+        return
+      }
+
+      await prisma.$transaction(async (tx) => {
+        // 1. Delete all project updates and assignments from public.tech_work_updates
+        await tx.$executeRaw`
+          DELETE FROM public.tech_work_updates 
+          WHERE project = ${projectName}
+        `
+
+        // 2. Delete or set status to deleted in public.tech_projects
+        if (projectId.startsWith('custom-')) {
+          await tx.$executeRaw`
+            DELETE FROM public.tech_projects 
+            WHERE id = ${projectId} OR name = ${projectName}
+          `
+        } else {
+          // Built-in project: mark as deleted so frontend can filter it out
+          // Ensure table exists (safeguard)
+          await tx.$executeRawUnsafe(`
+            CREATE TABLE IF NOT EXISTS public.tech_projects (
+              id text PRIMARY KEY,
+              name text NOT NULL UNIQUE,
+              description text,
+              status text NOT NULL,
+              progress integer NOT NULL DEFAULT 0,
+              tech jsonb DEFAULT '[]'::jsonb,
+              url text,
+              created_at timestamp with time zone DEFAULT NOW() NOT NULL
+            );
+          `)
+          await tx.$executeRaw`
+            INSERT INTO public.tech_projects (id, name, status, progress, description, tech)
+            VALUES (${projectId}, ${projectName}, 'deleted', 0, '', '[]'::jsonb)
+            ON CONFLICT (name) DO UPDATE SET status = 'deleted'
+          `
+        }
+      })
+
+      sendJson(res, 200, { success: true, message: 'Project deleted successfully' })
+    } catch (err) {
+      console.error('Error deleting project:', err)
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message || 'Unable to delete project. Please try again.' })
+    }
+    return
+  }
+
   if (req.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {
     sendJson(res, 200, {
       status: 'ok',
