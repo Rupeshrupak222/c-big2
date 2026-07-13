@@ -286,6 +286,18 @@ export default function TechTeamPage() {
         ? { ...p, progress: override.progress, status: override.status as typeof p.status }
         : p
     })
+    // Filter out custom projects that have the same name as a static project to prevent duplicates
+    const filteredCustom = customProjects.filter(cp => 
+      !PROJECTS.some(sp => sp.name.toLowerCase() === cp.name.toLowerCase())
+    )
+    return [...PROJECTS, ...filteredCustom]
+      .map(p => {
+        const override = projectOverrides[p.id]
+        return override
+          ? { ...p, progress: override.progress, status: override.status as typeof p.status }
+          : p
+      })
+      .filter(p => p.status !== 'deleted')
   })()
 
   const projectNames = React.useMemo(() => {
