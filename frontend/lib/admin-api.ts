@@ -26,6 +26,7 @@ export interface AdminDashboardData {
     paidAmount: number
     pendingAmount: number
     overdueAmount: number
+    overdueCount: number
     totalStudents: number
     totalEnrollments: number
     totalSales: number

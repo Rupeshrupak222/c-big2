@@ -39,6 +39,7 @@ const EMPTY_DASHBOARD: AdminDashboardData = {
     paidAmount: 0,
     pendingAmount: 0,
     overdueAmount: 0,
+    overdueCount: 0,
     totalStudents: 0,
     totalEnrollments: 0,
     totalSales: 0,
