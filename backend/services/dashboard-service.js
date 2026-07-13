@@ -48,13 +48,10 @@ async function getAdminDashboard(prisma) {
     convertedLeadsCount,
   ] = await Promise.all([
     prisma.enrollment.aggregate({ where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true } }),
-    prisma.enrollment.count({
-      where: {
-        isDraft: false,
-        pendingAmount: { gt: 0 },
-        enrollmentDate: { lt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
-      },
-    }),
+    prisma.enrollment.findMany({
+      where: { isDraft: false },
+      select: { pendingAmount: true, enrollmentDate: true },
+    }).then(rows => rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10).length),
     prisma.sale.count(),
     prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } } }),
