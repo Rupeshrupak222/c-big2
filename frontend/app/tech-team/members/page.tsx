@@ -81,7 +81,7 @@ export default function TechTeamMembersPage() {
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
-          mobile: form.phone.trim() || '0000000000',
+          mobile: form.phone.trim() || undefined,
           designation: form.role.trim() || 'Software Developer',
           specialization: form.skills.trim() || null,
           joiningDate: form.joinedAt || undefined,
@@ -94,9 +94,12 @@ export default function TechTeamMembersPage() {
         await loadMembers()
         setAddOpen(false)
         setForm({ name: '', role: '', email: '', phone: '', skills: '', joinedAt: '', password: '' })
+      } else {
+        alert(data.message || 'Failed to add member. Please check the details and try again.')
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to add member:', e)
+      alert(e.message || 'Failed to add member. Please try again.')
     } finally {
       setSaving(false)
     }

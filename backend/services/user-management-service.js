@@ -659,7 +659,14 @@ async function createTechTeamMember(prisma, techLeaderId, input) {
   const leaderId = requireString(techLeaderId, 'techLeaderId')
   const name = requireString(input.name, 'name')
   const email = normalizeEmail(input.email)
-  const mobile = normalizePhone(input.mobile || input.phone || '0000000000')
+  // Mobile is unique in DB — generate a unique placeholder if not provided
+  let mobile = input.mobile || input.phone || ''
+  if (mobile) {
+    mobile = normalizePhone(mobile)
+  } else {
+    // Generate a unique placeholder based on timestamp
+    mobile = `99${Date.now().toString().slice(-8)}`
+  }
 
   // Find or create a team for the tech leader
   let team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
@@ -676,20 +683,31 @@ async function createTechTeamMember(prisma, techLeaderId, input) {
     })
   }
 
-  const member = await prisma.user.create({
-    data: {
-      name,
-      email,
-      mobile,
-      employeeId: input.employeeId || null,
-      designation: input.designation || input.role || 'Software Developer',
-      specialization: input.specialization || input.skills || null,
-      joiningDate: input.joiningDate ? new Date(input.joiningDate) : new Date(),
-      role: 'TECH',
-      teamId: team.id,
-      isActive: input.isActive !== false,
-    },
-  })
+  let member
+  try {
+    member = await prisma.user.create({
+      data: {
+        name,
+        email,
+        mobile,
+        employeeId: input.employeeId || null,
+        designation: input.designation || input.role || 'Software Developer',
+        specialization: input.specialization || input.skills || null,
+        joiningDate: input.joiningDate ? new Date(input.joiningDate) : new Date(),
+        role: 'TECH',
+        teamId: team.id,
+        isActive: input.isActive !== false,
+      },
+    })
+  } catch (err) {
+    if (err.code === 'P2002') {
+      const field = err.meta?.target?.[0] || 'email/phone'
+      const error = new Error(`A user with this ${field} already exists.`)
+      error.statusCode = 409
+      throw error
+    }
+    throw err
+  }
 
   const result = {
     success: true,

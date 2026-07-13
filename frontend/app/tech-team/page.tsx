@@ -119,9 +119,9 @@ const TECH_TEAM: TechMember[] = [
   { id:'tm-7', name:'Jagadeesh Babu',     role:'Full Stack Developer',email:'jagadeeshbabu@adyapan.com', phone:'', skills:['Adyapan.com','AdyapanSchool.com','Adyapan CRM'],         status:'active', joinedAt:'2026-03-25' },
   { id:'tm-8', name:'Poojitha Kunchala',  role:'Data Analyst Intern',   email:'poojitha@adyapan.com',      phone:'', skills:['Data Analysis','Tech'],                                  status:'active', joinedAt:'2026-01-19' },
   { id:'tm-9', name:'Meet Patle',         role:'UI Designer',           email:'meetpatle@adyapan.com',     phone:'', skills:['Adyapan.com','CRM'],                                     status:'active', joinedAt:'2026-03-30' },
-  { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',    email:'shweta7424@gmail.com',      phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
-  { id:'tm-11',name:'Ritesh Kumar',       role:'Full Stack Intern',     email:'riteshkr7578@gmail.com',    phone:'', skills:['Full Stack','Web Development'],                          status:'active', joinedAt:'2026-06-25' },
-  { id:'tm-12',name:'Rishu Kumar',        role:'Full Stack Intern',     email:'rrishuraj12345678@gmail.com',phone:'', skills:['Full Stack','Web Development'],                         status:'active', joinedAt:'2026-06-25' },
+  { id:'tm-10',name:'Shweta Yadav',       role:'AI Engineer Intern',    email:'shwetayadav@adyapan.com',   phone:'', skills:['Tech','AI'],                                             status:'active', joinedAt:'2026-06-18' },
+  { id:'tm-11',name:'Ritesh Kumar',       role:'Full Stack Intern',     email:'riteshkumar@adyapan.com',   phone:'', skills:['Full Stack','Web Development'],                          status:'active', joinedAt:'2026-06-25' },
+  { id:'tm-12',name:'Rishu Kumar',        role:'Full Stack Intern',     email:'rishukumar@adyapan.com',    phone:'', skills:['Full Stack','Web Development'],                          status:'active', joinedAt:'2026-06-25' },
 ]
 
 const PROJECTS: Project[] = [
@@ -2404,10 +2404,10 @@ export default function TechTeamPage() {
               </h3>
               <div className="space-y-3">
                 {Object.entries(teamMembers.reduce<Record<string,number>>((acc, m) => { acc[m.role] = (acc[m.role]||0) + 1; return acc }, {})).map(([r, count]) => (
-                  <div key={r} className="flex items-center gap-3">
+                  <div key={r} className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg p-1.5 -m-1.5 transition-colors" onClick={() => setSearchQuery(r)}>
                     <div className="flex-1">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{r}</span>
+                        <span className="text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600">{r}</span>
                         <span className="text-[11px] font-bold text-gray-600">{count}</span>
                       </div>
                       <div className="h-2.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
