@@ -254,6 +254,66 @@
   var EMAIL_FIELDS = /email|e-mail|mail/i
   var PHONE_FIELDS = /phone|mobile|contact|whatsapp|tel/i
 
+  // ── Anti-bot: Honeypot injection ──────────────────────────────
+  // Inject a hidden field into every form. Bots fill all fields; humans don't see it.
+  function injectHoneypot(form) {
+    if (form._adyHoneypotInjected) return
+    form._adyHoneypotInjected = true
+    var hp = document.createElement('input')
+    hp.type = 'text'
+    hp.name = '_hp_website_url'
+    hp.setAttribute('tabindex', '-1')
+    hp.setAttribute('autocomplete', 'off')
+    hp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;'
+    form.appendChild(hp)
+  }
+
+  // ── Anti-bot: Form load timestamp ─────────────────────────────
+  // Record when each form was first seen. If submitted in < 3 seconds, likely a bot.
+  var formLoadTimes = new WeakMap()
+  function recordFormLoadTime(form) {
+    if (!formLoadTimes.has(form)) {
+      formLoadTimes.set(form, Date.now())
+    }
+  }
+
+  // Inject honeypots and record load times for existing forms
+  function setupForms() {
+    var forms = document.querySelectorAll('form')
+    for (var i = 0; i < forms.length; i++) {
+      injectHoneypot(forms[i])
+      recordFormLoadTime(forms[i])
+    }
+  }
+
+  // Run on load and observe for dynamically added forms
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', setupForms)
+  } else {
+    setupForms()
+  }
+
+  // Watch for new forms added to the page (SPAs, dynamic content)
+  var formObserver = new MutationObserver(function (mutations) {
+    for (var i = 0; i < mutations.length; i++) {
+      var added = mutations[i].addedNodes
+      for (var j = 0; j < added.length; j++) {
+        var node = added[j]
+        if (node.tagName === 'FORM') {
+          injectHoneypot(node)
+          recordFormLoadTime(node)
+        } else if (node.querySelectorAll) {
+          var forms = node.querySelectorAll('form')
+          for (var k = 0; k < forms.length; k++) {
+            injectHoneypot(forms[k])
+            recordFormLoadTime(forms[k])
+          }
+        }
+      }
+    }
+  })
+  formObserver.observe(document.documentElement, { childList: true, subtree: true })
+
   function extractFieldValue(input) {
     return (input.value || '').trim()
   }
@@ -302,6 +362,10 @@
     var form = e.target
     if (!form || form.tagName !== 'FORM') return
 
+    // ── Anti-bot: Check honeypot ────────────────────────────────
+    var hpField = form.querySelector('input[name="_hp_website_url"]')
+    var hpValue = hpField ? (hpField.value || '').trim() : ''
+
     var identity = findIdentityInForm(form)
     var hasData  = identity.name || identity.email || identity.phone
 
@@ -309,7 +373,22 @@
       // Save to persistent storage so future page visits also carry this identity
       saveIdentity(identity)
 
-      // Send enriched track event
+      // Get Turnstile token if available (widget must be embedded in the form page)
+      var turnstileToken = null
+      var turnstileInput = form.querySelector('input[name="cf-turnstile-response"]') ||
+                           document.querySelector('input[name="cf-turnstile-response"]')
+      if (turnstileInput) {
+        turnstileToken = turnstileInput.value || null
+      }
+      // Also check for the turnstile callback global
+      if (!turnstileToken && window._adyTurnstileToken) {
+        turnstileToken = window._adyTurnstileToken
+      }
+
+      // Get form load timestamp for timing verification
+      var loadTs = formLoadTimes.get(form) || null
+
+      // Send enriched track event with anti-bot data
       var geo = geoCache || {}
       sendTrack(Object.assign({
         sessionId: getSessionId(),
@@ -322,6 +401,10 @@
         email: identity.email,
         phone: identity.phone,
         formSubmit: true,
+        // Anti-bot fields
+        _hp_field: hpValue || undefined,
+        _turnstile_token: turnstileToken || undefined,
+        _form_load_ts: loadTs || undefined,
       }, geo))
     }
   }
