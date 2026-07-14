@@ -232,6 +232,92 @@ function sendError(res, error, reqHeaders = {}) {
   }, reqHeaders)
 }
 
+// ── Anti-bot utilities ───────────────────────────────────────────────────────
+
+/**
+ * Detect gibberish/random-looking names that bots generate.
+ * Real names have vowels, spaces/common separators, and reasonable letter distribution.
+ */
+function isGibberishName(name) {
+  if (!name || typeof name !== 'string') return false
+  const trimmed = name.trim()
+  if (trimmed.length < 2) return false
+
+  // Allow common Indian/international names — only flag clearly random strings
+  // Check 1: Too many consecutive consonants (> 5 in a row = likely gibberish)
+  const consonantRun = trimmed.match(/[^aeiouAEIOUàáâãäåèéêëìíîïòóôõöùúûü\s\-'.]{6,}/g)
+  if (consonantRun && consonantRun.length > 0) return true
+
+  // Check 2: Very low vowel ratio (real names typically have 30%+ vowels)
+  const letters = trimmed.replace(/[^a-zA-Z]/g, '')
+  if (letters.length >= 6) {
+    const vowels = (letters.match(/[aeiouAEIOU]/g) || []).length
+    const vowelRatio = vowels / letters.length
+    if (vowelRatio < 0.15) return true
+  }
+
+  // Check 3: Contains too many uppercase letters mid-word (random generators do this)
+  const words = trimmed.split(/\s+/)
+  let mixedCaseWords = 0
+  for (const word of words) {
+    if (word.length > 3) {
+      const midUppers = (word.slice(1).match(/[A-Z]/g) || []).length
+      if (midUppers > word.length * 0.4) mixedCaseWords++
+    }
+  }
+  if (mixedCaseWords > 0 && words.length <= 3) return true
+
+  // Check 4: Single very long word with no spaces (real names have first + last)
+  if (trimmed.length > 20 && !trimmed.includes(' ') && !trimmed.includes('-')) return true
+
+  return false
+}
+
+/**
+ * Verify Cloudflare Turnstile token server-side.
+ * Docs: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+ */
+async function verifyTurnstileToken(token, ip, secret) {
+  try {
+    const https = require('https')
+    const postData = JSON.stringify({
+      secret: secret,
+      response: token,
+      remoteip: ip,
+    })
+
+    return new Promise((resolve) => {
+      const req = https.request({
+        hostname: 'challenges.cloudflare.com',
+        path: '/turnstile/v0/siteverify',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(postData),
+        },
+        timeout: 5000,
+      }, (res) => {
+        let data = ''
+        res.on('data', chunk => data += chunk)
+        res.on('end', () => {
+          try {
+            const result = JSON.parse(data)
+            resolve(result.success === true)
+          } catch {
+            resolve(false)
+          }
+        })
+      })
+      req.on('error', () => resolve(false))
+      req.on('timeout', () => { req.destroy(); resolve(false) })
+      req.write(postData)
+      req.end()
+    })
+  } catch {
+    return false
+  }
+}
+
 function sendPdfFile(res, filePath, fileName, isAttachment = false, reqHeaders = {}) {
   const corsOrigin = getCorsOrigin(reqHeaders)
   const disposition = isAttachment ? 'attachment' : 'inline'
@@ -466,6 +552,11 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
 const RATE_LIMIT_MAX_PUBLIC = 60 // max requests per window for public endpoints
 const RATE_LIMIT_MAX_API = 1000 // max requests per window for authenticated API (high for shared office WiFi)
 
+// Stricter rate limit store for form submissions (separate from page views)
+const _formRateLimitStore = new Map() // ip → { count, resetAt }
+const FORM_RATE_LIMIT_MAX = 5 // max 5 form submissions per minute per IP
+const FORM_RATE_LIMIT_WINDOW_MS = 60 * 1000
+
 function getClientIp(req) {
   return String(
     req.headers['x-forwarded-for']?.split(',')[0] ||
@@ -485,6 +576,19 @@ function checkRateLimit(req, maxRequests) {
   }
   entry.count += 1
   if (entry.count > limit) return true // limited
+  return false
+}
+
+function checkFormRateLimit(req) {
+  const ip = getClientIp(req)
+  const now = Date.now()
+  const entry = _formRateLimitStore.get(ip)
+  if (!entry || now > entry.resetAt) {
+    _formRateLimitStore.set(ip, { count: 1, resetAt: now + FORM_RATE_LIMIT_WINDOW_MS })
+    return false
+  }
+  entry.count += 1
+  if (entry.count > FORM_RATE_LIMIT_MAX) return true
   return false
 }
 
@@ -3969,6 +4073,65 @@ async function routeRequest(req, res) {
       return
     }
     const body = await readJsonBody(req)
+
+    // ── Anti-bot verification for form submissions ───────────────────────────
+    // Only enforce verification when the request includes form submission data
+    // (name/email/phone with formSubmit=true). Page views pass through freely.
+    if (body.formSubmit && (body.name || body.email || body.phone)) {
+      // 0. Strict form rate limit: max 5 form submissions per minute per IP
+      if (checkFormRateLimit(req)) {
+        console.log(`[anti-bot] Form rate limit exceeded from IP ${getClientIp(req)}`)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, id: 'ok' }))
+        return
+      }
+
+      // 1. Honeypot check: if the hidden field has a value, it's a bot
+      if (body._hp_field) {
+        console.log(`[anti-bot] Honeypot triggered from IP ${getClientIp(req)}`)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, id: 'ok' }))
+        return
+      }
+
+      // 2. Spam detection: check for gibberish/random strings in name
+      if (body.name && isGibberishName(body.name)) {
+        console.log(`[anti-bot] Rejected gibberish name: "${body.name}" from IP ${getClientIp(req)}`)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, id: 'ok' }))
+        return
+      }
+
+      // 3. Cloudflare Turnstile verification (if token provided and secret configured)
+      const turnstileSecret = process.env.TURNSTILE_SECRET_KEY
+      if (turnstileSecret && body._turnstile_token) {
+        const turnstileValid = await verifyTurnstileToken(body._turnstile_token, getClientIp(req), turnstileSecret)
+        if (!turnstileValid) {
+          console.log(`[anti-bot] Turnstile verification failed from IP ${getClientIp(req)}`)
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: true, id: 'ok' }))
+          return
+        }
+      } else if (turnstileSecret && !body._turnstile_token) {
+        // Turnstile is configured but no token was sent — likely a bot skipping JS
+        console.log(`[anti-bot] No Turnstile token for form submission from IP ${getClientIp(req)}`)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, id: 'ok' }))
+        return
+      }
+
+      // 4. Timing check: if form was submitted too fast (< 3 seconds), likely a bot
+      if (body._form_load_ts) {
+        const elapsed = Date.now() - Number(body._form_load_ts)
+        if (elapsed < 3000) {
+          console.log(`[anti-bot] Form submitted too fast (${elapsed}ms) from IP ${getClientIp(req)}`)
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: true, id: 'ok' }))
+          return
+        }
+      }
+    }
+
     const result = await trackPageView(prisma, body, req)
     // CORS handled by Nginx — don't add duplicate headers
     res.writeHead(200, { 'Content-Type': 'application/json' })
