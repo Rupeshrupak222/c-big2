@@ -43,6 +43,10 @@ const {
   listEmployees,
   listTeamLeaders,
   listTeamMembersForLeader,
+  createTechTeamMember,
+  updateTechTeamMember,
+  deleteTechTeamMember,
+  listTechTeamMembers,
 } = require('./services/user-management-service')
 const { requireAuthenticatedActor, activateNewSession, getSessionId } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
@@ -571,6 +575,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
+  else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -607,97 +612,6 @@ async function routeRequest(req, res) {
 
     const { handleMessageRequest } = require('./routes/message-routes')
     await handleMessageRequest(req, res, path, url, prisma, actor, io, { sendJson, sendError, readJsonBody })
-    return
-  }
-
-  // ── DELETE PROJECT API ──
-  if (req.method === 'DELETE' && path.startsWith('/api/projects/')) {
-    const allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TECH_LEAD', 'TECH']
-    try {
-      actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
-      
-      const isLeader = actor.role === 'TECH_LEAD' || (actor.role === 'TECH' && actor.email === 'rupeshrupak@adyapan.com')
-      const isAdmin = actor.role === 'ADMIN' || actor.role === 'SUPER_ADMIN'
-      if (!isLeader && !isAdmin) {
-        sendJson(res, 403, { success: false, message: 'Forbidden: Only Tech Leaders or Admins can delete projects.' })
-        return
-      }
-
-      const projectId = path.replace('/api/projects/', '')
-      if (!projectId) {
-        sendJson(res, 400, { success: false, message: 'Project ID is required' })
-        return
-      }
-
-      const urlObj = new URL(req.url, 'http://localhost')
-      const projectName = urlObj.searchParams.get('name')
-      if (!projectName) {
-        sendJson(res, 400, { success: false, message: 'Project name is required' })
-        return
-      }
-
-      // Check if project exists
-      let projectExists = false
-      if (projectId.startsWith('custom-')) {
-        const rows = await prisma.$queryRaw`
-          SELECT id FROM public.tech_projects WHERE id = ${projectId}
-        `
-        if (rows && rows.length > 0) projectExists = true
-      } else {
-        const builtInProjects = [
-          'Adyapan CRM', 'Adyapan.com', 'AdyapanSchool.com',
-          'Adyapan App (Android)', 'Adyapan School App (Android)',
-          'Adyapan App (iOS)', 'Adyapan School App (iOS)'
-        ]
-        if (builtInProjects.includes(projectName)) projectExists = true
-      }
-
-      if (!projectExists) {
-        sendJson(res, 404, { success: false, message: 'Project does not exist' })
-        return
-      }
-
-      await prisma.$transaction(async (tx) => {
-        // 1. Delete all project updates and assignments from public.tech_work_updates
-        await tx.$executeRaw`
-          DELETE FROM public.tech_work_updates 
-          WHERE project = ${projectName}
-        `
-
-        // 2. Delete or set status to deleted in public.tech_projects
-        if (projectId.startsWith('custom-')) {
-          await tx.$executeRaw`
-            DELETE FROM public.tech_projects 
-            WHERE id = ${projectId} OR name = ${projectName}
-          `
-        } else {
-          // Built-in project: mark as deleted so frontend can filter it out
-          // Ensure table exists (safeguard)
-          await tx.$executeRawUnsafe(`
-            CREATE TABLE IF NOT EXISTS public.tech_projects (
-              id text PRIMARY KEY,
-              name text NOT NULL UNIQUE,
-              description text,
-              status text NOT NULL,
-              progress integer NOT NULL DEFAULT 0,
-              tech jsonb DEFAULT '[]'::jsonb,
-              url text,
-              created_at timestamp with time zone DEFAULT NOW() NOT NULL
-            );
-          `)
-          await tx.$executeRaw`
-            INSERT INTO public.tech_projects (id, name, status, progress, description, tech)
-            VALUES (${projectId}, ${projectName}, 'deleted', 0, '', '[]'::jsonb)
-            ON CONFLICT (name) DO UPDATE SET status = 'deleted'
-          `
-        }
-      })
-
-      sendJson(res, 200, { success: true, message: 'Project deleted successfully' })
-    } catch (err) {
-      console.error('Error deleting project:', err)
-      sendJson(res, err.statusCode || 500, { success: false, message: err.message || 'Unable to delete project. Please try again.' })
-    }
     return
   }
 
@@ -1619,6 +1533,45 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/dashboard') {
     sendJson(res, 200, await getAdminDashboard(prisma))
+    return
+  }
+
+  // Overdue students (>10 days with pending amount)
+  if (req.method === 'GET' && path === '/api/admin/overdue-students') {
+    const enrollments = await prisma.enrollment.findMany({
+      where: {
+        isDraft: false,
+      },
+      include: {
+        student: { select: { id: true, name: true, email: true, mobile: true } },
+        course: { select: { id: true, name: true } },
+        salesperson: { select: { id: true, name: true } },
+        team: { select: { id: true, name: true } },
+      },
+      orderBy: { enrollmentDate: 'asc' },
+    })
+    const data = enrollments
+      .filter(e => {
+        const pending = Number(e.pendingAmount)
+        if (pending <= 0) return false
+        const daysElapsed = Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24))
+        return daysElapsed > 10
+      })
+      .map(e => ({
+        id: e.id,
+        studentName: e.student?.name || 'Unknown',
+        studentEmail: e.student?.email || '',
+        studentMobile: e.student?.mobile || '',
+        courseName: e.course?.name || 'Unknown',
+        totalFee: Number(e.totalCourseFee),
+        paidAmount: Number(e.paidAmount),
+        pendingAmount: Number(e.pendingAmount),
+        enrollmentDate: e.enrollmentDate?.toISOString().slice(0, 10) || '',
+        daysOverdue: Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)),
+        salesperson: e.salesperson?.name || 'Unknown',
+        teamName: e.team?.name || '',
+      }))
+    sendJson(res, 200, { success: true, overdueStudents: data, count: data.length })
     return
   }
 
@@ -2572,6 +2525,30 @@ async function routeRequest(req, res) {
   }
   if (req.method === 'DELETE' && teamMemberMatch) {
     sendJson(res, 200, await deleteTeamMember(prisma, actor.id, teamMemberMatch[1]))
+    return
+  }
+
+  // ── TECH LEADER: Team Member CRUD ──────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/tech-leader/team-members') {
+    const result = await listTechTeamMembers(prisma, actor.id)
+    sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/tech-leader/team-members') {
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createTechTeamMember(prisma, actor.id, body))
+    return
+  }
+
+  const techMemberMatch = path.match(/^\/api\/tech-leader\/team-members\/([^/]+)$/)
+  if (req.method === 'PUT' && techMemberMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTechTeamMember(prisma, actor.id, techMemberMatch[1], body))
+    return
+  }
+  if (req.method === 'DELETE' && techMemberMatch) {
+    sendJson(res, 200, await deleteTechTeamMember(prisma, actor.id, techMemberMatch[1]))
     return
   }
 

@@ -71,7 +71,7 @@ const teamMemberMenuItems = [
 
 const techMenuItems = [
   { icon: Monitor, label: 'Tech Team', href: '/tech-team' },
-  { icon: Users, label: 'Team Member', href: '/tech-team/team-members' },
+  { icon: UserCheck, label: 'Team Members', href: '/tech-team/members' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
@@ -151,7 +151,12 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
       <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
         {menuItems.map((item) => {
           const Icon = item.icon
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+          // Exact match OR starts with href/ (but avoid parent matching child routes)
+          const isExact = pathname === item.href
+          const isChild = pathname.startsWith(item.href + '/')
+          // Don't highlight parent if a more specific sibling menu item matches
+          const hasMoreSpecificMatch = menuItems.some(m => m.href !== item.href && m.href.startsWith(item.href) && (pathname === m.href || pathname.startsWith(m.href + '/')))
+          const isActive = isExact || (isChild && !hasMoreSpecificMatch)
 
           return (
             <Link key={item.href} href={item.href} onClick={() => { onNavigate?.(); window.dispatchEvent(new Event('sidebar-nav')) }} prefetch={true}>

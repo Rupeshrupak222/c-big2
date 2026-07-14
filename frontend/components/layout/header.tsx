@@ -421,7 +421,7 @@ export function Header({ onMenuClick }: HeaderProps) {
                       href: role === 'hr' ? '/hr/profile'
                           : role === 'teamlead' ? '/team-leads/profile'
                           : role === 'teammember' ? '/employee-dashboard/profile'
-                          : (role === 'tech' || role === 'tech_lead') ? '/tech-team'
+                          : (role === 'tech' || role === 'tech_lead') ? '/tech-team/profile'
                           : '/admin/profile',
                     },
                     {
