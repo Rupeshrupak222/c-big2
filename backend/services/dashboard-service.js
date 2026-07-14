@@ -51,7 +51,10 @@ async function getAdminDashboard(prisma) {
     prisma.enrollment.findMany({
       where: { isDraft: false },
       select: { pendingAmount: true, enrollmentDate: true },
-    }).then(rows => rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10).length),
+    }).then(rows => {
+      const overdue = rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10)
+      return { count: overdue.length, amount: overdue.reduce((sum, e) => sum + Number(e.pendingAmount), 0) }
+    }),
     prisma.sale.count(),
     prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } } }),
@@ -95,7 +98,8 @@ async function getAdminDashboard(prisma) {
 
   const paidAmount    = toNumber(enrollmentAgg._sum.paidAmount)
   const pendingAmount = toNumber(enrollmentAgg._sum.pendingAmount)
-  const overdueCount  = overdueAgg // this is now a count, not an aggregate
+  const overdueCount  = overdueAgg.count
+  const overdueAmount = overdueAgg.amount
 
   const teamEnrollMap = new Map(teamEnrollments.map(t => [t.teamId, t]))
   const teamSalesMap  = new Map(teamSalesRaw.map(t => [t.teamId, t]))
@@ -151,7 +155,7 @@ async function getAdminDashboard(prisma) {
       totalRevenue:     paidAmount,
       paidAmount,
       pendingAmount,
-      overdueAmount: overdueCount,
+      overdueAmount,
       overdueCount,
       totalStudents:    studentsCount,
       totalEnrollments,
