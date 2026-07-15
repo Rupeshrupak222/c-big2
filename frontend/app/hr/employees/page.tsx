@@ -59,6 +59,7 @@ const emptyForm = {
 function EmployeesPageInner() {
   const searchParams = useSearchParams()
   const birthdayFilter = searchParams.get('filter') === 'birthday'
+  const newThisMonthFilter = searchParams.get('filter') === 'new-this-month'
 
   const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
   const [query, setQuery] = useState('')
@@ -71,6 +72,23 @@ function EmployeesPageInner() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+
+  // Month filter for "new this month" — defaults to current month
+  const now = new Date()
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey)
+
+  // Generate last 12 months for dropdown
+  const monthOptions = useMemo(() => {
+    const options = []
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      const label = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+      options.push({ key, label })
+    }
+    return options
+  }, [])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -104,10 +122,20 @@ function EmployeesPageInner() {
           return false
         }
 
+        // New this month filter: joined in selected month
+        if (newThisMonthFilter) {
+          const joinDate = employee.joiningDate ? new Date(employee.joiningDate) : (employee.createdAt ? new Date(employee.createdAt) : null)
+          if (!joinDate) return false
+          const [year, month] = selectedMonth.split('-').map(Number)
+          const monthStart = new Date(year, month - 1, 1)
+          const monthEnd = new Date(year, month, 1)
+          if (joinDate < monthStart || joinDate >= monthEnd) return false
+        }
+
         return matchesQuery && matchesStatus
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-  }, [data.employees, query, status, birthdayFilter])
+  }, [data.employees, query, status, birthdayFilter, newThisMonthFilter, selectedMonth])
 
   function update(name: string, value: string | boolean) {
     setForm(current => ({ ...current, [name]: value }))
@@ -203,6 +231,29 @@ function EmployeesPageInner() {
             {filtered.length > 0 ? ` — ${filtered.length} found` : ' — none this week'}
           </p>
           <a href="/hr/employees" className="text-xs font-semibold text-pink-600 hover:underline dark:text-pink-400">
+            Clear filter
+          </a>
+        </div>
+      )}
+
+      {/* New this month filter banner */}
+      {newThisMonthFilter && (
+        <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900/40 dark:bg-emerald-950/20">
+          <span className="text-lg">🆕</span>
+          <p className="flex-1 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+            Showing employees who joined in
+          </p>
+          <select
+            value={selectedMonth}
+            onChange={e => setSelectedMonth(e.target.value)}
+            className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 dark:bg-gray-800 dark:text-emerald-300 dark:border-emerald-700"
+          >
+            {monthOptions.map(opt => (
+              <option key={opt.key} value={opt.key}>{opt.label}</option>
+            ))}
+          </select>
+          <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">— {filtered.length} found</span>
+          <a href="/hr/employees" className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400">
             Clear filter
           </a>
         </div>
