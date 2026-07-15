@@ -304,7 +304,7 @@ async function getDashboard(prisma) {
     pendingLeaveRows,
     recentUsers,
   ] = await Promise.all([
-    prisma.user.count({ where: employeeWhere() }),
+    prisma.user.count({ where: { ...employeeWhere(), isActive: true } }),
     prisma.user.count({ where: { ...employeeWhere(), isActive: true } }),
     prisma.user.count({
       where: {
