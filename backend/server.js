@@ -319,6 +319,10 @@ async function verifyTurnstileToken(token, ip, secret) {
 }
 
 function sendPdfFile(res, filePath, fileName, isAttachment = false, reqHeaders = {}) {
+  // Allow the certificate PDF preview to be framed by our frontend domains
+  res.removeHeader('X-Frame-Options')
+  res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'self' https://adyapancrm.in https://*.adyapancrm.in http://localhost:* http://127.0.0.1:*")
+
   const corsOrigin = getCorsOrigin(reqHeaders)
   const disposition = isAttachment ? 'attachment' : 'inline'
   const headers = {
