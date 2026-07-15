@@ -158,7 +158,7 @@ async function getAdminDashboard(prisma) {
       overdueCount,
       totalStudents:    studentsCount,
       totalEnrollments,
-      totalSales:       salesCount || convertedLeadsCount,
+      totalSales:       totalEnrollments || convertedLeadsCount,
       totalTeamLeaders: teams.length,
       totalEmployees:   employeesCount,
       totalLeads:       totalLeadsCount,
