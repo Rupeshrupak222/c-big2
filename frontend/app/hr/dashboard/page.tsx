@@ -65,8 +65,8 @@ export default function HRDashboard() {
   const stats = dashboard.stats ?? emptyDashboard.stats
 
   const cards = [
-    { title: 'Total Employees', value: stats.totalEmployees, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300', note: 'Live employee records', href: '/hr/employees' },
-    { title: 'Active Employees', value: stats.activeEmployees, icon: UserPlus, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300', note: `${stats.newHiresThisMonth} joined this month`, href: '/hr/employees' },
+    { title: 'Total Employees', value: stats.activeEmployees, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300', note: 'Active employee records', href: '/hr/employees' },
+    { title: 'New This Month', value: stats.newHiresThisMonth, icon: UserPlus, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300', note: 'Joined this month', href: '/hr/employees?filter=new-this-month' },
     { title: 'Open Positions', value: stats.openPositions, icon: Briefcase, tone: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300', note: 'Currently accepting candidates', href: '/hr/recruitment' },
     { title: 'Pending Leaves', value: stats.pendingLeaves, icon: Clock, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300', note: 'Awaiting HR review', href: '/hr/leaves' },
     { title: 'Attendance Rate', value: `${stats.attendanceRate}%`, icon: Calendar, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300', note: 'Current month records', href: '/hr/attendance' },
