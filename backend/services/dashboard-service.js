@@ -79,7 +79,7 @@ async function getAdminDashboard(prisma) {
   // Batch 3 — recent payments + top performers (use enrollments, not sales — payments create duplicate sale records)
   const memberEnrollRaw = await prisma.enrollment.groupBy({
     by: ['salespersonId'],
-    where: { isDraft: false, salespersonId: { not: null } },
+    where: { isDraft: false, NOT: { salespersonId: null } },
     _count: { id: true }, _sum: { paidAmount: true },
     orderBy: { _sum: { paidAmount: 'desc' } },
     take: 10,
