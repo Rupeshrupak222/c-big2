@@ -1146,8 +1146,9 @@ async function routeRequest(req, res) {
       if (method === 'whatsapp') {
         // Generate WhatsApp message URL using wa.me API
         const whatsappNumber = '919177702762'
-        const hour = new Date().getHours()
-        const greeting = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening'
+        // Use IST timezone for greeting
+        const istHour = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).getHours()
+        const greeting = istHour < 12 ? 'Morning' : istHour < 17 ? 'Afternoon' : 'Evening'
         const paidAmount = body.paidAmount ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(body.paidAmount)) : '₹0'
         const dueDate = body.dueDate || 'the earliest'
         const message = `REMINDER!!\n\nGOOD ${greeting.toUpperCase()}\n\nDear ${studentName},\n\nYou have registered for the course "${courseName}" from ADYAPAN EDUTECH PVT LTD.\n\nYou have paid ${paidAmount}; the remaining pending amount ${formattedAmount}. Clear the pending amount before the date ${dueDate}.\n\nFrom ADYAPAN EDUTECH PVT LTD.`
