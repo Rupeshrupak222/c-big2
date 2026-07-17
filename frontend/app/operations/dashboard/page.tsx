@@ -31,6 +31,10 @@ import {
   Trash2,
   RefreshCw,
   MessageSquare,
+  Bell,
+  Send,
+  Mail,
+  Phone,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -96,6 +100,13 @@ export default function OperationsDashboard() {
   const [channelFilter, setChannelFilter] = useState('ALL')
   const [shortcutFilter, setShortcutFilter] = useState<'ALL' | '5th' | '7th' | '10th' | 'Hold'>('ALL')
   
+  // Reminder modal state
+  const [reminderOpen, setReminderOpen] = useState(false)
+  const [reminderStudent, setReminderStudent] = useState<any>(null)
+  const [reminderMethod, setReminderMethod] = useState<'whatsapp' | 'email' | null>(null)
+  const [reminderAmount, setReminderAmount] = useState('')
+  const [reminderSending, setReminderSending] = useState(false)
+
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1)
   const [rowsPerPage, setRowsPerPage] = useState(25)
@@ -1135,6 +1146,17 @@ export default function OperationsDashboard() {
                           >
                             <Star className="h-3 w-3 mr-1" /> {feedbackMap[item.id] ? `Reviewed ⭐${feedbackMap[item.id].rating}` : 'Feedback'}
                           </Button>
+                          {item.pendingAmount > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => { setReminderStudent(item); setReminderAmount(String(item.pendingAmount)); setReminderMethod(null); setReminderOpen(true) }}
+                              className="bg-blue-50 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200 hover:border-blue-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                              title="Send payment reminder"
+                            >
+                              <Bell className="h-3 w-3 mr-1" /> Remind
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1933,6 +1955,103 @@ export default function OperationsDashboard() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ SEND REMINDER MODAL ═══ */}
+      {reminderOpen && reminderStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setReminderOpen(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Send Payment Reminder</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{reminderStudent.studentName} • {reminderStudent.courseName}</p>
+              </div>
+              <button onClick={() => setReminderOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+            </div>
+            <div className="p-6 space-y-4">
+              {/* Method selection */}
+              {!reminderMethod && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-gray-700">Choose how to send the reminder:</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button onClick={() => setReminderMethod('whatsapp')}
+                      className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 hover:border-green-400 hover:bg-green-50 transition-all">
+                      <Phone className="w-6 h-6 text-green-600" />
+                      <span className="text-sm font-bold text-gray-700">WhatsApp</span>
+                    </button>
+                    <button onClick={() => setReminderMethod('email')}
+                      className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 hover:border-blue-400 hover:bg-blue-50 transition-all">
+                      <Mail className="w-6 h-6 text-blue-600" />
+                      <span className="text-sm font-bold text-gray-700">Email</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Amount input after method selection */}
+              {reminderMethod && (
+                <div className="space-y-4">
+                  <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                    <p className="text-xs text-gray-500">Student: <strong>{reminderStudent.studentName}</strong></p>
+                    <p className="text-xs text-gray-500">Course: <strong>{reminderStudent.courseName}</strong></p>
+                    <p className="text-xs text-gray-500">Method: <strong className={reminderMethod === 'whatsapp' ? 'text-green-600' : 'text-blue-600'}>{reminderMethod === 'whatsapp' ? 'WhatsApp' : 'Email'}</strong></p>
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-gray-700 block mb-1">Reminder Amount (₹)</label>
+                    <Input
+                      type="number"
+                      value={reminderAmount}
+                      onChange={e => setReminderAmount(e.target.value)}
+                      placeholder="Enter amount to remind"
+                      className="text-lg font-bold"
+                    />
+                  </div>
+                  <div className="flex gap-3">
+                    <Button variant="outline" className="flex-1" onClick={() => setReminderMethod(null)}>Back</Button>
+                    <Button
+                      className={`flex-1 text-white font-bold ${reminderMethod === 'whatsapp' ? 'bg-green-500 hover:bg-green-600' : 'bg-blue-500 hover:bg-blue-600'}`}
+                      disabled={!reminderAmount || reminderSending}
+                      onClick={async () => {
+                        setReminderSending(true)
+                        try {
+                          const res = await authFetch('/operations/send-reminder', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              studentName: reminderStudent.studentName,
+                              studentEmail: reminderStudent.studentEmail,
+                              studentMobile: reminderStudent.studentMobile,
+                              amount: Number(reminderAmount),
+                              courseName: reminderStudent.courseName,
+                              method: reminderMethod,
+                            }),
+                          })
+                          const data = await res.json()
+                          if (data.success) {
+                            if (reminderMethod === 'whatsapp' && data.whatsappUrl) {
+                              window.open(data.whatsappUrl, '_blank')
+                            }
+                            addToast({ title: 'Reminder Sent', description: `${reminderMethod === 'whatsapp' ? 'WhatsApp' : 'Email'} reminder sent to ${reminderStudent.studentName}`, type: 'success' })
+                            setReminderOpen(false)
+                          } else {
+                            addToast({ title: 'Failed', description: data.message || 'Could not send reminder', type: 'error' })
+                          }
+                        } catch (e: any) {
+                          addToast({ title: 'Error', description: e.message || 'Failed to send', type: 'error' })
+                        } finally {
+                          setReminderSending(false)
+                        }
+                      }}
+                    >
+                      {reminderSending ? <RefreshCw className="w-4 h-4 animate-spin mr-1" /> : <Send className="w-4 h-4 mr-1" />}
+                      Send Reminder
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
