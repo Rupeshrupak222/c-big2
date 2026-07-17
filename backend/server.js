@@ -1083,7 +1083,9 @@ async function routeRequest(req, res) {
           }
         }
 
-        const isOnline = e.payments.some(p => p.paymentMode === 'CASHFREE')
+        // Use the first (enrollment) payment to determine channel, not follow-up payments
+        const firstPayment = e.payments.length > 0 ? e.payments[e.payments.length - 1] : null
+        const isOnline = firstPayment?.paymentMode === 'CASHFREE'
         const channel = isOnline ? 'Online' : 'Offline'
 
         return {
