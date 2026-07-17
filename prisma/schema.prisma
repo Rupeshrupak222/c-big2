@@ -413,6 +413,7 @@ model Enrollment {
   courseEndDate      DateTime
   courseDurationDays Int
   accessValidTill    DateTime
+  courseMode          String?               @default("offline")
   enrollmentDate     DateTime                @default(now())
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
