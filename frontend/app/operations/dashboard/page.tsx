@@ -102,6 +102,7 @@ export default function OperationsDashboard() {
   const [reminderStudent, setReminderStudent] = useState<any>(null)
   const [reminderMethod, setReminderMethod] = useState<'whatsapp' | 'email' | null>(null)
   const [reminderAmount, setReminderAmount] = useState('')
+  const [reminderDueDate, setReminderDueDate] = useState('')
   const [reminderSending, setReminderSending] = useState(false)
 
   // Pagination State
@@ -1147,7 +1148,7 @@ export default function OperationsDashboard() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => { setReminderStudent(item); setReminderAmount(String(item.pendingAmount)); setReminderMethod(null); setReminderOpen(true) }}
+                              onClick={() => { setReminderStudent(item); setReminderAmount(String(item.pendingAmount)); setReminderDueDate(''); setReminderMethod(null); setReminderOpen(true) }}
                               className="bg-blue-50 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200 hover:border-blue-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
                               title="Send payment reminder"
                             >
@@ -2002,8 +2003,17 @@ export default function OperationsDashboard() {
                       type="number"
                       value={reminderAmount}
                       onChange={e => setReminderAmount(e.target.value)}
-                      placeholder="Enter amount to remind"
+                      placeholder="Enter pending amount"
                       className="text-lg font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-gray-700 block mb-1">Clear Before Date</label>
+                    <Input
+                      type="date"
+                      value={reminderDueDate}
+                      onChange={e => setReminderDueDate(e.target.value)}
+                      className="text-sm"
                     />
                   </div>
                   <div className="flex gap-3">
@@ -2021,6 +2031,8 @@ export default function OperationsDashboard() {
                               studentEmail: reminderStudent.studentEmail,
                               studentMobile: reminderStudent.studentMobile,
                               amount: Number(reminderAmount),
+                              paidAmount: reminderStudent.paidAmount,
+                              dueDate: reminderDueDate ? new Date(reminderDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
                               courseName: reminderStudent.courseName,
                               method: reminderMethod,
                             }),
