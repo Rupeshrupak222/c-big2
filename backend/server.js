@@ -1142,7 +1142,11 @@ async function routeRequest(req, res) {
       if (method === 'whatsapp') {
         // Generate WhatsApp message URL using wa.me API
         const whatsappNumber = '919177702762'
-        const message = `REMINDER!!\n\nDear ${studentName},\n\nPlease pay the pending amount of ${formattedAmount} for the registered course "${courseName}".\n\nFrom ADYAPAN EDUTECH PVT LTD.`
+        const hour = new Date().getHours()
+        const greeting = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening'
+        const paidAmount = body.paidAmount ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(body.paidAmount)) : '₹0'
+        const dueDate = body.dueDate || 'the earliest'
+        const message = `REMINDER!!\n\nGOOD ${greeting.toUpperCase()}\n\nDear ${studentName},\n\nYou have registered for the course "${courseName}" from ADYAPAN EDUTECH PVT LTD.\n\nYou have paid ${paidAmount}; the remaining pending amount ${formattedAmount}. Clear the pending amount before the date ${dueDate}.\n\nFrom ADYAPAN EDUTECH PVT LTD.`
         const toNumber = studentMobile ? studentMobile.replace(/\D/g, '').replace(/^0+/, '') : ''
         const whatsappUrl = `https://wa.me/${toNumber.startsWith('91') ? toNumber : '91' + toNumber}?text=${encodeURIComponent(message)}`
 
