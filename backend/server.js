@@ -1127,6 +1127,47 @@ async function routeRequest(req, res) {
     return
   }
 
+  if (req.method === 'POST' && path === '/api/operations/send-reminder') {
+    try {
+      const body = await readJsonBody(req)
+      const { studentName, studentEmail, studentMobile, amount, courseName, method } = body
+
+      if (!studentName || !amount || !courseName || !method) {
+        sendJson(res, 400, { success: false, message: 'Missing required fields' })
+        return
+      }
+
+      const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(amount))
+
+      if (method === 'whatsapp') {
+        // Generate WhatsApp message URL using wa.me API
+        const whatsappNumber = '919177702762'
+        const message = `REMINDER!!\n\nDear ${studentName},\n\nPlease pay the pending amount of ${formattedAmount} for the registered course "${courseName}".\n\nFrom ADYAPAN EDUTECH PVT LTD.`
+        const toNumber = studentMobile ? studentMobile.replace(/\D/g, '').replace(/^0+/, '') : ''
+        const whatsappUrl = `https://wa.me/${toNumber.startsWith('91') ? toNumber : '91' + toNumber}?text=${encodeURIComponent(message)}`
+
+        sendJson(res, 200, { success: true, method: 'whatsapp', whatsappUrl, message })
+        return
+      }
+
+      if (method === 'email') {
+        if (!studentEmail) {
+          sendJson(res, 400, { success: false, message: 'Student email not available' })
+          return
+        }
+        const { sendPaymentReminderEmail } = require('./services/email-service')
+        const result = await sendPaymentReminderEmail(studentEmail, studentName, Number(amount), courseName)
+        sendJson(res, 200, { success: true, method: 'email', ...result })
+        return
+      }
+
+      sendJson(res, 400, { success: false, message: 'Invalid method. Use "whatsapp" or "email"' })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to send reminder' })
+    }
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/operations/call-log') {
     try {
       const body = await readJsonBody(req)
