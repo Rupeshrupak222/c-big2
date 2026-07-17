@@ -32,9 +32,6 @@ import {
   RefreshCw,
   MessageSquare,
   Bell,
-  Send,
-  Mail,
-  Phone,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -2031,7 +2028,14 @@ export default function OperationsDashboard() {
                           const data = await res.json()
                           if (data.success) {
                             if (reminderMethod === 'whatsapp' && data.whatsappUrl) {
-                              window.open(data.whatsappUrl, '_blank')
+                              // Use location.assign to avoid popup blocker
+                              const link = document.createElement('a')
+                              link.href = data.whatsappUrl
+                              link.target = '_blank'
+                              link.rel = 'noopener noreferrer'
+                              document.body.appendChild(link)
+                              link.click()
+                              document.body.removeChild(link)
                             }
                             addToast({ title: 'Reminder Sent', description: `${reminderMethod === 'whatsapp' ? 'WhatsApp' : 'Email'} reminder sent to ${reminderStudent.studentName}`, type: 'success' })
                             setReminderOpen(false)
