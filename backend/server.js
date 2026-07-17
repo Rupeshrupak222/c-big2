@@ -1083,10 +1083,15 @@ async function routeRequest(req, res) {
           }
         }
 
-        // Use the first (enrollment) payment to determine channel, not follow-up payments
-        const firstPayment = e.payments.length > 0 ? e.payments[e.payments.length - 1] : null
-        const isOnline = firstPayment?.paymentMode === 'CASHFREE'
-        const channel = isOnline ? 'Online' : 'Offline'
+        // Use courseMode from enrollment (set when TL selects Online/Offline classes)
+        // Fallback to first payment mode for old records without courseMode
+        let channel = 'Offline'
+        if (e.courseMode) {
+          channel = e.courseMode === 'online' ? 'Online' : 'Offline'
+        } else {
+          const firstPayment = e.payments.length > 0 ? e.payments[e.payments.length - 1] : null
+          channel = firstPayment?.paymentMode === 'CASHFREE' ? 'Online' : 'Offline'
+        }
 
         return {
           id: e.id,
@@ -2871,6 +2876,7 @@ async function routeRequest(req, res) {
         paidAmount: paidNow,
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
+        courseMode: body.paymentMode === 'online' ? 'online' : 'offline',
         enrollmentDate: enrollDate,
         courseStartDate: batchDate,
         courseEndDate: endDate,
@@ -2983,6 +2989,7 @@ async function routeRequest(req, res) {
         paidAmount: paidNow,
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
+        courseMode: body.paymentMode === 'online' ? 'online' : 'offline',
         courseStartDate: now,
         courseEndDate: endDate,
         courseDurationDays: duration,
