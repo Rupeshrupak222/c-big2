@@ -183,6 +183,10 @@ export function TLStudents({
           <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
           <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(students.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
         </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(students.reduce((s, st) => s + st.amount, 0))}</p></div>
+        </div>
       </div>
 
       {/* Filters */}
