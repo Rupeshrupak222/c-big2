@@ -83,7 +83,14 @@ export function TLStudents({
           place:         s.place ?? '',
           collegeName:   s.collegeName ?? '',
           assignedMember: s.assignedMember ?? s.salespersonName ?? '',
-          paymentStatus: (s.paymentStatus === 'PAID' ? 'paid' : s.paymentStatus === 'PARTIAL' ? 'partial' : 'pending') as 'paid' | 'pending' | 'partial',
+          paymentStatus: (() => {
+            const total = s.amount ?? s.totalCourseFee ?? 0
+            const paid = s.paidAmount ?? 0
+            if (paid >= total && total > 0) return 'paid'
+            if (s.paymentStatus === 'PAID') return 'paid'
+            if (s.paymentStatus === 'PARTIAL') return 'partial'
+            return 'pending'
+          })() as 'paid' | 'pending' | 'partial',
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
           amount:        s.amount ?? s.totalCourseFee ?? 0,
           paidAmount:    s.paidAmount ?? 0,
