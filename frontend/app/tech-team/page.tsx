@@ -1592,6 +1592,39 @@ export default function TechTeamPage() {
                   <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Tech Leader Updates</h3>
                   {leaderUpdates.length > 0 ? leaderUpdates.map(u => {
                     const photos = getPhotoUrls(u)
+                    const isCongratsMessage = u.update_text.includes('🎉 Congratulations!')
+                    
+                    // Special styling for congratulatory messages
+                    if (isCongratsMessage) {
+                      return (
+                        <div key={u.id} className="relative overflow-hidden bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 dark:from-green-950/30 dark:via-emerald-950/30 dark:to-teal-950/30 border-2 border-green-300 dark:border-green-700 rounded-2xl p-5 shadow-lg">
+                          <div className="absolute top-0 right-0 w-32 h-32 bg-green-200/30 dark:bg-green-800/20 rounded-full -mr-16 -mt-16"></div>
+                          <div className="absolute bottom-0 left-0 w-24 h-24 bg-emerald-200/30 dark:bg-emerald-800/20 rounded-full -ml-12 -mb-12"></div>
+                          <div className="relative z-10">
+                            <div className="flex flex-wrap items-center gap-2 mb-3">
+                              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-md">
+                                <span className="text-white text-sm font-bold">🎉</span>
+                              </div>
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-gray-900 dark:text-white">{u.name}</span>
+                                  <span className="text-xs font-semibold text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/40 px-2 py-0.5 rounded">{u.project}</span>
+                                  <Badge className="text-[10px] border-0 bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400">Live 🚀</Badge>
+                                </div>
+                                <span className="text-[10px] text-gray-500 dark:text-gray-400">{fmtTime(u.created_at)}</span>
+                              </div>
+                            </div>
+                            <div className="bg-white/60 dark:bg-gray-900/60 backdrop-blur-sm rounded-xl p-4 border border-green-200 dark:border-green-800">
+                              <p className="text-base font-semibold text-green-800 dark:text-green-300 leading-relaxed text-center animate-pulse">
+                                {u.update_text}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }
+                    
+                    // Regular update styling
                     return (
                     <div key={u.id} className="bg-white dark:bg-gray-900 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 shadow-sm">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -1604,11 +1637,6 @@ export default function TechTeamPage() {
                         <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{u.update_text}</p>
-                      {u.progress === 100 && (
-                        <div className="mt-3 bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
-                          🎉 Congratulations! Project {u.project} has got live!
-                        </div>
-                      )}
                       {/* ── Photos submitted by the leader ── */}
                       {photos.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
