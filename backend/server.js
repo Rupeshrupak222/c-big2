@@ -645,6 +645,22 @@ async function routeRequest(req, res) {
   let actor = null
   let hrActor = null
 
+  // Serve uploaded files statically
+  if (req.method === 'GET' && path.startsWith('/uploads/')) {
+    const fs = require('fs')
+    const pathModule = require('path')
+    const filePath = pathModule.join(__dirname, path)
+    if (fs.existsSync(filePath)) {
+      const ext = pathModule.extname(filePath).toLowerCase()
+      const mimeTypes = { '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel', '.csv': 'text/csv', '.png': 'image/png', '.jpg': 'image/jpeg' }
+      res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' })
+      fs.createReadStream(filePath).pipe(res)
+    } else {
+      res.writeHead(404); res.end('File not found')
+    }
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     const corsOrigin = getCorsOrigin(req.headers)
     const headers = {
@@ -2119,6 +2135,30 @@ async function routeRequest(req, res) {
       })
       sendJson(res, 200, { success: true, messages })
     } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // HR file upload (saves to local disk, serves via static URL)
+  if (req.method === 'POST' && path === '/api/hr/upload-file') {
+    try {
+      const form = await readMultipartForm(req)
+      const file = form.files?.file
+      if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
+      const fs = require('fs')
+      const pathModule = require('path')
+      const crypto = require('crypto')
+      const uploadsDir = pathModule.join(__dirname, 'uploads', 'hr-reports')
+      fs.mkdirSync(uploadsDir, { recursive: true })
+      const ext = file.filename?.split('.').pop() || 'pdf'
+      const savedName = `${crypto.randomUUID()}.${ext}`
+      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+      const fileUrl = `${process.env.BACKEND_PUBLIC_URL || 'https://api.adyapancrm.in'}/uploads/hr-reports/${savedName}`
+      console.log(`[HR Upload] Saved: ${savedName} (${file.filename}, ${file.buffer.length} bytes)`)
+      sendJson(res, 200, { success: true, url: fileUrl, filename: file.filename })
+    } catch (err) {
+      console.error('[HR Upload] Error:', err.message)
       sendJson(res, 500, { success: false, message: err.message })
     }
     return

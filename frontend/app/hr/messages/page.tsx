@@ -85,13 +85,40 @@ export default function HRMessagesPage() {
     if (!report.totalEmployees || !report.present) return
     setSending(true)
     try {
+      // Upload files to backend server
+      let joinerFileUrl = ''
+      let interviewFileUrl = ''
+      
+      if (joinerFile) {
+        const formData = new FormData()
+        formData.append('file', joinerFile)
+        const uploadRes = await authFetch('/hr/upload-file', { method: 'POST', body: formData })
+        const uploadData = await uploadRes.json()
+        if (uploadData.success) joinerFileUrl = uploadData.url
+      }
+      if (interviewFile) {
+        const formData = new FormData()
+        formData.append('file', interviewFile)
+        const uploadRes = await authFetch('/hr/upload-file', { method: 'POST', body: formData })
+        const uploadData = await uploadRes.json()
+        if (uploadData.success) interviewFileUrl = uploadData.url
+      }
+
       const res = await authFetch('/hr/daily-reports', {
         method: 'POST',
-        body: JSON.stringify(report),
+        body: JSON.stringify({
+          ...report,
+          joinerFileUrl,
+          joinerFileName: joinerFile?.name || '',
+          interviewFileUrl,
+          interviewFileName: interviewFile?.name || '',
+        }),
       })
       const data = await res.json()
       if (data.success) {
         setReport(emptyReport)
+        setJoinerFile(null)
+        setInterviewFile(null)
         await loadMessages()
       }
     } catch (e) { console.error(e) }
