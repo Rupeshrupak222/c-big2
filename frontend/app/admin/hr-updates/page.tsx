@@ -129,6 +129,13 @@ export default function AdminHRUpdatesPage() {
               {msg.reportData?.pendingHrTasks && (
                 <p className="text-xs text-gray-600 mb-1 bg-blue-50 rounded-lg p-2"><strong className="text-blue-700">HR Tasks:</strong> {msg.reportData.pendingHrTasks}</p>
               )}
+              {/* File attachments */}
+              {msg.reportData?.joinerFileUrl && (
+                <a href={msg.reportData.joinerFileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 mr-2 hover:bg-blue-100">📎 New Joiners: {msg.reportData.joinerFileName || 'Download'}</a>
+              )}
+              {msg.reportData?.interviewFileUrl && (
+                <a href={msg.reportData.interviewFileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-600 bg-purple-50 border border-purple-200 rounded-lg px-3 py-1.5 hover:bg-purple-100">📎 Interviews: {msg.reportData.interviewFileName || 'Download'}</a>
+              )}
 
               {/* All Replies (from both admin and HR) */}
               {msg.replies && msg.replies.length > 0 && (

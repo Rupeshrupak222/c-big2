@@ -85,13 +85,46 @@ export default function HRMessagesPage() {
     if (!report.totalEmployees || !report.present) return
     setSending(true)
     try {
+      // Upload files if present
+      let joinerFileUrl = ''
+      let interviewFileUrl = ''
+      
+      if (joinerFile) {
+        const { createClient } = await import('@/lib/supabase/client')
+        const sb = createClient()
+        const path = `hr-reports/joiners-${Date.now()}-${joinerFile.name}`
+        const { data, error } = await sb.storage.from('avatars').upload(path, joinerFile, { upsert: true })
+        if (!error && data) {
+          const { data: urlData } = sb.storage.from('avatars').getPublicUrl(data.path)
+          joinerFileUrl = urlData.publicUrl
+        }
+      }
+      if (interviewFile) {
+        const { createClient } = await import('@/lib/supabase/client')
+        const sb = createClient()
+        const path = `hr-reports/interviews-${Date.now()}-${interviewFile.name}`
+        const { data, error } = await sb.storage.from('avatars').upload(path, interviewFile, { upsert: true })
+        if (!error && data) {
+          const { data: urlData } = sb.storage.from('avatars').getPublicUrl(data.path)
+          interviewFileUrl = urlData.publicUrl
+        }
+      }
+
       const res = await authFetch('/hr/daily-reports', {
         method: 'POST',
-        body: JSON.stringify(report),
+        body: JSON.stringify({
+          ...report,
+          joinerFileUrl,
+          joinerFileName: joinerFile?.name || '',
+          interviewFileUrl,
+          interviewFileName: interviewFile?.name || '',
+        }),
       })
       const data = await res.json()
       if (data.success) {
         setReport(emptyReport)
+        setJoinerFile(null)
+        setInterviewFile(null)
         await loadMessages()
       }
     } catch (e) { console.error(e) }
