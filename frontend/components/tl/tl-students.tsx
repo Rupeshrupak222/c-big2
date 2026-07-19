@@ -83,7 +83,14 @@ export function TLStudents({
           place:         s.place ?? '',
           collegeName:   s.collegeName ?? '',
           assignedMember: s.assignedMember ?? s.salespersonName ?? '',
-          paymentStatus: (s.paymentStatus === 'PAID' ? 'paid' : s.paymentStatus === 'PARTIAL' ? 'partial' : 'pending') as 'paid' | 'pending' | 'partial',
+          paymentStatus: (() => {
+            const total = s.amount ?? s.totalCourseFee ?? 0
+            const paid = s.paidAmount ?? 0
+            if (paid >= total && total > 0) return 'paid'
+            if (s.paymentStatus === 'PAID') return 'paid'
+            if (s.paymentStatus === 'PARTIAL') return 'partial'
+            return 'pending'
+          })() as 'paid' | 'pending' | 'partial',
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
           amount:        s.amount ?? s.totalCourseFee ?? 0,
           paidAmount:    s.paidAmount ?? 0,
@@ -166,7 +173,7 @@ export function TLStudents({
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
           <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{students.length}</p></div>

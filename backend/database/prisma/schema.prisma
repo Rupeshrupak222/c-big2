@@ -758,3 +758,25 @@ model Message {
   @@index([createdAt])
 }
 
+
+model onboarding_candidates {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  email           String?   @default("")
+  phone           String?   @default("")
+  role            String?   @default("")
+  department      String?   @default("")
+  location        String?   @default("")
+  employment_type String?   @default("FULL_TIME")
+  salary          String?   @default("")
+  joining_date    DateTime? @db.Date
+  offer_sent_date DateTime? @db.Date
+  status          String    @default("PENDING")
+  checklist       Json      @default("{}")
+  notes           String?   @default("")
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_onboarding_created")
+  @@index([status], map: "idx_onboarding_status")
+}
