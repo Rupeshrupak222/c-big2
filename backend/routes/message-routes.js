@@ -348,6 +348,26 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
             CAST('[]' AS jsonb)
           )
         `
+
+        // If project is marked as live, create a congratulatory message for admin
+        if (projectStatus === 'live' && isComplete) {
+          const congratsText = `🎉 Congratulations! Project "${projectName}" has gone live!`
+          await dbPrisma.$executeRaw`
+            INSERT INTO public.tech_work_updates (
+              email, name, update_text, project, status, work_date, progress, submitted_for_review, replies
+            ) VALUES (
+              ${sender.email}, 
+              ${sender.name}, 
+              ${congratsText}, 
+              ${projectName}, 
+              'completed', 
+              CAST(${workDateStr} AS date), 
+              ${newProgress}, 
+              ${true}, 
+              CAST('[]' AS jsonb)
+            )
+          `
+        }
         
         // Upsert the project status in tech_projects table (works for both built-in and custom projects)
         if (projectName) {
