@@ -2087,6 +2087,83 @@ async function routeRequest(req, res) {
     return
   }
 
+  // HR Daily Reports messaging
+  if (req.method === 'GET' && path === '/api/hr/daily-reports') {
+    try {
+      const reports = await prisma.announcement.findMany({
+        where: { audience: 'HR_DAILY_REPORT' },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        include: { createdBy: { select: { name: true, role: true } } },
+      })
+      const messages = reports.map(r => {
+        let reportData = null
+        let reply = null
+        try {
+          const parsed = JSON.parse(r.content)
+          reportData = parsed.report || parsed
+          reply = parsed.adminReply || null
+        } catch {}
+        return {
+          id: r.id,
+          from: r.createdBy?.name || 'HR',
+          fromRole: r.createdBy?.role || 'HR',
+          reportData,
+          createdAt: r.createdAt.toISOString(),
+          reply,
+          repliedAt: reply ? r.updatedAt.toISOString() : null,
+        }
+      })
+      sendJson(res, 200, { success: true, messages })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/hr/daily-reports') {
+    try {
+      const body = await readJsonBody(req)
+      const crypto = require('crypto')
+      const report = await prisma.announcement.create({
+        data: {
+          id: crypto.randomUUID(),
+          title: `HR Daily Report - ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+          content: JSON.stringify({ report: body }),
+          audience: 'HR_DAILY_REPORT',
+          isPublished: false,
+          createdById: actor.id,
+          updatedAt: new Date(),
+        },
+      })
+      sendJson(res, 201, { success: true, id: report.id })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // Admin reply to HR daily report
+  if (req.method === 'POST' && /^\/api\/hr\/daily-reports\/[^/]+\/reply$/.test(path)) {
+    try {
+      const reportId = path.split('/')[4]
+      const body = await readJsonBody(req)
+      const existing = await prisma.announcement.findUnique({ where: { id: reportId } })
+      if (!existing) { sendJson(res, 404, { success: false, message: 'Report not found' }); return }
+      let parsed = {}
+      try { parsed = JSON.parse(existing.content) } catch {}
+      parsed.adminReply = body.reply
+      await prisma.announcement.update({
+        where: { id: reportId },
+        data: { content: JSON.stringify(parsed), updatedAt: new Date() },
+      })
+      sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/hr/employees') {
     sendJson(res, 200, await getHrEmployees(prisma))
     return
