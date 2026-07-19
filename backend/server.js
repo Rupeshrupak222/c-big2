@@ -2147,16 +2147,18 @@ async function routeRequest(req, res) {
       const file = form.files?.file
       if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
       const fs = require('fs')
-      const path = require('path')
+      const pathModule = require('path')
       const crypto = require('crypto')
-      const uploadsDir = path.join(__dirname, 'uploads', 'hr-reports')
+      const uploadsDir = pathModule.join(__dirname, 'uploads', 'hr-reports')
       fs.mkdirSync(uploadsDir, { recursive: true })
-      const ext = file.originalFilename?.split('.').pop() || 'pdf'
-      const filename = `${crypto.randomUUID()}.${ext}`
-      fs.writeFileSync(path.join(uploadsDir, filename), file.buffer)
-      const fileUrl = `/uploads/hr-reports/${filename}`
-      sendJson(res, 200, { success: true, url: fileUrl, filename: file.originalFilename })
+      const ext = file.filename?.split('.').pop() || 'pdf'
+      const savedName = `${crypto.randomUUID()}.${ext}`
+      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+      const fileUrl = `${process.env.BACKEND_PUBLIC_URL || 'https://api.adyapancrm.in'}/uploads/hr-reports/${savedName}`
+      console.log(`[HR Upload] Saved: ${savedName} (${file.filename}, ${file.buffer.length} bytes)`)
+      sendJson(res, 200, { success: true, url: fileUrl, filename: file.filename })
     } catch (err) {
+      console.error('[HR Upload] Error:', err.message)
       sendJson(res, 500, { success: false, message: err.message })
     }
     return
