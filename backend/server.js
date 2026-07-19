@@ -2099,10 +2099,12 @@ async function routeRequest(req, res) {
       const messages = reports.map(r => {
         let reportData = null
         let reply = null
+        let replies = []
         try {
           const parsed = JSON.parse(r.content)
           reportData = parsed.report || parsed
           reply = parsed.adminReply || null
+          replies = parsed.replies || []
         } catch {}
         return {
           id: r.id,
@@ -2111,6 +2113,7 @@ async function routeRequest(req, res) {
           reportData,
           createdAt: r.createdAt.toISOString(),
           reply,
+          replies,
           repliedAt: reply ? r.updatedAt.toISOString() : null,
         }
       })
@@ -2143,7 +2146,7 @@ async function routeRequest(req, res) {
     return
   }
 
-  // Admin reply to HR daily report
+  // Admin reply to HR daily report (appends to replies array)
   if (req.method === 'POST' && /^\/api\/hr\/daily-reports\/[^/]+\/reply$/.test(path)) {
     try {
       const reportId = path.split('/')[4]
@@ -2152,11 +2155,79 @@ async function routeRequest(req, res) {
       if (!existing) { sendJson(res, 404, { success: false, message: 'Report not found' }); return }
       let parsed = {}
       try { parsed = JSON.parse(existing.content) } catch {}
-      parsed.adminReply = body.reply
+      // Support multiple replies
+      if (!parsed.replies) parsed.replies = []
+      parsed.replies.push({ text: body.reply, from: actor.name || 'Admin', at: new Date().toISOString() })
+      // Keep backward compat
+      parsed.adminReply = parsed.replies.map(r => r.text).join('\n---\n')
       await prisma.announcement.update({
         where: { id: reportId },
         data: { content: JSON.stringify(parsed), updatedAt: new Date() },
       })
+      sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // ── HR Onboarding CRUD ─────────────────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/hr/onboarding') {
+    try {
+      const candidates = await prisma.onboarding_candidates.findMany({
+        orderBy: { created_at: 'desc' },
+      })
+      sendJson(res, 200, { success: true, candidates })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/hr/onboarding') {
+    try {
+      const body = await readJsonBody(req)
+      const candidate = await prisma.onboarding_candidates.create({
+        data: {
+          name: body.name,
+          email: body.email || '',
+          phone: body.phone || '',
+          role: body.role || '',
+          department: body.department || '',
+          joining_date: body.joining_date ? new Date(body.joining_date) : null,
+          status: body.status || 'PENDING',
+          location: body.location || '',
+          employment_type: body.employment_type || '',
+          salary: body.salary || '',
+          offer_sent_date: body.offer_sent_date ? new Date(body.offer_sent_date) : null,
+          notes: body.notes || '',
+        },
+      })
+      sendJson(res, 201, { success: true, candidate })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  const onboardMatch = path.match(/^\/api\/hr\/onboarding\/([^/]+)$/)
+  if (req.method === 'PATCH' && onboardMatch) {
+    try {
+      const body = await readJsonBody(req)
+      const candidate = await prisma.onboarding_candidates.update({
+        where: { id: onboardMatch[1] },
+        data: { ...body, updated_at: new Date() },
+      })
+      sendJson(res, 200, { success: true, candidate })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'DELETE' && onboardMatch) {
+    try {
+      await prisma.onboarding_candidates.delete({ where: { id: onboardMatch[1] } })
       sendJson(res, 200, { success: true })
     } catch (err) {
       sendJson(res, 500, { success: false, message: err.message })

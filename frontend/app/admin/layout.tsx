@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Users, CalendarCheck, Clock, DollarSign,
   MessageSquare, Briefcase, FileText, BarChart3, Bell,
   Target, ShoppingCart, Settings, LogOut, ChevronLeft,
-  ChevronRight, X, Shield, Monitor, GraduationCap, BookOpen, TrendingUp, Globe, Star,
+  ChevronRight, X, Shield, Monitor, GraduationCap, BookOpen, TrendingUp, Globe, Star, BadgeCheck,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,8 @@ const adminMenuItems = [
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
   { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
-  { icon: Briefcase,       label: 'Recruitment',   href: '/admin/recruitment' },
+  { icon: Briefcase,       label: 'HR Updates',    href: '/admin/hr-updates' },
+  { icon: BadgeCheck,      label: 'Onboarding',    href: '/admin/onboarding' },
   { icon: FileText,        label: 'Documents',     href: '/admin/documents' },
   { icon: BarChart3,       label: 'Performance',   href: '/admin/performance' },
   { icon: Bell,            label: 'Announcements', href: '/admin/announcements' },

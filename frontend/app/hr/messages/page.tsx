@@ -31,6 +31,7 @@ interface Message {
   reportData?: DailyReport
   createdAt: string
   reply?: string
+  replies?: Array<{ text: string; from: string; at: string }>
   repliedAt?: string
 }
 
@@ -45,6 +46,28 @@ export default function HRMessagesPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
+  const [replyingTo, setReplyingTo] = useState<string | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [replySending, setReplySending] = useState(false)
+  const [dateFilter, setDateFilter] = useState('')
+
+  async function handleReply(reportId: string) {
+    if (!replyText.trim()) return
+    setReplySending(true)
+    try {
+      const res = await authFetch(`/hr/daily-reports/${reportId}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({ reply: replyText.trim() }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setReplyText('')
+        setReplyingTo(null)
+        await loadMessages()
+      }
+    } catch (e) { console.error(e) }
+    finally { setReplySending(false) }
+  }
 
   async function loadMessages() {
     setLoading(true)
@@ -83,11 +106,24 @@ export default function HRMessagesPage() {
     { key: 'interviewsScheduled', label: 'Interviews Scheduled', icon: Calendar },
     { key: 'offerLetterReleased', label: 'Offer Letters Released', icon: FileText },
     { key: 'offerLetterAccepted', label: 'Offer Letters Accepted', icon: FileText },
-    { key: 'expectedAcceptance', label: 'Expected Acceptance Count', icon: Clock },
-    { key: 'employeeIssues', label: 'Employee Issues', icon: AlertCircle, type: 'textarea' },
+    { key: 'expectedAcceptance', label: 'Expected Acceptance Count (exactly)', icon: Clock },
+    { key: 'employeeIssues', label: 'Employee Issues (optional)', icon: AlertCircle, type: 'textarea' },
     { key: 'documentsPending', label: 'Documents Pending', icon: FileText, type: 'textarea' },
     { key: 'pendingHrTasks', label: 'Pending HR Tasks', icon: Clock, type: 'textarea' },
   ]
+
+  // File upload states
+  const [joinerFile, setJoinerFile] = useState<File | null>(null)
+  const [interviewFile, setInterviewFile] = useState<File | null>(null)
+
+  const newJoinersCount = Number(report.newJoinersToday) || 0
+  const interviewsCount = Number(report.interviewsScheduled) || 0
+
+  // Validation: all mandatory except employeeIssues
+  const canSend = report.totalEmployees && report.present && report.absent && report.newJoinersToday &&
+    report.interviewsScheduled && report.offerLetterReleased && report.offerLetterAccepted &&
+    report.expectedAcceptance && report.documentsPending && report.pendingHrTasks &&
+    (newJoinersCount === 0 || joinerFile) && (interviewsCount === 0 || interviewFile)
 
   return (
     <div className="p-4 sm:p-6 space-y-6">
@@ -128,16 +164,45 @@ export default function HRMessagesPage() {
                 <textarea
                   value={report[f.key]}
                   onChange={e => setReport({ ...report, [f.key]: e.target.value })}
-                  placeholder={`Enter ${f.label.toLowerCase()}...`}
+                  placeholder={f.key === 'employeeIssues' ? 'Optional...' : `Enter ${f.label.toLowerCase()}...`}
                   rows={3}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
                 />
               </div>
             ))}
           </div>
+
+          {/* File upload for New Joiners */}
+          {newJoinersCount > 0 && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <label className="text-[11px] font-semibold text-blue-700 block mb-1">Upload New Joiners List (Excel/PDF) *</label>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.pdf,.csv"
+                onChange={e => setJoinerFile(e.target.files?.[0] || null)}
+                className="text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200"
+              />
+              {joinerFile && <p className="text-[10px] text-blue-600 mt-1">✓ {joinerFile.name}</p>}
+            </div>
+          )}
+
+          {/* File upload for Interviews */}
+          {interviewsCount > 0 && (
+            <div className="bg-purple-50 border border-purple-200 rounded-lg p-3">
+              <label className="text-[11px] font-semibold text-purple-700 block mb-1">Upload Interview Schedule (Excel/PDF) *</label>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.pdf,.csv"
+                onChange={e => setInterviewFile(e.target.files?.[0] || null)}
+                className="text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-purple-100 file:text-purple-700 hover:file:bg-purple-200"
+              />
+              {interviewFile && <p className="text-[10px] text-purple-600 mt-1">✓ {interviewFile.name}</p>}
+            </div>
+          )}
+
           <Button
             onClick={handleSendReport}
-            disabled={sending || !report.totalEmployees || !report.present}
+            disabled={sending || !canSend}
             className="bg-orange-500 hover:bg-orange-600 text-white gap-2"
           >
             {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -148,13 +213,24 @@ export default function HRMessagesPage() {
 
       {/* Previous Reports & Replies */}
       <div>
-        <h2 className="text-sm font-bold text-gray-900 mb-3">Previous Reports & Admin Replies</h2>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-gray-900">Previous Reports & Admin Replies</h2>
+          <div className="flex items-center gap-2">
+            <Input
+              type="date"
+              value={dateFilter}
+              onChange={e => setDateFilter(e.target.value)}
+              className="h-8 text-xs w-40"
+            />
+            {dateFilter && <button onClick={() => setDateFilter('')} className="text-xs text-orange-500 font-semibold hover:underline">Clear</button>}
+          </div>
+        </div>
         {loading && <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>}
-        {!loading && messages.length === 0 && (
+        {!loading && messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter)).length === 0 && (
           <p className="text-sm text-gray-400 text-center py-8">No reports sent yet. Send your first daily report above.</p>
         )}
         <div className="space-y-4">
-          {messages.map(msg => (
+          {messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter)).map(msg => (
             <Card key={msg.id} className="border-gray-200">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between mb-3">
@@ -189,12 +265,41 @@ export default function HRMessagesPage() {
                 {msg.reportData?.pendingHrTasks && (
                   <p className="text-xs text-gray-600 mb-1"><strong>HR Tasks:</strong> {msg.reportData.pendingHrTasks}</p>
                 )}
-                {msg.reply && (
-                  <div className="mt-3 bg-blue-50 border border-blue-200 rounded-lg p-3">
-                    <p className="text-[10px] font-bold text-blue-600 mb-1">Admin Reply ({msg.repliedAt ? new Date(msg.repliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}):</p>
-                    <p className="text-sm text-blue-900">{msg.reply}</p>
+                {/* All Replies */}
+                {msg.replies && msg.replies.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {msg.replies.map((r: any, i: number) => (
+                      <div key={i} className={`rounded-lg p-3 ${r.from === msg.from ? 'bg-orange-50 border border-orange-200' : 'bg-blue-50 border border-blue-200'}`}>
+                        <p className="text-[10px] font-bold mb-1" style={{ color: r.from === msg.from ? '#c2410c' : '#1d4ed8' }}>
+                          {r.from} ({new Date(r.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}):
+                        </p>
+                        <p className="text-sm text-gray-900">{r.text}</p>
+                      </div>
+                    ))}
                   </div>
                 )}
+                {/* HR Reply Box */}
+                <div className="mt-3">
+                  {replyingTo === msg.id ? (
+                    <div className="flex gap-2">
+                      <Input
+                        value={replyText}
+                        onChange={e => setReplyText(e.target.value)}
+                        placeholder="Type your reply..."
+                        className="flex-1 h-9 text-sm"
+                        onKeyDown={e => { if (e.key === 'Enter') handleReply(msg.id) }}
+                      />
+                      <Button size="sm" onClick={() => handleReply(msg.id)} disabled={replySending} className="bg-orange-500 hover:bg-orange-600 text-white h-9 px-3">
+                        {replySending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setReplyingTo(null)} className="h-9">Cancel</Button>
+                    </div>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => setReplyingTo(msg.id)} className="text-xs">
+                      Reply
+                    </Button>
+                  )}
+                </div>
               </CardContent>
             </Card>
           ))}
