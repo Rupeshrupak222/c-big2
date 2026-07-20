@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // output: 'standalone', // Disabled for Netlify deployment (Netlify uses its own Next.js adapter)
+  output: 'standalone', // Disabled for Netlify deployment (Netlify uses its own Next.js adapter)
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
