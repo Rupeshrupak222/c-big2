@@ -66,3 +66,30 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           source: "frontend/frontend.tar.gz"
           target: "/var/www/adyapan-frontend"
+
+      - name: Extract and Deploy on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd /var/www/adyapan-frontend
+
+            tar -xzf frontend/frontend.tar.gz
+
+            rm -rf frontend
+
+      - name: Restart Frontend
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd /var/www/adyapan-frontend
+
+            pm2 start ecosystem.config.js || pm2 restart adyapan-crm-frontend
+
+            pm2 save
+            pm2 status
