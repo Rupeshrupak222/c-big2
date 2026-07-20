@@ -43,13 +43,19 @@ jobs:
       - name: Package Build
         run: |
           mkdir deploy
-
+  
+          # Standalone runtime
           cp -r .next/standalone/* deploy/
-          mkdir -p deploy/.next
-          cp -r .next/static deploy/.next/
+      
+          # Copy the complete .next directory
+          cp -r .next deploy/
+      
+          # Public assets
           cp -r public deploy/
+      
+          # PM2 config
           cp ecosystem.config.js deploy/
-
+      
           cd deploy
           tar -czf ../frontend.tar.gz .
           
