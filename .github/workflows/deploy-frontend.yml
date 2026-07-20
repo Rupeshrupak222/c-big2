@@ -52,5 +52,9 @@ jobs:
 
           cd deploy
           tar -czf ../frontend.tar.gz .
-
+          
+      - name: Verify Package
+        run: |
+          ls -lh frontend.tar.gz
+          tar -tf frontend.tar.gz | head -40
       
