@@ -39,3 +39,18 @@ jobs:
         run: |
           ls -la .next
           ls -la .next/standalone
+
+      - name: Package Build
+        run: |
+          mkdir deploy
+
+          cp -r .next/standalone/* deploy/
+          mkdir -p deploy/.next
+          cp -r .next/static deploy/.next/
+          cp -r public deploy/
+          cp ecosystem.config.js deploy/
+
+          cd deploy
+          tar -czf ../frontend.tar.gz .
+
+      
