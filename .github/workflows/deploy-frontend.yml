@@ -57,4 +57,12 @@ jobs:
         run: |
           ls -lh frontend.tar.gz
           tar -tf frontend.tar.gz | head -40
-      
+
+      - name: Upload package to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "frontend/frontend.tar.gz"
+          target: "/var/www/adyapan-frontend"
