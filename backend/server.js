@@ -187,6 +187,9 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Webhook-Signature,X-Webhook-Timestamp,X-Cashfree-Signature,X-Session-Id',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0',
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -1105,12 +1108,16 @@ async function routeRequest(req, res) {
 
         // Use courseMode from enrollment (set when TL selects Online/Offline classes)
         // Fallback to first payment mode for old records without courseMode
+        // Note: courseMode defaults to "offline" in schema, so we override it to Online if an online payment exists
         let channel = 'Offline'
-        if (e.courseMode) {
+        const hasOnlinePayment = e.payments.some(p => p.paymentMode === 'CASHFREE' || p.paymentMode === 'RAZORPAY')
+        if (hasOnlinePayment) {
+          channel = 'Online'
+        } else if (e.courseMode) {
           channel = e.courseMode === 'online' ? 'Online' : 'Offline'
         } else {
           const firstPayment = e.payments.length > 0 ? e.payments[e.payments.length - 1] : null
-          channel = firstPayment?.paymentMode === 'CASHFREE' ? 'Online' : 'Offline'
+          channel = firstPayment?.paymentMode === 'CASHFREE' || firstPayment?.paymentMode === 'RAZORPAY' ? 'Online' : 'Offline'
         }
 
         return {
