@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone', // Disabled for Netlify deployment (Netlify uses its own Next.js adapter)
+  // output: 'standalone', // Disabled for Netlify deployment (Netlify uses its own Next.js adapter)
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
@@ -31,6 +31,14 @@ const nextConfig = {
     ].join('; ')
 
     return [
+      {
+        source: '/api/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, proxy-revalidate' },
+          { key: 'Pragma', value: 'no-cache' },
+          { key: 'Expires', value: '0' },
+        ],
+      },
       {
         source: '/(.*)',
         headers: [
