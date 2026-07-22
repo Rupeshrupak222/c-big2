@@ -40,7 +40,7 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '', enrollmentDate: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline' | 'job_assistance', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
@@ -415,6 +415,10 @@ export function TLStudents({
                     <button type="button" onClick={() => setAddForm({...addForm, paymentMode: 'offline'})}
                       className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'offline' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
                       Offline
+                    </button>
+                    <button type="button" onClick={() => setAddForm({...addForm, paymentMode: 'job_assistance'})}
+                      className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'job_assistance' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+                      Job Assistance
                     </button>
                   </div>
                 </div>
