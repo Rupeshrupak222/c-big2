@@ -1114,7 +1114,7 @@ async function routeRequest(req, res) {
         if (hasOnlinePayment) {
           channel = 'Online'
         } else if (e.courseMode) {
-          channel = e.courseMode === 'online' ? 'Online' : 'Offline'
+          channel = e.courseMode === 'online' ? 'Online' : e.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline'
         } else {
           const firstPayment = e.payments.length > 0 ? e.payments[e.payments.length - 1] : null
           channel = firstPayment?.paymentMode === 'CASHFREE' || firstPayment?.paymentMode === 'RAZORPAY' ? 'Online' : 'Offline'
@@ -3121,7 +3121,7 @@ async function routeRequest(req, res) {
         paidAmount: paidNow,
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
-        courseMode: body.paymentMode === 'online' ? 'online' : 'offline',
+        courseMode: body.paymentMode || 'offline',
         enrollmentDate: enrollDate,
         courseStartDate: batchDate,
         courseEndDate: endDate,
@@ -3234,7 +3234,7 @@ async function routeRequest(req, res) {
         paidAmount: paidNow,
         pendingAmount: pendingNow,
         paymentStatus: payStatus,
-        courseMode: body.paymentMode === 'online' ? 'online' : 'offline',
+        courseMode: body.paymentMode || 'offline',
         courseStartDate: now,
         courseEndDate: endDate,
         courseDurationDays: duration,

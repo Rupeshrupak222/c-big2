@@ -976,7 +976,7 @@ export default function OperationsDashboard() {
 
             {/* Channel Filter — 3 buttons */}
             <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-1 py-0.5 h-8">
-              {[{ label: 'Both', value: 'ALL' }, { label: 'Online', value: 'Online' }, { label: 'Offline', value: 'Offline' }].map(opt => (
+              {[{ label: 'Both', value: 'ALL' }, { label: 'Online', value: 'Online' }, { label: 'Offline', value: 'Offline' }, { label: 'Job Assistance', value: 'Job Assistance' }].map(opt => (
                 <button
                   key={opt.value}
                   onClick={() => setChannelFilter(opt.value)}
