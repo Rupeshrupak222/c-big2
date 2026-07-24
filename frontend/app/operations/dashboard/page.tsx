@@ -462,11 +462,17 @@ export default function OperationsDashboard() {
       const data = await res.json()
       if (data.success) {
         addToast({ title: '2nd Installment Date Set', description: `Reminder will trigger on ${new Date(installmentDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`, type: 'success' })
-        setShowInstallmentPrompt(false)
         void fetchDashboardData()
+      } else {
+        addToast({ title: 'Failed', description: data.message || 'Could not save due date.', type: 'error' })
       }
-    } catch (e) { console.error(e) }
-    finally { setSavingInstallmentDate(false) }
+    } catch (e) {
+      console.error(e)
+      addToast({ title: 'Error', description: 'Network error saving due date.', type: 'error' })
+    } finally {
+      setSavingInstallmentDate(false)
+      setShowInstallmentPrompt(false)
+    }
   }
 
   // Submit Reschedule (Option 1)
