@@ -1137,6 +1137,7 @@ async function routeRequest(req, res) {
           channel,
           daysElapsed,
           lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
+          installmentDueDate: e.accessValidTill && Number(e.pendingAmount) > 0 ? e.accessValidTill.toISOString().slice(0, 10) : null,
           payments: e.payments.map(p => ({
             id: p.id,
             amountPaid: Number(p.amountPaid),
@@ -1242,6 +1243,23 @@ async function routeRequest(req, res) {
       sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/set-installment-date') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, installmentDueDate } = body
+      if (!enrollmentId || !installmentDueDate) { sendJson(res, 400, { success: false, message: 'Missing enrollmentId or installmentDueDate' }); return }
+      // Store installment due date using accessValidTill field (repurposed for installment tracking)
+      await prisma.enrollment.update({
+        where: { id: enrollmentId },
+        data: { accessValidTill: new Date(installmentDueDate) },
+      })
+      sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
     }
     return
   }
