@@ -74,10 +74,12 @@ type Enrollment = {
   batch: string
   poc: string
   status: 'PAID' | 'ACTIVE' | 'REMINDER_DUE' | 'OVERDUE' | 'HOLD'
-  channel: 'Online' | 'Offline'
+  channel: 'Online' | 'Offline' | 'Job Assistance'
   daysElapsed: number
   lastCalledAt?: string | null
   payments?: EnrollmentPayment[]
+  installmentDueDate?: string | null
+  installmentDaysOverdue?: number
 }
 
 type CallReminder = {
@@ -111,6 +113,9 @@ export default function OperationsDashboard() {
 
   // Payment states (rendered inside View Modal)
   const [showCollectForm, setShowCollectForm] = useState(false)
+  const [showInstallmentPrompt, setShowInstallmentPrompt] = useState(false)
+  const [installmentDueDate, setInstallmentDueDate] = useState('')
+  const [savingInstallmentDate, setSavingInstallmentDate] = useState(false)
   const [payAmount, setPayAmount] = useState('')
   const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER'>('CASH')
   const [payNotes, setPayNotes] = useState('')
@@ -137,6 +142,8 @@ export default function OperationsDashboard() {
   const [linkGenAmount, setLinkGenAmount] = useState('')
   const [generatingLink, setGeneratingLink] = useState(false)
   const [generatedLink, setGeneratedLink] = useState('')
+  const [linkGenStep, setLinkGenStep] = useState<'amount' | 'duedate' | 'generate'>('amount')
+  const [linkInstallmentDueDate, setLinkInstallmentDueDate] = useState('')
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
@@ -204,7 +211,12 @@ export default function OperationsDashboard() {
         item.poc.toLowerCase().includes(searchQuery.toLowerCase())
 
       const matchesBatch = batchFilter === 'ALL' || item.batch === batchFilter
-      const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter
+      let matchesStatus = true
+      if (statusFilter === '1ST_INSTALLMENT') {
+        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0
+      } else if (statusFilter !== 'ALL') {
+        matchesStatus = item.status === statusFilter
+      }
       const matchesChannel = channelFilter === 'ALL' || item.channel === channelFilter
 
       // Shortcut Filters (Option 4)
@@ -420,6 +432,12 @@ export default function OperationsDashboard() {
         setPayAmount('')
         setPayNotes('')
 
+        // If still has pending amount, ask for next installment date
+        if (remainingDues > 0) {
+          setInstallmentDueDate('')
+          setShowInstallmentPrompt(true)
+        }
+
         void fetchDashboardData()
       } else {
         addToast({ title: 'Payment Failed', description: result.message || 'Failed to record payment.', type: 'error' })
@@ -430,6 +448,25 @@ export default function OperationsDashboard() {
     } finally {
       setSubmittingPayment(false)
     }
+  }
+
+  // Save next installment due date
+  async function handleSaveInstallmentDate() {
+    if (!viewEnrollment || !installmentDueDate) return
+    setSavingInstallmentDate(true)
+    try {
+      const res = await authFetch('/operations/set-installment-date', {
+        method: 'POST',
+        body: JSON.stringify({ enrollmentId: viewEnrollment.id, installmentDueDate }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        addToast({ title: '2nd Installment Date Set', description: `Reminder will trigger on ${new Date(installmentDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`, type: 'success' })
+        setShowInstallmentPrompt(false)
+        void fetchDashboardData()
+      }
+    } catch (e) { console.error(e) }
+    finally { setSavingInstallmentDate(false) }
   }
 
   // Submit Reschedule (Option 1)
@@ -478,9 +515,25 @@ export default function OperationsDashboard() {
       return
     }
 
+    // If there's already been a partial payment AND this link doesn't cover full pending,
+    // ask for next installment due date first
+    const remainingAfterThisLink = viewEnrollment.pendingAmount - amount
+    if (viewEnrollment.paidAmount > 0 && remainingAfterThisLink > 0 && linkGenStep === 'amount') {
+      setLinkGenStep('duedate')
+      return
+    }
+    // Proceed to generate the link
     setGeneratingLink(true)
     setGeneratedLink('')
     try {
+      // If due date was set, save it first
+      if (linkInstallmentDueDate) {
+        await authFetch('/operations/set-installment-date', {
+          method: 'POST',
+          body: JSON.stringify({ enrollmentId: viewEnrollment.id, installmentDueDate: linkInstallmentDueDate }),
+        })
+      }
+
       const res = await authFetch('/operations/generate-payment-link', {
         method: 'POST',
         body: JSON.stringify({
@@ -492,6 +545,7 @@ export default function OperationsDashboard() {
       const result = await res.json()
       if (result.success && result.paymentLink) {
         setGeneratedLink(result.paymentLink)
+        setLinkGenStep('generate')
         addToast({ title: 'Payment Link Generated', description: 'Copy or share the link with the student.', type: 'success' })
       } else {
         addToast({ title: 'Generation Failed', description: result.message || 'Could not generate payment link.', type: 'error' })
@@ -971,12 +1025,13 @@ export default function OperationsDashboard() {
                 <option value="REMINDER_DUE">Reminder Due</option>
                 <option value="OVERDUE">Overdue</option>
                 <option value="HOLD">On Hold</option>
+                <option value="1ST_INSTALLMENT">1st Installment Done</option>
               </select>
             </div>
 
-            {/* Channel Filter — 3 buttons */}
+            {/* Channel Filter — 4 buttons */}
             <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-1 py-0.5 h-8">
-              {[{ label: 'Both', value: 'ALL' }, { label: 'Online', value: 'Online' }, { label: 'Offline', value: 'Offline' }, { label: 'Job Assistance', value: 'Job Assistance' }].map(opt => (
+              {[{ label: 'All', value: 'ALL' }, { label: 'Online', value: 'Online' }, { label: 'Offline', value: 'Offline' }, { label: 'Job Assistance', value: 'Job Assistance' }].map(opt => (
                 <button
                   key={opt.value}
                   onClick={() => setChannelFilter(opt.value)}
@@ -1043,11 +1098,45 @@ export default function OperationsDashboard() {
               ) : (
                 paginatedData.map((item, index) => {
                   const globalIndex = (currentPage - 1) * rowsPerPage + index + 1
+                  // Highlight row if installment due date is approaching or overdue
+                  const installmentDue = item.installmentDueDate ? new Date(item.installmentDueDate) : null
+                  const today = new Date()
+                  const daysUntilInstallment = installmentDue ? Math.floor((installmentDue.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : null
+                  const isInstallmentDueSoon = daysUntilInstallment !== null && daysUntilInstallment <= 3 && daysUntilInstallment >= 0 && item.pendingAmount > 0
+                  const isInstallmentOverdue = daysUntilInstallment !== null && daysUntilInstallment < 0 && item.pendingAmount > 0
+                  const rowClass = isInstallmentOverdue ? 'bg-red-50 hover:bg-red-100' : isInstallmentDueSoon ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-orange-50/10'
                   return (
-                    <tr key={item.id} className="hover:bg-orange-50/10 transition-colors">
+                    <tr key={item.id} className={`${rowClass} transition-colors`}>
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{globalIndex}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-bold text-indigo-700">{formatDate(item.date)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          {item.studentName}
+                          {isInstallmentDueSoon && (
+                            <span className="text-[8px] font-bold text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                              {item.channel === 'Job Assistance' ? `Due ${daysUntilInstallment}d` : `2nd in ${daysUntilInstallment}d`}
+                            </span>
+                          )}
+                          {isInstallmentOverdue && (
+                            <span className="text-[8px] font-bold text-red-700 bg-red-100 border border-red-200 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                              {item.channel === 'Job Assistance' ? 'OVERDUE' : '2nd OVERDUE'}
+                            </span>
+                          )}
+                          {!isInstallmentDueSoon && !isInstallmentOverdue && item.paidAmount > 0 && item.pendingAmount > 0 && (
+                            <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                              item.channel === 'Job Assistance'
+                                ? (item.paidAmount >= item.totalCourseFee / 2
+                                  ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                  : 'text-orange-700 bg-orange-50 border border-orange-200')
+                                : 'text-indigo-700 bg-indigo-50 border border-indigo-200'
+                            }`}>
+                              {item.channel === 'Job Assistance'
+                                ? (item.paidAmount >= item.totalCourseFee / 2 ? 'Half Paid' : 'Pending')
+                                : '1st Install.'}
+                            </span>
+                          )}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
@@ -1394,10 +1483,60 @@ export default function OperationsDashboard() {
             {/* In-Modal Payment Collection Form (Requested Update) */}
             {viewEnrollment.pendingAmount > 0 && (
               <div className="border border-emerald-100 bg-emerald-50/10 p-3.5 rounded-xl space-y-3">
+                {/* Installment status banner — always show when partial payment exists */}
+                {viewEnrollment.paidAmount > 0 && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                        {viewEnrollment.channel === 'Job Assistance' ? (
+                          viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
+                            ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                            : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                        ) : (
+                          `✓ 1st Installment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                        )}
+                      </p>
+                      <p className="text-[10px] text-gray-500 mt-0.5">
+                        {viewEnrollment.channel === 'Job Assistance' ? (
+                          <>Remaining balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        ) : (
+                          <>Pending 2nd installment: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        )}
+                        {viewEnrollment.installmentDueDate && (
+                          <span className="ml-1.5 text-gray-600">
+                            • Due: <strong>{new Date(viewEnrollment.installmentDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong>
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {(() => {
+                      if (!viewEnrollment.installmentDueDate) return null
+                      const daysLeft = Math.floor((new Date(viewEnrollment.installmentDueDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
+                      if (daysLeft < 0) return (
+                        <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-200 px-2 py-1 rounded-md">
+                          OVERDUE by {Math.abs(daysLeft)}d
+                        </span>
+                      )
+                      if (daysLeft <= 3) return (
+                        <span className="text-[9px] font-bold text-amber-600 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md">
+                          Due in {daysLeft}d
+                        </span>
+                      )
+                      return null
+                    })()}
+                  </div>
+                )}
+
                 {!showCollectForm && !showLinkGenForm ? (
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-800">Unpaid Outstanding Dues Available</h4>
+                      <h4 className="text-xs font-bold text-emerald-800">
+                        {viewEnrollment.paidAmount > 0
+                          ? (viewEnrollment.channel === 'Job Assistance'
+                            ? 'Remaining Balance Payment Pending'
+                            : '2nd Installment Payment Pending')
+                          : 'Unpaid Outstanding Dues Available'}
+                      </h4>
                       <p className="text-[10px] text-gray-500 mt-0.5">Offline/physical logs or online payment links can be created below.</p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1418,6 +1557,8 @@ export default function OperationsDashboard() {
                         onClick={() => {
                           setLinkGenAmount(String(viewEnrollment.pendingAmount))
                           setGeneratedLink('')
+                          setLinkGenStep('amount')
+                          setLinkInstallmentDueDate('')
                           setShowLinkGenForm(true)
                         }}
                         className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 text-xs shadow-sm"
@@ -1495,37 +1636,108 @@ export default function OperationsDashboard() {
                     </div>
 
                     {!generatedLink ? (
-                      <form onSubmit={handleGeneratePaymentLink} className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-500 mb-1">Link Amount (INR)</label>
-                            <Input
-                              type="number"
-                              required
-                              min="1"
-                              max={viewEnrollment.pendingAmount}
-                              value={linkGenAmount}
-                              onChange={e => setLinkGenAmount(e.target.value)}
-                              className="h-8 rounded-lg bg-white"
-                            />
-                          </div>
-                          <div className="flex flex-col justify-end">
-                            <span className="text-[10px] text-gray-400 font-semibold block mb-1">Remaining Dues after payment:</span>
-                            <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
-                              {formatCurrency(Math.max(viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0), 0))}
-                            </span>
-                          </div>
-                        </div>
+                      <>
+                        {linkGenStep === 'amount' && (
+                          <form onSubmit={handleGeneratePaymentLink} className="space-y-3">
+                            {/* Show installment status if partial payment already made */}
+                            {viewEnrollment.paidAmount > 0 && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                                <p className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                                  {viewEnrollment.channel === 'Job Assistance'
+                                    ? (viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
+                                      ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()}`
+                                      : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`)
+                                    : `✓ 1st Installment Received — ₹${viewEnrollment.paidAmount.toLocaleString()}`}
+                                </p>
+                                <p className="text-[10px] text-gray-500 mt-0.5">
+                                  Outstanding balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong>
+                                </p>
+                              </div>
+                            )}
 
-                        <div className="flex justify-end gap-1.5 pt-1">
-                          <Button type="button" size="sm" variant="outline" onClick={() => setShowLinkGenForm(false)} className="h-7 text-xs font-semibold">
-                            Cancel
-                          </Button>
-                          <Button type="submit" size="sm" disabled={generatingLink} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs">
-                            {generatingLink ? 'Generating...' : 'Confirm Generate'}
-                          </Button>
-                        </div>
-                      </form>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-500 mb-1">Link Amount (INR)</label>
+                                <Input
+                                  type="number"
+                                  required
+                                  min="1"
+                                  max={viewEnrollment.pendingAmount}
+                                  value={linkGenAmount}
+                                  onChange={e => setLinkGenAmount(e.target.value)}
+                                  className="h-8 rounded-lg bg-white"
+                                />
+                              </div>
+                              <div className="flex flex-col justify-end">
+                                <span className="text-[10px] text-gray-400 font-semibold block mb-1">Remaining Dues after payment:</span>
+                                <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
+                                  {formatCurrency(Math.max(viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0), 0))}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex justify-end gap-1.5 pt-1">
+                              <Button type="button" size="sm" variant="outline" onClick={() => setShowLinkGenForm(false)} className="h-7 text-xs font-semibold">
+                                Cancel
+                              </Button>
+                              <Button type="submit" size="sm" disabled={generatingLink} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs">
+                                {generatingLink ? 'Generating...' : (
+                                  viewEnrollment.paidAmount > 0 && (viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0)) > 0
+                                    ? 'Next →'
+                                    : 'Confirm Generate'
+                                )}
+                              </Button>
+                            </div>
+                          </form>
+                        )}
+
+                        {linkGenStep === 'duedate' && (
+                          <div className="space-y-3">
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                              <p className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                                {viewEnrollment.channel === 'Job Assistance'
+                                  ? `✓ ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                                  : `✓ 1st Installment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} paid`}
+                              </p>
+                              <p className="text-[10px] text-gray-600 mt-0.5">
+                                Generating link for remaining balance: <strong>₹{Number(linkGenAmount).toLocaleString()}</strong>
+                              </p>
+                              {(viewEnrollment.pendingAmount - Number(linkGenAmount)) > 0 && (
+                                <p className="text-[10px] text-gray-500 mt-0.5">
+                                  Will still remain after this: ₹{(viewEnrollment.pendingAmount - Number(linkGenAmount)).toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-700 block mb-1.5">Payment Due Date *</label>
+                              <input
+                                type="date"
+                                value={linkInstallmentDueDate}
+                                onChange={e => setLinkInstallmentDueDate(e.target.value)}
+                                min={new Date().toISOString().slice(0, 10)}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400"
+                              />
+                              <p className="text-[10px] text-gray-400 mt-1">Set when the student should pay. Reminder triggers 3 days before due date.</p>
+                            </div>
+
+                            <div className="flex justify-end gap-1.5 pt-1">
+                              <Button type="button" size="sm" variant="outline" onClick={() => setLinkGenStep('amount')} className="h-7 text-xs font-semibold">
+                                Back
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={!linkInstallmentDueDate || generatingLink}
+                                onClick={(e) => { setLinkGenStep('generate'); handleGeneratePaymentLink(e as any) }}
+                                className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs"
+                              >
+                                {generatingLink ? 'Generating...' : 'Set Date & Generate Link'}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="space-y-3 bg-white p-3 rounded-lg border border-orange-100">
                         <div className="space-y-1">
@@ -1953,6 +2165,48 @@ export default function OperationsDashboard() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ 2ND INSTALLMENT DATE PROMPT ═══ */}
+      {showInstallmentPrompt && viewEnrollment && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowInstallmentPrompt(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-5 py-4 text-white">
+              <h3 className="text-base font-bold">1st Installment Received ✓</h3>
+              <p className="text-xs text-orange-100 mt-0.5">Set due date for the 2nd installment</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-gray-50 rounded-xl p-3 text-sm">
+                <p className="text-gray-600">Student: <strong>{viewEnrollment.studentName}</strong></p>
+                <p className="text-gray-600">Pending: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></p>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">2nd Installment Due Date *</label>
+                <input
+                  type="date"
+                  value={installmentDueDate}
+                  onChange={e => setInstallmentDueDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">You'll get a reminder 3 days before. After due date it goes OVERDUE.</p>
+              </div>
+              <div className="flex gap-3">
+                <Button size="sm" variant="outline" className="flex-1" onClick={() => setShowInstallmentPrompt(false)}>Skip</Button>
+                <Button
+                  size="sm"
+                  disabled={!installmentDueDate || savingInstallmentDate}
+                  onClick={handleSaveInstallmentDate}
+                  className="flex-1 bg-orange-500 hover:bg-orange-600 text-white"
+                >
+                  {savingInstallmentDate ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                  Set Date
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
