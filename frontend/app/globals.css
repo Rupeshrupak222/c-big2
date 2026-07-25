@@ -1047,3 +1047,31 @@ input[type="text"] {
 .dark svg.text-gray-400 { color: rgb(156, 163, 175) !important; }
 .dark svg.text-gray-500 { color: rgb(107, 114, 128) !important; }
 .dark svg.text-gray-600 { color: rgb(156, 163, 175) !important; }
+
+/* Invoice Print Styles */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print\:p-0 { padding: 0 !important; }
+  [class*="print:hidden"] { display: none !important; }
+  .fixed.inset-0 {
+    position: static !important;
+    background: none !important;
+  }
+  .fixed.inset-0 > .relative {
+    visibility: visible;
+    position: static !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .fixed.inset-0 > .relative * {
+    visibility: visible;
+  }
+  .fixed.inset-0 > .absolute {
+    display: none !important;
+  }
+}

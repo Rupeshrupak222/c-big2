@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileBadge,
+  FileText,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -23,6 +24,7 @@ import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 const operationsMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/operations/dashboard' },
+  { icon: FileText, label: 'Invoice', href: '/operations/invoices' },
   {
     icon: FileBadge,
     label: 'Certification',
