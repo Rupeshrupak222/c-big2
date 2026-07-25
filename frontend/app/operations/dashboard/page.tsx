@@ -1134,11 +1134,13 @@ export default function OperationsDashboard() {
                                 ? (item.paidAmount >= item.totalCourseFee / 2
                                   ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
                                   : 'text-orange-700 bg-orange-50 border border-orange-200')
-                                : 'text-indigo-700 bg-indigo-50 border border-indigo-200'
+                                : (item.payments && item.payments.length >= 2)
+                                  ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                  : 'text-blue-700 bg-blue-50 border border-blue-200'
                             }`}>
                               {item.channel === 'Job Assistance'
                                 ? (item.paidAmount >= item.totalCourseFee / 2 ? 'Half Paid' : 'Pending')
-                                : '1st Install.'}
+                                : (item.payments && item.payments.length >= 2) ? '1st Paid ✓' : 'Reg Done'}
                             </span>
                           )}
                         </span>
@@ -1498,15 +1500,18 @@ export default function OperationsDashboard() {
                           viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
                             ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
                             : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
-                        ) : (
-                          `✓ 1st Installment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
-                        )}
+                        ) : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                          ? `✓ 1st Installment Paid — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                          : `✓ Registration Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                        }
                       </p>
                       <p className="text-[10px] text-gray-500 mt-0.5">
                         {viewEnrollment.channel === 'Job Assistance' ? (
                           <>Remaining balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        ) : (viewEnrollment.payments && viewEnrollment.payments.length >= 2) ? (
+                          <>Pending next installment: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
                         ) : (
-                          <>Pending 2nd installment: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                          <>Pending course fee: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
                         )}
                         {viewEnrollment.installmentDueDate && (
                           <span className="ml-1.5 text-gray-600">
@@ -1540,7 +1545,9 @@ export default function OperationsDashboard() {
                         {viewEnrollment.paidAmount > 0
                           ? (viewEnrollment.channel === 'Job Assistance'
                             ? 'Remaining Balance Payment Pending'
-                            : '2nd Installment Payment Pending')
+                            : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                              ? '2nd Installment Payment Pending'
+                              : '1st Installment Payment Pending')
                           : 'Unpaid Outstanding Dues Available'}
                       </h4>
                       <p className="text-[10px] text-gray-500 mt-0.5">Offline/physical logs or online payment links can be created below.</p>
@@ -1653,7 +1660,9 @@ export default function OperationsDashboard() {
                                     ? (viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
                                       ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()}`
                                       : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`)
-                                    : `✓ 1st Installment Received — ₹${viewEnrollment.paidAmount.toLocaleString()}`}
+                                    : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                                      ? `✓ 1st Installment Paid — ₹${viewEnrollment.paidAmount.toLocaleString()}`
+                                      : `✓ Registration Done — ₹${viewEnrollment.paidAmount.toLocaleString()}`}
                                 </p>
                                 <p className="text-[10px] text-gray-500 mt-0.5">
                                   Outstanding balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong>
