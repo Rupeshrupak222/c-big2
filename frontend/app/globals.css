@@ -1050,28 +1050,35 @@ input[type="text"] {
 
 /* Invoice Print Styles */
 @media print {
-  body * {
-    visibility: hidden;
+  body > *:not(.print-invoice-root) {
+    display: none !important;
   }
-  .print\:p-0 { padding: 0 !important; }
-  [class*="print:hidden"] { display: none !important; }
   .fixed.inset-0 {
     position: static !important;
-    background: none !important;
+    inset: auto !important;
+    z-index: auto !important;
+    display: block !important;
+    padding: 0 !important;
+  }
+  .fixed.inset-0 > .absolute {
+    display: none !important;
   }
   .fixed.inset-0 > .relative {
-    visibility: visible;
     position: static !important;
     max-width: none !important;
     max-height: none !important;
     overflow: visible !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    width: 100% !important;
   }
-  .fixed.inset-0 > .relative * {
-    visibility: visible;
-  }
-  .fixed.inset-0 > .absolute {
+  .print\:hidden {
     display: none !important;
+  }
+  .print\:p-0 {
+    padding: 0 !important;
+  }
+  .print\:p-12 {
+    padding: 3rem !important;
   }
 }

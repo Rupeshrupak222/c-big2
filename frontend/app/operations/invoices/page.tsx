@@ -33,6 +33,7 @@ type InvoiceStudent = {
   channel: string
   status: string
   discount: number
+  courseDuration: number | null
 }
 
 function formatCurrency(amount: number) {
@@ -85,6 +86,7 @@ export default function InvoicesPage() {
             channel: e.channel,
             status: e.status,
             discount: e.discount || 0,
+            courseDuration: e.courseDuration || null,
           }))
         setStudents(paidStudents)
       }
@@ -306,7 +308,7 @@ export default function InvoicesPage() {
             )}
 
             {/* Invoice Content */}
-            <div ref={invoiceRef} className="p-8 print:p-12">
+            <div ref={invoiceRef} className="p-8 print:p-12 relative">
               {/* Company Header with Logo */}
               <div className="flex items-start justify-between mb-6">
                 <div className="flex items-start gap-3">
@@ -352,6 +354,7 @@ export default function InvoicesPage() {
                     <tr className="bg-orange-500 text-white text-xs font-bold">
                       <th className="px-4 py-2.5 text-left">S.No</th>
                       <th className="px-4 py-2.5 text-left">Course Name</th>
+                      <th className="px-4 py-2.5 text-center">Duration</th>
                       <th className="px-4 py-2.5 text-right">Rate</th>
                       <th className="px-4 py-2.5 text-right">Total</th>
                     </tr>
@@ -360,11 +363,17 @@ export default function InvoicesPage() {
                     <tr className="border-b">
                       <td className="px-4 py-3 text-gray-600">1</td>
                       <td className="px-4 py-3 font-medium text-gray-900">{viewInvoice.courseName}</td>
+                      <td className="px-4 py-3 text-center text-gray-600">{viewInvoice.courseDuration ? `${viewInvoice.courseDuration} days` : '-'}</td>
                       <td className="px-4 py-3 text-right text-gray-900">{formatCurrency(viewInvoice.totalCourseFee + viewInvoice.discount)}</td>
                       <td className="px-4 py-3 text-right font-bold text-gray-900">{formatCurrency(viewInvoice.totalCourseFee + viewInvoice.discount)}</td>
                     </tr>
                   </tbody>
                 </table>
+              </div>
+
+              {/* Paid Stamp */}
+              <div className="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 opacity-15 pointer-events-none">
+                <img src="/paid.png" alt="PAID" className="w-48 h-48 object-contain" />
               </div>
 
               {/* Summary */}

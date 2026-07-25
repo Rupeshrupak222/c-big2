@@ -1139,6 +1139,7 @@ async function routeRequest(req, res) {
           lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
           installmentDueDate: e.accessValidTill && Number(e.pendingAmount) > 0 ? e.accessValidTill.toISOString().slice(0, 10) : null,
           discount: Number(e.discount || 0),
+          courseDuration: e.courseDurationDays || null,
           payments: e.payments.map(p => ({
             id: p.id,
             amountPaid: Number(p.amountPaid),
