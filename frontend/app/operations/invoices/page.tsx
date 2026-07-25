@@ -360,8 +360,8 @@ export default function InvoicesPage() {
                     <tr className="border-b">
                       <td className="px-4 py-3 text-gray-600">1</td>
                       <td className="px-4 py-3 font-medium text-gray-900">{viewInvoice.courseName}</td>
-                      <td className="px-4 py-3 text-right text-gray-900">{formatCurrency(viewInvoice.totalCourseFee)}</td>
-                      <td className="px-4 py-3 text-right font-bold text-gray-900">{formatCurrency(viewInvoice.totalCourseFee)}</td>
+                      <td className="px-4 py-3 text-right text-gray-900">{formatCurrency(viewInvoice.totalCourseFee + viewInvoice.discount)}</td>
+                      <td className="px-4 py-3 text-right font-bold text-gray-900">{formatCurrency(viewInvoice.totalCourseFee + viewInvoice.discount)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -372,7 +372,7 @@ export default function InvoicesPage() {
                 <div className="w-64 space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Subtotal:</span>
-                    <span className="font-medium">{formatCurrency(viewInvoice.totalCourseFee)}</span>
+                    <span className="font-medium">{formatCurrency(viewInvoice.totalCourseFee + viewInvoice.discount)}</span>
                   </div>
                   {viewInvoice.discount > 0 && (
                     <div className="flex justify-between text-sm">
@@ -387,7 +387,7 @@ export default function InvoicesPage() {
                   <div className="border-t pt-2 mt-2">
                     <div className="flex justify-between">
                       <span className="font-bold text-blue-800">Grand Total:</span>
-                      <span className="font-bold text-blue-800 text-lg">{formatCurrency(viewInvoice.totalCourseFee - viewInvoice.discount)}</span>
+                      <span className="font-bold text-blue-800 text-lg">{formatCurrency(viewInvoice.paidAmount)}</span>
                     </div>
                   </div>
                 </div>
