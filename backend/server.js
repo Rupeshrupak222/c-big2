@@ -1138,6 +1138,7 @@ async function routeRequest(req, res) {
           daysElapsed,
           lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
           installmentDueDate: e.accessValidTill && Number(e.pendingAmount) > 0 ? e.accessValidTill.toISOString().slice(0, 10) : null,
+          discount: Number(e.discount || 0),
           payments: e.payments.map(p => ({
             id: p.id,
             amountPaid: Number(p.amountPaid),
@@ -3148,6 +3149,14 @@ async function routeRequest(req, res) {
         updatedAt: new Date(),
       },
     })
+
+    // Store discount (optional, for invoice only — does not affect fee calculations)
+    const discountAmount = Number(body.discount) || 0
+    if (discountAmount > 0) {
+      try {
+        await prisma.$executeRawUnsafe(`UPDATE "Enrollment" SET "discount" = $1 WHERE "id" = $2`, discountAmount, enrollment.id)
+      } catch (_) { /* column may not exist yet — ignore */ }
+    }
 
     const payment = await prisma.payment.create({
       data: {

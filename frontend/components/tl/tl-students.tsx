@@ -40,7 +40,7 @@ export function TLStudents({
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline' | 'job_assistance', salespersonId: '', enrollmentDate: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', discount: '', paymentMode: 'online' as 'online' | 'offline' | 'job_assistance', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
@@ -139,12 +139,12 @@ export function TLStudents({
       const paidAmount = addForm.pendingAmount !== '' ? addForm.pendingAmount : addForm.amount
       const res = await authFetch(addEndpoint, {
         method: 'POST',
-        body: JSON.stringify({ ...addForm, paidAmount }),
+        body: JSON.stringify({ ...addForm, paidAmount, discount: addForm.discount || '0' }),
       })
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', discount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
         setCourseOtherMode(false)
         setAddOpen(false)
         fetchStudents()
@@ -426,6 +426,10 @@ export function TLStudents({
                 <div>
                   <label className="text-xs font-medium text-gray-600 mb-1 block">Paid Now (₹) <span className="text-gray-400 font-normal">— leave blank if full amount</span></label>
                   <Input value={addForm.pendingAmount} onChange={e => setAddForm({...addForm, pendingAmount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 2000 (reg. fee)" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">Discount (₹) <span className="text-gray-400 font-normal">— optional, for invoice only</span></label>
+                  <Input value={addForm.discount} onChange={e => setAddForm({...addForm, discount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 500" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                 </div>
               </div>
               <div className="flex gap-3 mt-5">
