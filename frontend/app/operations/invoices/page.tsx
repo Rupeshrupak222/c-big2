@@ -387,7 +387,7 @@ export default function InvoicesPage() {
                   <div className="border-t pt-2 mt-2">
                     <div className="flex justify-between">
                       <span className="font-bold text-blue-800">Grand Total:</span>
-                      <span className="font-bold text-blue-800 text-lg">{formatCurrency(viewInvoice.totalCourseFee - viewInvoice.discount)}</span>
+                      <span className="font-bold text-blue-800 text-lg">{formatCurrency(viewInvoice.paidAmount)}</span>
                     </div>
                   </div>
                 </div>
