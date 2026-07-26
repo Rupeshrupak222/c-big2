@@ -12,9 +12,7 @@ import {
   Search,
   X,
   Download,
-  Send,
   Mail,
-  MessageCircle,
   RefreshCw,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
@@ -58,6 +56,7 @@ export default function InvoicesPage() {
   const [viewInvoice, setViewInvoice] = useState<InvoiceStudent | null>(null)
   const [shareOpen, setShareOpen] = useState<string | null>(null)
   const [sentInvoices, setSentInvoices] = useState<Set<string>>(new Set())
+  const [sentFilter, setSentFilter] = useState<'ALL' | 'SENT' | 'NOT_SENT'>('ALL')
   const { toasts, addToast, removeToast } = useToast()
   const invoiceRef = useRef<HTMLDivElement>(null)
 
@@ -108,45 +107,28 @@ export default function InvoicesPage() {
   }
 
   const filteredStudents = useMemo(() => {
-    if (!searchQuery) return students
-    const q = searchQuery.toLowerCase()
-    return students.filter(s =>
-      s.studentName.toLowerCase().includes(q) ||
-      s.studentMobile.includes(q) ||
-      s.courseName.toLowerCase().includes(q)
-    )
-  }, [students, searchQuery])
+    let result = students
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase()
+      result = result.filter(s =>
+        s.studentName.toLowerCase().includes(q) ||
+        s.studentMobile.includes(q) ||
+        s.courseName.toLowerCase().includes(q)
+      )
+    }
+    if (sentFilter === 'SENT') {
+      result = result.filter(s => sentInvoices.has(s.id))
+    } else if (sentFilter === 'NOT_SENT') {
+      result = result.filter(s => !sentInvoices.has(s.id))
+    }
+    return result
+  }, [students, searchQuery, sentFilter, sentInvoices])
 
   function handlePrint(student: InvoiceStudent) {
     setViewInvoice(student)
     setTimeout(() => {
       window.print()
     }, 300)
-  }
-
-  function handleWhatsAppShare(student: InvoiceStudent) {
-    // Download PDF first, then share via WhatsApp with text
-    const message = [
-      `📄 Invoice - ADYAPAN Edutech Pvt Ltd`,
-      ``,
-      `Student: ${student.studentName}`,
-      `Course: ${student.courseName}`,
-      `Total Fee: ${formatCurrency(student.totalCourseFee)}`,
-      `Paid: ${formatCurrency(student.paidAmount)}`,
-      `Status: PAID ✓`,
-      ``,
-      `Date: ${formatDate(student.enrollmentDate)}`,
-      ``,
-      `Download invoice: ${window.location.origin}/api/operations/invoice-pdf?id=${student.id}`,
-      ``,
-      `ADYAPAN Edutech Pvt Ltd`,
-      `Phone: +91 81791 24566`,
-    ].join('\n')
-
-    let phone = student.studentMobile.trim().replace(/\D/g, '')
-    if (phone.length === 10) phone = '91' + phone
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank')
-    setShareOpen(null)
   }
 
   function handleEmailShare(student: InvoiceStudent) {
@@ -167,11 +149,6 @@ export default function InvoicesPage() {
     setShareOpen(null)
   }
 
-  function handleBothShare(student: InvoiceStudent) {
-    handleWhatsAppShare(student)
-    setTimeout(() => handleEmailShare(student), 500)
-  }
-
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
@@ -185,17 +162,30 @@ export default function InvoicesPage() {
         </Button>
       </div>
 
-      {/* Search */}
+      {/* Search & Filter */}
       <Card>
         <CardContent className="p-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <Input
-              placeholder="Search student, course, phone..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="pl-9 h-9"
-            />
+          <div className="flex items-center gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+              <Input
+                placeholder="Search student, course, phone..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="pl-9 h-9"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-1 py-0.5 h-9">
+              {[{ label: 'All', value: 'ALL' }, { label: 'Sent', value: 'SENT' }, { label: 'Not Sent', value: 'NOT_SENT' }].map(opt => (
+                <button
+                  key={opt.value}
+                  onClick={() => setSentFilter(opt.value as any)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${sentFilter === opt.value ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </CardContent>
       </Card>
