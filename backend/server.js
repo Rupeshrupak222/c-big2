@@ -764,6 +764,8 @@ async function routeRequest(req, res) {
       })
       if (!enrollment) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
 
+      const discountVal = (() => { try { return Number(enrollment.discount || 0) } catch { return 0 } })()
+
       const pdfBuffer = await generateInvoicePDF({
         invoiceNumber: `INV-${new Date().getFullYear()}-${enrollmentId.slice(-5).toUpperCase()}`,
         studentName: enrollment.student?.name || 'Unknown',
@@ -773,7 +775,7 @@ async function routeRequest(req, res) {
         courseDuration: enrollment.courseDurationDays,
         totalCourseFee: Number(enrollment.totalCourseFee),
         paidAmount: Number(enrollment.paidAmount),
-        discount: Number(enrollment.discount || 0),
+        discount: discountVal,
         enrollmentDate: enrollment.enrollmentDate?.toISOString() || '',
         channel: enrollment.courseMode === 'online' ? 'Online' : enrollment.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline',
       })
@@ -1301,6 +1303,8 @@ async function routeRequest(req, res) {
       })
       if (!enrollment) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
 
+      const discountVal = (() => { try { return Number(enrollment.discount || 0) } catch { return 0 } })()
+
       const pdfBuffer = await generateInvoicePDF({
         invoiceNumber: `INV-${new Date().getFullYear()}-${enrollmentId.slice(-5).toUpperCase()}`,
         studentName: enrollment.student?.name || 'Unknown',
@@ -1310,7 +1314,7 @@ async function routeRequest(req, res) {
         courseDuration: enrollment.courseDurationDays,
         totalCourseFee: Number(enrollment.totalCourseFee),
         paidAmount: Number(enrollment.paidAmount),
-        discount: Number(enrollment.discount || 0),
+        discount: discountVal,
         enrollmentDate: enrollment.enrollmentDate?.toISOString() || '',
         channel: enrollment.courseMode === 'online' ? 'Online' : enrollment.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline',
       })
@@ -1321,6 +1325,67 @@ async function routeRequest(req, res) {
         'Content-Length': pdfBuffer.length,
       })
       res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // Send invoice PDF via email
+  if (req.method === 'POST' && path === '/api/operations/send-invoice-email') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId } = body
+      if (!enrollmentId) { sendJson(res, 400, { success: false, message: 'Missing enrollmentId' }); return }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
+      if (!enrollment.student?.email) { sendJson(res, 400, { success: false, message: 'Student has no email address' }); return }
+
+      const discountVal = (() => { try { return Number(enrollment.discount || 0) } catch { return 0 } })()
+
+      const pdfBuffer = await generateInvoicePDF({
+        invoiceNumber: `INV-${new Date().getFullYear()}-${enrollmentId.slice(-5).toUpperCase()}`,
+        studentName: enrollment.student.name,
+        studentEmail: enrollment.student.email,
+        studentMobile: enrollment.student.mobile || '',
+        courseName: enrollment.course?.name || 'Unknown',
+        courseDuration: enrollment.courseDurationDays,
+        totalCourseFee: Number(enrollment.totalCourseFee),
+        paidAmount: Number(enrollment.paidAmount),
+        discount: discountVal,
+        enrollmentDate: enrollment.enrollmentDate?.toISOString() || '',
+        channel: enrollment.courseMode === 'online' ? 'Online' : enrollment.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline',
+      })
+
+      // Send email with PDF attachment using existing email service
+      const nodemailer = require('nodemailer')
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: false,
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      })
+
+      await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"ADYAPAN Edutech" <${process.env.SMTP_USER}>`,
+        to: enrollment.student.email,
+        subject: `Invoice - ${enrollment.course?.name} - ADYAPAN Edutech Pvt Ltd`,
+        text: `Dear ${enrollment.student.name},\n\nPlease find your invoice attached.\n\nCourse: ${enrollment.course?.name}\nTotal Fee: ₹${Number(enrollment.totalCourseFee).toLocaleString('en-IN')}\nAmount Paid: ₹${Number(enrollment.paidAmount).toLocaleString('en-IN')}\nStatus: PAID\n\nThank you for choosing ADYAPAN Edutech Pvt Ltd!\n\nRegards,\nADYAPAN Edutech Pvt Ltd\nPhone: +91 81791 24566`,
+        attachments: [{
+          filename: `invoice-${enrollment.student.name}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        }],
+      })
+
+      sendJson(res, 200, { success: true, message: 'Invoice sent to ' + enrollment.student.email })
     } catch (err) {
       sendJson(res, 500, { success: false, message: err.message })
     }
