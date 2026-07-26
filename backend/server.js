@@ -1377,7 +1377,7 @@ async function routeRequest(req, res) {
         from: process.env.SMTP_FROM || `"ADYAPAN Edutech" <${process.env.SMTP_USER}>`,
         to: enrollment.student.email,
         subject: `Invoice - ${enrollment.course?.name} - ADYAPAN Edutech Pvt Ltd`,
-        text: `Dear ${enrollment.student.name},\n\nPlease find your invoice attached.\n\nCourse: ${enrollment.course?.name}\nTotal Fee: ₹${Number(enrollment.totalCourseFee).toLocaleString('en-IN')}\nAmount Paid: ₹${Number(enrollment.paidAmount).toLocaleString('en-IN')}\nStatus: PAID\n\nThank you for choosing ADYAPAN Edutech Pvt Ltd!\n\nRegards,\nADYAPAN Edutech Pvt Ltd\nPhone: +91 81791 24566`,
+        text: `Dear ${enrollment.student.name},\n\nPlease find your invoice attached.\n\nCourse: ${enrollment.course?.name}\nTotal Fee: Rs.${Number(enrollment.totalCourseFee).toLocaleString('en-IN')}\nAmount Paid: Rs.${Number(enrollment.paidAmount).toLocaleString('en-IN')}\nStatus: PAID\n\nThank you for choosing ADYAPAN Edutech Pvt Ltd!\n\nRegards,\nADYAPAN Edutech Pvt Ltd\nPhone: +91 81791 24566`,
         attachments: [{
           filename: `invoice-${enrollment.student.name}.pdf`,
           content: pdfBuffer,

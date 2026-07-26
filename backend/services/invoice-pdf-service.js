@@ -5,7 +5,7 @@
 const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
 
 function formatCurrency(amount) {
-  return `₹${Number(amount).toLocaleString('en-IN')}`
+  return `Rs.${Number(amount).toLocaleString('en-IN')}`
 }
 
 function formatDate(dateStr) {
