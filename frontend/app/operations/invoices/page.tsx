@@ -60,6 +60,15 @@ export default function InvoicesPage() {
   const { toasts, addToast, removeToast } = useToast()
   const invoiceRef = useRef<HTMLDivElement>(null)
 
+  // Close share dropdown when clicking anywhere
+  useEffect(() => {
+    function handleClickOutside() { setShareOpen(null) }
+    if (shareOpen) {
+      document.addEventListener('click', handleClickOutside)
+      return () => document.removeEventListener('click', handleClickOutside)
+    }
+  }, [shareOpen])
+
   useEffect(() => {
     fetchStudents()
   }, [])
@@ -115,6 +124,7 @@ export default function InvoicesPage() {
   }
 
   function handleWhatsAppShare(student: InvoiceStudent) {
+    // Download PDF first, then share via WhatsApp with text
     const message = [
       `📄 Invoice - ADYAPAN Edutech Pvt Ltd`,
       ``,
@@ -126,8 +136,9 @@ export default function InvoicesPage() {
       ``,
       `Date: ${formatDate(student.enrollmentDate)}`,
       ``,
-      `Thank you for choosing ADYAPAN Edutech Pvt Ltd!`,
-      `Sattva Magnus, behind Reliance Bazaar Shaikpet, Hyderabad - 500008`,
+      `Download invoice: ${window.location.origin}/api/operations/invoice-pdf?id=${student.id}`,
+      ``,
+      `ADYAPAN Edutech Pvt Ltd`,
       `Phone: +91 81791 24566`,
     ].join('\n')
 
@@ -160,7 +171,9 @@ export default function InvoicesPage() {
       `Phone: +91 81791 24566`,
     ].join('\n')
 
-    window.open(`mailto:${student.studentEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank')
+    // Open Gmail compose directly
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(student.studentEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    window.open(gmailUrl, '_blank')
     setShareOpen(null)
   }
 
@@ -240,7 +253,7 @@ export default function InvoicesPage() {
                             <Printer className="h-3.5 w-3.5 text-gray-600" />
                           </Button>
                           <div className="relative">
-                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Share Invoice" onClick={() => setShareOpen(shareOpen === student.id ? null : student.id)}>
+                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Share Invoice" onClick={(e) => { e.stopPropagation(); setShareOpen(shareOpen === student.id ? null : student.id) }}>
                               <Share2 className="h-3.5 w-3.5 text-gray-600" />
                             </Button>
                             {shareOpen === student.id && (
@@ -270,17 +283,33 @@ export default function InvoicesPage() {
 
       {/* Invoice Preview Modal */}
       {viewInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:p-0">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:p-0 invoice-print-area">
           <button className="absolute inset-0 bg-black/50 backdrop-blur-sm print:hidden" onClick={() => setViewInvoice(null)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto print:max-w-none print:max-h-none print:rounded-none print:shadow-none">
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto print:max-w-none print:max-h-none print:rounded-none print:shadow-none print:overflow-visible">
             {/* Modal Header - hidden during print */}
             <div className="flex items-center justify-between px-6 py-4 border-b print:hidden">
               <h3 className="text-lg font-bold text-gray-900">Invoice Preview</h3>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={() => setShareOpen(shareOpen === viewInvoice.id ? null : viewInvoice.id)}>
+                <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={(e) => { e.stopPropagation(); setShareOpen(shareOpen === viewInvoice.id ? null : viewInvoice.id) }}>
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </Button>
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={() => window.print()}>
+                <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={async () => {
+                  try {
+                    const res = await authFetch('/operations/invoice-pdf', {
+                      method: 'POST',
+                      body: JSON.stringify({ enrollmentId: viewInvoice.id }),
+                    })
+                    const blob = await res.blob()
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `invoice-${viewInvoice.studentName}.pdf`
+                    a.click()
+                    URL.revokeObjectURL(url)
+                  } catch (err) {
+                    console.error(err)
+                  }
+                }}>
                   <Download className="h-3.5 w-3.5" /> Download
                 </Button>
                 <Button size="sm" className="gap-1.5 text-xs bg-orange-500 hover:bg-orange-600 text-white" onClick={() => window.print()}>
@@ -371,13 +400,9 @@ export default function InvoicesPage() {
                 </table>
               </div>
 
-              {/* Paid Stamp */}
-              <div className="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 opacity-15 pointer-events-none">
-                <img src="/paid.png" alt="PAID" className="w-48 h-48 object-contain" />
-              </div>
-
               {/* Summary */}
-              <div className="flex justify-end mb-8">
+              <div className="flex justify-end mb-8 relative">
+                <img src="/paid.png" alt="PAID" className="absolute right-4 top-0 w-36 h-36 object-contain opacity-30 pointer-events-none" />
                 <div className="w-64 space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Subtotal:</span>
