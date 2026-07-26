@@ -149,31 +149,19 @@ export default function InvoicesPage() {
   }
 
   function handleEmailShare(student: InvoiceStudent) {
-    const subject = `Invoice - ${student.courseName} - ADYAPAN Edutech Pvt Ltd`
-    const body = [
-      `Dear ${student.studentName},`,
-      ``,
-      `Please find your invoice details below:`,
-      ``,
-      `Course: ${student.courseName}`,
-      `Total Fee: ${formatCurrency(student.totalCourseFee)}`,
-      `Amount Paid: ${formatCurrency(student.paidAmount)}`,
-      `Status: PAID ✓`,
-      ``,
-      `Date: ${formatDate(student.enrollmentDate)}`,
-      ``,
-      `Thank you for choosing ADYAPAN Edutech Pvt Ltd!`,
-      ``,
-      `Regards,`,
-      `ADYAPAN Edutech Pvt Ltd`,
-      `Sattva Magnus, behind Reliance Bazaar Shaikpet, Sabza Colony,`,
-      `Ambedkar Nagar, Toli Chowki, Hyderabad, Telangana 500008`,
-      `Phone: +91 81791 24566`,
-    ].join('\n')
-
-    // Open Gmail compose directly
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(student.studentEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-    window.open(gmailUrl, '_blank')
+    // Send invoice PDF via email through backend
+    authFetch('/operations/send-invoice-email', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentId: student.id }),
+    }).then(res => res.json()).then(data => {
+      if (data.success) {
+        addToast({ title: 'Email Sent', description: `Invoice PDF sent to ${student.studentEmail}`, type: 'success' })
+      } else {
+        addToast({ title: 'Email Failed', description: data.message || 'Could not send email.', type: 'error' })
+      }
+    }).catch(() => {
+      addToast({ title: 'Error', description: 'Network error sending email.', type: 'error' })
+    })
     setShareOpen(null)
   }
 
