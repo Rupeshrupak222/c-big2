@@ -57,6 +57,7 @@ export default function InvoicesPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [viewInvoice, setViewInvoice] = useState<InvoiceStudent | null>(null)
   const [shareOpen, setShareOpen] = useState<string | null>(null)
+  const [sentInvoices, setSentInvoices] = useState<Set<string>>(new Set())
   const { toasts, addToast, removeToast } = useToast()
   const invoiceRef = useRef<HTMLDivElement>(null)
 
@@ -155,6 +156,7 @@ export default function InvoicesPage() {
       body: JSON.stringify({ enrollmentId: student.id }),
     }).then(res => res.json()).then(data => {
       if (data.success) {
+        setSentInvoices(prev => new Set([...prev, student.id]))
         addToast({ title: 'Email Sent', description: `Invoice PDF sent to ${student.studentEmail}`, type: 'success' })
       } else {
         addToast({ title: 'Email Failed', description: data.message || 'Could not send email.', type: 'error' })
@@ -241,15 +243,21 @@ export default function InvoicesPage() {
                             <Printer className="h-3.5 w-3.5 text-gray-600" />
                           </Button>
                           <div className="relative">
-                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Share Invoice" onClick={(e) => { e.stopPropagation(); setShareOpen(shareOpen === student.id ? null : student.id) }}>
-                              <Share2 className="h-3.5 w-3.5 text-gray-600" />
-                            </Button>
-                            {shareOpen === student.id && (
-                              <div className="absolute right-0 top-8 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[140px] space-y-1">
-                                <button onClick={() => handleEmailShare(student)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition-colors">
-                                  <Mail className="h-3.5 w-3.5 text-blue-600" /> Send via Email
-                                </button>
-                              </div>
+                            {sentInvoices.has(student.id) ? (
+                              <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full">Sent ✓</span>
+                            ) : (
+                              <>
+                                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Share Invoice" onClick={(e) => { e.stopPropagation(); setShareOpen(shareOpen === student.id ? null : student.id) }}>
+                                  <Share2 className="h-3.5 w-3.5 text-gray-600" />
+                                </Button>
+                                {shareOpen === student.id && (
+                                  <div className="absolute right-0 top-8 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[140px] space-y-1">
+                                    <button onClick={() => handleEmailShare(student)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition-colors">
+                                      <Mail className="h-3.5 w-3.5 text-blue-600" /> Send via Email
+                                    </button>
+                                  </div>
+                                )}
+                              </>
                             )}
                           </div>
                         </div>
