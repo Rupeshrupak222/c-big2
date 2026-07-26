@@ -106,6 +106,7 @@ const {
   resendPaymentLink,
   getStudentPaymentSummary,
 } = require('./services/pending-payment-service')
+const { generateInvoicePDF } = require('./services/invoice-pdf-service')
 const {
   createAnnouncement,
   createApplication,
@@ -751,6 +752,44 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Public invoice PDF download (for WhatsApp share links)
+  if (req.method === 'GET' && path === '/api/operations/invoice-pdf') {
+    try {
+      const enrollmentId = url.searchParams.get('id')
+      if (!enrollmentId) { sendJson(res, 400, { success: false, message: 'Missing id parameter' }); return }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
+
+      const pdfBuffer = await generateInvoicePDF({
+        invoiceNumber: `INV-${new Date().getFullYear()}-${enrollmentId.slice(-5).toUpperCase()}`,
+        studentName: enrollment.student?.name || 'Unknown',
+        studentEmail: enrollment.student?.email || '',
+        studentMobile: enrollment.student?.mobile || '',
+        courseName: enrollment.course?.name || 'Unknown',
+        courseDuration: enrollment.courseDurationDays,
+        totalCourseFee: Number(enrollment.totalCourseFee),
+        paidAmount: Number(enrollment.paidAmount),
+        discount: Number(enrollment.discount || 0),
+        enrollmentDate: enrollment.enrollmentDate?.toISOString() || '',
+        channel: enrollment.courseMode === 'online' ? 'Online' : enrollment.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline',
+      })
+
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="invoice-${enrollment.student?.name || 'student'}.pdf"`,
+        'Content-Length': pdfBuffer.length,
+      })
+      res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/auth/login') {
     try {
       // Rate limit login endpoint: 100 attempts per minute per IP
@@ -1245,6 +1284,45 @@ async function routeRequest(req, res) {
       sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
+    }
+    return
+  }
+
+  // Generate Invoice PDF
+  if (req.method === 'POST' && path === '/api/operations/invoice-pdf') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId } = body
+      if (!enrollmentId) { sendJson(res, 400, { success: false, message: 'Missing enrollmentId' }); return }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
+
+      const pdfBuffer = await generateInvoicePDF({
+        invoiceNumber: `INV-${new Date().getFullYear()}-${enrollmentId.slice(-5).toUpperCase()}`,
+        studentName: enrollment.student?.name || 'Unknown',
+        studentEmail: enrollment.student?.email || '',
+        studentMobile: enrollment.student?.mobile || '',
+        courseName: enrollment.course?.name || 'Unknown',
+        courseDuration: enrollment.courseDurationDays,
+        totalCourseFee: Number(enrollment.totalCourseFee),
+        paidAmount: Number(enrollment.paidAmount),
+        discount: Number(enrollment.discount || 0),
+        enrollmentDate: enrollment.enrollmentDate?.toISOString() || '',
+        channel: enrollment.courseMode === 'online' ? 'Online' : enrollment.courseMode === 'job_assistance' ? 'Job Assistance' : 'Offline',
+      })
+
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="invoice-${enrollment.student?.name || 'student'}.pdf"`,
+        'Content-Length': pdfBuffer.length,
+      })
+      res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
     }
     return
   }

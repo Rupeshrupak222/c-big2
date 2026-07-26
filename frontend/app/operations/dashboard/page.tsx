@@ -147,7 +147,9 @@ export default function OperationsDashboard() {
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
-
+  const [callDueDatePrompt, setCallDueDatePrompt] = useState<CallReminder | null>(null)
+  const [callDueDate, setCallDueDate] = useState('')
+  const [savingCallLog, setSavingCallLog] = useState(false)
   // Delete enrollment state (two-step confirmation)
   const [deleteTarget, setDeleteTarget] = useState<Enrollment | null>(null)
   const [deleteStep, setDeleteStep] = useState<1 | 2>(1)
@@ -774,19 +776,34 @@ export default function OperationsDashboard() {
     }
   }
 
-  // Log physical call and persist to DB (Option 2)
+  // Log physical call — first ask for due date
   async function handleCallCompleted(reminder: CallReminder) {
-    setDismissedAlerts(prev => [...prev, reminder.enrollment.id])
+    setCallDueDatePrompt(reminder)
+    setCallDueDate('')
+  }
+
+  // Confirm call log with due date
+  async function handleConfirmCallLog() {
+    if (!callDueDatePrompt || !callDueDate) return
+    setSavingCallLog(true)
+    setDismissedAlerts(prev => [...prev, callDueDatePrompt.enrollment.id])
     try {
+      // Log the call
       const res = await authFetch('/operations/call-log', {
         method: 'POST',
-        body: JSON.stringify({ enrollmentId: reminder.enrollment.id }),
+        body: JSON.stringify({ enrollmentId: callDueDatePrompt.enrollment.id }),
       })
       const result = await res.json()
+
+      // Save the due date for reminder
       if (result.success) {
+        await authFetch('/operations/set-installment-date', {
+          method: 'POST',
+          body: JSON.stringify({ enrollmentId: callDueDatePrompt.enrollment.id, installmentDueDate: callDueDate }),
+        })
         addToast({
-          title: 'Call Logged in DB',
-          description: `Physical call log registered for ${reminder.enrollment.studentName}.`,
+          title: 'Call Logged & Due Date Set',
+          description: `Reminder set for ${new Date(callDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
           type: 'success',
         })
         void fetchDashboardData()
@@ -795,7 +812,10 @@ export default function OperationsDashboard() {
       }
     } catch (err) {
       console.error(err)
-      addToast({ title: 'Error', description: 'Connection error while saving call log.', type: 'error' })
+      addToast({ title: 'Error', description: 'Connection error while saving.', type: 'error' })
+    } finally {
+      setSavingCallLog(false)
+      setCallDueDatePrompt(null)
     }
   }
 
@@ -2219,6 +2239,48 @@ export default function OperationsDashboard() {
                 >
                   {savingInstallmentDate ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
                   Set Date
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ CALL LOG DUE DATE PROMPT ═══ */}
+      {callDueDatePrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setCallDueDatePrompt(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="bg-gradient-to-br from-blue-500 to-blue-600 px-5 py-4 text-white">
+              <h3 className="text-base font-bold">Call Logged ✓</h3>
+              <p className="text-xs text-blue-100 mt-0.5">Set next payment due date for reminder</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-gray-50 rounded-xl p-3 text-sm">
+                <p className="text-gray-600">Student: <strong>{callDueDatePrompt.enrollment.studentName}</strong></p>
+                <p className="text-gray-600">Pending: <strong className="text-red-600">₹{callDueDatePrompt.enrollment.pendingAmount.toLocaleString()}</strong></p>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">Payment Due Date *</label>
+                <input
+                  type="date"
+                  value={callDueDate}
+                  onChange={e => setCallDueDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Reminder will appear on this date in the dashboard.</p>
+              </div>
+              <div className="flex gap-3">
+                <Button size="sm" variant="outline" className="flex-1" onClick={() => setCallDueDatePrompt(null)}>Cancel</Button>
+                <Button
+                  size="sm"
+                  disabled={!callDueDate || savingCallLog}
+                  onClick={handleConfirmCallLog}
+                  className="flex-1 bg-blue-500 hover:bg-blue-600 text-white"
+                >
+                  {savingCallLog ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                  Set Date & Log Call
                 </Button>
               </div>
             </div>
