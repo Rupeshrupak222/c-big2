@@ -138,7 +138,7 @@ export default function InvoicesPage() {
       body: JSON.stringify({ enrollmentId: student.id }),
     }).then(res => res.json()).then(data => {
       if (data.success) {
-        setSentInvoices(prev => new Set([...prev, student.id]))
+        setSentInvoices(prev => new Set(Array.from(prev).concat([student.id])))
         addToast({ title: 'Email Sent', description: `Invoice PDF sent to ${student.studentEmail}`, type: 'success' })
       } else {
         addToast({ title: 'Email Failed', description: data.message || 'Could not send email.', type: 'error' })
