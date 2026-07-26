@@ -3,6 +3,8 @@
  * Generates a professional tax invoice PDF using pdf-lib
  */
 const { PDFDocument, rgb, StandardFonts } = require('pdf-lib')
+const fs = require('fs')
+const path = require('path')
 
 function formatCurrency(amount) {
   return `Rs.${Number(amount).toLocaleString('en-IN')}`
@@ -13,6 +15,16 @@ function formatDate(dateStr) {
   const d = new Date(dateStr)
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
+// Load images once at startup
+let logoBytes = null
+let paidBytes = null
+try {
+  logoBytes = fs.readFileSync(path.join(__dirname, '..', 'assets', 'newlogo.png'))
+} catch (e) { console.warn('[invoice-pdf] Logo not found at assets/newlogo.png') }
+try {
+  paidBytes = fs.readFileSync(path.join(__dirname, '..', 'assets', 'paid.png'))
+} catch (e) { console.warn('[invoice-pdf] Paid stamp not found at assets/paid.png') }
 
 /**
  * Generate invoice PDF buffer
@@ -45,6 +57,16 @@ async function generateInvoicePDF(data) {
   const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const helveticaOblique = await pdfDoc.embedFont(StandardFonts.HelveticaOblique)
 
+  // Embed images
+  let logoImage = null
+  let paidImage = null
+  try {
+    if (logoBytes) logoImage = await pdfDoc.embedPng(logoBytes)
+  } catch (e) { /* logo embed failed, skip */ }
+  try {
+    if (paidBytes) paidImage = await pdfDoc.embedPng(paidBytes)
+  } catch (e) { /* paid stamp embed failed, skip */ }
+
   const orange = rgb(0.93, 0.42, 0.07)
   const blue = rgb(0.11, 0.27, 0.53)
   const green = rgb(0.05, 0.6, 0.35)
@@ -55,14 +77,20 @@ async function generateInvoicePDF(data) {
 
   let y = height - 50
 
-  // Company Name
-  page.drawText('ADYAPAN Edutech Pvt Ltd', { x: 50, y, size: 18, font: helveticaBold, color: orange })
+  // Logo
+  if (logoImage) {
+    page.drawImage(logoImage, { x: 50, y: y - 25, width: 35, height: 35 })
+  }
+
+  // Company Name (offset if logo present)
+  const textX = logoImage ? 92 : 50
+  page.drawText('ADYAPAN Edutech Pvt Ltd', { x: textX, y, size: 18, font: helveticaBold, color: orange })
   y -= 18
-  page.drawText('Sattva Magnus, behind Reliance Bazaar Shaikpet, Sabza Colony,', { x: 50, y, size: 8, font: helvetica, color: gray })
+  page.drawText('Sattva Magnus, behind Reliance Bazaar Shaikpet, Sabza Colony,', { x: textX, y, size: 8, font: helvetica, color: gray })
   y -= 12
-  page.drawText('Ambedkar Nagar, Toli Chowki, Hyderabad, Telangana 500008', { x: 50, y, size: 8, font: helvetica, color: gray })
+  page.drawText('Ambedkar Nagar, Toli Chowki, Hyderabad, Telangana 500008', { x: textX, y, size: 8, font: helvetica, color: gray })
   y -= 12
-  page.drawText('Phone: +91 81791 24566', { x: 50, y, size: 8, font: helvetica, color: gray })
+  page.drawText('Phone: +91 81791 24566', { x: textX, y, size: 8, font: helvetica, color: gray })
 
   // TAX INVOICE title (right side)
   page.drawText('TAX INVOICE', { x: 420, y: height - 50, size: 20, font: helveticaBold, color: blue })
@@ -135,6 +163,11 @@ async function generateInvoicePDF(data) {
   page.drawRectangle({ x: summaryX, y: y + 16, width: 180, height: 0.5, color: rgb(0.8, 0.8, 0.8) })
   page.drawText('Grand Total:', { x: summaryX, y, size: 12, font: helveticaBold, color: blue })
   page.drawText(formatCurrency(grandTotal), { x: summaryX + 120, y, size: 14, font: helveticaBold, color: blue })
+
+  // Paid stamp (overlaid on summary area)
+  if (paidImage) {
+    page.drawImage(paidImage, { x: summaryX - 60, y: y - 20, width: 100, height: 100, opacity: 0.3 })
+  }
 
   // Footer
   y -= 50

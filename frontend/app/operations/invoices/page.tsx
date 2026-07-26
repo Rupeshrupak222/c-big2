@@ -245,15 +245,9 @@ export default function InvoicesPage() {
                               <Share2 className="h-3.5 w-3.5 text-gray-600" />
                             </Button>
                             {shareOpen === student.id && (
-                              <div className="absolute right-0 top-8 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[160px] space-y-1">
-                                <button onClick={() => handleWhatsAppShare(student)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors">
-                                  <MessageCircle className="h-3.5 w-3.5 text-emerald-600" /> WhatsApp
-                                </button>
+                              <div className="absolute right-0 top-8 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[140px] space-y-1">
                                 <button onClick={() => handleEmailShare(student)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition-colors">
-                                  <Mail className="h-3.5 w-3.5 text-blue-600" /> Email
-                                </button>
-                                <button onClick={() => handleBothShare(student)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-orange-50 hover:text-orange-700 rounded-lg transition-colors">
-                                  <Send className="h-3.5 w-3.5 text-orange-600" /> Both
+                                  <Mail className="h-3.5 w-3.5 text-blue-600" /> Send via Email
                                 </button>
                               </div>
                             )}
@@ -311,15 +305,9 @@ export default function InvoicesPage() {
 
             {/* Share dropdown in modal */}
             {shareOpen === viewInvoice.id && (
-              <div className="absolute right-6 top-14 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[160px] space-y-1 print:hidden">
-                <button onClick={() => handleWhatsAppShare(viewInvoice)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors">
-                  <MessageCircle className="h-3.5 w-3.5 text-emerald-600" /> WhatsApp
-                </button>
+              <div className="absolute right-6 top-14 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 min-w-[140px] space-y-1 print:hidden">
                 <button onClick={() => handleEmailShare(viewInvoice)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition-colors">
-                  <Mail className="h-3.5 w-3.5 text-blue-600" /> Email
-                </button>
-                <button onClick={() => handleBothShare(viewInvoice)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-orange-50 hover:text-orange-700 rounded-lg transition-colors">
-                  <Send className="h-3.5 w-3.5 text-orange-600" /> Both
+                  <Mail className="h-3.5 w-3.5 text-blue-600" /> Send via Email
                 </button>
               </div>
             )}
