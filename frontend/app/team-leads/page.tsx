@@ -221,10 +221,10 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
       </div>
 
       {/* Tabs */}
-      {!isNonSales && (
+      {(!isNonSales || member.dbRole === 'HR') && (
         <div className="flex border-b border-gray-100 bg-white flex-shrink-0">
-          {(['overview', 'leads', 'history'] as const).map(tab => (
-            <button key={tab} onClick={() => { setActiveTab(tab); if ((tab === 'leads' || tab === 'history') && leads.length === 0 && !leadsLoading) fetchLeads() }}
+          {(member.dbRole === 'HR' ? ['overview', 'history'] as const : ['overview', 'leads', 'history'] as const).map(tab => (
+            <button key={tab} onClick={() => { setActiveTab(tab as any); if ((tab === 'leads' || tab === 'history') && leads.length === 0 && !leadsLoading) fetchLeads() }}
               className={cn('flex-1 py-3 text-sm font-semibold transition-colors border-b-2',
                 activeTab === tab ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-800')}>
               {tab === 'overview' ? 'Overview' : tab === 'leads' ? `Leads${leadStats.total ? ` (${leadStats.total})` : ''}` : 'History'}
@@ -361,7 +361,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
         )}
 
         {/* ── HISTORY TAB ── */}
-        {activeTab === 'history' && !isNonSales && (() => {
+        {activeTab === 'history' && (!isNonSales || member.dbRole === 'HR') && (() => {
           if (leadsLoading) return <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>
           if (leads.length === 0) return <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-8 h-8 mb-2 opacity-30" /><p className="text-sm">No call history available</p></div>
 
@@ -1022,7 +1022,7 @@ function TeamMembersView({
                   View Details
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </Button>
-                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && (
+                {!['TECH','TECH_LEAD'].includes(member.dbRole) && (
                   <Button
                     size="sm"
                     variant="outline"
