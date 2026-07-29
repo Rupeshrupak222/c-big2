@@ -236,7 +236,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
       {/* Body */}
       <div className="flex-1 overflow-y-auto">
         {/* ── OVERVIEW ── */}
-        {(activeTab === 'overview' || (isNonSales && member.dbRole !== 'HR') || (member.dbRole === 'HR' && activeTab === 'overview')) && (
+        {(activeTab === 'overview' || (isNonSales && activeTab !== 'history')) && (
           <div className="p-5 space-y-4">
             <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
               <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Contact</h3>
