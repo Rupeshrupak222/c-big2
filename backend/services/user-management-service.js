@@ -520,6 +520,7 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         joiningDate: member.joiningDate,
         role: member.role,
         isActive: member.isActive,
+        firebaseUid: member.firebaseUid || null,
         revenue,
         pendingAmount,
         salesCount: member.sales.length,
