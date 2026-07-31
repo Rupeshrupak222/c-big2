@@ -144,6 +144,17 @@ const {
   updateLeave,
   updateSettings,
 } = require('./services/hr-service')
+const {
+  createDisplay,
+  deleteDisplay,
+  getDisplay,
+  getDisplayDashboardData,
+  listDisplays,
+  markDisplayOffline,
+  regenerateToken,
+  updateDisplay,
+  validateDisplayToken,
+} = require('./services/display-service')
 
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
@@ -1054,6 +1065,33 @@ async function routeRequest(req, res) {
       }
     }
 
+    // Emit SALE_CREATED to display TVs
+    if (result && result.success && !result.idempotent && result.sale) {
+      try {
+        const saleDetails = await prisma.sale.findUnique({
+          where: { id: result.sale.id },
+          include: {
+            student: { select: { name: true } },
+            salesperson: { select: { name: true } },
+            course: { select: { name: true } },
+            team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          },
+        })
+        if (saleDetails) {
+          emitSaleToDisplays({
+            studentName: saleDetails.student.name,
+            executiveName: saleDetails.salesperson.name,
+            tlName: saleDetails.team?.teamLeader?.name || 'N/A',
+            course: saleDetails.course.name,
+            amount: Number(saleDetails.amount),
+            paymentTime: saleDetails.createdAt.toISOString(),
+          })
+        }
+      } catch (emitErr) {
+        console.error('[Display] Failed to emit sale event:', emitErr.message)
+      }
+    }
+
     sendJson(res, 200, result)
     return
   }
@@ -1079,6 +1117,33 @@ async function routeRequest(req, res) {
         await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
       } catch (linkErr) {
         console.error('[Razorpay Webhook] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
+    // Emit SALE_CREATED to display TVs (webhook path)
+    if (result && result.success && !result.ignored && result.sale) {
+      try {
+        const saleDetails = await prisma.sale.findUnique({
+          where: { id: result.sale.id },
+          include: {
+            student: { select: { name: true } },
+            salesperson: { select: { name: true } },
+            course: { select: { name: true } },
+            team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          },
+        })
+        if (saleDetails) {
+          emitSaleToDisplays({
+            studentName: saleDetails.student.name,
+            executiveName: saleDetails.salesperson.name,
+            tlName: saleDetails.team?.teamLeader?.name || 'N/A',
+            course: saleDetails.course.name,
+            amount: Number(saleDetails.amount),
+            paymentTime: saleDetails.createdAt.toISOString(),
+          })
+        }
+      } catch (emitErr) {
+        console.error('[Display] Failed to emit sale event (webhook):', emitErr.message)
       }
     }
 
@@ -1871,6 +1936,34 @@ async function routeRequest(req, res) {
         paidAt: body.paidAt,
         notes: body.notes,
       })
+
+      // Emit SALE_CREATED to display TVs (manual payment)
+      if (result && result.success && result.sale) {
+        try {
+          const saleDetails = await prisma.sale.findUnique({
+            where: { id: result.sale.id },
+            include: {
+              student: { select: { name: true } },
+              salesperson: { select: { name: true } },
+              course: { select: { name: true } },
+              team: { select: { name: true, teamLeader: { select: { name: true } } } },
+            },
+          })
+          if (saleDetails) {
+            emitSaleToDisplays({
+              studentName: saleDetails.student.name,
+              executiveName: saleDetails.salesperson.name,
+              tlName: saleDetails.team?.teamLeader?.name || 'N/A',
+              course: saleDetails.course.name,
+              amount: Number(saleDetails.amount),
+              paymentTime: saleDetails.createdAt.toISOString(),
+            })
+          }
+        } catch (emitErr) {
+          console.error('[Display] Failed to emit sale event (manual):', emitErr.message)
+        }
+      }
+
       sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
@@ -4590,6 +4683,131 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Display Management Routes (Admin CRUD) ─────────────────────────────────
+
+  if (req.method === 'GET' && path === '/api/admin/displays') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await listDisplays(prisma), req.headers)
+    return
+  }
+
+  const displayDetailMatch = path.match(/^\/api\/admin\/displays\/([^/]+)$/)
+  if (req.method === 'GET' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await getDisplay(prisma, displayDetailMatch[1]), req.headers)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/admin/displays') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createDisplay(prisma, body), req.headers)
+    return
+  }
+
+  if (req.method === 'PUT' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateDisplay(prisma, displayDetailMatch[1], body), req.headers)
+    return
+  }
+
+  if (req.method === 'DELETE' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await deleteDisplay(prisma, displayDetailMatch[1]), req.headers)
+    return
+  }
+
+  const displayRegenerateMatch = path.match(/^\/api\/admin\/displays\/([^/]+)\/regenerate-token$/)
+  if (req.method === 'POST' && displayRegenerateMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await regenerateToken(prisma, displayRegenerateMatch[1]), req.headers)
+    return
+  }
+
+  // ── Public Display Routes (token-based auth, no CRM login) ─────────────────
+
+  const displayPublicMatch = path.match(/^\/api\/display\/([^/]+)\/data$/)
+  if (req.method === 'GET' && displayPublicMatch) {
+    const token = displayPublicMatch[1]
+    const result = await getDisplayDashboardData(prisma, token)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  const displayValidateMatch = path.match(/^\/api\/display\/([^/]+)\/validate$/)
+  if (req.method === 'GET' && displayValidateMatch) {
+    const token = displayValidateMatch[1]
+    const display = await validateDisplayToken(prisma, token)
+    if (!display) {
+      sendJson(res, 401, { success: false, message: 'Invalid or inactive display token' }, req.headers)
+      return
+    }
+    sendJson(res, 200, { success: true, display: { id: display.id, name: display.name, theme: display.theme } }, req.headers)
+    return
+  }
+
+  const displayOfflineMatch = path.match(/^\/api\/display\/([^/]+)\/offline$/)
+  if (req.method === 'POST' && displayOfflineMatch) {
+    await markDisplayOffline(prisma, displayOfflineMatch[1])
+    sendJson(res, 200, { success: true }, req.headers)
+    return
+  }
+
+  // Test endpoint: manually trigger SALE_CREATED event on displays (admin only)
+  if (req.method === 'POST' && path === '/api/admin/displays/test-sale') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    emitSaleToDisplays({
+      studentName: body.studentName || 'Test Student',
+      executiveName: body.executiveName || 'Test Executive',
+      tlName: body.tlName || 'Test TL',
+      course: body.course || 'Test Course',
+      amount: body.amount || 10000,
+      paymentTime: new Date().toISOString(),
+    })
+    sendJson(res, 200, { success: true, message: 'SALE_CREATED event emitted to displays' }, req.headers)
+    return
+  }
+
+  // Admin trigger: Day End Winner celebration on displays
+  if (req.method === 'POST' && path === '/api/admin/displays/day-end-winner') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+
+    // Get today's sales grouped by team
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+
+    const todaySales = await prisma.sale.findMany({
+      where: { createdAt: { gte: todayStart }, saleStatus: { in: ['SUCCESS', 'PARTIAL'] } },
+      include: { team: { select: { name: true } } },
+    })
+
+    const teamCounts = new Map()
+    todaySales.forEach(s => {
+      const name = s.team?.name || 'Unknown'
+      teamCounts.set(name, (teamCounts.get(name) || 0) + 1)
+    })
+
+    const sorted = Array.from(teamCounts.entries()).sort((a, b) => b[1] - a[1])
+    if (sorted.length < 1) {
+      sendJson(res, 400, { success: false, message: 'No sales today — cannot declare a winner' }, req.headers)
+      return
+    }
+
+    const winner = { team: sorted[0][0], sales: sorted[0][1] }
+    const loser = sorted.length > 1 ? { team: sorted[1][0], sales: sorted[1][1] } : { team: 'N/A', sales: 0 }
+
+    // Emit to all displays
+    if (io) {
+      io.of('/display').to('display-room').emit('DAY_END_WINNER', { winner, loser, totalSales: todaySales.length })
+      console.log(`[Display] DAY_END_WINNER emitted: Winner=${winner.team} (${winner.sales}), Loser=${loser.team} (${loser.sales})`)
+    }
+
+    sendJson(res, 200, { success: true, winner, loser, totalSales: todaySales.length }, req.headers)
+    return
+  }
+
   sendJson(res, 404, {
     success: false,
     message: 'Route not found',
@@ -4650,6 +4868,44 @@ io.on('connection', (socket) => {
     // cleanup handled automatically by Socket.IO
   })
 })
+
+// ── Display namespace (token-based auth for TV displays — no CRM login) ──────
+const displayNamespace = io.of('/display')
+displayNamespace.use(async (socket, next) => {
+  const displayToken = socket.handshake.auth?.displayToken
+  if (!displayToken) {
+    return next(new Error('Display token required'))
+  }
+  try {
+    const display = await validateDisplayToken(prisma, displayToken)
+    if (!display) {
+      return next(new Error('Invalid or inactive display'))
+    }
+    socket.displayId = display.id
+    socket.displayToken = displayToken
+    next()
+  } catch (err) {
+    next(new Error('Display authentication failed'))
+  }
+})
+
+displayNamespace.on('connection', (socket) => {
+  socket.join('display-room')
+  console.log(`[Socket.IO Display] Display ${socket.displayId} connected`)
+
+  socket.on('disconnect', () => {
+    console.log(`[Socket.IO Display] Display ${socket.displayId} disconnected`)
+    markDisplayOffline(prisma, socket.displayToken).catch(() => {})
+  })
+})
+
+// ── Helper: Emit SALE_CREATED to all connected displays ──────────────────────
+function emitSaleToDisplays(salePayload) {
+  if (io) {
+    io.of('/display').to('display-room').emit('SALE_CREATED', salePayload)
+    console.log(`[Socket.IO Display] Emitted SALE_CREATED: ${salePayload.studentName} - ${salePayload.course}`)
+  }
+}
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)

@@ -781,3 +781,27 @@ model onboarding_candidates {
   @@index([created_at(sort: Desc)], map: "idx_onboarding_created")
   @@index([status], map: "idx_onboarding_status")
 }
+
+
+// ── Display Management (Sales TV) ────────────────────────────────────────────
+
+enum DisplayStatus {
+  ONLINE
+  OFFLINE
+}
+
+model DisplayScreen {
+  id        String        @id @default(cuid())
+  name      String
+  token     String        @unique
+  location  String?
+  status    DisplayStatus @default(OFFLINE)
+  theme     String        @default("dark")
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([token])
+  @@index([isActive])
+  @@index([createdAt])
+}
