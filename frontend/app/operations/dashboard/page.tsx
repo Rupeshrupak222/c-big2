@@ -1183,10 +1183,15 @@ export default function OperationsDashboard() {
                           className="text-xs font-semibold bg-transparent border border-gray-200 rounded-lg px-1.5 py-1 cursor-pointer focus:outline-none focus:ring-1 focus:ring-orange-400"
                         >
                           {(() => {
-                            const months = []
+                            const months: React.ReactNode[] = []
+                            const seen = new Set<string>()
                             for (let i = -3; i <= 12; i++) {
-                              const d = new Date(); d.setMonth(d.getMonth() + i); d.setDate(1)
-                              const val = d.toISOString().slice(0, 7)
+                              const d = new Date()
+                              d.setDate(1)
+                              d.setMonth(d.getMonth() + i)
+                              const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+                              if (seen.has(val)) continue
+                              seen.add(val)
                               const label = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
                               months.push(<option key={val} value={val}>{label}</option>)
                             }
