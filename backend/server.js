@@ -165,7 +165,17 @@ const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .filter(Boolean)
 
 function getCorsOrigin(reqHeaders) {
-  // CORS is fully handled by Nginx — backend returns no CORS headers
+  const origin = reqHeaders?.origin || ''
+  if (!origin) return null
+
+  // Always allow configured origins
+  if (ALLOWED_ORIGINS.includes(origin)) return origin
+
+  // Allow all localhost origins in development
+  if (process.env.NODE_ENV !== 'production' && origin.match(/^https?:\/\/localhost(:\d+)?$/)) {
+    return origin
+  }
+
   return null
 }
 
