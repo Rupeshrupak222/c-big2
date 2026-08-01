@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -8,8 +8,9 @@ type LeaderboardEntry = { name: string; teamName: string; salesCount: number; to
 type AnnouncementEntry = { id: string; title: string; content: string; priority: string; createdAt: string }
 type RecentSale = { id: string; studentName: string; executiveName: string; tlName: string; course: string; amount: number; teamName: string; paymentTime: string }
 type DashboardData = { todaySalesCount: number; todayRevenue: number; leaderboard: LeaderboardEntry[]; announcements: AnnouncementEntry[]; recentSales: RecentSale[]; lastUpdated: string }
-type DisplayInfo = { id: string; name: string; theme: string }
-type SaleEvent = { studentName: string; executiveName: string; tlName: string; course: string; amount: number; paymentTime: string }
+// DisplayInfo kept for reference (used in DB-driven mode)
+// type DisplayInfo = { id: string; name: string; theme: string }
+type SaleEvent = { studentName: string; executiveName: string; tlName: string; course: string; amount: number; paymentTime: string; teamName?: string }
 
 // ── Fun Messages ─────────────────────────────────────────────────────────────
 const HYPE_MESSAGES = [
@@ -34,41 +35,95 @@ const TAUNT_MESSAGES = [
 
 const MASCOT_EMOJIS = ['🏃‍♀️', '💃', '🕺', '🎯', '🚀', '💪']
 
+// ── Empty data defaults — display starts blank, populates only from TL pings ──
+const EMPTY_DASHBOARD: DashboardData = {
+  todaySalesCount: 0,
+  todayRevenue: 0,
+  leaderboard: [],
+  announcements: [],
+  recentSales: [],
+  lastUpdated: new Date().toISOString(),
+}
+
+// ── Build DashboardData from a list of ping records ───────────────────────────
+type PingRecord = { id: string; executiveName: string; tlName: string; teamName: string; course: string; createdAt: string }
+
+function buildDataFromPings(pings: PingRecord[]): DashboardData {
+  const executiveMap = new Map<string, LeaderboardEntry>()
+  const recentSales: RecentSale[] = []
+
+  // Process in chronological order (asc) so recent-sales slice is correct
+  pings.forEach(p => {
+    const existing = executiveMap.get(p.executiveName)
+    if (existing) {
+      existing.salesCount += 1
+    } else {
+      executiveMap.set(p.executiveName, {
+        name: p.executiveName,
+        teamName: p.teamName,
+        salesCount: 1,
+        totalAmount: 0,
+        avatarUrl: null,
+      })
+    }
+    recentSales.push({
+      id: p.id,
+      studentName: '—',
+      executiveName: p.executiveName,
+      tlName: p.tlName,
+      course: p.course,
+      amount: 0,
+      teamName: p.teamName,
+      paymentTime: p.createdAt,
+    })
+  })
+
+  const leaderboard = Array.from(executiveMap.values()).sort((a, b) => b.salesCount - a.salesCount)
+
+  return {
+    todaySalesCount: pings.length,
+    todayRevenue: 0,
+    leaderboard,
+    announcements: [],
+    recentSales: recentSales.slice(-10).reverse(), // last 10, newest first
+    lastUpdated: new Date().toISOString(),
+  }
+}
+
 // ── Main Display Page ────────────────────────────────────────────────────────
 export default function DisplayPage({ params }: { params: { token: string } }) {
   const { token } = params
-  const [displayInfo, setDisplayInfo] = useState<DisplayInfo | null>(null)
-  const [data, setData] = useState<DashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [currentTime, setCurrentTime] = useState(new Date())
+  const [data, setData] = useState<DashboardData>(EMPTY_DASHBOARD)
+  const [socketReady, setSocketReady] = useState(false)
   const [celebration, setCelebration] = useState<SaleEvent | null>(null)
-  const [dayEndWinner, setDayEndWinner] = useState<{ winner: { team: string; sales: number }; loser: { team: string; sales: number }; totalSales: number } | null>(null)
+  const [dayEndWinner, setDayEndWinner] = useState<{ winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number } | null>(null)
+  const [currentTime, setCurrentTime] = useState(new Date())
   const [hypeIndex, setHypeIndex] = useState(0)
-  const [mascotPos, setMascotPos] = useState(0)
   const socketRef = useRef<Socket | null>(null)
   const celebrationTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const refreshIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
   useEffect(() => { const t = setInterval(() => setCurrentTime(new Date()), 1000); return () => clearInterval(t) }, [])
   useEffect(() => { const t = setInterval(() => setHypeIndex(i => (i + 1) % HYPE_MESSAGES.length), 7000); return () => clearInterval(t) }, [])
-  // Mascot bounces around
-  useEffect(() => { const t = setInterval(() => setMascotPos(p => (p + 1) % MASCOT_EMOJIS.length), 4000); return () => clearInterval(t) }, [])
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/display/${token}/data`)
-      const json = await res.json()
-      if (!json.success) { setError(json.message || 'Invalid display'); return }
-      setDisplayInfo(json.display); setData(json.data); setError('')
-    } catch { setError('Unable to connect to server') }
-    finally { setLoading(false) }
+  // ── Hydrate from DB on load — fetch today's persisted pings ──────────────
+  useEffect(() => {
+    async function loadTodayPings() {
+      try {
+        const res = await fetch(`/api/display/${token}/pings`)
+        const json = await res.json()
+        if (json.success && json.pings?.length > 0) {
+          setData(buildDataFromPings(json.pings))
+          console.log(`[Display] Loaded ${json.pings.length} pings from DB`)
+        }
+      } catch (err) {
+        console.warn('[Display] Could not load pings from DB:', err)
+      }
+    }
+    loadTodayPings()
   }, [token])
 
-  useEffect(() => { fetchData(); refreshIntervalRef.current = setInterval(fetchData, 60000); return () => { if (refreshIntervalRef.current) clearInterval(refreshIntervalRef.current) } }, [fetchData])
-
+  // ── Socket connection (on mount — no DB gate) ────────────────────────────
   useEffect(() => {
-    if (!displayInfo) return
     function getSocketUrl() {
       if (typeof window === 'undefined') return ''
       const apiBase = process.env.NEXT_PUBLIC_API_URL
@@ -76,39 +131,93 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
       return `${window.location.protocol}//${window.location.hostname}:4000`
     }
     const socket = io(`${getSocketUrl()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
-    socket.on('connect', () => console.log('[Display] Connected'))
+    socket.on('connect', () => { console.log('[Display] Connected'); setSocketReady(true) })
+    socket.on('connect_error', (err) => console.error('[Display] Error:', err.message))
+
     socket.on('SALE_CREATED', (payload: SaleEvent) => {
       setCelebration(payload)
       if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current)
-      celebrationTimerRef.current = setTimeout(() => { setCelebration(null); fetchData() }, 12000)
+
+      // Optimistically update all display counters from the ping payload
+      setData(prev => {
+        const teamName = payload.teamName || 'N/A'
+
+        // Increment total count
+        const todaySalesCount = prev.todaySalesCount + 1
+
+        // Update leaderboard — find or create entry for this executive
+        const existingIdx = prev.leaderboard.findIndex(e => e.name === payload.executiveName)
+        let leaderboard: LeaderboardEntry[]
+        if (existingIdx >= 0) {
+          leaderboard = prev.leaderboard.map((e, i) =>
+            i === existingIdx
+              ? { ...e, salesCount: e.salesCount + 1, totalAmount: e.totalAmount + payload.amount }
+              : e
+          )
+        } else {
+          leaderboard = [
+            ...prev.leaderboard,
+            { name: payload.executiveName, teamName, salesCount: 1, totalAmount: payload.amount, avatarUrl: null },
+          ]
+        }
+        leaderboard = [...leaderboard].sort((a, b) => b.salesCount - a.salesCount)
+
+        // Prepend to recent sales feed (keep last 10)
+        const newSaleEntry: RecentSale = {
+          id: `ping-${Date.now()}`,
+          studentName: payload.studentName,
+          executiveName: payload.executiveName,
+          tlName: payload.tlName,
+          course: payload.course,
+          amount: payload.amount,
+          teamName,
+          paymentTime: payload.paymentTime,
+        }
+        const recentSales = [newSaleEntry, ...prev.recentSales].slice(0, 10)
+
+        return { ...prev, todaySalesCount, leaderboard, recentSales, lastUpdated: new Date().toISOString() }
+      })
+
+      // Dismiss celebration after 12s
+      celebrationTimerRef.current = setTimeout(() => setCelebration(null), 12000)
     })
-    socket.on('DAY_END_WINNER', (payload: { winner: { team: string; sales: number }; loser: { team: string; sales: number }; totalSales: number }) => {
+
+    socket.on('DAY_END_WINNER', (payload: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number }) => {
       setDayEndWinner(payload)
-      // Auto-dismiss after 20 seconds
       setTimeout(() => setDayEndWinner(null), 20000)
     })
-    socket.on('connect_error', (err) => console.error('[Display] Error:', err.message))
+
     socketRef.current = socket
     return () => { socket.disconnect(); if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current) }
-  }, [displayInfo, token, fetchData])
+  }, [token])
 
-  useEffect(() => { const h = () => navigator.sendBeacon(`/api/display/${token}/offline`, ''); window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h) }, [token])
+  // Notify backend when display goes offline (non-critical)
+  useEffect(() => {
+    const h = () => navigator.sendBeacon(`/api/display/${token}/offline`, '')
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [token])
 
-  if (error && !data) return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-50 to-amber-50">
-      <div className="text-center"><div className="text-6xl mb-4">😵</div><h1 className="text-2xl font-bold text-gray-900">Display Unavailable</h1><p className="text-gray-500 mt-2">{error}</p></div>
-    </div>
-  )
-  if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-50 to-amber-50">
-      <div className="text-center"><div className="text-5xl animate-bounce mb-4">🚀</div><div className="w-14 h-14 mx-auto border-4 border-orange-500 border-t-transparent rounded-full animate-spin" /><p className="text-gray-600 mt-4 font-medium">Launching Sales Board...</p></div>
-    </div>
-  )
+  // ── OLD AUTO-FETCH FLOW (kept for reference — not active) ────────────────
+  // When switching back to DB-driven mode, uncomment this block and remove
+  // the EMPTY_DASHBOARD initializer above.
+  //
+  // const fetchData = useCallback(async () => {
+  //   const res = await fetch(`/api/display/${token}/data`)
+  //   const json = await res.json()
+  //   if (json.success) { setDisplayInfo(json.display); setData(json.data) }
+  // }, [token])
+  //
+  // useEffect(() => {
+  //   fetchData()
+  //   const t = setInterval(fetchData, 60000)
+  //   return () => clearInterval(t)
+  // }, [fetchData])
 
-  const top3 = data?.leaderboard?.slice(0, 3) || []
-  const restLeaderboard = data?.leaderboard?.slice(3) || []
+  const top3 = data.leaderboard.slice(0, 3)
+  const restLeaderboard = data.leaderboard.slice(3)
   const teamMap = new Map<string, number>()
-  data?.recentSales?.forEach(s => teamMap.set(s.teamName, (teamMap.get(s.teamName) || 0) + 1))
+  data.recentSales.forEach(s => teamMap.set(s.teamName, (teamMap.get(s.teamName) || 0) + 1))
   const teams = Array.from(teamMap.entries()).sort((a, b) => b[1] - a[1])
 
   return (
@@ -117,8 +226,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
       {celebration && <CelebrationOverlay sale={celebration} />}
       {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} />}
 
-      {/* Mascot running across screen continuously */}
-      <RunningMascot emoji={MASCOT_EMOJIS[mascotPos]} />
+      {/* Mascot removed from main display — only in DayEndWinner overlay */}
 
       {/* Header */}
       <header className="relative z-10 flex items-center justify-between px-6 py-3 bg-white/80 backdrop-blur-md border-b border-orange-100 shadow-sm">
@@ -165,13 +273,6 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
             {top3.length > 0 ? (
               <>
                 <div className="flex items-end justify-center gap-6 flex-shrink-0 relative">
-                  {/* Mascot juggling beside podium — video has BLACK bg, use screen blend */}
-                  <div className="absolute -left-2 bottom-4 w-28 h-28 pointer-events-none">
-                    <video autoPlay loop muted playsInline className="w-full h-full object-contain" style={{ mixBlendMode: 'screen', filter: 'contrast(1.3) brightness(1.1)' }}>
-                      <source src="/mascot/assets/mascot_juggle.webm" type="video/webm" />
-                      <source src="/mascot/assets/mascot_juggle.mp4" type="video/mp4" />
-                    </video>
-                  </div>
                   {top3[1] && <PodiumCard entry={top3[1]} rank={2} />}
                   {top3[0] && <PodiumCard entry={top3[0]} rank={1} />}
                   {top3[2] && <PodiumCard entry={top3[2]} rank={3} />}
@@ -378,7 +479,32 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
 }
 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
+
+// ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
 function CelebrationOverlay({ sale }: { sale: SaleEvent }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    // Start music when overlay appears
+    try {
+      const audio = new Audio('/celebration.mp3')
+      audio.volume = 0.8
+      audio.play().catch(() => {})
+      audioRef.current = audio
+    } catch {
+      // Audio not available
+    }
+
+    // Stop and clean up when overlay unmounts (celebration ends)
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.currentTime = 0
+        audioRef.current = null
+      }
+    }
+  }, [])
+
   return (
     <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in bg-gradient-to-br from-orange-400 via-amber-300 to-yellow-200">
 
@@ -451,14 +577,16 @@ function CelebrationOverlay({ sale }: { sale: SaleEvent }) {
 }
 
 // ── DAY END WINNER OVERLAY — Phased: Both → Boy kicks loser away → Winner declared ──
-function DayEndWinnerOverlay({ data }: { data: { winner: { team: string; sales: number }; loser: { team: string; sales: number }; totalSales: number } }) {
-  const [phase, setPhase] = useState(1) // 1=both, 2=kick, 3=winner only
+function DayEndWinnerOverlay({ data }: { data: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number } }) {
+  const hasTwoTeams = !!data.loser.team
+  const [phase, setPhase] = useState(hasTwoTeams ? 1 : 3) // skip battle if only 1 team
 
   useEffect(() => {
+    if (!hasTwoTeams) return // already on phase 3
     const t1 = setTimeout(() => setPhase(2), 5000)  // After 5s: kick
     const t2 = setTimeout(() => setPhase(3), 9000)  // After 9s: winner only
     return () => { clearTimeout(t1); clearTimeout(t2) }
-  }, [])
+  }, [hasTwoTeams])
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in bg-gradient-to-br from-amber-500 via-orange-500 to-red-500">

@@ -801,7 +801,26 @@ model DisplayScreen {
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
+  pings DisplayPing[]
+
   @@index([token])
   @@index([isActive])
+  @@index([createdAt])
+}
+
+// ── Display Pings — TL manual sale pings for the sales display board ─────────
+// Isolated from CRM data. Only used by the display board.
+model DisplayPing {
+  id            String   @id @default(cuid())
+  displayId     String
+  executiveName String
+  tlName        String
+  teamName      String
+  course        String
+  createdAt     DateTime @default(now())
+
+  display DisplayScreen @relation(fields: [displayId], references: [id], onDelete: Cascade)
+
+  @@index([displayId])
   @@index([createdAt])
 }

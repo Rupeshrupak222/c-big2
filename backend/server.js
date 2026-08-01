@@ -3272,6 +3272,66 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Manual Sale Ping: TL presses "Sale Recorded" for a team member ──────────
+  // Emits SALE_CREATED to display TVs without touching the CRM data.
+  // Saves to DisplayPing table so the display board survives refresh.
+  if (req.method === 'POST' && path === '/api/team-leader/ping-sale') {
+    const body = await readJsonBody(req)
+    const memberId = String(body.memberId || '').trim()
+    const memberName = String(body.memberName || '').trim()
+    const course = String(body.course || 'Course').trim()
+
+    if (!memberId || !memberName) {
+      sendJson(res, 400, { success: false, message: 'memberId and memberName are required' })
+      return
+    }
+
+    // Resolve team name and TL name from DB
+    const team = await prisma.team.findFirst({
+      where: { teamLeaderId: actor.id },
+      select: { id: true, name: true, teamLeader: { select: { name: true } } },
+    })
+
+    const tlName = team?.teamLeader?.name || actor.name || 'N/A'
+    const teamName = team?.name || 'N/A'
+
+    // Find any active display to attach the ping to (use the first active one,
+    // or create a "default" record — pings are display-agnostic for now)
+    let display = await prisma.displayScreen.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    })
+    if (!display) {
+      // No display configured yet — still emit socket but skip DB save
+      console.warn('[Display] No active display found — ping not persisted')
+    } else {
+      await prisma.displayPing.create({
+        data: {
+          displayId: display.id,
+          executiveName: memberName,
+          tlName,
+          teamName,
+          course,
+        },
+      })
+    }
+
+    emitSaleToDisplays({
+      studentName: '—',
+      executiveName: memberName,
+      tlName,
+      course,
+      amount: 0,
+      paymentTime: new Date().toISOString(),
+      teamName,
+    })
+
+    console.log(`[Display] TL ping-sale saved+emitted: ${memberName} (team: ${teamName}) by ${actor.name}`)
+    sendJson(res, 200, { success: true, message: 'Sale ping sent to display' })
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/team-leader/students/manual') {
     const body = await readJsonBody(req)
     const name = String(body.name || '').trim()
@@ -4758,6 +4818,30 @@ async function routeRequest(req, res) {
     return
   }
 
+  // GET /api/display/:token/pings — return today's pings for the display board
+  // Public endpoint (token-based auth only, no CRM login required)
+  const displayPingsMatch = path.match(/^\/api\/display\/([^/]+)\/pings$/)
+  if (req.method === 'GET' && displayPingsMatch) {
+    const token = displayPingsMatch[1]
+    const display = await prisma.displayScreen.findUnique({
+      where: { token },
+      select: { id: true, isActive: true },
+    })
+    if (!display || !display.isActive) {
+      sendJson(res, 401, { success: false, message: 'Invalid display token' }, req.headers)
+      return
+    }
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+    const pings = await prisma.displayPing.findMany({
+      where: { displayId: display.id, createdAt: { gte: todayStart } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
+    })
+    sendJson(res, 200, { success: true, pings }, req.headers)
+    return
+  }
+
   // Test endpoint: manually trigger SALE_CREATED event on displays (admin only)
   if (req.method === 'POST' && path === '/api/admin/displays/test-sale') {
     actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
@@ -4778,41 +4862,36 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/admin/displays/day-end-winner') {
     actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
 
-    // Get today's sales grouped by team
+    // Get today's display pings grouped by team (uses DisplayPing, not CRM sales)
     const todayStart = new Date()
     todayStart.setHours(0, 0, 0, 0)
 
-    const todaySales = await prisma.sale.findMany({
-      where: {
-        createdAt: { gte: todayStart },
-        saleStatus: { in: ['SUCCESS', 'PARTIAL'] },
-        enrollment: { createdAt: { gte: todayStart } },
-      },
-      include: { team: { select: { name: true } } },
+    const todayPings = await prisma.displayPing.findMany({
+      where: { createdAt: { gte: todayStart } },
     })
 
     const teamCounts = new Map()
-    todaySales.forEach(s => {
-      const name = s.team?.name || 'Unknown'
+    todayPings.forEach(p => {
+      const name = p.teamName || 'Unknown'
       teamCounts.set(name, (teamCounts.get(name) || 0) + 1)
     })
 
     const sorted = Array.from(teamCounts.entries()).sort((a, b) => b[1] - a[1])
     if (sorted.length < 1) {
-      sendJson(res, 400, { success: false, message: 'No sales today — cannot declare a winner' }, req.headers)
+      sendJson(res, 400, { success: false, message: 'No pings today — cannot declare a winner' }, req.headers)
       return
     }
 
     const winner = { team: sorted[0][0], sales: sorted[0][1] }
-    const loser = sorted.length > 1 ? { team: sorted[1][0], sales: sorted[1][1] } : { team: 'N/A', sales: 0 }
+    const loser = sorted.length > 1 ? { team: sorted[1][0], sales: sorted[1][1] } : { team: null, sales: 0 }
 
     // Emit to all displays
     if (io) {
-      io.of('/display').to('display-room').emit('DAY_END_WINNER', { winner, loser, totalSales: todaySales.length })
-      console.log(`[Display] DAY_END_WINNER emitted: Winner=${winner.team} (${winner.sales}), Loser=${loser.team} (${loser.sales})`)
+      io.of('/display').to('display-room').emit('DAY_END_WINNER', { winner, loser, totalSales: todayPings.length })
+      console.log(`[Display] DAY_END_WINNER emitted: Winner=${winner.team} (${winner.sales}), Loser=${loser?.team ?? 'none'} (${loser.sales})`)
     }
 
-    sendJson(res, 200, { success: true, winner, loser, totalSales: todaySales.length }, req.headers)
+    sendJson(res, 200, { success: true, winner, loser, totalSales: todayPings.length }, req.headers)
     return
   }
 
