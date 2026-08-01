@@ -45,6 +45,20 @@ const EMPTY_DASHBOARD: DashboardData = {
   lastUpdated: new Date().toISOString(),
 }
 
+// ── Resolve backend base URL (works locally and in prod) ─────────────────────
+// Locally: NEXT_PUBLIC_API_URL is not set or is /api → use localhost:4000
+// Prod:    NEXT_PUBLIC_SOCKET_URL=https://adyapancrm.in → use that
+//          or NEXT_PUBLIC_API_URL=https://api.example.com/api → derive from that
+function getBackendBase(): string {
+  if (typeof window === 'undefined') return ''
+  const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
+  if (socketUrl) return socketUrl.replace(/\/+$/, '')
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || ''
+  if (apiUrl.startsWith('http')) return apiUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '')
+  // Relative or empty — local dev: use same hostname with port 4000
+  return `${window.location.protocol}//${window.location.hostname}:4000`
+}
+
 // ── Build DashboardData from a list of ping records ───────────────────────────
 type PingRecord = { id: string; executiveName: string; tlName: string; teamName: string; course: string; createdAt: string }
 
@@ -114,10 +128,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   useEffect(() => {
     async function loadTodayPings() {
       try {
-        const backendBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/api\/?$/, '').replace(/\/+$/, '')
-        const url = backendBase
-          ? `${backendBase}/api/display/${token}/pings`
-          : `/api/display/${token}/pings`
+        const url = `${getBackendBase()}/api/display/${token}/pings`
         const res = await fetch(url)
         const json = await res.json()
         if (json.success && json.pings?.length > 0) {
@@ -133,20 +144,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
 
   // ── Socket connection (on mount — no DB gate) ────────────────────────────
   useEffect(() => {
-    function getSocketUrl() {
-      if (typeof window === 'undefined') return ''
-      // Explicit socket URL takes priority (set NEXT_PUBLIC_SOCKET_URL in Netlify env vars)
-      const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
-      if (socketUrl) return socketUrl.replace(/\/+$/, '')
-      // Full http API URL → derive socket origin from it
-      const apiBase = process.env.NEXT_PUBLIC_API_URL
-      if (apiBase && apiBase.startsWith('http')) {
-        return apiBase.replace(/\/api\/?$/, '').replace(/\/+$/, '')
-      }
-      // Relative /api or undefined → same origin (works when frontend+backend share a domain via Nginx)
-      return `${window.location.protocol}//${window.location.host}`
-    }
-    const socket = io(`${getSocketUrl()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
+    const socket = io(`${getBackendBase()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
     socket.on('connect', () => { console.log('[Display] Connected'); setSocketReady(true) })
     socket.on('connect_error', (err) => console.error('[Display] Error:', err.message))
 
