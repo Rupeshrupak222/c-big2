@@ -34,18 +34,15 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
-            echo "→ Fixing DATABASE_URL to use transaction mode..."
-            cd backend
-            sed -i 's|pooler.supabase.com:5432/postgres?schema=public|pooler.supabase.com:6543/postgres?schema=public\&pgbouncer=true\&connection_limit=5|g' .env 2>/dev/null || true
-
             echo "→ Installing dependencies..."
+            cd backend
             npm ci --omit=dev 2>/dev/null || npm install --omit=dev
 
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
 
-            echo "→ Syncing DB schema (adds activeSessionId column if missing)..."
-            npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "Schema already in sync"
+            echo "→ Syncing DB schema..."
+            npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "⚠ db push failed — check logs"
 
             echo "→ Ensuring activeSessionId column exists (safety fallback)..."
             node -e "
