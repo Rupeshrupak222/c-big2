@@ -201,7 +201,10 @@ function StatCard({ title, value, icon: Icon, color, href, onClick }: { title: s
 }
 
 export default function AdminDashboardPage() {
-  const [teamMonth, setTeamMonth] = React.useState('')
+  const [teamMonth, setTeamMonth] = React.useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
   const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData(teamMonth || undefined)
   const { stats: visitorStats, loading: visitorLoading } = useVisitorStats()
   const s = dashboard?.summary
