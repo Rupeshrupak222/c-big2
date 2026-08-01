@@ -331,7 +331,6 @@ function DisplayFormModal({
 }) {
   const [name, setName] = useState(display?.name || '')
   const [location, setLocation] = useState(display?.location || '')
-  const [theme, setTheme] = useState(display?.theme || 'dark')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -345,7 +344,7 @@ function DisplayFormModal({
       const method = display ? 'PUT' : 'POST'
       const res = await authFetch(url, {
         method,
-        body: JSON.stringify({ name, location, theme }),
+        body: JSON.stringify({ name, location }),
       })
       const data = await res.json()
       if (data.success) onSuccess(data.display)
@@ -395,26 +394,6 @@ function DisplayFormModal({
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Theme</label>
-            <div className="flex gap-3">
-              {['dark', 'light'].map(t => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTheme(t)}
-                  className={cn(
-                    'flex-1 rounded-xl border px-4 py-2.5 text-sm font-medium capitalize transition-all',
-                    theme === t
-                      ? 'border-orange-500 bg-orange-50 dark:bg-orange-500/10 text-orange-600'
-                      : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:border-gray-300'
-                  )}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
 
           {error && <p className="text-xs text-red-500 font-medium">{error}</p>}
 
