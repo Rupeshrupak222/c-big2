@@ -1,90 +1,20 @@
-name: Deploy Frontend to AWS EC2
+# Frontend is deployed automatically by Netlify on every push to main.
+# This workflow is intentionally disabled.
+#
+# Netlify config: netlify.toml (base: frontend, publish: .next)
+# Live URL: https://adyapancrm.in
+
+name: Deploy Frontend (DISABLED — Netlify handles this)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Netlify handles frontend deploys automatically. No action needed."
+        required: false
 
 jobs:
-  deploy:
+  noop:
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: frontend
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Write production env file
-        # NEXT_PUBLIC_* vars are baked into the bundle at build time.
-        # Add these as GitHub repository secrets:
-        #   NEXT_PUBLIC_API_URL          = /api
-        #   NEXT_PUBLIC_SOCKET_URL       = https://adyapancrm.in
-        #   NEXT_PUBLIC_SUPABASE_URL     = https://xxx.supabase.co
-        #   NEXT_PUBLIC_SUPABASE_ANON_KEY = eyJ...
-        #   NEXT_PUBLIC_CASHFREE_APP_ID  = ...
-        #   NEXT_PUBLIC_CASHFREE_ENV     = production
-        #   BACKEND_API_URL              = http://127.0.0.1:4000/api
-        run: |
-          cat > .env.local << 'EOF'
-          NEXT_PUBLIC_API_URL=${{ secrets.NEXT_PUBLIC_API_URL }}
-          NEXT_PUBLIC_SOCKET_URL=${{ secrets.NEXT_PUBLIC_SOCKET_URL }}
-          NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          NEXT_PUBLIC_CASHFREE_APP_ID=${{ secrets.NEXT_PUBLIC_CASHFREE_APP_ID }}
-          NEXT_PUBLIC_CASHFREE_ENV=${{ secrets.NEXT_PUBLIC_CASHFREE_ENV }}
-          BACKEND_API_URL=${{ secrets.BACKEND_API_URL }}
-          EOF
-
-      - name: Build Next.js
-        run: npm run build
-
-      - name: Package Build
-        run: |
-          mkdir deploy
-          cp -r .next/standalone/* deploy/
-          cp -r .next deploy/
-          cp -r public deploy/
-          cp ecosystem.config.js deploy/
-          cd deploy
-          tar -czf ../frontend.tar.gz .
-
-      - name: Upload to EC2
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USERNAME }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          source: "frontend/frontend.tar.gz"
-          target: "/var/www/adyapan-frontend"
-
-      - name: Deploy on EC2
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USERNAME }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          script: |
-            set -e
-            cd /var/www/adyapan-frontend
-            tar -xzf frontend/frontend.tar.gz
-            rm -f frontend/frontend.tar.gz
-            pm2 restart adyapan-crm-frontend || pm2 start ecosystem.config.js
-            pm2 save
-            echo "✅ Frontend deployed: $(date)"
+      - run: echo "Frontend is deployed by Netlify. Nothing to do here."
