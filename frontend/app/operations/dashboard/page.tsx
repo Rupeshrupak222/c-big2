@@ -212,7 +212,11 @@ export default function OperationsDashboard() {
         item.courseName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.poc.toLowerCase().includes(searchQuery.toLowerCase())
 
-      const matchesBatch = batchFilter === 'ALL' || item.batch === batchFilter
+      const matchesBatch = batchFilter === 'ALL' || (() => {
+        if (!item.date) return false
+        // item.date is "YYYY-MM-DD", batchFilter is "YYYY-MM"
+        return item.date.startsWith(batchFilter)
+      })()
       let matchesStatus = true
       if (statusFilter === '1ST_INSTALLMENT') {
         matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0
@@ -310,16 +314,16 @@ export default function OperationsDashboard() {
 
   // Aggregated metrics counts
   const metrics = useMemo(() => {
-    const totalSalesCount = data.length
-    const totalCollected = data.reduce((sum, item) => sum + item.paidAmount, 0)
-    const totalPending = data.reduce((sum, item) => sum + item.pendingAmount, 0)
-    const holdAccountsCount = data.filter(item => item.status === 'HOLD').length
+    const totalSalesCount = filteredData.length
+    const totalCollected = filteredData.reduce((sum, item) => sum + item.paidAmount, 0)
+    const totalPending = filteredData.reduce((sum, item) => sum + item.pendingAmount, 0)
+    const holdAccountsCount = filteredData.filter(item => item.status === 'HOLD').length
 
     // Active counts for shortcut filter counts
-    const count5th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 5).length
-    const count7th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 7).length
-    const count10th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 10).length
-    const countHold = data.filter(item => item.pendingAmount > 0 && item.daysElapsed > 10).length
+    const count5th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 5).length
+    const count7th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 7).length
+    const count10th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 10).length
+    const countHold = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed > 10).length
 
     return {
       totalSalesCount,
@@ -331,7 +335,7 @@ export default function OperationsDashboard() {
       count10th,
       countHold,
     }
-  }, [data])
+  }, [filteredData])
 
   // Export as CSV
   function handleExport() {
@@ -910,6 +914,28 @@ export default function OperationsDashboard() {
       )}
 
       {/* Metrics Cards - Minimized Layout */}
+      {/* Month Picker Banner */}
+      <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl px-4 py-2.5 shadow-xs">
+        <CalendarCheck className="h-4 w-4 text-orange-500 flex-shrink-0" />
+        <span className="text-xs font-bold text-gray-600">Filter by Month:</span>
+        <input
+          type="month"
+          value={batchFilter === 'ALL' ? '' : batchFilter}
+          onChange={e => setBatchFilter(e.target.value || 'ALL')}
+          className="border border-gray-200 rounded-lg px-3 py-1 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50"
+        />
+        {batchFilter !== 'ALL' && (
+          <>
+            <span className="text-xs text-gray-500">Showing {filteredData.length} enrollments</span>
+            <button
+              onClick={() => setBatchFilter('ALL')}
+              className="text-xs font-bold text-orange-600 hover:text-orange-800 border border-orange-200 rounded-lg px-2 py-1 hover:bg-orange-50 transition-colors"
+            >
+              Clear → Show All
+            </button>
+          </>
+        )}
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card className="border border-gray-150 bg-white shadow-xs">
           <CardContent className="p-3.5 flex items-center justify-between">
@@ -1022,19 +1048,24 @@ export default function OperationsDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Batch Filter */}
+            {/* Batch Filter — Month Calendar Picker */}
             <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
-              <span className="text-[10px] font-bold text-gray-400">Batch:</span>
-              <select
-                value={batchFilter}
-                onChange={e => setBatchFilter(e.target.value)}
+              <span className="text-[10px] font-bold text-gray-400">Month:</span>
+              <input
+                type="month"
+                value={batchFilter === 'ALL' ? '' : batchFilter}
+                onChange={e => setBatchFilter(e.target.value || 'ALL')}
                 className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
-              >
-                <option value="ALL">All</option>
-                {uniqueBatches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+              />
+              {batchFilter !== 'ALL' && (
+                <button
+                  onClick={() => setBatchFilter('ALL')}
+                  className="text-gray-400 hover:text-gray-600 ml-1"
+                  title="Clear filter"
+                >
+                  ×
+                </button>
+              )}
             </div>
 
             {/* Status Filter */}
