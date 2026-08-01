@@ -113,18 +113,13 @@ export function useAdminLiveData(month?: string): AdminLiveState {
     void loadDashboard()
   }, [loadDashboard, month])
 
-  // Poll for changes every 30 seconds to keep dashboard updated without Supabase dependency
+  // Mark as live but no auto-polling — use manual Refresh button instead
   useEffect(() => {
     setIsLive(true)
-    const interval = setInterval(() => {
-      void loadDashboard()
-    }, 30000)
-
     return () => {
-      clearInterval(interval)
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
     }
-  }, [loadDashboard])
+  }, [])
 
   return {
     dashboard,
