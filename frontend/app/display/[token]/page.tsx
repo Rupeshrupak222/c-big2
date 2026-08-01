@@ -1,5 +1,4 @@
 'use client'
-'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
@@ -115,7 +114,11 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   useEffect(() => {
     async function loadTodayPings() {
       try {
-        const res = await fetch(`/api/display/${token}/pings`)
+        const backendBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/api\/?$/, '').replace(/\/+$/, '')
+        const url = backendBase
+          ? `${backendBase}/api/display/${token}/pings`
+          : `/api/display/${token}/pings`
+        const res = await fetch(url)
         const json = await res.json()
         if (json.success && json.pings?.length > 0) {
           setData(buildDataFromPings(json.pings))
