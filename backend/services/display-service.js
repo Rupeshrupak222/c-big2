@@ -98,11 +98,15 @@ async function getDisplayDashboardData(prisma, token) {
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
-  // Fetch today's sales with details
+  // Fetch today's sales with details.
+  // Only count sales where the enrollment was ALSO created today — this filters out
+  // installment/pending-payment collections on existing enrollments, which create a
+  // new Sale row but are NOT new registrations.
   const todaySales = await prisma.sale.findMany({
     where: {
       createdAt: { gte: todayStart },
       saleStatus: { in: ['SUCCESS', 'PARTIAL'] },
+      enrollment: { createdAt: { gte: todayStart } },
     },
     include: {
       student: { select: { name: true } },

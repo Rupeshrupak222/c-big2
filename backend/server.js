@@ -1937,33 +1937,6 @@ async function routeRequest(req, res) {
         notes: body.notes,
       })
 
-      // Emit SALE_CREATED to display TVs (manual payment)
-      if (result && result.success && result.sale) {
-        try {
-          const saleDetails = await prisma.sale.findUnique({
-            where: { id: result.sale.id },
-            include: {
-              student: { select: { name: true } },
-              salesperson: { select: { name: true } },
-              course: { select: { name: true } },
-              team: { select: { name: true, teamLeader: { select: { name: true } } } },
-            },
-          })
-          if (saleDetails) {
-            emitSaleToDisplays({
-              studentName: saleDetails.student.name,
-              executiveName: saleDetails.salesperson.name,
-              tlName: saleDetails.team?.teamLeader?.name || 'N/A',
-              course: saleDetails.course.name,
-              amount: Number(saleDetails.amount),
-              paymentTime: saleDetails.createdAt.toISOString(),
-            })
-          }
-        } catch (emitErr) {
-          console.error('[Display] Failed to emit sale event (manual):', emitErr.message)
-        }
-      }
-
       sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
@@ -3411,7 +3384,7 @@ async function routeRequest(req, res) {
       },
     })
 
-    await prisma.sale.create({
+    const newSale = await prisma.sale.create({
       data: {
         enrollmentId: enrollment.id,
         studentId: student.id,
@@ -3424,6 +3397,20 @@ async function routeRequest(req, res) {
         updatedAt: new Date(),
       },
     })
+
+    // Emit SALE_CREATED to display TVs (new registration)
+    try {
+      emitSaleToDisplays({
+        studentName: student.name,
+        executiveName: salesperson.name,
+        tlName: team?.teamLeader?.name || actor.name || 'N/A',
+        course: course.name,
+        amount: totalFee,
+        paymentTime: newSale.createdAt.toISOString(),
+      })
+    } catch (emitErr) {
+      console.error('[Display] Failed to emit sale event (TL manual):', emitErr.message)
+    }
 
     sendJson(res, 201, { success: true, enrollmentId: enrollment.id })
     return
@@ -3523,19 +3510,36 @@ async function routeRequest(req, res) {
       },
     })
 
-    await prisma.sale.create({
+    const newSale = await prisma.sale.create({
       data: {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
         salespersonId: actor.id,
         teamId: actor.teamId || null,
-        amount: amount,
+        amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
         updatedAt: new Date(),
       },
     })
+
+    // Emit SALE_CREATED to display TVs (new registration)
+    try {
+      const tlDetails = actor.teamId
+        ? await prisma.team.findUnique({ where: { id: actor.teamId }, select: { teamLeader: { select: { name: true } } } })
+        : null
+      emitSaleToDisplays({
+        studentName: student.name,
+        executiveName: actor.name,
+        tlName: tlDetails?.teamLeader?.name || 'N/A',
+        course: course.name,
+        amount: totalFee,
+        paymentTime: newSale.createdAt.toISOString(),
+      })
+    } catch (emitErr) {
+      console.error('[Display] Failed to emit sale event (sales manual):', emitErr.message)
+    }
 
     sendJson(res, 201, { success: true, enrollmentId: enrollment.id })
     return
@@ -4779,7 +4783,11 @@ async function routeRequest(req, res) {
     todayStart.setHours(0, 0, 0, 0)
 
     const todaySales = await prisma.sale.findMany({
-      where: { createdAt: { gte: todayStart }, saleStatus: { in: ['SUCCESS', 'PARTIAL'] } },
+      where: {
+        createdAt: { gte: todayStart },
+        saleStatus: { in: ['SUCCESS', 'PARTIAL'] },
+        enrollment: { createdAt: { gte: todayStart } },
+      },
       include: { team: { select: { name: true } } },
     })
 
