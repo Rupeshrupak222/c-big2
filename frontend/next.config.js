@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone', // Disabled for Netlify deployment (Netlify uses its own Next.js adapter)
+  // output: 'standalone', // Do NOT enable for Netlify — Netlify plugin handles its own output
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
@@ -21,7 +21,7 @@ const nextConfig = {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://ipapi.co https://api.adyapancrm.in http://localhost:* ws://localhost:*",
+      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://ipapi.co https://adyapancrm.in https://api.adyapancrm.in wss://adyapancrm.in wss://api.adyapancrm.in http://localhost:* ws://localhost:*",
       "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://api.adyapancrm.in",
       "frame-ancestors 'none'",
       "base-uri 'self'",
