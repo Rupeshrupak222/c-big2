@@ -201,7 +201,8 @@ function StatCard({ title, value, icon: Icon, color, href, onClick }: { title: s
 }
 
 export default function AdminDashboardPage() {
-  const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData()
+  const [teamMonth, setTeamMonth] = React.useState('')
+  const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData(teamMonth || undefined)
   const { stats: visitorStats, loading: visitorLoading } = useVisitorStats()
   const s = dashboard?.summary
 
@@ -270,7 +271,21 @@ export default function AdminDashboardPage() {
       {/* Team performance */}
       {!loading && (dashboard?.teamWiseRevenue?.length ?? 0) > 0 && (
         <div>
-          <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Team Performance</h2>
+          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Team Performance</h2>
+            <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+              <span className="text-xs font-bold text-gray-500">Month:</span>
+              <input
+                type="month"
+                value={teamMonth}
+                onChange={e => setTeamMonth(e.target.value)}
+                className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent"
+              />
+              {teamMonth && (
+                <button onClick={() => setTeamMonth('')} className="text-xs font-bold text-orange-600 hover:text-orange-800 ml-1">× All Time</button>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {dashboard!.teamWiseRevenue.map(team => (
               <div key={team.teamId} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4">

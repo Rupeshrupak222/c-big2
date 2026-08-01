@@ -1879,7 +1879,8 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/admin/dashboard') {
-    sendJson(res, 200, await getAdminDashboard(prisma))
+    const month = url.searchParams.get('month') // YYYY-MM format, optional
+    sendJson(res, 200, await getAdminDashboard(prisma, month))
     return
   }
 
@@ -1948,7 +1949,8 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/admin/payments') {
-    sendJson(res, 200, await getAdminPayments(prisma))
+    const month = url.searchParams.get('month') || null
+    sendJson(res, 200, await getAdminPayments(prisma, month))
     return
   }
 
