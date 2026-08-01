@@ -643,20 +643,11 @@ async function recordManualPayment(prisma, input) {
       },
     })
 
-    const sale = await tx.sale.create({
-      data: {
-        enrollmentId: enrollment.id,
-        studentId: enrollment.studentId,
-        courseId: enrollment.courseId,
-        salespersonId: enrollment.salespersonId,
-        teamId,
-        amount: amountPaid,
-        saleStatus: calculateSaleStatus({ paidAmount: newPaidAmount, totalCourseFee }),
-        paymentId: payment.id,
-      },
-    })
+    // NOTE: We do NOT create a Sale record here. Collecting a pending installment is
+    // not a new registration — creating a Sale row would inflate the sales count and
+    // trigger display celebrations incorrectly. Only new enrollments create a Sale.
 
-    return { success: true, payment, sale }
+    return { success: true, payment }
   })
 }
 

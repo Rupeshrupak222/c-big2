@@ -15,6 +15,7 @@ const PUBLIC_PATHS = [
   '/contact-support',
   '/pay',
   '/verify',
+  '/display',
 ]
 
 function isPublicPath(pathname: string): boolean {
