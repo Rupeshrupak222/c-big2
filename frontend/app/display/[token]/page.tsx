@@ -1,4 +1,5 @@
 'use client'
+'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
@@ -97,12 +98,17 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   const [socketReady, setSocketReady] = useState(false)
   const [celebration, setCelebration] = useState<SaleEvent | null>(null)
   const [dayEndWinner, setDayEndWinner] = useState<{ winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number } | null>(null)
-  const [currentTime, setCurrentTime] = useState(new Date())
+  const [currentTime, setCurrentTime] = useState<Date | null>(null)
   const [hypeIndex, setHypeIndex] = useState(0)
   const socketRef = useRef<Socket | null>(null)
   const celebrationTimerRef = useRef<NodeJS.Timeout | null>(null)
 
-  useEffect(() => { const t = setInterval(() => setCurrentTime(new Date()), 1000); return () => clearInterval(t) }, [])
+  // Hydration-safe: only set time on client
+  useEffect(() => {
+    setCurrentTime(new Date())
+    const t = setInterval(() => setCurrentTime(new Date()), 1000)
+    return () => clearInterval(t)
+  }, [])
   useEffect(() => { const t = setInterval(() => setHypeIndex(i => (i + 1) % HYPE_MESSAGES.length), 7000); return () => clearInterval(t) }, [])
 
   // ── Hydrate from DB on load — fetch today's persisted pings ──────────────
@@ -126,9 +132,16 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   useEffect(() => {
     function getSocketUrl() {
       if (typeof window === 'undefined') return ''
+      // Explicit socket URL takes priority (set NEXT_PUBLIC_SOCKET_URL in Netlify env vars)
+      const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
+      if (socketUrl) return socketUrl.replace(/\/+$/, '')
+      // Full http API URL → derive socket origin from it
       const apiBase = process.env.NEXT_PUBLIC_API_URL
-      if (apiBase && apiBase.startsWith('http')) return apiBase.replace(/\/api\/?$/, '').replace(/\/+$/, '')
-      return `${window.location.protocol}//${window.location.hostname}:4000`
+      if (apiBase && apiBase.startsWith('http')) {
+        return apiBase.replace(/\/api\/?$/, '').replace(/\/+$/, '')
+      }
+      // Relative /api or undefined → same origin (works when frontend+backend share a domain via Nginx)
+      return `${window.location.protocol}//${window.location.host}`
     }
     const socket = io(`${getSocketUrl()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
     socket.on('connect', () => { console.log('[Display] Connected'); setSocketReady(true) })
@@ -244,8 +257,8 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
             <span className="text-[10px] font-bold text-green-600">LIVE</span>
           </div>
           <div className="text-right">
-            <p className="text-xl font-black text-gray-900 tabular-nums">{currentTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</p>
-            <p className="text-[10px] text-gray-400">{currentTime.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
+            <p className="text-xl font-black text-gray-900 tabular-nums">{currentTime ? currentTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '--:--'}</p>
+            <p className="text-[10px] text-gray-400">{currentTime ? currentTime.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '...'}</p>
           </div>
         </div>
       </header>

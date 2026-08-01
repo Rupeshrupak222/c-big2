@@ -4824,23 +4824,28 @@ async function routeRequest(req, res) {
   // Public endpoint (token-based auth only, no CRM login required)
   const displayPingsMatch = path.match(/^\/api\/display\/([^/]+)\/pings$/)
   if (req.method === 'GET' && displayPingsMatch) {
-    const token = displayPingsMatch[1]
-    const display = await prisma.displayScreen.findUnique({
-      where: { token },
-      select: { id: true, isActive: true },
-    })
-    if (!display || !display.isActive) {
-      sendJson(res, 401, { success: false, message: 'Invalid display token' }, req.headers)
-      return
+    try {
+      const token = displayPingsMatch[1]
+      const display = await prisma.displayScreen.findUnique({
+        where: { token },
+        select: { id: true },
+      })
+      if (!display) {
+        sendJson(res, 401, { success: false, message: 'Invalid display token' }, req.headers)
+        return
+      }
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      const pings = await prisma.displayPing.findMany({
+        where: { displayId: display.id, createdAt: { gte: todayStart } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
+      })
+      sendJson(res, 200, { success: true, pings }, req.headers)
+    } catch (err) {
+      console.error('[Display] pings endpoint error:', err)
+      sendJson(res, 500, { success: false, message: 'Failed to fetch pings' }, req.headers)
     }
-    const todayStart = new Date()
-    todayStart.setHours(0, 0, 0, 0)
-    const pings = await prisma.displayPing.findMany({
-      where: { displayId: display.id, createdAt: { gte: todayStart } },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
-    })
-    sendJson(res, 200, { success: true, pings }, req.headers)
     return
   }
 
