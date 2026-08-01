@@ -43,22 +43,22 @@ jobs:
       - name: Package Build
         run: |
           mkdir deploy
-  
+
           # Standalone runtime
           cp -r .next/standalone/* deploy/
-      
+
           # Copy the complete .next directory
           cp -r .next deploy/
-      
+
           # Public assets
           cp -r public deploy/
-      
+
           # PM2 config
           cp ecosystem.config.js deploy/
-      
+
           cd deploy
           tar -czf ../frontend.tar.gz .
-          
+
       - name: Verify Package
         run: |
           ls -lh frontend.tar.gz
@@ -81,9 +81,7 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
             cd /var/www/adyapan-frontend
-
             tar -xzf frontend/frontend.tar.gz
-
             rm -rf frontend
 
       - name: Restart Frontend
@@ -94,8 +92,6 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
             cd /var/www/adyapan-frontend
-
             pm2 start ecosystem.config.js || pm2 restart adyapan-crm-frontend
-
             pm2 save
             pm2 status
