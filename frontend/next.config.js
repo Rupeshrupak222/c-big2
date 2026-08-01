@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // output: 'standalone', // Do NOT enable for Netlify — Netlify plugin handles its own output
+  // Standalone output required for EC2 PM2 deployment (server.js entrypoint)
+  output: 'standalone',
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
