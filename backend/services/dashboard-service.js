@@ -31,9 +31,20 @@ function setCache(key, data) {
   }
 }
 
-async function getAdminDashboard(prisma) {
-  const cached = getCached('admin_dashboard')
+async function getAdminDashboard(prisma, month = null) {
+  const cacheKey = month ? `admin_dashboard_${month}` : 'admin_dashboard'
+  const cached = getCached(cacheKey)
   if (cached) return cached
+
+  // Build enrollment date filter if month provided
+  let enrollmentDateFilter = {}
+  if (month) {
+    const [yr, mo] = month.split('-').map(Number)
+    const start = new Date(yr, mo - 1, 1)
+    const end = new Date(yr, mo, 0, 23, 59, 59)
+    enrollmentDateFilter = { enrollmentDate: { gte: start, lte: end } }
+  }
+  const enrollWhere = { isDraft: false, ...enrollmentDateFilter }
   // Split into sequential batches of ≤8 to respect PgBouncer pool_size=10
 
   // Batch 1 — lightweight counts and aggregates
@@ -47,16 +58,16 @@ async function getAdminDashboard(prisma) {
     connectedLeadsCount,
     convertedLeadsCount,
   ] = await Promise.all([
-    prisma.enrollment.aggregate({ where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true } }),
+    prisma.enrollment.aggregate({ where: enrollWhere, _sum: { paidAmount: true, pendingAmount: true } }),
     prisma.enrollment.findMany({
-      where: { isDraft: false },
+      where: enrollWhere,
       select: { pendingAmount: true, enrollmentDate: true },
     }).then(rows => {
       const overdue = rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10)
       return { count: overdue.length, amount: overdue.reduce((sum, e) => sum + Number(e.pendingAmount), 0) }
     }),
     prisma.sale.count(),
-    prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
+    prisma.enrollment.groupBy({ by: ['studentId'], where: enrollWhere, _count: { id: true } }).then(r => r.length),
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } } }),
     prisma.lead.count(),
     prisma.lead.count({ where: { status: 'CONNECTED' } }),
@@ -70,8 +81,8 @@ async function getAdminDashboard(prisma) {
     teams,
     courses,
   ] = await Promise.all([
-    prisma.enrollment.groupBy({ by: ['teamId'], where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
-    prisma.enrollment.groupBy({ by: ['courseId'], where: { isDraft: false }, _count: { id: true }, _sum: { paidAmount: true } }),
+    prisma.enrollment.groupBy({ by: ['teamId'], where: enrollWhere, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
+    prisma.enrollment.groupBy({ by: ['courseId'], where: enrollWhere, _count: { id: true }, _sum: { paidAmount: true } }),
     prisma.team.findMany({ include: { teamLeader: true, _count: { select: { users: true } } } }),
     prisma.course.findMany({ select: { id: true, name: true, category: true } }),
   ])
@@ -79,7 +90,7 @@ async function getAdminDashboard(prisma) {
   // Batch 3 — recent payments + top performers (use enrollments, not sales — payments create duplicate sale records)
   const memberEnrollRaw = (await prisma.enrollment.groupBy({
     by: ['salespersonId'],
-    where: { isDraft: false },
+    where: enrollWhere,
     _count: { id: true }, _sum: { paidAmount: true },
     orderBy: { _sum: { paidAmount: 'desc' } },
     take: 15,
@@ -174,7 +185,7 @@ async function getAdminDashboard(prisma) {
     topPerformingTeam:        teamWiseRevenue[0] || null,
     topPerformingSalesMembers: topSalesMembers,
   }
-  setCache('admin_dashboard', result)
+  setCache(cacheKey, result)
   return result
 }
 
@@ -183,8 +194,14 @@ async function getAdminTeamsPerformance(prisma) {
   return { success: true, teams: dashboard.teamWiseRevenue }
 }
 
-async function getAdminPayments(prisma) {
+async function getAdminPayments(prisma, month = null) {
+  let dateWhere = {}
+  if (month) {
+    const [yr, mo] = month.split('-').map(Number)
+    dateWhere = { createdAt: { gte: new Date(yr, mo - 1, 1), lte: new Date(yr, mo, 0, 23, 59, 59) } }
+  }
   const payments = await prisma.payment.findMany({
+    where: dateWhere,
     include: { student: true, course: true, salesperson: true, team: true },
     orderBy: { createdAt: 'desc' },
     take: 500,

@@ -27,15 +27,17 @@ export default function ReportsPage() {
   const [generating, setGenerating] = useState<string | null>(null)
   const [generated, setGenerated] = useState<Record<string, string>>({})
   const [filterType, setFilterType] = useState('All')
+  const [monthFilter, setMonthFilter] = useState('')
   const { toasts, addToast, removeToast } = useToast()
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
+      const q = monthFilter ? `?month=${monthFilter}` : ''
       const [dash, pay, enroll] = await Promise.all([
-        adminApi<AdminDashboardData>('/dashboard'),
-        adminApi<{ success: boolean; payments: RecentTransaction[] }>('/payments'),
+        adminApi<AdminDashboardData>(`/dashboard${q}`),
+        adminApi<{ success: boolean; payments: RecentTransaction[] }>(`/payments${q}`),
         adminApi<{ success: boolean; enrollments: any[] }>('/enrollments'),
       ])
       setDashboard(dash)
@@ -46,7 +48,7 @@ export default function ReportsPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [monthFilter])
 
   useEffect(() => { void load() }, [load])
 
@@ -139,6 +141,11 @@ export default function ReportsPage() {
           <p className="text-sm text-gray-500 mt-0.5">Live data from Supabase — generate and export CSV reports.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+            <span className="text-xs font-bold text-gray-500">Month:</span>
+            <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
+            {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
+          </div>
           <div className="flex gap-2">
             {types.map(t => (
               <Badge key={t} variant={filterType === t ? 'default' : 'outline'} className="cursor-pointer" onClick={() => setFilterType(t)}>{t}</Badge>

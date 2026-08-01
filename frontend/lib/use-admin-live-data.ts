@@ -55,7 +55,7 @@ const EMPTY_DASHBOARD: AdminDashboardData = {
   topPerformingTeam: null,
 }
 
-export function useAdminLiveData(): AdminLiveState {
+export function useAdminLiveData(month?: string): AdminLiveState {
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null)
   const [leads, setLeads] = useState<AdminLead[]>([])
   const [loading, setLoading] = useState(true)
@@ -69,8 +69,9 @@ export function useAdminLiveData(): AdminLiveState {
 
   const loadDashboard = useCallback(async (attempt = 1) => {
     try {
+      setLoading(true)
       setError('')
-      const data = await fetchAdminDashboard()
+      const data = await fetchAdminDashboard(month)
       setDashboard(data)
       setLastUpdated(new Date())
     } catch (err) {
@@ -85,7 +86,7 @@ export function useAdminLiveData(): AdminLiveState {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [month])
 
   const loadLeads = useCallback(async () => {
     try {
@@ -110,7 +111,7 @@ export function useAdminLiveData(): AdminLiveState {
   // Initial data load — only dashboard, not leads (leads load lazily on their own page)
   useEffect(() => {
     void loadDashboard()
-  }, [loadDashboard])
+  }, [loadDashboard, month])
 
   // Poll for changes every 30 seconds to keep dashboard updated without Supabase dependency
   useEffect(() => {

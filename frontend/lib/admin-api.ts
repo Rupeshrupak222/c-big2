@@ -105,8 +105,9 @@ export interface AdminLead {
   createdAt: string
 }
 
-export function fetchAdminDashboard(): Promise<AdminDashboardData> {
-  return adminApi<AdminDashboardData>('/dashboard')
+export function fetchAdminDashboard(month?: string): Promise<AdminDashboardData> {
+  const query = month ? `?month=${month}` : ''
+  return adminApi<AdminDashboardData>(`/dashboard${query}`)
 }
 
 export function fetchAdminLeads(): Promise<{ success: boolean; leads: AdminLead[] }> {

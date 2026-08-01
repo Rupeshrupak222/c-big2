@@ -36,6 +36,7 @@ export function TLStudents({
 } = {}) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [monthFilter, setMonthFilter] = useState('')
   const [students, setStudents] = useState<StudentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
@@ -110,7 +111,8 @@ export function TLStudents({
       s.phone.includes(search) ||
       s.collegeName.toLowerCase().includes(search.toLowerCase())
     const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
-    return ms && mf
+    const mm = !monthFilter || (s.enrolledAt && new Date(s.enrolledAt).toISOString().slice(0, 7) === monthFilter)
+    return ms && mf && mm
   })
 
   // Pagination
@@ -176,31 +178,43 @@ export function TLStudents({
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{students.length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{filtered.length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center"><Users className="w-5 h-5 text-green-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{students.filter(s => s.paymentStatus === 'paid').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid').length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center"><Users className="w-5 h-5 text-yellow-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{students.filter(s => s.paymentStatus === 'pending').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{filtered.filter(s => s.paymentStatus === 'pending').length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(students.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(students.reduce((s, st) => s + st.amount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.reduce((s, st) => s + st.amount, 0))}</p></div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input placeholder="Search by name, email, phone, course, college..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+        </div>
+        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+          <span className="text-xs font-bold text-gray-500">Month:</span>
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={e => setMonthFilter(e.target.value)}
+            className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent"
+          />
+          {monthFilter && (
+            <button onClick={() => setMonthFilter('')} className="text-gray-400 hover:text-gray-600 text-sm font-bold">×</button>
+          )}
         </div>
         <div className="flex gap-2">
           {['all','paid','pending','partial'].map(s => (
