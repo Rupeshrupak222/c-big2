@@ -45,17 +45,16 @@ const EMPTY_DASHBOARD: DashboardData = {
   lastUpdated: new Date().toISOString(),
 }
 
-// ── Resolve backend base URL (works locally and in prod) ─────────────────────
-// Locally: NEXT_PUBLIC_API_URL is not set or is /api → use localhost:4000
-// Prod:    NEXT_PUBLIC_SOCKET_URL=https://adyapancrm.in → use that
-//          or NEXT_PUBLIC_API_URL=https://api.example.com/api → derive from that
-function getBackendBase(): string {
+// ── Resolve socket base URL ───────────────────────────────────────────────────
+// NEXT_PUBLIC_SOCKET_URL is set at build time:
+//   Local:  http://localhost:4000
+//   Prod:   https://adyapancrm.in  (same origin — nginx proxies /socket.io/)
+// NOTE: DB fetches use a relative /api/ path — never call this for HTTP requests.
+function getSocketBase(): string {
   if (typeof window === 'undefined') return ''
   const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL
   if (socketUrl) return socketUrl.replace(/\/+$/, '')
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || ''
-  if (apiUrl.startsWith('http')) return apiUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '')
-  // Relative or empty — local dev: use same hostname with port 4000
+  // Fallback for local dev when env var is missing
   return `${window.location.protocol}//${window.location.hostname}:4000`
 }
 
@@ -128,8 +127,9 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   useEffect(() => {
     async function loadTodayPings() {
       try {
-        const url = `${getBackendBase()}/api/display/${token}/pings`
-        const res = await fetch(url)
+        // Use relative URL — Next.js rewrites /api/* → backend internally.
+        // This avoids all CORS issues on production.
+        const res = await fetch(`/api/display/${token}/pings`)
         const json = await res.json()
         if (json.success && json.pings?.length > 0) {
           setData(buildDataFromPings(json.pings))
@@ -144,7 +144,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
 
   // ── Socket connection (on mount — no DB gate) ────────────────────────────
   useEffect(() => {
-    const socket = io(`${getBackendBase()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
+    const socket = io(`${getSocketBase()}/display`, { auth: { displayToken: token }, transports: ['websocket', 'polling'] })
     socket.on('connect', () => { console.log('[Display] Connected'); setSocketReady(true) })
     socket.on('connect_error', (err) => console.error('[Display] Error:', err.message))
 

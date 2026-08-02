@@ -51,6 +51,9 @@ jobs:
 
             echo "→ Reloading Nginx config..."
             sudo cp /var/www/adyapan-backend/nginx/adyapan.conf /etc/nginx/sites-available/adyapan
+            sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
+            # Enable adyapancrm site if not already linked
+            sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm
             sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
 
             echo "→ Health check..."
