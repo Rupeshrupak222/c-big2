@@ -1854,6 +1854,33 @@ function TeamLeadDashboard() {
           <div>
             <label className="mb-2 block text-sm font-semibold text-gray-700">Team Member</label>
             <div className="grid grid-cols-1 gap-2 max-h-52 overflow-y-auto pr-1">
+              {/* TL themselves — always shown first */}
+              {(() => {
+                const tlId = getAuthUserId() || ''
+                const tlName = profile.name || ''
+                if (!tlId || !tlName) return null
+                return (
+                  <button
+                    key={tlId}
+                    onClick={() => { setPingMemberId(tlId); setPingMemberName(tlName) }}
+                    className={`flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-all ${
+                      pingMemberId === tlId
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-orange-200 bg-orange-50 hover:border-orange-400'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
+                      {tlName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{tlName}</p>
+                      <p className="text-xs text-orange-500 font-medium">Team Leader (You)</p>
+                    </div>
+                    {pingMemberId === tlId && <span className="text-emerald-500 font-bold text-lg">✓</span>}
+                  </button>
+                )
+              })()}
+              {/* Team members */}
               {members.filter(m => m.status === 'active' && !NON_SALES_ROLES.includes(m.dbRole)).map(m => (
                 <button
                   key={m.id}
