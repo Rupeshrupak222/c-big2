@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
@@ -114,37 +114,33 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   const [hypeIndex, setHypeIndex] = useState(0)
   const socketRef = useRef<Socket | null>(null)
   const celebrationTimerRef = useRef<NodeJS.Timeout | null>(null)
-  // Audio unlock: browsers block autoplay until a user gesture occurs.
-  // We pre-create and unlock the audio on first click so celebration music works.
-  const audioUnlockedRef = useRef(false)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
 
-  // Unlock audio on first user interaction anywhere on the page
-  useEffect(() => {
-    function unlockAudio() {
-      if (audioUnlockedRef.current) return
-      const audio = new Audio('/celebration.mp3')
-      audio.volume = 0
-      audio.play().then(() => {
-        audio.pause()
-        audio.currentTime = 0
-        audio.volume = 0.8
-        audioUnlockedRef.current = true
-        audioRef.current = audio
-      }).catch(() => {})
-      document.removeEventListener('click', unlockAudio)
-      document.removeEventListener('keydown', unlockAudio)
-      document.removeEventListener('touchstart', unlockAudio)
+  // ── Audio unlock ─────────────────────────────────────────────────────────
+  // Browsers block audio until a user gesture. We show a "Tap to enable sound"
+  // banner. Once tapped, we resume the AudioContext and hide the banner.
+  // The AudioContext stays unlocked for the whole session — all subsequent
+  // celebration sounds play without restriction.
+  const [audioUnlocked, setAudioUnlocked] = useState(false)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+
+  function unlockAudio() {
+    if (audioUnlocked) return
+    try {
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      // Play a silent buffer to fully unlock the context
+      const buf = ctx.createBuffer(1, 1, 22050)
+      const src = ctx.createBufferSource()
+      src.buffer = buf
+      src.connect(ctx.destination)
+      src.start(0)
+      ctx.resume().then(() => {
+        audioCtxRef.current = ctx
+        setAudioUnlocked(true)
+      })
+    } catch {
+      setAudioUnlocked(true) // best effort
     }
-    document.addEventListener('click', unlockAudio)
-    document.addEventListener('keydown', unlockAudio)
-    document.addEventListener('touchstart', unlockAudio)
-    return () => {
-      document.removeEventListener('click', unlockAudio)
-      document.removeEventListener('keydown', unlockAudio)
-      document.removeEventListener('touchstart', unlockAudio)
-    }
-  }, [])
+  }
 
   // Hydration-safe: only set time on client
   useEffect(() => {
@@ -268,10 +264,21 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-orange-50 via-white to-amber-50 text-gray-900">
       {/* Celebration */}
-      {celebration && <CelebrationOverlay sale={celebration} unlockedAudio={audioRef.current} />}
+      {celebration && <CelebrationOverlay sale={celebration} audioUnlocked={audioUnlocked} />}
       {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} />}
 
       {/* Mascot removed from main display — only in DayEndWinner overlay */}
+
+      {/* Tap to enable sound — shown on load, required for celebration music */}
+      {!audioUnlocked && (
+        <div onClick={unlockAudio} className="fixed inset-0 z-50 flex items-center justify-center cursor-pointer bg-black/50 backdrop-blur-sm">
+          <div className="bg-gray-900/90 rounded-2xl px-10 py-7 flex flex-col items-center gap-3 shadow-2xl border border-white/10">
+            <span className="text-5xl animate-bounce">&#x1F50A;</span>
+            <p className="text-white text-2xl font-black">Tap to enable sound</p>
+            <p className="text-white/50 text-sm">Required for celebration music</p>
+          </div>
+        </div>
+      )}
 
       {/* Header */}
       <header className="relative z-10 flex items-center justify-between px-6 py-3 bg-white/80 backdrop-blur-md border-b border-orange-100 shadow-sm">
@@ -526,15 +533,12 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
-function CelebrationOverlay({ sale, unlockedAudio }: { sale: SaleEvent; unlockedAudio: HTMLAudioElement | null }) {
+function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnlocked: boolean }) {
   useEffect(() => {
-    // Use the pre-unlocked audio instance if available (bypasses autoplay block)
-    // Falls back to creating a new one in case the user clicked before unlock ran
-    const audio = unlockedAudio ?? new Audio('/celebration.mp3')
-    audio.currentTime = 0
+    if (!audioUnlocked) return // browser would block it — skip silently
+    const audio = new Audio('/celebration.mp3')
     audio.volume = 0.8
     audio.play().catch(() => {})
-
     return () => {
       audio.pause()
       audio.currentTime = 0
