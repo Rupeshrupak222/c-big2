@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
@@ -6,11 +6,11 @@ import { io, Socket } from 'socket.io-client'
 // ── Types ────────────────────────────────────────────────────────────────────
 type LeaderboardEntry = { name: string; teamName: string; salesCount: number; totalAmount: number; avatarUrl?: string | null }
 type AnnouncementEntry = { id: string; title: string; content: string; priority: string; createdAt: string }
-type RecentSale = { id: string; studentName: string; executiveName: string; tlName: string; course: string; amount: number; teamName: string; paymentTime: string }
+type RecentSale = { id: string; studentName: string; executiveName: string; tlName: string; course: string; amount: number; teamName: string; paymentTime: string; avatarUrl?: string | null }
 type DashboardData = { todaySalesCount: number; todayRevenue: number; leaderboard: LeaderboardEntry[]; announcements: AnnouncementEntry[]; recentSales: RecentSale[]; lastUpdated: string }
 // DisplayInfo kept for reference (used in DB-driven mode)
 // type DisplayInfo = { id: string; name: string; theme: string }
-type SaleEvent = { studentName: string; executiveName: string; tlName: string; course: string; amount: number; paymentTime: string; teamName?: string }
+type SaleEvent = { studentName: string; executiveName: string; tlName: string; course: string; amount: number; paymentTime: string; teamName?: string; avatarUrl?: string | null }
 
 // ── Fun Messages ─────────────────────────────────────────────────────────────
 const HYPE_MESSAGES = [
@@ -59,7 +59,7 @@ function getSocketBase(): string {
 }
 
 // ── Build DashboardData from a list of ping records ───────────────────────────
-type PingRecord = { id: string; executiveName: string; tlName: string; teamName: string; course: string; createdAt: string }
+type PingRecord = { id: string; executiveName: string; tlName: string; teamName: string; course: string; createdAt: string; avatarUrl?: string | null }
 
 function buildDataFromPings(pings: PingRecord[]): DashboardData {
   const executiveMap = new Map<string, LeaderboardEntry>()
@@ -70,13 +70,16 @@ function buildDataFromPings(pings: PingRecord[]): DashboardData {
     const existing = executiveMap.get(p.executiveName)
     if (existing) {
       existing.salesCount += 1
+      if (p.avatarUrl && !existing.avatarUrl) {
+        existing.avatarUrl = p.avatarUrl
+      }
     } else {
       executiveMap.set(p.executiveName, {
         name: p.executiveName,
         teamName: p.teamName,
         salesCount: 1,
         totalAmount: 0,
-        avatarUrl: null,
+        avatarUrl: p.avatarUrl || null,
       })
     }
     recentSales.push({
@@ -88,6 +91,7 @@ function buildDataFromPings(pings: PingRecord[]): DashboardData {
       amount: 0,
       teamName: p.teamName,
       paymentTime: p.createdAt,
+      avatarUrl: p.avatarUrl || null,
     })
   })
 
@@ -192,13 +196,13 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
         if (existingIdx >= 0) {
           leaderboard = prev.leaderboard.map((e, i) =>
             i === existingIdx
-              ? { ...e, salesCount: e.salesCount + 1, totalAmount: e.totalAmount + payload.amount }
+              ? { ...e, salesCount: e.salesCount + 1, totalAmount: e.totalAmount + payload.amount, avatarUrl: payload.avatarUrl || e.avatarUrl }
               : e
           )
         } else {
           leaderboard = [
             ...prev.leaderboard,
-            { name: payload.executiveName, teamName, salesCount: 1, totalAmount: payload.amount, avatarUrl: null },
+            { name: payload.executiveName, teamName, salesCount: 1, totalAmount: payload.amount, avatarUrl: payload.avatarUrl || null },
           ]
         }
         leaderboard = [...leaderboard].sort((a, b) => b.salesCount - a.salesCount)
@@ -213,6 +217,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
           amount: payload.amount,
           teamName,
           paymentTime: payload.paymentTime,
+          avatarUrl: payload.avatarUrl || null,
         }
         const recentSales = [newSaleEntry, ...prev.recentSales].slice(0, 10)
 
@@ -258,8 +263,13 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   const top3 = data.leaderboard.slice(0, 3)
   const restLeaderboard = data.leaderboard.slice(3)
   const teamMap = new Map<string, number>()
-  data.recentSales.forEach(s => teamMap.set(s.teamName, (teamMap.get(s.teamName) || 0) + 1))
-  const teams = Array.from(teamMap.entries()).sort((a, b) => b[1] - a[1])
+  data.leaderboard.forEach(entry => {
+    const team = entry.teamName
+    if (team && team.trim() !== '' && team.toUpperCase() !== 'N/A') {
+      teamMap.set(team, (teamMap.get(team) || 0) + entry.salesCount)
+    }
+  })
+  const teams = Array.from(teamMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5)
 
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-orange-50 via-white to-amber-50 text-gray-900">
@@ -396,7 +406,14 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
               <div className="space-y-2 overflow-y-auto max-h-[calc(100%-2rem)] pr-1">
                 {data.recentSales.map((sale) => (
                   <div key={sale.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-orange-50/50 border border-orange-100/50">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-400 to-red-400 flex items-center justify-center text-xs font-bold text-white flex-shrink-0 shadow-sm">{sale.executiveName.charAt(0)}</div>
+                    <div className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0 shadow-sm relative">
+                      <SafeAvatar
+                        src={sale.avatarUrl}
+                        name={sale.executiveName}
+                        className="w-full h-full object-cover"
+                        fallbackClassName="w-full h-full bg-gradient-to-br from-orange-400 to-red-400 flex items-center justify-center text-xs font-bold text-white"
+                      />
+                    </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-gray-800 truncate">{sale.executiveName}</p>
                       <p className="text-[10px] text-gray-400 truncate">{sale.course}</p>
@@ -416,6 +433,29 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
       <div className="fixed bottom-0 left-0 right-0 z-20 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-500 py-2 px-6 shadow-lg">
         <p className="text-center text-sm font-bold text-white">{HYPE_MESSAGES[hypeIndex]}</p>
       </div>
+    </div>
+  )
+}
+
+// ── Safe Avatar with graceful fallback for missing or broken images ──────────
+function SafeAvatar({ src, name, className, fallbackClassName }: { src?: string | null; name: string; className: string; fallbackClassName: string }) {
+  const [error, setError] = React.useState(false)
+  const hasAvatar = src && src.trim() !== '' && src !== 'null' && src !== 'undefined'
+
+  if (hasAvatar && !error) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className={className}
+        onError={() => setError(true)}
+      />
+    )
+  }
+
+  return (
+    <div className={fallbackClassName}>
+      {name.charAt(0).toUpperCase()}
     </div>
   )
 }
@@ -498,13 +538,12 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
       {/* Avatar circle with glow */}
       <div className={`relative ${c.pulse ? 'animate-pulse' : ''}`}>
         {rank === 1 && <div className="absolute inset-0 rounded-full bg-amber-400/30 animate-ping" style={{ animationDuration: '2s' }} />}
-        {entry.avatarUrl ? (
-          <img src={entry.avatarUrl} alt={entry.name} className={`${c.sz} rounded-full ${c.ring} object-cover ${c.glow} relative z-10`} />
-        ) : (
-          <div className={`${c.sz} rounded-full ${c.ring} ${c.bg} flex items-center justify-center font-black text-white ${c.glow} relative z-10`}>
-            {entry.name.charAt(0).toUpperCase()}
-          </div>
-        )}
+        <SafeAvatar
+          src={entry.avatarUrl}
+          name={entry.name}
+          className={`${c.sz} rounded-full ${c.ring} object-cover ${c.glow} relative z-10`}
+          fallbackClassName={`${c.sz} rounded-full ${c.ring} ${c.bg} flex items-center justify-center font-black text-white ${c.glow} relative z-10`}
+        />
       </div>
 
       {/* Name + Team */}
@@ -534,6 +573,8 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
 function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnlocked: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
   useEffect(() => {
     if (!audioUnlocked) return // browser would block it — skip silently
     const audio = new Audio('/celebration.mp3')
@@ -543,26 +584,214 @@ function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnl
       audio.pause()
       audio.currentTime = 0
     }
+  }, [audioUnlocked])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    let animationFrameId: number
+    let width = (canvas.width = window.innerWidth)
+    let height = (canvas.height = window.innerHeight)
+
+    const handleResize = () => {
+      if (!canvas) return
+      width = canvas.width = window.innerWidth
+      height = canvas.height = window.innerHeight
+    }
+    window.addEventListener('resize', handleResize)
+
+    // Colors for confetti and fireworks
+    const colors = [
+      '#FFD700', // Gold
+      '#FF4500', // OrangeRed
+      '#FF1493', // DeepPink
+      '#00BFFF', // DeepSkyBlue
+      '#32CD32', // LimeGreen
+      '#FF00FF', // Magenta
+      '#8A2BE2', // BlueViolet
+      '#00FFFF', // Cyan
+      '#F59E0B', // Amber
+      '#10B981', // Emerald
+    ]
+
+    interface Particle {
+      x: number
+      y: number
+      vx: number
+      vy: number
+      color: string
+      size: number
+      shape: 'rect' | 'circle' | 'triangle'
+      rotation: number
+      rotationSpeed: number
+      opacity: number
+      gravity: number
+      drag: number
+      shrink: number
+      fade: number
+      type: 'confetti' | 'spark'
+    }
+
+    let particles: Particle[] = []
+
+    // Function to launch confetti from cannons
+    const launchConfetti = (x: number, y: number, angleDeg: number) => {
+      const angleRad = (angleDeg * Math.PI) / 180
+      for (let i = 0; i < 75; i++) {
+        const speed = 12 + Math.random() * 18
+        const spread = (Math.random() - 0.5) * 0.6 // spread angle
+        const pAngle = angleRad + spread
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(pAngle) * speed,
+          vy: Math.sin(pAngle) * speed,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          size: 7 + Math.random() * 7,
+          shape: ['rect', 'circle', 'triangle'][Math.floor(Math.random() * 3)] as any,
+          rotation: Math.random() * Math.PI * 2,
+          rotationSpeed: (Math.random() - 0.5) * 0.15,
+          opacity: 1,
+          gravity: 0.18,
+          drag: 0.96,
+          shrink: 0,
+          fade: 0.004 + Math.random() * 0.005,
+          type: 'confetti',
+        })
+      }
+    }
+
+    // Launch initial confetti from bottom corners
+    launchConfetti(0, height, -45)
+    launchConfetti(width, height, -135)
+
+    // Function to create a firework explosion
+    const createFirework = (x: number, y: number) => {
+      const fireworkColor = colors[Math.floor(Math.random() * colors.length)]
+      for (let i = 0; i < 70; i++) {
+        const angle = Math.random() * Math.PI * 2
+        const speed = 2 + Math.random() * 7
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          color: fireworkColor,
+          size: 2.5 + Math.random() * 2.5,
+          shape: 'circle',
+          rotation: 0,
+          rotationSpeed: 0,
+          opacity: 1,
+          gravity: 0.06,
+          drag: 0.98,
+          shrink: 0.008,
+          fade: 0.008 + Math.random() * 0.012,
+          type: 'spark',
+        })
+      }
+    }
+
+    // Firework & Cannon timing state
+    let fireworkTimer = 0
+    let cannonTimer = 0
+
+    const updateAndDraw = () => {
+      ctx.clearRect(0, 0, width, height)
+
+      // Periodically trigger a firework explosion in the sky
+      fireworkTimer++
+      if (fireworkTimer > 35) {
+        createFirework(
+          0.15 * width + Math.random() * 0.7 * width,
+          0.1 * height + Math.random() * 0.4 * height
+        )
+        fireworkTimer = 0
+      }
+
+      // Periodically launch minor confetti blasts
+      cannonTimer++
+      if (cannonTimer > 80) {
+        if (Math.random() > 0.5) {
+          launchConfetti(0, height * 0.8, -35)
+        } else {
+          launchConfetti(width, height * 0.8, -145)
+        }
+        cannonTimer = 0
+      }
+
+      particles = particles.filter(p => {
+        p.vx *= p.drag
+        p.vy *= p.drag
+        p.vy += p.gravity
+        p.x += p.vx
+        p.y += p.vy
+        p.opacity -= p.fade
+        p.size = Math.max(0, p.size - p.shrink)
+        p.rotation += p.rotationSpeed
+
+        if (p.opacity <= 0 || p.y > height || p.size <= 0) {
+          return false
+        }
+
+        ctx.save()
+        ctx.globalAlpha = p.opacity
+        ctx.translate(p.x, p.y)
+
+        if (p.type === 'confetti') {
+          ctx.rotate(p.rotation)
+          ctx.fillStyle = p.color
+          if (p.shape === 'rect') {
+            const scaleX = Math.cos(p.rotation * 1.5)
+            ctx.fillRect(-p.size * scaleX, -p.size / 2, p.size * 2 * scaleX, p.size)
+          } else if (p.shape === 'circle') {
+            ctx.beginPath()
+            ctx.arc(0, 0, p.size, 0, Math.PI * 2)
+            ctx.fill()
+          } else if (p.shape === 'triangle') {
+            ctx.beginPath()
+            ctx.moveTo(0, -p.size)
+            ctx.lineTo(p.size, p.size)
+            ctx.lineTo(-p.size, p.size)
+            ctx.closePath()
+            ctx.fill()
+          }
+        } else {
+          // Firework sparkles have glow shadows
+          ctx.shadowBlur = 12
+          ctx.shadowColor = p.color
+          ctx.fillStyle = p.color
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size, 0, Math.PI * 2)
+          ctx.fill()
+        }
+
+        ctx.restore()
+        return true
+      })
+
+      animationFrameId = requestAnimationFrame(updateAndDraw)
+    }
+
+    updateAndDraw()
+
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      cancelAnimationFrame(animationFrameId)
+    }
   }, [])
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in bg-gradient-to-br from-orange-400 via-amber-300 to-yellow-200">
+    <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in bg-gradient-to-br from-slate-950 via-purple-950 to-indigo-950">
+      {/* Radial lighting highlights */}
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(139,92,246,0.18)_0%,transparent_60%)] pointer-events-none" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(249,115,22,0.12)_0%,transparent_50%)] pointer-events-none" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_80%,rgba(6,182,212,0.12)_0%,transparent_50%)] pointer-events-none" />
 
-      {/* Dense confetti filling entire screen */}
-      <div className="absolute inset-0 pointer-events-none">
-        {Array.from({ length: 100 }).map((_, i) => (
-          <div key={i} className="absolute animate-confetti" style={{ left: `${Math.random() * 100}%`, top: '-3%', animationDelay: `${Math.random() * 4}s`, animationDuration: `${2 + Math.random() * 3}s` }}>
-            <div className="rounded-sm" style={{ width: `${10 + Math.random() * 10}px`, height: `${10 + Math.random() * 10}px`, backgroundColor: ['#fff', '#f97316', '#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7', '#ef4444', '#84cc16'][i % 10], transform: `rotate(${Math.random() * 360}deg)`, opacity: 0.8 }} />
-          </div>
-        ))}
-      </div>
-
-      {/* Big emojis scattered all over — filling the space */}
-      <div className="absolute inset-0 pointer-events-none">
-        {['🎉', '🔥', '💥', '⭐', '🏆', '💪', '🚀', '✨', '🎊', '👏', '🎯', '🥇', '🍾', '🎆', '�', '🌟', '🎇', '�', '�', '🥂'].map((e, i) => (
-          <div key={i} className="absolute animate-float-celebration" style={{ left: `${(i * 5) % 100}%`, top: `${(i * 13) % 80}%`, animationDelay: `${i * 0.15}s`, fontSize: `${28 + (i % 4) * 10}px` }}>{e}</div>
-        ))}
-      </div>
+      {/* The high-performance canvas engine */}
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-0" />
 
       {/* Girl running from far left to center — BIG */}
       <div className="absolute bottom-8 left-0 right-0 pointer-events-none z-20">
@@ -574,46 +803,51 @@ function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnl
 
       {/* Speech bubble overlapping */}
       <div className="absolute bottom-32 left-1/2 -translate-x-1/2 z-30 animate-speech-bubble pointer-events-none">
-        <div className="bg-white rounded-2xl shadow-2xl border-3 border-orange-500 px-6 py-3">
-          <p className="text-xl font-black text-orange-600">🎉 NEW SALE!! 🎉</p>
-          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 bg-white border-b-[3px] border-r-[3px] border-orange-500 rotate-45" />
+        <div className="bg-slate-900/90 backdrop-blur rounded-2xl shadow-[0_0_25px_rgba(249,115,22,0.4)] border-2 border-orange-500 px-6 py-3">
+          <p className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-amber-300">🎉 NEW SALE!! 🎉</p>
+          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-slate-900 border-b-2 border-r-2 border-orange-500 rotate-45" />
         </div>
       </div>
 
       {/* Main content — tightly packed, no gaps */}
       <div className="relative z-10 flex flex-col items-center justify-center h-full px-4 py-6">
         {/* Star */}
-        <div className="w-16 h-16 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-2xl ring-4 ring-white/50 mb-2 animate-pulse">
-          <span className="text-3xl">⭐</span>
+        <div className="w-20 h-20 rounded-full bg-gradient-to-br from-amber-400 via-yellow-300 to-orange-600 flex items-center justify-center shadow-[0_0_40px_rgba(251,191,36,0.6)] ring-4 ring-white/20 mb-3 animate-bounce">
+          <span className="text-4xl">🏆</span>
         </div>
 
-        <h1 className="text-5xl font-black text-white drop-shadow-lg mb-0">NEW SALE!</h1>
-        <p className="text-base text-white/80 font-bold mb-4 drop-shadow">Someone just crushed it! 💥</p>
+        <h1 className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-200 drop-shadow-[0_2px_15px_rgba(245,158,11,0.5)] mb-1 tracking-tight">NEW SALE!</h1>
+        <p className="text-base text-white/80 font-bold mb-5 drop-shadow">Someone just crushed it! 💥</p>
 
-        {/* Executive HERO card — overlapping, big */}
-        <div className="bg-white/95 backdrop-blur rounded-3xl shadow-2xl border-2 border-orange-400 p-6 max-w-sm w-full mb-3">
-          <div className="w-20 h-20 mx-auto mb-3 rounded-full bg-gradient-to-br from-orange-400 to-red-500 flex items-center justify-center ring-4 ring-orange-300 shadow-xl">
-            <span className="text-4xl font-black text-white">{sale.executiveName.charAt(0).toUpperCase()}</span>
+        {/* Executive HERO card — premium glassmorphism */}
+        <div className="bg-white/10 backdrop-blur-md border border-white/25 shadow-[0_0_50px_rgba(249,115,22,0.2)] rounded-3xl p-8 max-w-sm w-full mb-4 text-center relative overflow-hidden group">
+          <div className="w-24 h-24 mx-auto mb-4 rounded-full overflow-hidden bg-gradient-to-tr from-amber-400 via-orange-500 to-rose-500 flex items-center justify-center ring-4 ring-amber-400 shadow-[0_0_30px_rgba(245,158,11,0.5)] animate-pulse">
+            <SafeAvatar
+              src={sale.avatarUrl}
+              name={sale.executiveName}
+              className="w-full h-full object-cover"
+              fallbackClassName="text-5xl font-black text-white flex items-center justify-center h-full w-full"
+            />
           </div>
-          <p className="text-2xl font-black text-gray-900 text-center">{sale.executiveName}</p>
-          <p className="text-xs font-bold text-orange-500 text-center mt-1 uppercase tracking-[0.2em]">🌟 Sales Champion 🌟</p>
+          <p className="text-3xl font-black text-white tracking-tight drop-shadow">{sale.executiveName}</p>
+          <p className="text-xs font-bold text-amber-300 mt-2 uppercase tracking-[0.2em] bg-white/5 border border-white/10 rounded-full py-1 px-4 inline-block">🌟 Sales Champion 🌟</p>
         </div>
 
         {/* Team — compact */}
-        <div className="bg-white/90 border-2 border-blue-300 rounded-xl px-5 py-2 shadow-lg mb-2">
-          <p className="text-lg font-black text-blue-600 text-center">⚡ {sale.tlName}&apos;s Team ⚡</p>
+        <div className="bg-slate-900/60 backdrop-blur border border-blue-500/30 rounded-2xl px-6 py-2.5 shadow-lg mb-3">
+          <p className="text-lg font-extrabold text-blue-300 text-center">⚡ {sale.tlName}&apos;s Team ⚡</p>
         </div>
 
         {/* Course */}
-        <p className="text-sm text-white/90 font-bold drop-shadow">📚 {sale.course}</p>
+        <p className="text-sm text-gray-300 font-bold drop-shadow bg-black/45 px-4 py-1.5 rounded-full border border-white/5">📚 {sale.course}</p>
 
         {/* Timer */}
-        <div className="mt-4 w-40 h-1.5 bg-white/30 rounded-full overflow-hidden">
-          <div className="h-full bg-white rounded-full animate-shrink-width" />
+        <div className="mt-5 w-44 h-1.5 bg-white/10 rounded-full overflow-hidden">
+          <div className="h-full bg-gradient-to-r from-amber-400 to-orange-500 rounded-full animate-shrink-width" />
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 // ── DAY END WINNER OVERLAY — Phased: Both → Boy kicks loser away → Winner declared ──

@@ -1082,7 +1082,7 @@ async function routeRequest(req, res) {
           where: { id: result.sale.id },
           include: {
             student: { select: { name: true } },
-            salesperson: { select: { name: true } },
+            salesperson: { select: { name: true, avatarUrl: true } },
             course: { select: { name: true } },
             team: { select: { name: true, teamLeader: { select: { name: true } } } },
           },
@@ -1095,6 +1095,7 @@ async function routeRequest(req, res) {
             course: saleDetails.course.name,
             amount: Number(saleDetails.amount),
             paymentTime: saleDetails.createdAt.toISOString(),
+            avatarUrl: saleDetails.salesperson.avatarUrl || null,
           })
         }
       } catch (emitErr) {
@@ -1137,7 +1138,7 @@ async function routeRequest(req, res) {
           where: { id: result.sale.id },
           include: {
             student: { select: { name: true } },
-            salesperson: { select: { name: true } },
+            salesperson: { select: { name: true, avatarUrl: true } },
             course: { select: { name: true } },
             team: { select: { name: true, teamLeader: { select: { name: true } } } },
           },
@@ -1150,6 +1151,7 @@ async function routeRequest(req, res) {
             course: saleDetails.course.name,
             amount: Number(saleDetails.amount),
             paymentTime: saleDetails.createdAt.toISOString(),
+            avatarUrl: saleDetails.salesperson.avatarUrl || null,
           })
         }
       } catch (emitErr) {
@@ -3329,6 +3331,12 @@ async function routeRequest(req, res) {
       })
     }
 
+    const memberUser = await prisma.user.findUnique({
+      where: { id: memberId },
+      select: { avatarUrl: true },
+    })
+    const avatarUrl = memberUser?.avatarUrl || null
+
     emitSaleToDisplays({
       studentName: '—',
       executiveName: memberName,
@@ -3337,6 +3345,7 @@ async function routeRequest(req, res) {
       amount: 0,
       paymentTime: new Date().toISOString(),
       teamName,
+      avatarUrl,
     })
 
     console.log(`[Display] TL ping-sale saved+emitted: ${memberName} (team: ${teamName}) by ${actor.name}`)
@@ -3479,6 +3488,7 @@ async function routeRequest(req, res) {
         course: course.name,
         amount: totalFee,
         paymentTime: newSale.createdAt.toISOString(),
+        avatarUrl: salesperson.avatarUrl || null,
       })
     } catch (emitErr) {
       console.error('[Display] Failed to emit sale event (TL manual):', emitErr.message)
@@ -3608,6 +3618,7 @@ async function routeRequest(req, res) {
         course: course.name,
         amount: totalFee,
         paymentTime: newSale.createdAt.toISOString(),
+        avatarUrl: actor.avatarUrl || null,
       })
     } catch (emitErr) {
       console.error('[Display] Failed to emit sale event (sales manual):', emitErr.message)
@@ -4847,11 +4858,25 @@ async function routeRequest(req, res) {
       const todayStart = new Date()
       todayStart.setHours(0, 0, 0, 0)
       const pings = await prisma.displayPing.findMany({
-        where: { displayId: display.id, createdAt: { gte: todayStart } },
+        where: { createdAt: { gte: todayStart } },
         orderBy: { createdAt: 'asc' },
         select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
       })
-      sendJson(res, 200, { success: true, pings }, req.headers)
+
+      // Fetch avatarUrls for all unique executives in these pings
+      const execNames = Array.from(new Set(pings.map(p => p.executiveName)))
+      const users = await prisma.user.findMany({
+        where: { name: { in: execNames } },
+        select: { name: true, avatarUrl: true },
+      })
+      const avatarMap = new Map(users.map(u => [u.name, u.avatarUrl]))
+
+      const pingsWithAvatars = pings.map(p => ({
+        ...p,
+        avatarUrl: avatarMap.get(p.executiveName) || null,
+      }))
+
+      sendJson(res, 200, { success: true, pings: pingsWithAvatars }, req.headers)
     } catch (err) {
       console.error('[Display] pings endpoint error:', err)
       sendJson(res, 500, { success: false, message: 'Failed to fetch pings' }, req.headers)
