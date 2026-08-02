@@ -40,6 +40,11 @@ jobs:
 
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
+            # Verify the client was actually generated before proceeding
+            if [ ! -f "node_modules/.prisma/client/default.js" ]; then
+              echo "⚠ Prisma client missing after generate — retrying..."
+              npx prisma generate --schema=database/prisma/schema.prisma
+            fi
 
             echo "→ Syncing DB schema..."
             npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "⚠ db push failed — check logs"
@@ -51,6 +56,7 @@ jobs:
 
             echo "→ Reloading Nginx config..."
             sudo cp /var/www/adyapan-backend/nginx/adyapan.conf /etc/nginx/sites-available/adyapan
+            sudo cp /var/www/adyapan-backend/nginx/adyapan-frontend.conf /etc/nginx/sites-enabled/adyapan-frontend
             sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
             # Enable adyapancrm site if not already linked
             sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm

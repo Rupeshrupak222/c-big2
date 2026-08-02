@@ -114,6 +114,37 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   const [hypeIndex, setHypeIndex] = useState(0)
   const socketRef = useRef<Socket | null>(null)
   const celebrationTimerRef = useRef<NodeJS.Timeout | null>(null)
+  // Audio unlock: browsers block autoplay until a user gesture occurs.
+  // We pre-create and unlock the audio on first click so celebration music works.
+  const audioUnlockedRef = useRef(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  // Unlock audio on first user interaction anywhere on the page
+  useEffect(() => {
+    function unlockAudio() {
+      if (audioUnlockedRef.current) return
+      const audio = new Audio('/celebration.mp3')
+      audio.volume = 0
+      audio.play().then(() => {
+        audio.pause()
+        audio.currentTime = 0
+        audio.volume = 0.8
+        audioUnlockedRef.current = true
+        audioRef.current = audio
+      }).catch(() => {})
+      document.removeEventListener('click', unlockAudio)
+      document.removeEventListener('keydown', unlockAudio)
+      document.removeEventListener('touchstart', unlockAudio)
+    }
+    document.addEventListener('click', unlockAudio)
+    document.addEventListener('keydown', unlockAudio)
+    document.addEventListener('touchstart', unlockAudio)
+    return () => {
+      document.removeEventListener('click', unlockAudio)
+      document.removeEventListener('keydown', unlockAudio)
+      document.removeEventListener('touchstart', unlockAudio)
+    }
+  }, [])
 
   // Hydration-safe: only set time on client
   useEffect(() => {
@@ -237,7 +268,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-orange-50 via-white to-amber-50 text-gray-900">
       {/* Celebration */}
-      {celebration && <CelebrationOverlay sale={celebration} />}
+      {celebration && <CelebrationOverlay sale={celebration} unlockedAudio={audioRef.current} />}
       {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} />}
 
       {/* Mascot removed from main display — only in DayEndWinner overlay */}
@@ -495,27 +526,18 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
-function CelebrationOverlay({ sale }: { sale: SaleEvent }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-
+function CelebrationOverlay({ sale, unlockedAudio }: { sale: SaleEvent; unlockedAudio: HTMLAudioElement | null }) {
   useEffect(() => {
-    // Start music when overlay appears
-    try {
-      const audio = new Audio('/celebration.mp3')
-      audio.volume = 0.8
-      audio.play().catch(() => {})
-      audioRef.current = audio
-    } catch {
-      // Audio not available
-    }
+    // Use the pre-unlocked audio instance if available (bypasses autoplay block)
+    // Falls back to creating a new one in case the user clicked before unlock ran
+    const audio = unlockedAudio ?? new Audio('/celebration.mp3')
+    audio.currentTime = 0
+    audio.volume = 0.8
+    audio.play().catch(() => {})
 
-    // Stop and clean up when overlay unmounts (celebration ends)
     return () => {
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current.currentTime = 0
-        audioRef.current = null
-      }
+      audio.pause()
+      audio.currentTime = 0
     }
   }, [])
 
