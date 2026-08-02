@@ -3309,17 +3309,28 @@ async function routeRequest(req, res) {
     const tlName = team?.teamLeader?.name || actor.name || 'N/A'
     const teamName = team?.name || 'N/A'
 
-    // Find any active display to attach the ping to (use the first active one,
-    // or create a "default" record — pings are display-agnostic for now)
+    // Find or create a permanent default display to store pings, preventing cascade-deletion when custom screens are deleted
     let display = await prisma.displayScreen.findFirst({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
+      where: { token: 'system-default-token' },
       select: { id: true },
     })
     if (!display) {
-      // No display configured yet — still emit socket but skip DB save
-      console.warn('[Display] No active display found — ping not persisted')
-    } else {
+      try {
+        display = await prisma.displayScreen.create({
+          data: {
+            name: 'System Default Screen',
+            token: 'system-default-token',
+            theme: 'dark',
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      } catch (err) {
+        console.error('[Display] Error creating system default screen:', err.message)
+      }
+    }
+
+    if (display) {
       await prisma.displayPing.create({
         data: {
           displayId: display.id,
@@ -3329,6 +3340,8 @@ async function routeRequest(req, res) {
           course,
         },
       })
+    } else {
+      console.warn('[Display] System default screen could not be created/found — ping not persisted')
     }
 
     const memberUser = await prisma.user.findUnique({
