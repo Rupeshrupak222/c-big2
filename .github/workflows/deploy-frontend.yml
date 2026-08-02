@@ -40,7 +40,7 @@ jobs:
           NEXT_PUBLIC_CASHFREE_APP_ID=${{ secrets.NEXT_PUBLIC_CASHFREE_APP_ID }}
           NEXT_PUBLIC_CASHFREE_ENV=production
           NEXT_PUBLIC_API_URL=/api
-          NEXT_PUBLIC_SOCKET_URL=https://adyapancrm.in
+          NEXT_PUBLIC_SOCKET_URL=https://api.adyapan.com
           BACKEND_API_URL=http://127.0.0.1:4000/api
           EOF
 
@@ -54,7 +54,7 @@ jobs:
           NEXT_PUBLIC_CASHFREE_APP_ID: ${{ secrets.NEXT_PUBLIC_CASHFREE_APP_ID }}
           NEXT_PUBLIC_CASHFREE_ENV: production
           NEXT_PUBLIC_API_URL: /api
-          NEXT_PUBLIC_SOCKET_URL: https://adyapancrm.in
+          NEXT_PUBLIC_SOCKET_URL: https://api.adyapan.com
           BACKEND_API_URL: http://127.0.0.1:4000/api
 
       - name: Package build for transfer
