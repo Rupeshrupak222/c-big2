@@ -62,11 +62,11 @@ jobs:
             
             # 1. Add safe directory for git and fix ownership to prevent permission/ownership issues
             sudo git config --global --add safe.directory /var/www/adyapan-backend || true
-            sudo chown -R ubuntu:ubuntu /var/www/adyapan-backend || true
+          
             
             echo "→ Extracting backend build..."
             mkdir -p /var/www/adyapan-backend
-            tar -xzf /tmp/backend.tar.gz -C /var/www/adyapan-backend
+            time tar -xzf /tmp/backend.tar.gz -C /var/www/adyapan-backend
             rm -f /tmp/backend.tar.gz
             
             cd /var/www/adyapan-backend/backend
@@ -85,14 +85,17 @@ jobs:
               exit 1
             fi
 
-            echo "→ Re-generating Prisma client locally..."
-            npx prisma generate --schema=database/prisma/schema.prisma
+            echo "→ Ensuring Prisma client is up to date..."
+            time npx prisma generate --schema=database/prisma/schema.prisma
 
             echo "→ Syncing DB schema..."
-            npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "⚠ db push failed — check logs"
+            time npx prisma db push --schema=database/prisma/schema.prisma --skip-generate || {
+              echo "❌ Prisma DB Push failed!"
+              exit 1
+            }
 
             echo "→ Restarting PM2..."
-            pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js
+            time pm2 reload adyapan-crm-backend || pm2 start ecosystem.config.js
             pm2 save
 
             echo "→ Reloading Nginx config..."
@@ -103,13 +106,21 @@ jobs:
               sudo cp /var/www/adyapan-backend/nginx/adyapan-frontend.conf /etc/nginx/sites-enabled/adyapan-frontend
               sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
               sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm
-              sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
+              time sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
             else
               echo "⚠ SSL certificates not found for adyapancrm.in. Skipping Nginx updates to prevent configuration crash."
             fi
 
             echo "→ Health check..."
-            sleep 5
-            curl -sf http://localhost:4000/health || echo "Health check skipped"
+
+            for i in {1..10}; do
+              if curl -sf http://localhost:4000/health; then
+                echo "✅ Backend healthy"
+                break
+              fi
+
+              echo "Waiting for backend..."
+              sleep 2
+            done
 
             echo "✅ Deploy successful! $(date)"
