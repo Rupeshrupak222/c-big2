@@ -28,7 +28,15 @@ jobs:
           command_timeout: 10m
           script: |
             set -e
+            
+            # 1. Add safe directory for git and fix ownership to prevent permission/ownership issues
+            sudo git config --global --add safe.directory /var/www/adyapan-backend || true
+            sudo chown -R ubuntu:ubuntu /var/www/adyapan-backend || true
+            
             cd /var/www/adyapan-backend
+            
+            # 2. Remove git index lock if it exists from a previously failed run
+            rm -f .git/index.lock
 
             echo "→ Pulling latest code..."
             git fetch origin main
@@ -36,7 +44,22 @@ jobs:
 
             echo "→ Installing dependencies..."
             cd backend
+            
+            # Ensure PM2 logs directory exists so PM2 startup doesn't fail
+            mkdir -p logs
+            
+            # Load Node environment paths just in case they aren't loaded in non-interactive shell
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            export PATH=$PATH:/usr/bin:/usr/local/bin:/home/ubuntu/.npm-global/bin
+            
             npm ci --omit=dev 2>/dev/null || npm install --omit=dev
+
+            # 3. Check for .env file presence
+            if [ ! -f ".env" ]; then
+              echo "❌ Error: backend/.env file is missing! Cannot proceed with Prisma commands."
+              exit 1
+            fi
 
             echo "→ Generating Prisma client..."
             npx prisma generate --schema=database/prisma/schema.prisma
@@ -49,18 +72,22 @@ jobs:
             echo "→ Syncing DB schema..."
             npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "⚠ db push failed — check logs"
 
-
             echo "→ Restarting PM2..."
             pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js
             pm2 save
 
             echo "→ Reloading Nginx config..."
-            sudo cp /var/www/adyapan-backend/nginx/adyapan.conf /etc/nginx/sites-available/adyapan
-            sudo cp /var/www/adyapan-backend/nginx/adyapan-frontend.conf /etc/nginx/sites-enabled/adyapan-frontend
-            sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
-            # Enable adyapancrm site if not already linked
-            sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm
-            sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
+            # Only attempt to load SSL configs if Certbot certificates exist to avoid Nginx crash
+            if [ -d "/etc/letsencrypt/live/adyapancrm.in" ]; then
+              echo "SSL certificates detected. Copying configurations..."
+              sudo cp /var/www/adyapan-backend/nginx/adyapan.conf /etc/nginx/sites-available/adyapan
+              sudo cp /var/www/adyapan-backend/nginx/adyapan-frontend.conf /etc/nginx/sites-enabled/adyapan-frontend
+              sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
+              sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm
+              sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
+            else
+              echo "⚠ SSL certificates not found for adyapancrm.in. Skipping Nginx updates to prevent configuration crash."
+            fi
 
             echo "→ Health check..."
             sleep 5
