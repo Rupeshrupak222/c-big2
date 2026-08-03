@@ -159,6 +159,22 @@ const {
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
+// --- Multer Configuration for Avatar Upload ---
+const multer = require('multer')
+const avatarStorage = multer.memoryStorage()
+
+const uploadAvatarMiddleware = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 1 * 1024 * 1024 }, // 1MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true)
+    } else {
+      cb(new Error('Only images are allowed (jpg, jpeg, png, etc.)'))
+    }
+  }
+}).single('avatar')
+
 const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map(s => s.trim())
@@ -671,13 +687,22 @@ async function routeRequest(req, res) {
   let hrActor = null
 
   // Serve uploaded files statically
-  if (req.method === 'GET' && path.startsWith('/uploads/')) {
+  if (req.method === 'GET' && (path.startsWith('/uploads/') || path.startsWith('/api/uploads/'))) {
     const fs = require('fs')
     const pathModule = require('path')
-    const filePath = pathModule.join(__dirname, path)
+    const cleanPath = path.replace(/^\/api/, '')
+    const filePath = pathModule.join(__dirname, cleanPath)
     if (fs.existsSync(filePath)) {
       const ext = pathModule.extname(filePath).toLowerCase()
-      const mimeTypes = { '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel', '.csv': 'text/csv', '.png': 'image/png', '.jpg': 'image/jpeg' }
+      const mimeTypes = { 
+        '.pdf': 'application/pdf', 
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
+        '.xls': 'application/vnd.ms-excel', 
+        '.csv': 'text/csv', 
+        '.png': 'image/png', 
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg'
+      }
       res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' })
       fs.createReadStream(filePath).pipe(res)
     } else {
@@ -2883,37 +2908,62 @@ async function routeRequest(req, res) {
 
   // ═══════════════ AVATAR UPLOAD ═══════════════
   if (req.method === 'POST' && path === '/api/auth/upload-avatar') {
-    try {
-      const form = await readMultipartForm(req)
-      const file = form.files?.avatar || form.files?.file
-      if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
+    req.actor = actor
 
-      const fs = require('fs')
-      const pathModule = require('path')
-      const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
-      fs.mkdirSync(uploadsDir, { recursive: true })
+    uploadAvatarMiddleware(req, res, async (err) => {
+      if (err) {
+        sendJson(res, 400, { success: false, message: err.message })
+        return
+      }
 
-      // Delete old avatar if exists
+      if (!req.file) {
+        sendJson(res, 400, { success: false, message: 'No file provided' })
+        return
+      }
+
       try {
-        const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
-        if (user?.avatarUrl) {
-          const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
-          if (oldFile) fs.unlinkSync(pathModule.join(uploadsDir, oldFile))
-        }
-      } catch (_) { /* ignore */ }
+        const pathModule = require('path')
+        const Jimp = require('jimp')
+        const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
+        fs.mkdirSync(uploadsDir, { recursive: true })
 
-      const ext = (file.filename?.split('.').pop() || 'jpg').toLowerCase()
-      const savedName = `${actor.id}-${Date.now()}.${ext}`
-      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+        // Generate filename manually since we are using memoryStorage
+        const actorId = actor.id || 'unknown'
+        const ext = (req.file.originalname || '').split('.').pop() || 'jpg'
+        const savedName = `${actorId}-${Date.now()}.${ext.toLowerCase()}`
+        const outputPath = pathModule.join(uploadsDir, savedName)
 
-      const avatarUrl = `/api/uploads/avatars/${savedName}`
+        // Delete old avatar if exists
+        try {
+          const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
+          if (user?.avatarUrl) {
+            const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
+            if (oldFile) {
+              const oldFilePath = pathModule.join(uploadsDir, oldFile)
+              if (fs.existsSync(oldFilePath)) {
+                fs.unlinkSync(oldFilePath)
+              }
+            }
+          }
+        } catch (_) { /* ignore */ }
 
-      await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
-      sendJson(res, 200, { success: true, avatarUrl })
-    } catch (err) {
-      sendJson(res, 500, { success: false, message: err.message })
-    }
+        // Process and compress image using Jimp
+        const image = await Jimp.read(req.file.buffer)
+        
+        await image
+          .resize(400, Jimp.AUTO) // Scale down to width of 400px, keeping ratio
+          .quality(75) // Reduce quality for compression
+          .writeAsync(outputPath)
+
+        const avatarUrl = `/api/uploads/avatars/${savedName}`
+
+        await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
+        sendJson(res, 200, { success: true, avatarUrl })
+      } catch (err) {
+        console.error('[Avatar Upload Error]:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+    })
     return
   }
 
