@@ -87,24 +87,25 @@ export function ProfilePage() {
     setUploadingAvatar(true)
     setAvatarError(null)
     try {
-      const supabase = createClient()
-      const ext = file.name.split('.').pop() || 'jpg'
-      const path = `avatars/${profile.email || 'user'}-${Date.now()}.${ext}`
-      const { data, error } = await supabase.storage
-        .from('avatars')
-        .upload(path, file, { cacheControl: '3600', upsert: true })
-      if (error) throw new Error(error.message)
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(data.path)
-      const updated = { ...profile, avatarUrl: urlData.publicUrl }
-      saveProfile(updated)
-      setProfile(updated)
+      const { authFetch } = await import('@/lib/auth')
+      const formData = new FormData()
+      formData.append('avatar', file)
+      const res = await authFetch('/auth/upload-avatar', { method: 'POST', body: formData })
+      const data = await res.json()
+      if (data.success && data.avatarUrl) {
+        const updated = { ...profile, avatarUrl: data.avatarUrl }
+        saveProfile(updated)
+        setProfile(updated)
+      } else {
+        throw new Error(data.message || 'Upload failed')
+      }
     } catch (e: any) {
-      // Fallback: use object URL locally (won't persist across sessions)
+      // Fallback: use object URL locally
       const localUrl = URL.createObjectURL(file)
       const updated = { ...profile, avatarUrl: localUrl }
       saveProfile(updated)
       setProfile(updated)
-      setAvatarError('Photo saved locally. Storage bucket not configured for permanent save.')
+      setAvatarError('Photo saved locally. Could not upload to server.')
     } finally {
       setUploadingAvatar(false)
     }

@@ -730,6 +730,7 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -2877,6 +2878,43 @@ async function routeRequest(req, res) {
     const result = await findUserById(prisma, actor.id)
     if (sessionId) result.sessionId = sessionId
     sendJson(res, 200, result)
+    return
+  }
+
+  // ═══════════════ AVATAR UPLOAD ═══════════════
+  if (req.method === 'POST' && path === '/api/auth/upload-avatar') {
+    try {
+      const form = await readMultipartForm(req)
+      const file = form.files?.avatar || form.files?.file
+      if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
+
+      const fs = require('fs')
+      const pathModule = require('path')
+      const crypto = require('crypto')
+      const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
+      fs.mkdirSync(uploadsDir, { recursive: true })
+
+      // Delete old avatar if exists
+      try {
+        const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
+        if (user?.avatarUrl) {
+          const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
+          if (oldFile) fs.unlinkSync(pathModule.join(uploadsDir, oldFile))
+        }
+      } catch (_) { /* ignore */ }
+
+      const ext = (file.filename?.split('.').pop() || 'jpg').toLowerCase()
+      const savedName = `${actor.id}-${Date.now()}.${ext}`
+      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+
+      const baseUrl = (process.env.BACKEND_PUBLIC_URL || process.env.FRONTEND_PUBLIC_URL || 'https://api.adyapancrm.in').replace(/\/+$/, '')
+      const avatarUrl = `${baseUrl}/uploads/avatars/${savedName}`
+
+      await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
+      sendJson(res, 200, { success: true, avatarUrl })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
     return
   }
 
