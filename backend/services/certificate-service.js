@@ -27,7 +27,7 @@ function optional(value) {
 function certificateTemplatePath(value) {
   const rawPath = required(value, 'pdfPath').replace(/\\/g, '/')
   const normalized = rawPath.replace(/^\.\//, '')
-  const prefix = 'backend/uploads/certificate-templates/'
+  const prefix = 'uploads/certificate-templates/'
 
   if (
     !normalized.startsWith(prefix) ||

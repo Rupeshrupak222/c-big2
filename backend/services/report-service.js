@@ -148,12 +148,12 @@ function notFound(message) {
 
 function resolveLocalPdfPath(pdfPath) {
   const rawPath = String(pdfPath || '').trim().replace(/\\/g, '/')
-  const templateRoot = path.resolve(__dirname, '..', 'uploads', 'certificate-templates')
+  const templateRoot = path.resolve(__dirname, '..', '..', 'uploads', 'certificate-templates')
   const candidate = path.resolve(__dirname, '..', '..', rawPath)
   const relativePath = path.relative(templateRoot, candidate)
 
   if (
-    !rawPath.startsWith('backend/uploads/certificate-templates/') ||
+    !rawPath.startsWith('uploads/certificate-templates/') ||
     !relativePath ||
     relativePath.startsWith('..') ||
     path.isAbsolute(relativePath) ||

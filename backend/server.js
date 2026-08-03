@@ -691,7 +691,7 @@ async function routeRequest(req, res) {
     const fs = require('fs')
     const pathModule = require('path')
     const cleanPath = path.replace(/^\/api/, '')
-    const filePath = pathModule.join(__dirname, cleanPath)
+    const filePath = pathModule.join(__dirname, '..', cleanPath)
     if (fs.existsSync(filePath)) {
       const ext = pathModule.extname(filePath).toLowerCase()
       const mimeTypes = { 
@@ -2425,7 +2425,7 @@ async function routeRequest(req, res) {
       const fs = require('fs')
       const pathModule = require('path')
       const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'hr-reports')
+      const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'hr-reports')
       fs.mkdirSync(uploadsDir, { recursive: true })
       const ext = file.filename?.split('.').pop() || 'pdf'
       const savedName = `${crypto.randomUUID()}.${ext}`
@@ -2924,7 +2924,7 @@ async function routeRequest(req, res) {
       try {
         const pathModule = require('path')
         const Jimp = require('jimp')
-        const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
+        const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'avatars')
         fs.mkdirSync(uploadsDir, { recursive: true })
 
         // Generate filename manually since we are using memoryStorage
