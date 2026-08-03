@@ -35,7 +35,7 @@ jobs:
       - name: Package backend for transfer
         run: |
           mkdir -p deploy-backend
-          cp -r backend/. deploy-backend/
+          cp -r backend deploy-backend/
           cp -r nginx deploy-backend/
           tar -czf backend.tar.gz -C deploy-backend .
 
