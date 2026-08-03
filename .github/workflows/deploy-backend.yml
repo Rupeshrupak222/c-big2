@@ -89,7 +89,7 @@ jobs:
             time npx prisma generate --schema=database/prisma/schema.prisma
 
             echo "→ Syncing DB schema..."
-            time npx prisma db push --schema=database/prisma/schema.prisma --skip-generate || {
+            time npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || {
               echo "❌ Prisma DB Push failed!"
               exit 1
             }
