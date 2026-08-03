@@ -2907,8 +2907,7 @@ async function routeRequest(req, res) {
       const savedName = `${actor.id}-${Date.now()}.${ext}`
       fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
 
-      const baseUrl = (process.env.BACKEND_PUBLIC_URL || process.env.FRONTEND_PUBLIC_URL || 'https://api.adyapancrm.in').replace(/\/+$/, '')
-      const avatarUrl = `${baseUrl}/uploads/avatars/${savedName}`
+      const avatarUrl = `/api/uploads/avatars/${savedName}`
 
       await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
       sendJson(res, 200, { success: true, avatarUrl })
