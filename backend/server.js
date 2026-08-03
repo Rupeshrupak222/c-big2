@@ -4907,26 +4907,54 @@ async function routeRequest(req, res) {
       }
       const todayStart = new Date()
       todayStart.setHours(0, 0, 0, 0)
-      const pings = await prisma.displayPing.findMany({
+      // 1. Fetch today's manual pings from DisplayPing table
+      const manualPings = await prisma.displayPing.findMany({
         where: { createdAt: { gte: todayStart } },
         orderBy: { createdAt: 'asc' },
         select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
       })
 
-      // Fetch avatarUrls for all unique executives in these pings
-      const execNames = Array.from(new Set(pings.map(p => p.executiveName)))
-      const users = await prisma.user.findMany({
-        where: { name: { in: execNames } },
-        select: { name: true, avatarUrl: true },
+      // 2. Fetch today's actual CRM sales from Sale table
+      const crmSales = await prisma.sale.findMany({
+        where: { createdAt: { gte: todayStart } },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          salesperson: { select: { name: true, avatarUrl: true } },
+          team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          course: { select: { name: true } },
+        },
       })
-      const avatarMap = new Map(users.map(u => [u.name, u.avatarUrl]))
 
-      const pingsWithAvatars = pings.map(p => ({
-        ...p,
-        avatarUrl: avatarMap.get(p.executiveName) || null,
+      // 3. Format CRM sales to match ping structure
+      const formattedCrmSales = crmSales.map(s => ({
+        id: s.id,
+        executiveName: s.salesperson.name,
+        tlName: s.team?.teamLeader?.name || 'N/A',
+        teamName: s.team?.name || 'N/A',
+        course: s.course.name,
+        createdAt: s.createdAt,
+        avatarUrl: s.salesperson.avatarUrl || null,
       }))
 
-      sendJson(res, 200, { success: true, pings: pingsWithAvatars }, req.headers)
+      // 4. Fetch avatarUrls for manual pings
+      const manualExecNames = Array.from(new Set(manualPings.map(p => p.executiveName)))
+      const manualUsers = await prisma.user.findMany({
+        where: { name: { in: manualExecNames } },
+        select: { name: true, avatarUrl: true },
+      })
+      const manualAvatarMap = new Map(manualUsers.map(u => [u.name, u.avatarUrl]))
+
+      const formattedManualPings = manualPings.map(p => ({
+        ...p,
+        avatarUrl: manualAvatarMap.get(p.executiveName) || null,
+      }))
+
+      // 5. Merge and sort chronologically
+      const allPings = [...formattedManualPings, ...formattedCrmSales].sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      })
+
+      sendJson(res, 200, { success: true, pings: allPings }, req.headers)
     } catch (err) {
       console.error('[Display] pings endpoint error:', err)
       sendJson(res, 500, { success: false, message: 'Failed to fetch pings' }, req.headers)
