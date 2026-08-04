@@ -126,6 +126,14 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   // celebration sounds play without restriction.
   const [audioUnlocked, setAudioUnlocked] = useState(false)
   const audioCtxRef = useRef<AudioContext | null>(null)
+  const celebrationAudioRef = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      celebrationAudioRef.current = new Audio('/celebration.mp3')
+      celebrationAudioRef.current.load()
+    }
+  }, [])
 
   function unlockAudio() {
     if (audioUnlocked) return
@@ -138,14 +146,17 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
       src.connect(ctx.destination)
       src.start(0)
 
-      // Play a dummy HTML5 Audio element inside user gesture to unlock HTML5 Audio elements
-      const dummyAudio = new Audio('/celebration.mp3')
-      dummyAudio.volume = 0
-      dummyAudio.play()
-        .then(() => {
-          dummyAudio.pause()
-        })
-        .catch(e => console.warn('[Audio] Failed to pre-play dummy audio:', e))
+      // Unlock the single shared HTML5 Audio element during the gesture
+      if (celebrationAudioRef.current) {
+        celebrationAudioRef.current.play()
+          .then(() => {
+            if (celebrationAudioRef.current) {
+              celebrationAudioRef.current.pause()
+              celebrationAudioRef.current.currentTime = 0
+            }
+          })
+          .catch(e => console.warn('[Audio] Failed to pre-play celebration audio:', e))
+      }
 
       ctx.resume().then(() => {
         audioCtxRef.current = ctx
@@ -284,8 +295,20 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-orange-50 via-white to-amber-50 text-gray-900">
       {/* Celebration */}
-      {celebration && <CelebrationOverlay sale={celebration} audioUnlocked={audioUnlocked} />}
-      {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} audioUnlocked={audioUnlocked} />}
+      {celebration && (
+        <CelebrationOverlay
+          sale={celebration}
+          audioUnlocked={audioUnlocked}
+          celebrationAudioRef={celebrationAudioRef}
+        />
+      )}
+      {dayEndWinner && (
+        <DayEndWinnerOverlay
+          data={dayEndWinner}
+          audioUnlocked={audioUnlocked}
+          celebrationAudioRef={celebrationAudioRef}
+        />
+      )}
 
       {/* Mascot removed from main display — only in DayEndWinner overlay */}
 
@@ -582,20 +605,31 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: 1 | 2 | 3 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
 
 // ── CELEBRATION OVERLAY — Full screen, packed, girl running ──────────────────
-function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnlocked: boolean }) {
+function CelebrationOverlay({
+  sale,
+  audioUnlocked,
+  celebrationAudioRef,
+}: {
+  sale: SaleEvent
+  audioUnlocked: boolean
+  celebrationAudioRef: React.RefObject<HTMLAudioElement | null>
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
-    if (!audioUnlocked) return // browser would block it — skip silently
-    const audio = new Audio('/celebration.mp3')
+    if (!audioUnlocked || !celebrationAudioRef.current) return // browser would block it — skip silently
+    const audio = celebrationAudioRef.current
     audio.volume = 0.8
     audio.loop = true
-    audio.play().catch(() => {})
+    audio.currentTime = 0
+    audio.play().catch(err => {
+      console.error('[CelebrationOverlay] failed to play celebration sound:', err)
+    })
     return () => {
       audio.pause()
       audio.currentTime = 0
     }
-  }, [audioUnlocked])
+  }, [audioUnlocked, celebrationAudioRef])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -862,21 +896,32 @@ function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnl
 }
 
 // ── DAY END WINNER OVERLAY — Phased: Both → Boy kicks loser away → Winner declared ──
-function DayEndWinnerOverlay({ data, audioUnlocked }: { data: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number }; audioUnlocked: boolean }) {
+function DayEndWinnerOverlay({
+  data,
+  audioUnlocked,
+  celebrationAudioRef,
+}: {
+  data: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number }
+  audioUnlocked: boolean
+  celebrationAudioRef: React.RefObject<HTMLAudioElement | null>
+}) {
   const hasTwoTeams = !!data.loser.team
   const [phase, setPhase] = useState(hasTwoTeams ? 1 : 3) // skip battle if only 1 team
 
   useEffect(() => {
-    if (!audioUnlocked) return
-    const audio = new Audio('/celebration.mp3')
+    if (!audioUnlocked || !celebrationAudioRef.current) return
+    const audio = celebrationAudioRef.current
     audio.volume = 0.8
     audio.loop = true
-    audio.play().catch(() => {})
+    audio.currentTime = 0
+    audio.play().catch(err => {
+      console.error('[DayEndWinnerOverlay] failed to play day end sound:', err)
+    })
     return () => {
       audio.pause()
       audio.currentTime = 0
     }
-  }, [audioUnlocked])
+  }, [audioUnlocked, celebrationAudioRef])
 
   useEffect(() => {
     if (!hasTwoTeams) return // already on phase 3
