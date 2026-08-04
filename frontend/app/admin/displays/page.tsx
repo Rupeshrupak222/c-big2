@@ -252,7 +252,7 @@ function DisplayCard({
             <p className="text-xs text-gray-500 mt-0.5 truncate">{display.location}</p>
           )}
         </div>
-        <div className="flex items-center gap-1 ml-2">
+        {/* <div className="flex items-center gap-1 ml-2">
           <span className={cn(
             'inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full',
             display.status === 'ONLINE'
@@ -262,14 +262,14 @@ function DisplayCard({
             <span className={cn('w-1.5 h-1.5 rounded-full', display.status === 'ONLINE' ? 'bg-emerald-500' : 'bg-gray-400')} />
             {display.status}
           </span>
-        </div>
+        </div> */}
       </div>
 
       {/* Theme / Active */}
       <div className="flex items-center gap-2 mb-4">
-        <span className="text-[10px] font-semibold uppercase text-gray-400 bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded">
+        {/* <span className="text-[10px] font-semibold uppercase text-gray-400 bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded">
           {display.theme} theme
-        </span>
+        </span> */}
         {!display.isActive && (
           <span className="text-[10px] font-semibold uppercase text-red-500 bg-red-50 px-2 py-0.5 rounded">
             Disabled
