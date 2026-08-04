@@ -285,7 +285,7 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-orange-50 via-white to-amber-50 text-gray-900">
       {/* Celebration */}
       {celebration && <CelebrationOverlay sale={celebration} audioUnlocked={audioUnlocked} />}
-      {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} />}
+      {dayEndWinner && <DayEndWinnerOverlay data={dayEndWinner} audioUnlocked={audioUnlocked} />}
 
       {/* Mascot removed from main display — only in DayEndWinner overlay */}
 
@@ -589,6 +589,7 @@ function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnl
     if (!audioUnlocked) return // browser would block it — skip silently
     const audio = new Audio('/celebration.mp3')
     audio.volume = 0.8
+    audio.loop = true
     audio.play().catch(() => {})
     return () => {
       audio.pause()
@@ -861,9 +862,21 @@ function CelebrationOverlay({ sale, audioUnlocked }: { sale: SaleEvent; audioUnl
 }
 
 // ── DAY END WINNER OVERLAY — Phased: Both → Boy kicks loser away → Winner declared ──
-function DayEndWinnerOverlay({ data }: { data: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number } }) {
+function DayEndWinnerOverlay({ data, audioUnlocked }: { data: { winner: { team: string; sales: number }; loser: { team: string | null; sales: number }; totalSales: number }; audioUnlocked: boolean }) {
   const hasTwoTeams = !!data.loser.team
   const [phase, setPhase] = useState(hasTwoTeams ? 1 : 3) // skip battle if only 1 team
+
+  useEffect(() => {
+    if (!audioUnlocked) return
+    const audio = new Audio('/celebration.mp3')
+    audio.volume = 0.8
+    audio.loop = true
+    audio.play().catch(() => {})
+    return () => {
+      audio.pause()
+      audio.currentTime = 0
+    }
+  }, [audioUnlocked])
 
   useEffect(() => {
     if (!hasTwoTeams) return // already on phase 3
