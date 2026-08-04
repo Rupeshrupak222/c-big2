@@ -137,6 +137,16 @@ export default function DisplayPage({ params }: { params: { token: string } }) {
       src.buffer = buf
       src.connect(ctx.destination)
       src.start(0)
+
+      // Play a dummy HTML5 Audio element inside user gesture to unlock HTML5 Audio elements
+      const dummyAudio = new Audio('/celebration.mp3')
+      dummyAudio.volume = 0
+      dummyAudio.play()
+        .then(() => {
+          dummyAudio.pause()
+        })
+        .catch(e => console.warn('[Audio] Failed to pre-play dummy audio:', e))
+
       ctx.resume().then(() => {
         audioCtxRef.current = ctx
         setAudioUnlocked(true)
