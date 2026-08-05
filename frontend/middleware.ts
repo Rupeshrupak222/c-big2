@@ -27,7 +27,8 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // Skip auth check for public pages, API routes, and static files
-  if (isPublicPath(pathname) || pathname.startsWith('/api/')) {
+  const isStaticAudio = /\.(mp3|wav)$/i.test(pathname)
+  if (isPublicPath(pathname) || pathname.startsWith('/api/') || isStaticAudio) {
     return NextResponse.next()
   }
 

@@ -159,6 +159,22 @@ const {
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
 
+// --- Multer Configuration for Avatar Upload ---
+const multer = require('multer')
+const avatarStorage = multer.memoryStorage()
+
+const uploadAvatarMiddleware = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 1 * 1024 * 1024 }, // 1MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true)
+    } else {
+      cb(new Error('Only images are allowed (jpg, jpeg, png, etc.)'))
+    }
+  }
+}).single('avatar')
+
 const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map(s => s.trim())
@@ -671,13 +687,22 @@ async function routeRequest(req, res) {
   let hrActor = null
 
   // Serve uploaded files statically
-  if (req.method === 'GET' && path.startsWith('/uploads/')) {
+  if (req.method === 'GET' && (path.startsWith('/uploads/') || path.startsWith('/api/uploads/'))) {
     const fs = require('fs')
     const pathModule = require('path')
-    const filePath = pathModule.join(__dirname, path)
+    const cleanPath = path.replace(/^\/api/, '')
+    const filePath = pathModule.join(__dirname, '..', cleanPath)
     if (fs.existsSync(filePath)) {
       const ext = pathModule.extname(filePath).toLowerCase()
-      const mimeTypes = { '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel', '.csv': 'text/csv', '.png': 'image/png', '.jpg': 'image/jpeg' }
+      const mimeTypes = { 
+        '.pdf': 'application/pdf', 
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
+        '.xls': 'application/vnd.ms-excel', 
+        '.csv': 'text/csv', 
+        '.png': 'image/png', 
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg'
+      }
       res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' })
       fs.createReadStream(filePath).pipe(res)
     } else {
@@ -725,7 +750,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
-  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
+  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -1547,6 +1572,92 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Operations: Edit enrollment (ops team can edit name, amount, course etc.) ──
+  if (req.method === 'PUT' && path === '/api/operations/enrollments/edit') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount } = body
+      if (!enrollmentId) {
+        sendJson(res, 400, { success: false, message: 'enrollmentId is required' })
+        return
+      }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Update student details if provided
+      const studentUpdates = {}
+      if (studentName && studentName.trim()) studentUpdates.name = studentName.trim()
+      if (studentEmail && studentEmail.trim()) studentUpdates.email = studentEmail.trim()
+      if (studentMobile && studentMobile.trim()) studentUpdates.mobile = studentMobile.trim()
+
+      if (Object.keys(studentUpdates).length > 0) {
+        await prisma.student.update({
+          where: { id: enrollment.studentId },
+          data: studentUpdates,
+        })
+      }
+
+      // Update enrollment financial details if provided
+      const enrollmentUpdates = {}
+      const discountVal = (discount !== undefined && discount !== null) ? Number(discount) || 0 : Number(enrollment.discount || 0)
+
+      if (totalCourseFee !== undefined && totalCourseFee !== null) {
+        const newTotal = Number(totalCourseFee)
+        if (newTotal > 0) {
+          const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
+          enrollmentUpdates.totalCourseFee = newTotal
+          enrollmentUpdates.paidAmount = currentPaid
+          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+        }
+      } else if (paidAmount !== undefined && paidAmount !== null) {
+        const newPaid = Number(paidAmount)
+        const total = Number(enrollment.totalCourseFee)
+        enrollmentUpdates.paidAmount = newPaid
+        enrollmentUpdates.pendingAmount = Math.max(total - newPaid - discountVal, 0)
+        enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+      }
+
+      if (discount !== undefined && discount !== null) {
+        enrollmentUpdates.discount = discountVal
+        // If only discount changed (no fee/paid changes), recalculate pending
+        if (totalCourseFee === undefined && paidAmount === undefined) {
+          const total = Number(enrollment.totalCourseFee)
+          const paid = Number(enrollment.paidAmount)
+          enrollmentUpdates.pendingAmount = Math.max(total - paid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (paid + discountVal) >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
+        }
+      }
+
+      // If course name changed, find/match course
+      if (courseName && courseName.trim() && courseName.trim() !== enrollment.course.name) {
+        const matchedCourse = await prisma.course.findFirst({ where: { name: { contains: courseName.trim(), mode: 'insensitive' } } })
+        if (matchedCourse) {
+          enrollmentUpdates.courseId = matchedCourse.id
+        }
+      }
+
+      if (Object.keys(enrollmentUpdates).length > 0) {
+        await prisma.enrollment.update({
+          where: { id: enrollmentId },
+          data: enrollmentUpdates,
+        })
+      }
+
+      sendJson(res, 200, { success: true, message: 'Enrollment updated successfully' })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
   const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
   if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
@@ -1942,13 +2053,36 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/operations/payments/collect') {
     try {
       const body = await readJsonBody(req)
+      const discountAmount = Number(body.discount) || 0
+
       const result = await recordManualPayment(prisma, {
         enrollmentId: body.enrollmentId,
         amountPaid: Number(body.amountPaid),
         paymentMode: body.paymentMode,
         paidAt: body.paidAt,
         notes: body.notes,
+        discount: discountAmount,
       })
+
+      // If discount was provided, update enrollment discount and adjust pending
+      if (discountAmount > 0) {
+        const enrollment = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId } })
+        if (enrollment) {
+          const currentDiscount = Number(enrollment.discount || 0)
+          const newDiscount = currentDiscount + discountAmount
+          const newTotal = Number(enrollment.totalCourseFee)
+          const newPaid = Number(enrollment.paidAmount)
+          const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
+          await prisma.enrollment.update({
+            where: { id: body.enrollmentId },
+            data: {
+              discount: newDiscount,
+              pendingAmount: newPending,
+              paymentStatus: newPending === 0 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING',
+            },
+          })
+        }
+      }
 
       sendJson(res, 200, result)
     } catch (err) {
@@ -2948,7 +3082,7 @@ async function routeRequest(req, res) {
       const fs = require('fs')
       const pathModule = require('path')
       const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'hr-reports')
+      const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'hr-reports')
       fs.mkdirSync(uploadsDir, { recursive: true })
       const ext = file.filename?.split('.').pop() || 'pdf'
       const savedName = `${crypto.randomUUID()}.${ext}`
@@ -3431,38 +3565,62 @@ async function routeRequest(req, res) {
 
   // ═══════════════ AVATAR UPLOAD ═══════════════
   if (req.method === 'POST' && path === '/api/auth/upload-avatar') {
-    try {
-      const form = await readMultipartForm(req)
-      const file = form.files?.avatar || form.files?.file
-      if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
+    req.actor = actor
 
-      const fs = require('fs')
-      const pathModule = require('path')
-      const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
-      fs.mkdirSync(uploadsDir, { recursive: true })
+    uploadAvatarMiddleware(req, res, async (err) => {
+      if (err) {
+        sendJson(res, 400, { success: false, message: err.message })
+        return
+      }
 
-      // Delete old avatar if exists
+      if (!req.file) {
+        sendJson(res, 400, { success: false, message: 'No file provided' })
+        return
+      }
+
       try {
-        const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
-        if (user?.avatarUrl) {
-          const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
-          if (oldFile) fs.unlinkSync(pathModule.join(uploadsDir, oldFile))
-        }
-      } catch (_) { /* ignore */ }
+        const pathModule = require('path')
+        const Jimp = require('jimp')
+        const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'avatars')
+        fs.mkdirSync(uploadsDir, { recursive: true })
 
-      const ext = (file.filename?.split('.').pop() || 'jpg').toLowerCase()
-      const savedName = `${actor.id}-${Date.now()}.${ext}`
-      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+        // Generate filename manually since we are using memoryStorage
+        const actorId = actor.id || 'unknown'
+        const ext = (req.file.originalname || '').split('.').pop() || 'jpg'
+        const savedName = `${actorId}-${Date.now()}.${ext.toLowerCase()}`
+        const outputPath = pathModule.join(uploadsDir, savedName)
 
-      const baseUrl = (process.env.BACKEND_PUBLIC_URL || process.env.FRONTEND_PUBLIC_URL || 'https://api.adyapancrm.in').replace(/\/+$/, '')
-      const avatarUrl = `${baseUrl}/uploads/avatars/${savedName}`
+        // Delete old avatar if exists
+        try {
+          const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
+          if (user?.avatarUrl) {
+            const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
+            if (oldFile) {
+              const oldFilePath = pathModule.join(uploadsDir, oldFile)
+              if (fs.existsSync(oldFilePath)) {
+                fs.unlinkSync(oldFilePath)
+              }
+            }
+          }
+        } catch (_) { /* ignore */ }
 
-      await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
-      sendJson(res, 200, { success: true, avatarUrl })
-    } catch (err) {
-      sendJson(res, 500, { success: false, message: err.message })
-    }
+        // Process and compress image using Jimp
+        const image = await Jimp.read(req.file.buffer)
+        
+        await image
+          .resize(400, Jimp.AUTO) // Scale down to width of 400px, keeping ratio
+          .quality(75) // Reduce quality for compression
+          .writeAsync(outputPath)
+
+        const avatarUrl = `/api/uploads/avatars/${savedName}`
+
+        await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
+        sendJson(res, 200, { success: true, avatarUrl })
+      } catch (err) {
+        console.error('[Avatar Upload Error]:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+    })
     return
   }
 
@@ -3895,17 +4053,28 @@ async function routeRequest(req, res) {
     const tlName = team?.teamLeader?.name || actor.name || 'N/A'
     const teamName = team?.name || 'N/A'
 
-    // Find any active display to attach the ping to (use the first active one,
-    // or create a "default" record — pings are display-agnostic for now)
+    // Find or create a permanent default display to store pings, preventing cascade-deletion when custom screens are deleted
     let display = await prisma.displayScreen.findFirst({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
+      where: { token: 'system-default-token' },
       select: { id: true },
     })
     if (!display) {
-      // No display configured yet — still emit socket but skip DB save
-      console.warn('[Display] No active display found — ping not persisted')
-    } else {
+      try {
+        display = await prisma.displayScreen.create({
+          data: {
+            name: 'System Default Screen',
+            token: 'system-default-token',
+            theme: 'dark',
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      } catch (err) {
+        console.error('[Display] Error creating system default screen:', err.message)
+      }
+    }
+
+    if (display) {
       await prisma.displayPing.create({
         data: {
           displayId: display.id,
@@ -3915,6 +4084,8 @@ async function routeRequest(req, res) {
           course,
         },
       })
+    } else {
+      console.warn('[Display] System default screen could not be created/found — ping not persisted')
     }
 
     const memberUser = await prisma.user.findUnique({
@@ -5443,26 +5614,54 @@ async function routeRequest(req, res) {
       }
       const todayStart = new Date()
       todayStart.setHours(0, 0, 0, 0)
-      const pings = await prisma.displayPing.findMany({
+      // 1. Fetch today's manual pings from DisplayPing table
+      const manualPings = await prisma.displayPing.findMany({
         where: { createdAt: { gte: todayStart } },
         orderBy: { createdAt: 'asc' },
         select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
       })
 
-      // Fetch avatarUrls for all unique executives in these pings
-      const execNames = Array.from(new Set(pings.map(p => p.executiveName)))
-      const users = await prisma.user.findMany({
-        where: { name: { in: execNames } },
-        select: { name: true, avatarUrl: true },
+      // 2. Fetch today's actual CRM sales from Sale table
+      const crmSales = await prisma.sale.findMany({
+        where: { createdAt: { gte: todayStart } },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          salesperson: { select: { name: true, avatarUrl: true } },
+          team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          course: { select: { name: true } },
+        },
       })
-      const avatarMap = new Map(users.map(u => [u.name, u.avatarUrl]))
 
-      const pingsWithAvatars = pings.map(p => ({
-        ...p,
-        avatarUrl: avatarMap.get(p.executiveName) || null,
+      // 3. Format CRM sales to match ping structure
+      const formattedCrmSales = crmSales.map(s => ({
+        id: s.id,
+        executiveName: s.salesperson.name,
+        tlName: s.team?.teamLeader?.name || 'N/A',
+        teamName: s.team?.name || 'N/A',
+        course: s.course.name,
+        createdAt: s.createdAt,
+        avatarUrl: s.salesperson.avatarUrl || null,
       }))
 
-      sendJson(res, 200, { success: true, pings: pingsWithAvatars }, req.headers)
+      // 4. Fetch avatarUrls for manual pings
+      const manualExecNames = Array.from(new Set(manualPings.map(p => p.executiveName)))
+      const manualUsers = await prisma.user.findMany({
+        where: { name: { in: manualExecNames } },
+        select: { name: true, avatarUrl: true },
+      })
+      const manualAvatarMap = new Map(manualUsers.map(u => [u.name, u.avatarUrl]))
+
+      const formattedManualPings = manualPings.map(p => ({
+        ...p,
+        avatarUrl: manualAvatarMap.get(p.executiveName) || null,
+      }))
+
+      // 5. Merge and sort chronologically
+      const allPings = [...formattedManualPings, ...formattedCrmSales].sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      })
+
+      sendJson(res, 200, { success: true, pings: allPings }, req.headers)
     } catch (err) {
       console.error('[Display] pings endpoint error:', err)
       sendJson(res, 500, { success: false, message: 'Failed to fetch pings' }, req.headers)

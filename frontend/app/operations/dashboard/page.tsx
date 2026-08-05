@@ -71,6 +71,7 @@ type Enrollment = {
   totalCourseFee: number
   paidAmount: number
   pendingAmount: number
+  discount: number
   batch: string
   poc: string
   status: 'PAID' | 'ACTIVE' | 'REMINDER_DUE' | 'OVERDUE' | 'HOLD'
@@ -119,11 +120,17 @@ export default function OperationsDashboard() {
   const [payAmount, setPayAmount] = useState('')
   const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER'>('CASH')
   const [payNotes, setPayNotes] = useState('')
+  const [payDiscount, setPayDiscount] = useState('')
   const [submittingPayment, setSubmittingPayment] = useState(false)
 
   // View Details drawer modal state
   const [viewModalOpen, setViewModalOpen] = useState(false)
   const [viewEnrollment, setViewEnrollment] = useState<Enrollment | null>(null)
+
+  // Edit enrollment state (for operations team)
+  const [editMode, setEditMode] = useState(false)
+  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
 
   // Date Rescheduling state (Option 1)
   const [editDateMode, setEditDateMode] = useState(false)
@@ -218,8 +225,15 @@ export default function OperationsDashboard() {
         return item.date.startsWith(batchFilter)
       })()
       let matchesStatus = true
-      if (statusFilter === '1ST_INSTALLMENT') {
-        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0
+      if (statusFilter === 'REG_DONE') {
+        // Only reg payment (1 payment), still pending, NOT Job Assistance half paid
+        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
+      } else if (statusFilter === '1ST_PAID') {
+        // 2+ payments, still pending, NOT Job Assistance
+        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
+      } else if (statusFilter === 'HALF_PAID') {
+        // Job Assistance with half or more paid
+        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount > 0 && item.pendingAmount > 0
       } else if (statusFilter !== 'ALL') {
         matchesStatus = item.status === statusFilter
       }
@@ -390,12 +404,13 @@ export default function OperationsDashboard() {
     e.preventDefault()
     if (!viewEnrollment) return
     const amount = Number(payAmount)
+    const discount = Number(payDiscount) || 0
     if (isNaN(amount) || amount <= 0) {
       addToast({ title: 'Invalid Amount', description: 'Please enter a valid payment amount.', type: 'error' })
       return
     }
-    if (amount > viewEnrollment.pendingAmount) {
-      addToast({ title: 'Amount Exceeded', description: 'Payment amount cannot exceed the pending due amount.', type: 'error' })
+    if ((amount + discount) > viewEnrollment.pendingAmount) {
+      addToast({ title: 'Amount Exceeded', description: 'Payment + discount cannot exceed the pending due amount.', type: 'error' })
       return
     }
 
@@ -408,11 +423,12 @@ export default function OperationsDashboard() {
           amountPaid: amount,
           paymentMode: payMode,
           notes: payNotes,
+          discount: discount,
         }),
       })
       const result = await res.json()
       if (result.success) {
-        addToast({ title: 'Payment Recorded', description: 'The payment has been successfully logged.', type: 'success' })
+        addToast({ title: 'Payment Recorded', description: `Payment of ₹${amount.toLocaleString()}${discount > 0 ? ` with ₹${discount.toLocaleString()} discount` : ''} logged successfully.`, type: 'success' })
 
         // Append payment to list in View Details Modal to update UI dynamically
         const newPayment: EnrollmentPayment = {
@@ -424,12 +440,13 @@ export default function OperationsDashboard() {
         }
 
         const updatedPayments = viewEnrollment.payments ? [newPayment, ...viewEnrollment.payments] : [newPayment]
-        const remainingDues = Math.max(viewEnrollment.pendingAmount - amount, 0)
+        const remainingDues = Math.max(viewEnrollment.pendingAmount - amount - discount, 0)
 
         setViewEnrollment({
           ...viewEnrollment,
           paidAmount: viewEnrollment.paidAmount + amount,
           pendingAmount: remainingDues,
+          discount: (viewEnrollment.discount || 0) + discount,
           status: remainingDues === 0 ? 'PAID' : viewEnrollment.status,
           payments: updatedPayments,
         })
@@ -437,6 +454,7 @@ export default function OperationsDashboard() {
         setShowCollectForm(false)
         setPayAmount('')
         setPayNotes('')
+        setPayDiscount('')
 
         // If still has pending amount, ask for next installment date
         if (remainingDues > 0) {
@@ -1082,7 +1100,9 @@ export default function OperationsDashboard() {
                 <option value="REMINDER_DUE">Reminder Due</option>
                 <option value="OVERDUE">Overdue</option>
                 <option value="HOLD">On Hold</option>
-                <option value="1ST_INSTALLMENT">1st Installment Done</option>
+                <option value="REG_DONE">Reg Done</option>
+                <option value="1ST_PAID">1st Paid</option>
+                <option value="HALF_PAID">Half Paid</option>
               </select>
             </div>
 
@@ -1261,6 +1281,7 @@ export default function OperationsDashboard() {
                               setViewEnrollment(item)
                               setRescheduleDate(item.courseStartDate)
                               setEditDateMode(false)
+                              setEditMode(false)
                               setShowCollectForm(false)
                               setShowLinkGenForm(false)
                               setLinkGenAmount('')
@@ -1421,7 +1442,7 @@ export default function OperationsDashboard() {
       </Card>
 
       {/* View Student Sales Profile Details Modal */}
-      <Modal open={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Student Sales Profile" size="lg">
+      <Modal open={viewModalOpen} onClose={() => { setViewModalOpen(false); setEditMode(false) }} title="Student Sales Profile" size="lg">
         {viewEnrollment && (
           <div className="space-y-4">
             <div className="flex items-start justify-between border-b pb-3 gap-4">
@@ -1429,7 +1450,28 @@ export default function OperationsDashboard() {
                 <h3 className="font-black text-gray-900 text-base">{viewEnrollment.studentName}</h3>
                 <span className="text-xs text-gray-400 block mt-0.5 font-medium">System Reference ID: {viewEnrollment.id}</span>
               </div>
-              <div className="text-right">
+              <div className="text-right flex items-center gap-2">
+                {!editMode && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditForm({
+                        studentName: viewEnrollment.studentName,
+                        studentEmail: viewEnrollment.studentEmail,
+                        studentMobile: viewEnrollment.studentMobile,
+                        courseName: viewEnrollment.courseName,
+                        totalCourseFee: String(viewEnrollment.totalCourseFee),
+                        paidAmount: String(viewEnrollment.paidAmount),
+                        discount: String(viewEnrollment.discount || 0),
+                      })
+                      setEditMode(true)
+                    }}
+                    className="border-orange-200 hover:bg-orange-50 text-orange-600 font-bold h-7 text-xs"
+                  >
+                    ✏️ Edit Details
+                  </Button>
+                )}
                 {viewEnrollment.status === 'PAID' && (
                   <Badge className="bg-green-100 text-green-800 border-green-200 text-xs px-2.5 py-0.5 font-bold">Fully Settled</Badge>
                 )}
@@ -1438,6 +1480,114 @@ export default function OperationsDashboard() {
                 )}
               </div>
             </div>
+
+            {/* Edit Mode Form */}
+            {editMode && (
+              <div className="border border-orange-200 bg-orange-50/30 p-4 rounded-xl space-y-3">
+                <div className="flex items-center justify-between border-b border-orange-200 pb-2">
+                  <span className="text-xs font-bold text-orange-800 flex items-center gap-1">✏️ Edit Enrollment Details</span>
+                  <button type="button" onClick={() => setEditMode(false)} className="text-gray-400 hover:text-gray-600">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Student Name</label>
+                    <Input value={editForm.studentName} onChange={e => setEditForm({ ...editForm, studentName: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Email</label>
+                    <Input value={editForm.studentEmail} onChange={e => setEditForm({ ...editForm, studentEmail: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Mobile</label>
+                    <Input value={editForm.studentMobile} onChange={e => setEditForm({ ...editForm, studentMobile: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Course Name</label>
+                    <Input value={editForm.courseName} onChange={e => setEditForm({ ...editForm, courseName: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Total Course Fee (₹)</label>
+                    <Input type="number" value={editForm.totalCourseFee} onChange={e => setEditForm({ ...editForm, totalCourseFee: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Paid Amount (₹)</label>
+                    <Input type="number" value={editForm.paidAmount} onChange={e => setEditForm({ ...editForm, paidAmount: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Discount (₹)</label>
+                    <Input type="number" value={editForm.discount} onChange={e => setEditForm({ ...editForm, discount: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
+                    <span className="text-xs font-bold text-orange-600 h-8 flex items-center">
+                      ₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-1.5 pt-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditMode(false)} className="h-7 text-xs font-semibold">
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={savingEdit}
+                    onClick={async () => {
+                      setSavingEdit(true)
+                      try {
+                        const res = await authFetch('/operations/enrollments/edit', {
+                          method: 'PUT',
+                          body: JSON.stringify({
+                            enrollmentId: viewEnrollment.id,
+                            studentName: editForm.studentName,
+                            studentEmail: editForm.studentEmail,
+                            studentMobile: editForm.studentMobile,
+                            courseName: editForm.courseName,
+                            totalCourseFee: Number(editForm.totalCourseFee),
+                            paidAmount: Number(editForm.paidAmount),
+                            discount: Number(editForm.discount) || 0,
+                          }),
+                        })
+                        const result = await res.json()
+                        if (result.success) {
+                          addToast({ title: 'Updated', description: 'Enrollment details updated successfully. Changes reflected everywhere.', type: 'success' })
+                          setEditMode(false)
+                          // Update local state
+                          const newTotal = Number(editForm.totalCourseFee)
+                          const newPaid = Number(editForm.paidAmount)
+                          const newDiscount = Number(editForm.discount) || 0
+                          const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
+                          setViewEnrollment({
+                            ...viewEnrollment,
+                            studentName: editForm.studentName,
+                            studentEmail: editForm.studentEmail,
+                            studentMobile: editForm.studentMobile,
+                            courseName: editForm.courseName,
+                            totalCourseFee: newTotal,
+                            paidAmount: newPaid,
+                            pendingAmount: newPending,
+                            discount: newDiscount,
+                            status: newPending === 0 ? 'PAID' : viewEnrollment.status,
+                          })
+                          void fetchDashboardData()
+                        } else {
+                          addToast({ title: 'Failed', description: result.message || 'Could not update enrollment.', type: 'error' })
+                        }
+                      } catch (err) {
+                        console.error(err)
+                        addToast({ title: 'Error', description: 'Network error updating enrollment.', type: 'error' })
+                      } finally {
+                        setSavingEdit(false)
+                      }
+                    }}
+                    className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-7 text-xs"
+                  >
+                    {savingEdit ? 'Saving...' : 'Save Changes'}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Box 1: Contact Details */}
@@ -1493,7 +1643,7 @@ export default function OperationsDashboard() {
             </div>
 
             {/* Financial Status Summary */}
-            <div className="grid grid-cols-3 gap-3 p-3.5 bg-gray-900 text-white rounded-xl text-center">
+            <div className="grid grid-cols-4 gap-3 p-3.5 bg-gray-900 text-white rounded-xl text-center">
               <div>
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Total Course Fee</span>
                 <span className="text-base font-black tracking-tight">{formatCurrency(viewEnrollment.totalCourseFee)}</span>
@@ -1502,6 +1652,12 @@ export default function OperationsDashboard() {
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Amount Collected</span>
                 <span className="text-base font-black text-emerald-400 tracking-tight">{formatCurrency(viewEnrollment.paidAmount)}</span>
               </div>
+              {viewEnrollment.discount > 0 && (
+                <div className="border-r border-white/10">
+                  <span className="text-[9px] font-bold opacity-60 uppercase block">Discount</span>
+                  <span className="text-base font-black text-yellow-400 tracking-tight">- {formatCurrency(viewEnrollment.discount)}</span>
+                </div>
+              )}
               <div>
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Outstanding Balance</span>
                 <span className="text-base font-black text-orange-400 tracking-tight">{formatCurrency(viewEnrollment.pendingAmount)}</span>
@@ -1615,6 +1771,7 @@ export default function OperationsDashboard() {
                           setPayAmount(String(viewEnrollment.pendingAmount))
                           setPayMode('CASH')
                           setPayNotes('')
+                          setPayDiscount('')
                           setShowCollectForm(true)
                         }}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-sm"
@@ -1682,6 +1839,32 @@ export default function OperationsDashboard() {
                         onChange={e => setPayNotes(e.target.value)}
                         className="h-8 rounded-lg bg-white placeholder:text-gray-300"
                       />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Discount (₹) <span className="text-gray-400 font-normal">— optional</span></label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max={viewEnrollment.pendingAmount}
+                          value={payDiscount}
+                          onChange={e => setPayDiscount(e.target.value)}
+                          placeholder="e.g. 1500"
+                          className="h-8 rounded-lg bg-white placeholder:text-gray-300"
+                        />
+                        {Number(payDiscount) > 0 && (
+                          <p className="text-[9px] text-emerald-600 mt-0.5 font-medium">
+                            Student pays ₹{(Number(payAmount) || 0).toLocaleString()}, discount of ₹{Number(payDiscount).toLocaleString()} applied. Effective pending after: ₹{Math.max(viewEnrollment.pendingAmount - (Number(payAmount) || 0) - Number(payDiscount), 0).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <span className="text-[10px] text-gray-400 font-semibold block mb-1">Net outstanding after payment:</span>
+                        <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
+                          ₹{Math.max(viewEnrollment.pendingAmount - (Number(payAmount) || 0) - (Number(payDiscount) || 0), 0).toLocaleString()}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex justify-end gap-1.5 pt-1">
