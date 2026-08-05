@@ -230,7 +230,7 @@ export default function OperationsDashboard() {
         matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
       } else if (statusFilter === '1ST_PAID') {
         // 2+ payments, still pending, NOT Job Assistance
-        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && (item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
+        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
       } else if (statusFilter === 'HALF_PAID') {
         // Job Assistance with half or more paid
         matchesStatus = item.channel === 'Job Assistance' && item.paidAmount > 0 && item.pendingAmount > 0
