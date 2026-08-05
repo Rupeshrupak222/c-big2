@@ -1606,25 +1606,34 @@ async function routeRequest(req, res) {
 
       // Update enrollment financial details if provided
       const enrollmentUpdates = {}
+      const discountVal = (discount !== undefined && discount !== null) ? Number(discount) || 0 : Number(enrollment.discount || 0)
+
       if (totalCourseFee !== undefined && totalCourseFee !== null) {
         const newTotal = Number(totalCourseFee)
         if (newTotal > 0) {
           const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
           enrollmentUpdates.totalCourseFee = newTotal
-          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid, 0)
           enrollmentUpdates.paidAmount = currentPaid
-          enrollmentUpdates.paymentStatus = currentPaid >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
         }
       } else if (paidAmount !== undefined && paidAmount !== null) {
         const newPaid = Number(paidAmount)
         const total = Number(enrollment.totalCourseFee)
         enrollmentUpdates.paidAmount = newPaid
-        enrollmentUpdates.pendingAmount = Math.max(total - newPaid, 0)
-        enrollmentUpdates.paymentStatus = newPaid >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+        enrollmentUpdates.pendingAmount = Math.max(total - newPaid - discountVal, 0)
+        enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
       }
 
       if (discount !== undefined && discount !== null) {
-        enrollmentUpdates.discount = Number(discount) || 0
+        enrollmentUpdates.discount = discountVal
+        // If only discount changed (no fee/paid changes), recalculate pending
+        if (totalCourseFee === undefined && paidAmount === undefined) {
+          const total = Number(enrollment.totalCourseFee)
+          const paid = Number(enrollment.paidAmount)
+          enrollmentUpdates.pendingAmount = Math.max(total - paid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (paid + discountVal) >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
+        }
       }
 
       // If course name changed, find/match course
