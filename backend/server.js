@@ -1470,6 +1470,83 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Operations: Edit enrollment (ops team can edit name, amount, course etc.) ──
+  if (req.method === 'PUT' && path === '/api/operations/enrollments/edit') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount } = body
+      if (!enrollmentId) {
+        sendJson(res, 400, { success: false, message: 'enrollmentId is required' })
+        return
+      }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Update student details if provided
+      const studentUpdates = {}
+      if (studentName && studentName.trim()) studentUpdates.name = studentName.trim()
+      if (studentEmail && studentEmail.trim()) studentUpdates.email = studentEmail.trim()
+      if (studentMobile && studentMobile.trim()) studentUpdates.mobile = studentMobile.trim()
+
+      if (Object.keys(studentUpdates).length > 0) {
+        await prisma.student.update({
+          where: { id: enrollment.studentId },
+          data: studentUpdates,
+        })
+      }
+
+      // Update enrollment financial details if provided
+      const enrollmentUpdates = {}
+      if (totalCourseFee !== undefined && totalCourseFee !== null) {
+        const newTotal = Number(totalCourseFee)
+        if (newTotal > 0) {
+          const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
+          enrollmentUpdates.totalCourseFee = newTotal
+          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid, 0)
+          enrollmentUpdates.paidAmount = currentPaid
+          enrollmentUpdates.paymentStatus = currentPaid >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+        }
+      } else if (paidAmount !== undefined && paidAmount !== null) {
+        const newPaid = Number(paidAmount)
+        const total = Number(enrollment.totalCourseFee)
+        enrollmentUpdates.paidAmount = newPaid
+        enrollmentUpdates.pendingAmount = Math.max(total - newPaid, 0)
+        enrollmentUpdates.paymentStatus = newPaid >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+      }
+
+      if (discount !== undefined && discount !== null) {
+        enrollmentUpdates.discount = Number(discount) || 0
+      }
+
+      // If course name changed, find/match course
+      if (courseName && courseName.trim() && courseName.trim() !== enrollment.course.name) {
+        const matchedCourse = await prisma.course.findFirst({ where: { name: { contains: courseName.trim(), mode: 'insensitive' } } })
+        if (matchedCourse) {
+          enrollmentUpdates.courseId = matchedCourse.id
+        }
+      }
+
+      if (Object.keys(enrollmentUpdates).length > 0) {
+        await prisma.enrollment.update({
+          where: { id: enrollmentId },
+          data: enrollmentUpdates,
+        })
+      }
+
+      sendJson(res, 200, { success: true, message: 'Enrollment updated successfully' })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
   // ── Operations: Delete enrollment (two-step, ops-only) ────────────────────
   const opsDeleteEnrollMatch = path.match(/^\/api\/operations\/enrollments\/([^/]+)$/)
   if (req.method === 'DELETE' && opsDeleteEnrollMatch) {
@@ -1865,13 +1942,37 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/operations/payments/collect') {
     try {
       const body = await readJsonBody(req)
+      const discountAmount = Number(body.discount) || 0
+
       const result = await recordManualPayment(prisma, {
         enrollmentId: body.enrollmentId,
         amountPaid: Number(body.amountPaid),
         paymentMode: body.paymentMode,
         paidAt: body.paidAt,
         notes: body.notes,
+        discount: discountAmount,
       })
+
+      // If discount was provided, update enrollment discount and adjust pending
+      if (discountAmount > 0) {
+        const enrollment = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId } })
+        if (enrollment) {
+          const currentDiscount = Number(enrollment.discount || 0)
+          const newDiscount = currentDiscount + discountAmount
+          const newTotal = Number(enrollment.totalCourseFee)
+          const newPaid = Number(enrollment.paidAmount)
+          const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
+          await prisma.enrollment.update({
+            where: { id: body.enrollmentId },
+            data: {
+              discount: newDiscount,
+              pendingAmount: newPending,
+              paymentStatus: newPending === 0 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING',
+            },
+          })
+        }
+      }
+
       sendJson(res, 200, result)
     } catch (err) {
       sendError(res, err)
