@@ -30,6 +30,7 @@
     "razorpay": "^2.9.4",
     "sanitize-html": "^2.17.5",
     "socket.io": "^4.8.3",
-    "ua-parser-js": "^1.0.41"
+    "ua-parser-js": "^1.0.41",
+    "xlsx": "^0.18.5"
   }
 }
