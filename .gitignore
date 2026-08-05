@@ -117,7 +117,7 @@ dist/
 # Uploaded / generated files
 backend/uploads/
 frontend/public/uploads/
-uploads/generated-certificates/
+uploads/
 
 # PM2 / process manager (may contain server paths and env references)
 ecosystem.config.js

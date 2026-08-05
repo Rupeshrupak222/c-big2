@@ -1532,6 +1532,13 @@ function TeamLeadDashboard() {
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState(emptyMemberForm)
   const { toasts, addToast, removeToast } = useToast()
+
+  // ── Sale Ping state ────────────────────────────────────────────────────────
+  const [pingOpen, setPingOpen] = useState(false)
+  const [pingMemberId, setPingMemberId] = useState('')
+  const [pingMemberName, setPingMemberName] = useState('')
+  const [pingCourse, setPingCourse] = useState('')
+  const [pinging, setPinging] = useState(false)
   const [dashboardSummary, setDashboardSummary] = useState({
     teamRevenue: 0,
     teamPendingPayments: 0,
@@ -1680,6 +1687,35 @@ function TeamLeadDashboard() {
     }
   }
 
+  async function handlePingSale() {
+    if (!pingMemberId) {
+      addToast({ title: 'Select a member', description: 'Choose who made the sale.', type: 'error' })
+      return
+    }
+    setPinging(true)
+    try {
+      const response = await authFetch('/team-leader/ping-sale', {
+        method: 'POST',
+        body: JSON.stringify({
+          memberId: pingMemberId,
+          memberName: pingMemberName,
+          course: pingCourse.trim() || 'Course',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Failed to send ping.')
+      setPingOpen(false)
+      setPingMemberId('')
+      setPingMemberName('')
+      setPingCourse('')
+      addToast({ title: '🎉 Sale Pinged!', description: `${pingMemberName}'s sale is now live on the display.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Ping failed', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    } finally {
+      setPinging(false)
+    }
+  }
+
   const profile = useProfile()
 
   return (
@@ -1690,6 +1726,13 @@ function TeamLeadDashboard() {
           <p className="mt-0.5 text-sm text-gray-500">Welcome back, {profile.name || TL_PROFILE.name}! Here's your team performance.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          <Button
+            className="bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm"
+            onClick={() => { setPingMemberId(''); setPingMemberName(''); setPingCourse(''); setPingOpen(true) }}
+          >
+            <Trophy className="mr-2 h-4 w-4" />
+            Sale Recorded
+          </Button>
           <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyMemberForm); setAddOpen(true) }}>
             <Plus className="mr-2 h-4 w-4" />
             Add Team Member
@@ -1801,6 +1844,97 @@ function TeamLeadDashboard() {
           {leaderboard.length === 0 && <div className="py-12 text-center text-gray-400">No members found</div>}
         </CardContent>
       </Card>
+
+      {/* ── Sale Recorded Modal ── */}
+      <Modal open={pingOpen} onClose={() => setPingOpen(false)} title="🎯 Sale Recorded">
+        <div className="space-y-5">
+          <p className="text-sm text-gray-500">Select who made the sale — it will appear live on the display board immediately.</p>
+
+          {/* Member selector */}
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-700">Team Member</label>
+            <div className="grid grid-cols-1 gap-2 max-h-52 overflow-y-auto pr-1">
+              {/* TL themselves — always shown first */}
+              {(() => {
+                const tlId = getAuthUserId() || ''
+                const tlName = profile.name || ''
+                if (!tlId || !tlName) return null
+                return (
+                  <button
+                    key={tlId}
+                    onClick={() => { setPingMemberId(tlId); setPingMemberName(tlName) }}
+                    className={`flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-all ${
+                      pingMemberId === tlId
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-orange-200 bg-orange-50 hover:border-orange-400'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
+                      {tlName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{tlName}</p>
+                      <p className="text-xs text-orange-500 font-medium">Team Leader (You)</p>
+                    </div>
+                    {pingMemberId === tlId && <span className="text-emerald-500 font-bold text-lg">✓</span>}
+                  </button>
+                )
+              })()}
+              {/* Team members */}
+              {members.filter(m => m.status === 'active' && !NON_SALES_ROLES.includes(m.dbRole)).map(m => (
+                <button
+                  key={m.id}
+                  onClick={() => { setPingMemberId(m.id); setPingMemberName(m.name) }}
+                  className={`flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-all ${
+                    pingMemberId === m.id
+                      ? 'border-emerald-500 bg-emerald-50'
+                      : 'border-gray-100 bg-white hover:border-orange-200 hover:bg-orange-50'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-xl bg-orange-100 flex items-center justify-center text-sm font-bold text-orange-700 flex-shrink-0">
+                    {m.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{m.name}</p>
+                    <p className="text-xs text-gray-400">{m.role}</p>
+                  </div>
+                  {pingMemberId === m.id && (
+                    <span className="text-emerald-500 font-bold text-lg">✓</span>
+                  )}
+                </button>
+              ))}
+              {members.filter(m => m.status === 'active' && !NON_SALES_ROLES.includes(m.dbRole)).length === 0 && (
+                <p className="text-sm text-gray-400 text-center py-4">No active sales members found.</p>
+              )}
+            </div>
+          </div>
+
+          {/* Course field */}
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Course <span className="text-gray-400 font-normal">(optional)</span></label>
+            <Input
+              placeholder="e.g. Data Science, Python Bootcamp..."
+              value={pingCourse}
+              onChange={e => setPingCourse(e.target.value)}
+            />
+          </div>
+
+          <div className="flex gap-3 pt-1">
+            <Button
+              className="flex-1 bg-emerald-500 text-white hover:bg-emerald-600 disabled:opacity-50"
+              onClick={handlePingSale}
+              disabled={pinging || !pingMemberId}
+            >
+              {pinging ? (
+                <span className="flex items-center gap-2"><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Sending...</span>
+              ) : (
+                <span className="flex items-center gap-2"><Trophy className="h-4 w-4" />Ping the Display!</span>
+              )}
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => setPingOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Member">
         <div className="space-y-4">

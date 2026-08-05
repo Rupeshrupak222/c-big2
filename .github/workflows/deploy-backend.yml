@@ -11,11 +11,42 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    name: Deploy to AWS EC2
+    name: Build and Deploy Backend
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Dependencies
+        working-directory: backend
+        run: npm ci --omit=dev
+
+      - name: Generate Prisma Client
+        working-directory: backend
+        run: npx prisma generate --schema=database/prisma/schema.prisma
+
+      - name: Package backend for transfer
+        run: |
+          mkdir -p deploy-backend
+          cp -r backend deploy-backend/
+          cp -r nginx deploy-backend/
+          tar -czf backend.tar.gz -C deploy-backend .
+
+      - name: Upload to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "backend.tar.gz"
+          target: "/tmp"
 
       - name: Deploy to EC2 via SSH
         uses: appleboy/ssh-action@v1.2.0
@@ -28,41 +59,68 @@ jobs:
           command_timeout: 10m
           script: |
             set -e
-            cd /var/www/adyapan-backend
+            
+            # 1. Add safe directory for git and fix ownership to prevent permission/ownership issues
+            sudo git config --global --add safe.directory /var/www/adyapan-backend || true
+          
+            
+            echo "→ Extracting backend build..."
+            mkdir -p /var/www/adyapan-backend
+            time tar -xzf /tmp/backend.tar.gz -C /var/www/adyapan-backend
+            rm -f /tmp/backend.tar.gz
+            
+            cd /var/www/adyapan-backend/backend
+            
+            # Ensure PM2 logs directory exists so PM2 startup doesn't fail
+            mkdir -p logs
+            
+            # Load Node environment paths just in case they aren't loaded in non-interactive shell
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            export PATH=$PATH:/usr/bin:/usr/local/bin:/home/ubuntu/.npm-global/bin
 
-            echo "→ Pulling latest code..."
-            git fetch origin main
-            git reset --hard origin/main
+            # 2. Check for .env file presence
+            if [ ! -f ".env" ]; then
+              echo "❌ Error: backend/.env file is missing! Cannot proceed."
+              exit 1
+            fi
 
-            echo "→ Fixing DATABASE_URL to use transaction mode..."
-            cd backend
-            sed -i 's|pooler.supabase.com:5432/postgres?schema=public|pooler.supabase.com:6543/postgres?schema=public\&pgbouncer=true\&connection_limit=5|g' .env 2>/dev/null || true
+            echo "→ Ensuring Prisma client is up to date..."
+            time npx prisma generate --schema=database/prisma/schema.prisma
 
-            echo "→ Installing dependencies..."
-            npm ci --omit=dev 2>/dev/null || npm install --omit=dev
-
-            echo "→ Generating Prisma client..."
-            npx prisma generate --schema=database/prisma/schema.prisma
-
-            echo "→ Syncing DB schema (adds activeSessionId column if missing)..."
-            npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || echo "Schema already in sync"
-
-            echo "→ Ensuring activeSessionId column exists (safety fallback)..."
-            node -e "
-              const { PrismaClient } = require('@prisma/client');
-              const p = new PrismaClient();
-              p.\$executeRawUnsafe('ALTER TABLE \"User\" ADD COLUMN IF NOT EXISTS \"activeSessionId\" TEXT')
-                .then(() => console.log('Column ensured'))
-                .catch(e => console.warn('Column check skipped:', e.message))
-                .finally(() => p.\$disconnect());
-            " || true
+            echo "→ Syncing DB schema..."
+            time npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || {
+              echo "❌ Prisma DB Push failed!"
+              exit 1
+            }
 
             echo "→ Restarting PM2..."
-            pm2 restart adyapan-crm-backend || pm2 start ecosystem.config.js
+            time pm2 reload adyapan-crm-backend || pm2 start ecosystem.config.js
             pm2 save
 
+            echo "→ Reloading Nginx config..."
+            # Only attempt to load SSL configs if Certbot certificates exist to avoid Nginx crash
+            if [ -d "/etc/letsencrypt/live/adyapancrm.in" ]; then
+              echo "SSL certificates detected. Copying configurations..."
+              sudo cp /var/www/adyapan-backend/nginx/adyapan.conf /etc/nginx/sites-available/adyapan
+              sudo cp /var/www/adyapan-backend/nginx/adyapan-frontend.conf /etc/nginx/sites-enabled/adyapan-frontend
+              sudo cp /var/www/adyapan-backend/nginx/adyapancrm.conf /etc/nginx/sites-available/adyapancrm
+              sudo ln -sf /etc/nginx/sites-available/adyapancrm /etc/nginx/sites-enabled/adyapancrm
+              time sudo nginx -t && sudo systemctl reload nginx || echo "⚠ Nginx reload failed — check config"
+            else
+              echo "⚠ SSL certificates not found for adyapancrm.in. Skipping Nginx updates to prevent configuration crash."
+            fi
+
             echo "→ Health check..."
-            sleep 5
-            curl -sf http://localhost:4000/health || echo "Health check skipped"
+
+            for i in {1..10}; do
+              if curl -sf http://localhost:4000/health; then
+                echo "✅ Backend healthy"
+                break
+              fi
+
+              echo "Waiting for backend..."
+              sleep 2
+            done
 
             echo "✅ Deploy successful! $(date)"

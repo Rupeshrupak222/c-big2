@@ -35,6 +35,7 @@ const adminMenuItems = [
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
   { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
+  { icon: Monitor,         label: 'Displays',      href: '/admin/displays' },
   { icon: Star,            label: 'Student Feedbacks', href: '/admin/feedbacks' },
   { icon: Shield,          label: 'T&C Accepted',  href: '/terms-acceptance' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },

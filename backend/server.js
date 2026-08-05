@@ -144,9 +144,36 @@ const {
   updateLeave,
   updateSettings,
 } = require('./services/hr-service')
+const {
+  createDisplay,
+  deleteDisplay,
+  getDisplay,
+  getDisplayDashboardData,
+  listDisplays,
+  markDisplayOffline,
+  regenerateToken,
+  updateDisplay,
+  validateDisplayToken,
+} = require('./services/display-service')
 
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
+
+// --- Multer Configuration for Avatar Upload ---
+const multer = require('multer')
+const avatarStorage = multer.memoryStorage()
+
+const uploadAvatarMiddleware = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 1 * 1024 * 1024 }, // 1MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true)
+    } else {
+      cb(new Error('Only images are allowed (jpg, jpeg, png, etc.)'))
+    }
+  }
+}).single('avatar')
 
 const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
@@ -154,7 +181,17 @@ const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .filter(Boolean)
 
 function getCorsOrigin(reqHeaders) {
-  // CORS is fully handled by Nginx — backend returns no CORS headers
+  const origin = reqHeaders?.origin || ''
+  if (!origin) return null
+
+  // Always allow configured origins
+  if (ALLOWED_ORIGINS.includes(origin)) return origin
+
+  // Allow all localhost origins in development
+  if (process.env.NODE_ENV !== 'production' && origin.match(/^https?:\/\/localhost(:\d+)?$/)) {
+    return origin
+  }
+
   return null
 }
 
@@ -650,13 +687,22 @@ async function routeRequest(req, res) {
   let hrActor = null
 
   // Serve uploaded files statically
-  if (req.method === 'GET' && path.startsWith('/uploads/')) {
+  if (req.method === 'GET' && (path.startsWith('/uploads/') || path.startsWith('/api/uploads/'))) {
     const fs = require('fs')
     const pathModule = require('path')
-    const filePath = pathModule.join(__dirname, path)
+    const cleanPath = path.replace(/^\/api/, '')
+    const filePath = pathModule.join(__dirname, '..', cleanPath)
     if (fs.existsSync(filePath)) {
       const ext = pathModule.extname(filePath).toLowerCase()
-      const mimeTypes = { '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel', '.csv': 'text/csv', '.png': 'image/png', '.jpg': 'image/jpeg' }
+      const mimeTypes = { 
+        '.pdf': 'application/pdf', 
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
+        '.xls': 'application/vnd.ms-excel', 
+        '.csv': 'text/csv', 
+        '.png': 'image/png', 
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg'
+      }
       res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' })
       fs.createReadStream(filePath).pipe(res)
     } else {
@@ -1055,6 +1101,34 @@ async function routeRequest(req, res) {
       }
     }
 
+    // Emit SALE_CREATED to display TVs
+    if (result && result.success && !result.idempotent && result.sale) {
+      try {
+        const saleDetails = await prisma.sale.findUnique({
+          where: { id: result.sale.id },
+          include: {
+            student: { select: { name: true } },
+            salesperson: { select: { name: true, avatarUrl: true } },
+            course: { select: { name: true } },
+            team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          },
+        })
+        if (saleDetails) {
+          emitSaleToDisplays({
+            studentName: saleDetails.student.name,
+            executiveName: saleDetails.salesperson.name,
+            tlName: saleDetails.team?.teamLeader?.name || 'N/A',
+            course: saleDetails.course.name,
+            amount: Number(saleDetails.amount),
+            paymentTime: saleDetails.createdAt.toISOString(),
+            avatarUrl: saleDetails.salesperson.avatarUrl || null,
+          })
+        }
+      } catch (emitErr) {
+        console.error('[Display] Failed to emit sale event:', emitErr.message)
+      }
+    }
+
     sendJson(res, 200, result)
     return
   }
@@ -1080,6 +1154,34 @@ async function routeRequest(req, res) {
         await markPaymentLinkPaid(prisma, result.payment.razorpayOrderId)
       } catch (linkErr) {
         console.error('[Razorpay Webhook] Failed to mark payment link as paid:', linkErr.message)
+      }
+    }
+
+    // Emit SALE_CREATED to display TVs (webhook path)
+    if (result && result.success && !result.ignored && result.sale) {
+      try {
+        const saleDetails = await prisma.sale.findUnique({
+          where: { id: result.sale.id },
+          include: {
+            student: { select: { name: true } },
+            salesperson: { select: { name: true, avatarUrl: true } },
+            course: { select: { name: true } },
+            team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          },
+        })
+        if (saleDetails) {
+          emitSaleToDisplays({
+            studentName: saleDetails.student.name,
+            executiveName: saleDetails.salesperson.name,
+            tlName: saleDetails.team?.teamLeader?.name || 'N/A',
+            course: saleDetails.course.name,
+            amount: Number(saleDetails.amount),
+            paymentTime: saleDetails.createdAt.toISOString(),
+            avatarUrl: saleDetails.salesperson.avatarUrl || null,
+          })
+        }
+      } catch (emitErr) {
+        console.error('[Display] Failed to emit sale event (webhook):', emitErr.message)
       }
     }
 
@@ -2423,7 +2525,7 @@ async function routeRequest(req, res) {
       const fs = require('fs')
       const pathModule = require('path')
       const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'hr-reports')
+      const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'hr-reports')
       fs.mkdirSync(uploadsDir, { recursive: true })
       const ext = file.filename?.split('.').pop() || 'pdf'
       const savedName = `${crypto.randomUUID()}.${ext}`
@@ -2906,37 +3008,62 @@ async function routeRequest(req, res) {
 
   // ═══════════════ AVATAR UPLOAD ═══════════════
   if (req.method === 'POST' && path === '/api/auth/upload-avatar') {
-    try {
-      const form = await readMultipartForm(req)
-      const file = form.files?.avatar || form.files?.file
-      if (!file) { sendJson(res, 400, { success: false, message: 'No file provided' }); return }
+    req.actor = actor
 
-      const fs = require('fs')
-      const pathModule = require('path')
-      const crypto = require('crypto')
-      const uploadsDir = pathModule.join(__dirname, 'uploads', 'avatars')
-      fs.mkdirSync(uploadsDir, { recursive: true })
+    uploadAvatarMiddleware(req, res, async (err) => {
+      if (err) {
+        sendJson(res, 400, { success: false, message: err.message })
+        return
+      }
 
-      // Delete old avatar if exists
+      if (!req.file) {
+        sendJson(res, 400, { success: false, message: 'No file provided' })
+        return
+      }
+
       try {
-        const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
-        if (user?.avatarUrl) {
-          const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
-          if (oldFile) fs.unlinkSync(pathModule.join(uploadsDir, oldFile))
-        }
-      } catch (_) { /* ignore */ }
+        const pathModule = require('path')
+        const Jimp = require('jimp')
+        const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'avatars')
+        fs.mkdirSync(uploadsDir, { recursive: true })
 
-      const ext = (file.filename?.split('.').pop() || 'jpg').toLowerCase()
-      const savedName = `${actor.id}-${Date.now()}.${ext}`
-      fs.writeFileSync(pathModule.join(uploadsDir, savedName), file.buffer)
+        // Generate filename manually since we are using memoryStorage
+        const actorId = actor.id || 'unknown'
+        const ext = (req.file.originalname || '').split('.').pop() || 'jpg'
+        const savedName = `${actorId}-${Date.now()}.${ext.toLowerCase()}`
+        const outputPath = pathModule.join(uploadsDir, savedName)
 
-      const avatarUrl = `/api/uploads/avatars/${savedName}`
+        // Delete old avatar if exists
+        try {
+          const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { avatarUrl: true } })
+          if (user?.avatarUrl) {
+            const oldFile = user.avatarUrl.split('/uploads/avatars/')[1]
+            if (oldFile) {
+              const oldFilePath = pathModule.join(uploadsDir, oldFile)
+              if (fs.existsSync(oldFilePath)) {
+                fs.unlinkSync(oldFilePath)
+              }
+            }
+          }
+        } catch (_) { /* ignore */ }
 
-      await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
-      sendJson(res, 200, { success: true, avatarUrl })
-    } catch (err) {
-      sendJson(res, 500, { success: false, message: err.message })
-    }
+        // Process and compress image using Jimp
+        const image = await Jimp.read(req.file.buffer)
+        
+        await image
+          .resize(400, Jimp.AUTO) // Scale down to width of 400px, keeping ratio
+          .quality(75) // Reduce quality for compression
+          .writeAsync(outputPath)
+
+        const avatarUrl = `/api/uploads/avatars/${savedName}`
+
+        await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl } })
+        sendJson(res, 200, { success: true, avatarUrl })
+      } catch (err) {
+        console.error('[Avatar Upload Error]:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+    })
     return
   }
 
@@ -3346,6 +3473,86 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Manual Sale Ping: TL presses "Sale Recorded" for a team member ──────────
+  // Emits SALE_CREATED to display TVs without touching the CRM data.
+  // Saves to DisplayPing table so the display board survives refresh.
+  if (req.method === 'POST' && path === '/api/team-leader/ping-sale') {
+    const body = await readJsonBody(req)
+    const memberId = String(body.memberId || '').trim()
+    const memberName = String(body.memberName || '').trim()
+    const course = String(body.course || 'Course').trim()
+
+    if (!memberId || !memberName) {
+      sendJson(res, 400, { success: false, message: 'memberId and memberName are required' })
+      return
+    }
+
+    // Resolve team name and TL name from DB
+    const team = await prisma.team.findFirst({
+      where: { teamLeaderId: actor.id },
+      select: { id: true, name: true, teamLeader: { select: { name: true } } },
+    })
+
+    const tlName = team?.teamLeader?.name || actor.name || 'N/A'
+    const teamName = team?.name || 'N/A'
+
+    // Find or create a permanent default display to store pings, preventing cascade-deletion when custom screens are deleted
+    let display = await prisma.displayScreen.findFirst({
+      where: { token: 'system-default-token' },
+      select: { id: true },
+    })
+    if (!display) {
+      try {
+        display = await prisma.displayScreen.create({
+          data: {
+            name: 'System Default Screen',
+            token: 'system-default-token',
+            theme: 'dark',
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      } catch (err) {
+        console.error('[Display] Error creating system default screen:', err.message)
+      }
+    }
+
+    if (display) {
+      await prisma.displayPing.create({
+        data: {
+          displayId: display.id,
+          executiveName: memberName,
+          tlName,
+          teamName,
+          course,
+        },
+      })
+    } else {
+      console.warn('[Display] System default screen could not be created/found — ping not persisted')
+    }
+
+    const memberUser = await prisma.user.findUnique({
+      where: { id: memberId },
+      select: { avatarUrl: true },
+    })
+    const avatarUrl = memberUser?.avatarUrl || null
+
+    emitSaleToDisplays({
+      studentName: '—',
+      executiveName: memberName,
+      tlName,
+      course,
+      amount: 0,
+      paymentTime: new Date().toISOString(),
+      teamName,
+      avatarUrl,
+    })
+
+    console.log(`[Display] TL ping-sale saved+emitted: ${memberName} (team: ${teamName}) by ${actor.name}`)
+    sendJson(res, 200, { success: true, message: 'Sale ping sent to display' })
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/team-leader/students/manual') {
     const body = await readJsonBody(req)
     const name = String(body.name || '').trim()
@@ -3458,7 +3665,7 @@ async function routeRequest(req, res) {
       },
     })
 
-    await prisma.sale.create({
+    const newSale = await prisma.sale.create({
       data: {
         enrollmentId: enrollment.id,
         studentId: student.id,
@@ -3471,6 +3678,21 @@ async function routeRequest(req, res) {
         updatedAt: new Date(),
       },
     })
+
+    // Emit SALE_CREATED to display TVs (new registration)
+    try {
+      emitSaleToDisplays({
+        studentName: student.name,
+        executiveName: salesperson.name,
+        tlName: team?.teamLeader?.name || actor.name || 'N/A',
+        course: course.name,
+        amount: totalFee,
+        paymentTime: newSale.createdAt.toISOString(),
+        avatarUrl: salesperson.avatarUrl || null,
+      })
+    } catch (emitErr) {
+      console.error('[Display] Failed to emit sale event (TL manual):', emitErr.message)
+    }
 
     sendJson(res, 201, { success: true, enrollmentId: enrollment.id })
     return
@@ -3570,19 +3792,37 @@ async function routeRequest(req, res) {
       },
     })
 
-    await prisma.sale.create({
+    const newSale = await prisma.sale.create({
       data: {
         enrollmentId: enrollment.id,
         studentId: student.id,
         courseId: course.id,
         salespersonId: actor.id,
         teamId: actor.teamId || null,
-        amount: amount,
+        amount: totalFee,
         saleStatus: 'SUCCESS',
         paymentId: payment.id,
         updatedAt: new Date(),
       },
     })
+
+    // Emit SALE_CREATED to display TVs (new registration)
+    try {
+      const tlDetails = actor.teamId
+        ? await prisma.team.findUnique({ where: { id: actor.teamId }, select: { teamLeader: { select: { name: true } } } })
+        : null
+      emitSaleToDisplays({
+        studentName: student.name,
+        executiveName: actor.name,
+        tlName: tlDetails?.teamLeader?.name || 'N/A',
+        course: course.name,
+        amount: totalFee,
+        paymentTime: newSale.createdAt.toISOString(),
+        avatarUrl: actor.avatarUrl || null,
+      })
+    } catch (emitErr) {
+      console.error('[Display] Failed to emit sale event (sales manual):', emitErr.message)
+    }
 
     sendJson(res, 201, { success: true, enrollmentId: enrollment.id })
     return
@@ -4730,6 +4970,201 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Display Management Routes (Admin CRUD) ─────────────────────────────────
+
+  if (req.method === 'GET' && path === '/api/admin/displays') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await listDisplays(prisma), req.headers)
+    return
+  }
+
+  const displayDetailMatch = path.match(/^\/api\/admin\/displays\/([^/]+)$/)
+  if (req.method === 'GET' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await getDisplay(prisma, displayDetailMatch[1]), req.headers)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/admin/displays') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    sendJson(res, 201, await createDisplay(prisma, body), req.headers)
+    return
+  }
+
+  if (req.method === 'PUT' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateDisplay(prisma, displayDetailMatch[1], body), req.headers)
+    return
+  }
+
+  if (req.method === 'DELETE' && displayDetailMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await deleteDisplay(prisma, displayDetailMatch[1]), req.headers)
+    return
+  }
+
+  const displayRegenerateMatch = path.match(/^\/api\/admin\/displays\/([^/]+)\/regenerate-token$/)
+  if (req.method === 'POST' && displayRegenerateMatch) {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    sendJson(res, 200, await regenerateToken(prisma, displayRegenerateMatch[1]), req.headers)
+    return
+  }
+
+  // ── Public Display Routes (token-based auth, no CRM login) ─────────────────
+
+  const displayPublicMatch = path.match(/^\/api\/display\/([^/]+)\/data$/)
+  if (req.method === 'GET' && displayPublicMatch) {
+    const token = displayPublicMatch[1]
+    const result = await getDisplayDashboardData(prisma, token)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  const displayValidateMatch = path.match(/^\/api\/display\/([^/]+)\/validate$/)
+  if (req.method === 'GET' && displayValidateMatch) {
+    const token = displayValidateMatch[1]
+    const display = await validateDisplayToken(prisma, token)
+    if (!display) {
+      sendJson(res, 401, { success: false, message: 'Invalid or inactive display token' }, req.headers)
+      return
+    }
+    sendJson(res, 200, { success: true, display: { id: display.id, name: display.name, theme: display.theme } }, req.headers)
+    return
+  }
+
+  const displayOfflineMatch = path.match(/^\/api\/display\/([^/]+)\/offline$/)
+  if (req.method === 'POST' && displayOfflineMatch) {
+    await markDisplayOffline(prisma, displayOfflineMatch[1])
+    sendJson(res, 200, { success: true }, req.headers)
+    return
+  }
+
+  // GET /api/display/:token/pings — return today's pings for the display board
+  // Public endpoint (token-based auth only, no CRM login required)
+  const displayPingsMatch = path.match(/^\/api\/display\/([^/]+)\/pings$/)
+  if (req.method === 'GET' && displayPingsMatch) {
+    try {
+      const token = displayPingsMatch[1]
+      const display = await prisma.displayScreen.findUnique({
+        where: { token },
+        select: { id: true },
+      })
+      if (!display) {
+        sendJson(res, 401, { success: false, message: 'Invalid display token' }, req.headers)
+        return
+      }
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      // 1. Fetch today's manual pings from DisplayPing table
+      const manualPings = await prisma.displayPing.findMany({
+        where: { createdAt: { gte: todayStart } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, executiveName: true, tlName: true, teamName: true, course: true, createdAt: true },
+      })
+
+      // 2. Fetch today's actual CRM sales from Sale table
+      const crmSales = await prisma.sale.findMany({
+        where: { createdAt: { gte: todayStart } },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          salesperson: { select: { name: true, avatarUrl: true } },
+          team: { select: { name: true, teamLeader: { select: { name: true } } } },
+          course: { select: { name: true } },
+        },
+      })
+
+      // 3. Format CRM sales to match ping structure
+      const formattedCrmSales = crmSales.map(s => ({
+        id: s.id,
+        executiveName: s.salesperson.name,
+        tlName: s.team?.teamLeader?.name || 'N/A',
+        teamName: s.team?.name || 'N/A',
+        course: s.course.name,
+        createdAt: s.createdAt,
+        avatarUrl: s.salesperson.avatarUrl || null,
+      }))
+
+      // 4. Fetch avatarUrls for manual pings
+      const manualExecNames = Array.from(new Set(manualPings.map(p => p.executiveName)))
+      const manualUsers = await prisma.user.findMany({
+        where: { name: { in: manualExecNames } },
+        select: { name: true, avatarUrl: true },
+      })
+      const manualAvatarMap = new Map(manualUsers.map(u => [u.name, u.avatarUrl]))
+
+      const formattedManualPings = manualPings.map(p => ({
+        ...p,
+        avatarUrl: manualAvatarMap.get(p.executiveName) || null,
+      }))
+
+      // 5. Merge and sort chronologically
+      const allPings = [...formattedManualPings, ...formattedCrmSales].sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      })
+
+      sendJson(res, 200, { success: true, pings: allPings }, req.headers)
+    } catch (err) {
+      console.error('[Display] pings endpoint error:', err)
+      sendJson(res, 500, { success: false, message: 'Failed to fetch pings' }, req.headers)
+    }
+    return
+  }
+
+  // Test endpoint: manually trigger SALE_CREATED event on displays (admin only)
+  if (req.method === 'POST' && path === '/api/admin/displays/test-sale') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+    const body = await readJsonBody(req)
+    emitSaleToDisplays({
+      studentName: body.studentName || 'Test Student',
+      executiveName: body.executiveName || 'Test Executive',
+      tlName: body.tlName || 'Test TL',
+      course: body.course || 'Test Course',
+      amount: body.amount || 10000,
+      paymentTime: new Date().toISOString(),
+    })
+    sendJson(res, 200, { success: true, message: 'SALE_CREATED event emitted to displays' }, req.headers)
+    return
+  }
+
+  // Admin trigger: Day End Winner celebration on displays
+  if (req.method === 'POST' && path === '/api/admin/displays/day-end-winner') {
+    actor = await requireAuthenticatedActor(prisma, req, ['ADMIN', 'SUPER_ADMIN'])
+
+    // Get today's display pings grouped by team (uses DisplayPing, not CRM sales)
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+
+    const todayPings = await prisma.displayPing.findMany({
+      where: { createdAt: { gte: todayStart } },
+    })
+
+    const teamCounts = new Map()
+    todayPings.forEach(p => {
+      const name = p.teamName || 'Unknown'
+      teamCounts.set(name, (teamCounts.get(name) || 0) + 1)
+    })
+
+    const sorted = Array.from(teamCounts.entries()).sort((a, b) => b[1] - a[1])
+    if (sorted.length < 1) {
+      sendJson(res, 400, { success: false, message: 'No pings today — cannot declare a winner' }, req.headers)
+      return
+    }
+
+    const winner = { team: sorted[0][0], sales: sorted[0][1] }
+    const loser = sorted.length > 1 ? { team: sorted[1][0], sales: sorted[1][1] } : { team: null, sales: 0 }
+
+    // Emit to all displays
+    if (io) {
+      io.of('/display').to('display-room').emit('DAY_END_WINNER', { winner, loser, totalSales: todayPings.length })
+      console.log(`[Display] DAY_END_WINNER emitted: Winner=${winner.team} (${winner.sales}), Loser=${loser?.team ?? 'none'} (${loser.sales})`)
+    }
+
+    sendJson(res, 200, { success: true, winner, loser, totalSales: todayPings.length }, req.headers)
+    return
+  }
+
   sendJson(res, 404, {
     success: false,
     message: 'Route not found',
@@ -4745,7 +5180,7 @@ function addSecurityHeaders(res) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.razorpay.com; frame-ancestors 'self'")
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; media-src 'self' blob:; connect-src 'self' wss://adyapancrm.in ws://adyapancrm.in https://adyapancrm.in https://*.supabase.co https://*.razorpay.com; frame-ancestors 'self'")
 }
 
 let io = null
@@ -4790,6 +5225,44 @@ io.on('connection', (socket) => {
     // cleanup handled automatically by Socket.IO
   })
 })
+
+// ── Display namespace (token-based auth for TV displays — no CRM login) ──────
+const displayNamespace = io.of('/display')
+displayNamespace.use(async (socket, next) => {
+  const displayToken = socket.handshake.auth?.displayToken
+  if (!displayToken) {
+    return next(new Error('Display token required'))
+  }
+  try {
+    const display = await validateDisplayToken(prisma, displayToken)
+    if (!display) {
+      return next(new Error('Invalid or inactive display'))
+    }
+    socket.displayId = display.id
+    socket.displayToken = displayToken
+    next()
+  } catch (err) {
+    next(new Error('Display authentication failed'))
+  }
+})
+
+displayNamespace.on('connection', (socket) => {
+  socket.join('display-room')
+  console.log(`[Socket.IO Display] Display ${socket.displayId} connected`)
+
+  socket.on('disconnect', () => {
+    console.log(`[Socket.IO Display] Display ${socket.displayId} disconnected`)
+    markDisplayOffline(prisma, socket.displayToken).catch(() => {})
+  })
+})
+
+// ── Helper: Emit SALE_CREATED to all connected displays ──────────────────────
+function emitSaleToDisplays(salePayload) {
+  if (io) {
+    io.of('/display').to('display-room').emit('SALE_CREATED', salePayload)
+    console.log(`[Socket.IO Display] Emitted SALE_CREATED: ${salePayload.studentName} - ${salePayload.course}`)
+  }
+}
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
