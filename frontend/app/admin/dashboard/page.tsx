@@ -307,7 +307,7 @@ export default function AdminDashboardPage() {
       {/* Quick nav */}
       <div>
         <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Access</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
           {[
             { label: 'Employees',     href: '/admin/employees',     icon: Users,          bg: 'bg-blue-50 dark:bg-blue-900/20',    color: 'text-blue-600' },
             { label: 'Attendance',    href: '/admin/attendance',    icon: CalendarDays,   bg: 'bg-indigo-50 dark:bg-indigo-900/20', color: 'text-indigo-600' },
