@@ -758,6 +758,7 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
   // Security is enforced by Razorpay HMAC signature verification inside the handler itself
@@ -3935,6 +3936,64 @@ async function routeRequest(req, res) {
       take: 200,
     })
     sendJson(res, 200, { success: true, feedbacks })
+    return
+  }
+
+  // GET /api/feedback/team — Team leader gets feedback for all team members
+  if (req.method === 'GET' && path === '/api/feedback/team') {
+    try {
+      // Find the team this TL leads
+      let teamId = actor.teamId
+      if (!teamId) {
+        const ledTeam = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+        if (ledTeam) teamId = ledTeam.id
+      }
+
+      // Get the TL's team members
+      let teamMembers = []
+      if (teamId) {
+        teamMembers = await prisma.user.findMany({
+          where: { teamId, isActive: true },
+          select: { id: true, name: true },
+        })
+      }
+      // Include the TL themselves
+      const allNames = [...teamMembers.map(m => m.name), actor.name].filter(Boolean)
+
+      // Query feedbacks where pocName contains any team member's first name
+      const firstNames = allNames.map(n => n.split(' ')[0]).filter(n => n.length >= 2)
+
+      let feedbacks = []
+      if (firstNames.length > 0) {
+        feedbacks = await prisma.studentFeedback.findMany({
+          where: {
+            OR: firstNames.map(fn => ({ pocName: { contains: fn, mode: 'insensitive' } })),
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        })
+      }
+
+      const mapped = feedbacks.map(f => ({
+        id: f.id,
+        enrollment_id: f.enrollmentId,
+        student_name: f.studentName,
+        student_mobile: f.studentMobile,
+        course_name: f.courseName,
+        poc_name: f.pocName,
+        poc_email: f.pocEmail,
+        rating: f.rating,
+        feedback_text: f.feedbackText,
+        category: f.category,
+        given_by: f.givenBy,
+        given_by_email: f.givenByEmail,
+        read_by_poc: f.readByPoc,
+        created_at: f.createdAt,
+      }))
+      sendJson(res, 200, { success: true, feedbacks: mapped })
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
