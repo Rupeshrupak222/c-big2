@@ -324,6 +324,17 @@ model EmployeeProfile {
   panNumber             String?
   uanNumber             String?
   notes                 String?
+
+  // Payroll specific fields
+  hra                   Decimal        @default(0) @db.Decimal(12, 2)
+  conveyance            Decimal        @default(0) @db.Decimal(12, 2)
+  specialAllow          Decimal        @default(0) @db.Decimal(12, 2)
+  performPay            Decimal        @default(0) @db.Decimal(12, 2)
+  pfDeduction           Decimal        @default(0) @db.Decimal(12, 2)
+  profTax               Decimal        @default(0) @db.Decimal(12, 2)
+  weekOff               String         @default("TUESDAY")
+  isActive              Boolean        @default(true)
+
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
   User                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -573,6 +584,9 @@ enum AttendanceStatus {
   HALF_DAY
   WORK_FROM_HOME
   LEAVE
+  WEEK_OFF
+  HOLIDAY
+  CASUAL_LEAVE
 }
 
 enum DocumentStatus {

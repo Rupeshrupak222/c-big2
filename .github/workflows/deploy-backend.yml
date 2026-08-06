@@ -88,6 +88,41 @@ jobs:
             echo "→ Ensuring Prisma client is up to date..."
             time npx prisma generate --schema=database/prisma/schema.prisma
 
+            # Attempt to ensure Postgres enum ownership matches the DB user Prisma uses.
+            # This addresses the "must be owner of type \"AttendanceStatus\"" error where Prisma
+            # tries to ALTER an enum owned by a different role.
+            if command -v psql >/dev/null 2>&1; then
+              echo "→ Attempting to fix enum owners (requires sudo privileges for postgres user)..."
+
+              # Read DATABASE_URL from .env (supports DATABASE_URL="postgresql://user:pass@host:port/dbname?schema=public")
+              RAW_DB_URL=$(grep '^DATABASE_URL' .env || true)
+              if [ -n "$RAW_DB_URL" ]; then
+                DB_URL=$(echo "$RAW_DB_URL" | cut -d'=' -f2- | sed 's/^"//;s/"$//')
+
+                # Extract DB user and DB name from the URL
+                DB_USER=$(echo "$DB_URL" | sed -E 's#postgres(ql)?://([^:@/]+)(:.*)?@.*#\2#' )
+                DB_NAME=$(echo "$DB_URL" | sed -E 's#postgres(ql)?://[^/]+/([^?]+).*#\2#')
+
+                if [ -n "$DB_USER" ] && [ -n "$DB_NAME" ]; then
+                  # Find enum names declared in Prisma schema and try to ALTER OWNER for each.
+                  ENUMS=$(grep -E '^enum ' database/prisma/schema.prisma | awk '{print $2}') || true
+                  for e in $ENUMS; do
+                    if [ -n "$e" ]; then
+                      echo "→ Setting owner of enum $e to $DB_USER on database $DB_NAME"
+                      # Run ALTER TYPE as postgres superuser; ignore errors to avoid blocking deploy if not permitted.
+                      sudo -u postgres psql -d "$DB_NAME" -c "ALTER TYPE public.\"$e\" OWNER TO \"$DB_USER\";" || echo "⚠ Could not alter owner for enum $e (continuing)"
+                    fi
+                  done
+                else
+                  echo "⚠ Could not parse DB user/name from DATABASE_URL. Skipping enum owner fix."
+                fi
+              else
+                echo "⚠ DATABASE_URL not found in .env. Skipping enum owner fix."
+              fi
+            else
+              echo "⚠ psql not available on this host, skipping enum owner fix."
+            fi
+
             echo "→ Syncing DB schema..."
             time npx prisma db push --schema=database/prisma/schema.prisma --accept-data-loss --skip-generate || {
               echo "❌ Prisma DB Push failed!"
