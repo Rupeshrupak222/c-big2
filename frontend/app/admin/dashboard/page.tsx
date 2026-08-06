@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, Megaphone, Settings } from 'lucide-react'
+import { RefreshCw, Users, DollarSign, TrendingUp, Target, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, Megaphone, Settings } from 'lucide-react'
 import { useAdminLiveData } from '@/lib/use-admin-live-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
@@ -232,7 +232,6 @@ export default function AdminDashboardPage() {
     { title: 'Projected Revenue', value: loading ? '…' : formatCurrency((s?.totalRevenue ?? 0) + (s?.pendingAmount ?? 0)), icon: DollarSign, color: 'bg-gradient-to-r from-emerald-400 to-emerald-500', href: '/sales' },
     { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/sales' },
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
-    { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
     { title: 'Overdue',         value: loading ? '…' : (s?.overdueCount ?? 0).toString(),              icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        onClick: () => setOverdueOpen(true) },
   ]
 
@@ -259,8 +258,8 @@ export default function AdminDashboardPage() {
 
       {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-      {/* Stats — 2 rows of 5/6 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      {/* Stats — 2 rows of 4 */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
         {stats.map((s, i) => (
           <motion.div key={s.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <StatCard {...s} />
