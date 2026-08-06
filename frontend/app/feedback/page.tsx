@@ -1,8 +1,8 @@
 'use client'
 import React, { useState, useEffect, useCallback } from 'react'
-import { Star, RefreshCw, CheckCircle2, MessageSquare, Phone, User, TrendingUp, Award, X } from 'lucide-react'
+import { Star, RefreshCw, CheckCircle2, MessageSquare, Phone, User, TrendingUp, Award, X, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { authFetch } from '@/lib/auth'
+import { authFetch, getAuthRole } from '@/lib/auth'
 import { getProfile } from '@/lib/profile-store'
 import { Button } from '@/components/ui/button'
 
@@ -48,13 +48,18 @@ const RATING_LABELS: Record<number, { label: string; cls: string }> = {
 
 export default function FeedbackPage() {
   const [feedbacks, setFeedbacks] = useState<Feedback[]>([])
+  const [teamFeedbacks, setTeamFeedbacks] = useState<Feedback[]>([])
   const [loading, setLoading]     = useState(true)
   const [profile, setProfile]     = useState<{ name: string; email: string } | null>(null)
   const [selected, setSelected]   = useState<Feedback | null>(null)
+  const [tab, setTab]             = useState<'my' | 'team'>('my')
+  const [isTeamLead, setIsTeamLead] = useState(false)
 
   useEffect(() => {
     const p = getProfile()
     if (p.name || p.email) setProfile({ name: p.name || '', email: p.email || '' })
+    const role = getAuthRole()
+    if (role === 'teamlead') setIsTeamLead(true)
   }, [])
 
   const fetchFeedbacks = useCallback(async () => {
@@ -71,18 +76,25 @@ export default function FeedbackPage() {
           authFetch(`/feedback/${f.id}/read`, { method: 'PATCH' }).catch(() => {})
         }
       }
+      // Also fetch team feedback if TL
+      if (isTeamLead) {
+        const teamRes = await authFetch('/feedback/team')
+        const teamData = await teamRes.json()
+        if (teamData.success) setTeamFeedbacks(teamData.feedbacks || [])
+      }
     } catch { /* silently ignore */ }
     finally { setLoading(false) }
-  }, [profile?.name])
+  }, [profile?.name, isTeamLead])
 
   useEffect(() => { if (profile) fetchFeedbacks() }, [profile, fetchFeedbacks])
 
-  // Stats
-  const avg   = feedbacks.length ? (feedbacks.reduce((s,f) => s + f.rating, 0) / feedbacks.length).toFixed(1) : '—'
-  const total = feedbacks.length
-  const unread = feedbacks.filter(f => !f.read_by_poc).length
+  // Stats — based on active tab
+  const activeFeedbacks = tab === 'team' ? teamFeedbacks : feedbacks
+  const avg   = activeFeedbacks.length ? (activeFeedbacks.reduce((s,f) => s + f.rating, 0) / activeFeedbacks.length).toFixed(1) : '—'
+  const total = activeFeedbacks.length
+  const unread = activeFeedbacks.filter(f => !f.read_by_poc).length
   const dist: Record<number, number> = { 5:0, 4:0, 3:0, 2:0, 1:0 }
-  feedbacks.forEach(f => { dist[f.rating] = (dist[f.rating] || 0) + 1 })
+  activeFeedbacks.forEach(f => { dist[f.rating] = (dist[f.rating] || 0) + 1 })
 
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
@@ -90,14 +102,36 @@ export default function FeedbackPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <Star className="w-6 h-6 text-yellow-500 fill-yellow-400" /> My Feedback
+            <Star className="w-6 h-6 text-yellow-500 fill-yellow-400" /> {tab === 'team' ? 'Team Feedback' : 'My Feedback'}
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Ratings from Operations team on your student conversions.</p>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {tab === 'team' ? 'Ratings for your team members from Operations.' : 'Ratings from Operations team on your student conversions.'}
+          </p>
         </div>
         <Button variant="outline" size="sm" onClick={fetchFeedbacks} disabled={loading} className="gap-2">
           <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} /> Refresh
         </Button>
       </div>
+
+      {/* Tabs for Team Leader */}
+      {isTeamLead && (
+        <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
+          <button
+            onClick={() => setTab('my')}
+            className={cn('flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all',
+              tab === 'my' ? 'bg-white text-orange-600 shadow-sm' : 'text-gray-500 hover:text-gray-700')}
+          >
+            <User className="w-4 h-4" /> My Feedback
+          </button>
+          <button
+            onClick={() => setTab('team')}
+            className={cn('flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all',
+              tab === 'team' ? 'bg-white text-orange-600 shadow-sm' : 'text-gray-500 hover:text-gray-700')}
+          >
+            <Users className="w-4 h-4" /> Team Feedback ({teamFeedbacks.length})
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -150,7 +184,7 @@ export default function FeedbackPage() {
       {/* Feedback List */}
       {loading ? (
         <div className="flex justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
-      ) : feedbacks.length === 0 ? (
+      ) : activeFeedbacks.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-gray-900 border border-dashed border-gray-200 rounded-2xl">
           <Award className="w-12 h-12 mx-auto mb-3 text-gray-200" />
           <p className="text-sm text-gray-500">No feedback received yet.</p>
@@ -158,7 +192,7 @@ export default function FeedbackPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {feedbacks.map(f => {
+          {activeFeedbacks.map(f => {
             const rl = RATING_LABELS[f.rating] || RATING_LABELS[3]
             return (
               <div key={f.id} onClick={() => setSelected(f)}
@@ -175,6 +209,12 @@ export default function FeedbackPage() {
                       <span className="flex items-center gap-1"><Phone className="w-3 h-3"/>{f.student_mobile}</span>
                       <span className="text-gray-300">·</span>
                       <span>{f.course_name}</span>
+                      {tab === 'team' && f.poc_name && (
+                        <>
+                          <span className="text-gray-300">·</span>
+                          <span className="font-semibold text-orange-600">POC: {f.poc_name}</span>
+                        </>
+                      )}
                     </p>
                     {f.feedback_text && (
                       <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 italic line-clamp-2">"{f.feedback_text}"</p>
