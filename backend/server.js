@@ -1637,11 +1637,18 @@ async function routeRequest(req, res) {
         }
       }
 
-      // If course name changed, find/match course
-      if (courseName && courseName.trim() && courseName.trim() !== enrollment.course.name) {
-        const matchedCourse = await prisma.course.findFirst({ where: { name: { contains: courseName.trim(), mode: 'insensitive' } } })
+      // If course name changed, find/match course or create new one
+      if (courseName && courseName.trim() && courseName.trim().toLowerCase() !== enrollment.course.name.toLowerCase()) {
+        const matchedCourse = await prisma.course.findFirst({ where: { name: { equals: courseName.trim(), mode: 'insensitive' } } })
         if (matchedCourse) {
           enrollmentUpdates.courseId = matchedCourse.id
+        } else {
+          // Try partial match
+          const partialMatch = await prisma.course.findFirst({ where: { name: { contains: courseName.trim(), mode: 'insensitive' } } })
+          if (partialMatch) {
+            enrollmentUpdates.courseId = partialMatch.id
+          }
+          // If no match at all, don't change the course — keep existing
         }
       }
 
