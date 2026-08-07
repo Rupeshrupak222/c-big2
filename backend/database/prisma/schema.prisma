@@ -783,6 +783,57 @@ model onboarding_candidates {
 }
 
 
+// ── Get Started Form Submissions (Public) ────────────────────────────────────
+model GetStartedSubmission {
+  id                     String                  @id @default(cuid())
+  name                   String
+  email                  String
+  contactNumber          String
+  whatsappNumber         String
+  collegeName            String
+  fieldOfStudy           String
+  yearOfStudy            String
+  sessionType            String                  // LIVE or RECORDED
+  preferredDomainLive    String
+  preferredDomainRecorded String
+  preferredMonth         String
+  modeOfTraining         String
+  amountPaid             String
+  pendingAmount          String?
+  totalFee               String
+  paymentScreenshotUrl   String?
+  executiveName          String
+  referFriends           String
+  pendingPaymentDate     String
+  status                 GetStartedStatus        @default(PENDING)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([email])
+}
+
+// ── Get Started Domain Options (managed by Operational Head) ─────────────────
+model GetStartedDomain {
+  id          String   @id @default(cuid())
+  name        String
+  sessionType String   // LIVE, RECORDED, or BOTH
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sessionType])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+enum GetStartedStatus {
+  PENDING
+  ONBOARDED
+}
+
 // ── Display Management (Sales TV) ────────────────────────────────────────────
 
 enum DisplayStatus {

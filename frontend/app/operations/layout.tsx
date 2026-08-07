@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   FileBadge,
   FileText,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 const operationsMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/operations/dashboard' },
+  { icon: ClipboardList, label: 'Get Started Data', href: '/operations/get-started' },
   { icon: FileText, label: 'Invoice', href: '/operations/invoices' },
   {
     icon: FileBadge,

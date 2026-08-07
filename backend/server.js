@@ -992,6 +992,106 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Public: Fetch available domains for Get Started form ───────────────────
+  if (req.method === 'GET' && path === '/api/public/get-started-domains') {
+    if (checkRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    try {
+      const domains = await prisma.getStartedDomain.findMany({
+        where: { isActive: true },
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, name: true, sessionType: true },
+      })
+      sendJson(res, 200, { success: true, domains }, req.headers)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: 'Failed to load domains' }, req.headers)
+    }
+    return
+  }
+
+  // ── Public: Get Started form submission (replaces Google Form) ──────────────
+  if (req.method === 'POST' && path === '/api/public/get-started') {
+    // Rate limit: 5 form submissions per minute per IP
+    if (checkFormRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many submissions. Please wait a minute.' }, req.headers)
+      return
+    }
+    try {
+      const contentType = String(req.headers['content-type'] || '')
+      let fields = {}
+      let files = {}
+
+      if (contentType.includes('multipart/form-data')) {
+        const parsed = await readMultipartForm(req)
+        fields = parsed.fields
+        files = parsed.files
+      } else {
+        fields = await readJsonBody(req)
+      }
+
+      // Validate required fields
+      const required = ['name', 'email', 'contactNumber', 'whatsappNumber', 'collegeName', 'fieldOfStudy', 'yearOfStudy', 'sessionType', 'preferredMonth', 'modeOfTraining', 'amountPaid', 'totalFee', 'executiveName', 'referFriends', 'pendingPaymentDate']
+      const missing = required.filter(f => !fields[f] || !String(fields[f]).trim())
+      if (missing.length > 0) {
+        sendJson(res, 400, { success: false, message: `Missing required fields: ${missing.join(', ')}` }, req.headers)
+        return
+      }
+
+      // Anti-bot: reject gibberish names
+      if (isGibberishName(fields.name)) {
+        sendJson(res, 200, { success: true, message: 'Submission received' }, req.headers)
+        return
+      }
+
+      // Save payment screenshot if uploaded
+      let paymentScreenshotUrl = null
+      if (files.paymentScreenshot && files.paymentScreenshot.buffer) {
+        const crypto = require('crypto')
+        const pathModule = require('path')
+        const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'get-started')
+        if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true })
+        const ext = (files.paymentScreenshot.filename || 'file').split('.').pop() || 'png'
+        const savedName = `${crypto.randomUUID()}.${ext}`
+        fs.writeFileSync(pathModule.join(uploadsDir, savedName), files.paymentScreenshot.buffer)
+        paymentScreenshotUrl = `/api/uploads/get-started/${savedName}`
+      }
+
+      // Create submission
+      const submission = await prisma.getStartedSubmission.create({
+        data: {
+          name: sanitizeInput(String(fields.name).trim()),
+          email: sanitizeInput(String(fields.email).trim().toLowerCase()),
+          contactNumber: sanitizeInput(String(fields.contactNumber).trim()),
+          whatsappNumber: sanitizeInput(String(fields.whatsappNumber).trim()),
+          collegeName: sanitizeInput(String(fields.collegeName).trim()),
+          fieldOfStudy: sanitizeInput(String(fields.fieldOfStudy).trim()),
+          yearOfStudy: sanitizeInput(String(fields.yearOfStudy).trim()),
+          sessionType: sanitizeInput(String(fields.sessionType).trim()),
+          preferredDomainLive: fields.preferredDomainLive ? sanitizeInput(String(fields.preferredDomainLive).trim()) : null,
+          preferredDomainRecorded: fields.preferredDomainRecorded ? sanitizeInput(String(fields.preferredDomainRecorded).trim()) : null,
+          preferredMonth: sanitizeInput(String(fields.preferredMonth).trim()),
+          modeOfTraining: sanitizeInput(String(fields.modeOfTraining).trim()),
+          amountPaid: sanitizeInput(String(fields.amountPaid).trim()),
+          pendingAmount: fields.pendingAmount ? sanitizeInput(String(fields.pendingAmount).trim()) : null,
+          totalFee: sanitizeInput(String(fields.totalFee).trim()),
+          paymentScreenshotUrl,
+          executiveName: sanitizeInput(String(fields.executiveName).trim()),
+          referFriends: sanitizeInput(String(fields.referFriends).trim()),
+          pendingPaymentDate: sanitizeInput(String(fields.pendingPaymentDate).trim()),
+          status: 'PENDING',
+        },
+      })
+
+      sendJson(res, 201, { success: true, message: 'Registration submitted successfully!', id: submission.id }, req.headers)
+    } catch (err) {
+      console.error('[get-started] Error:', err.message)
+      sendJson(res, 500, { success: false, message: 'Failed to submit. Please try again.' }, req.headers)
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/health/db') {
     await prisma.$queryRaw`SELECT 1`
     sendJson(res, 200, {
@@ -1597,6 +1697,171 @@ async function routeRequest(req, res) {
     } catch (err) {
       console.error(`[Operations] Delete enrollment ${enrollmentId} failed:`, err.message)
       sendError(res, err)
+    }
+    return
+  }
+
+  // ── Operations: Get Started Submissions (list with filters) ────────────────
+  if (req.method === 'GET' && path === '/api/operations/get-started-submissions') {
+    try {
+      const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 20))
+      const status = url.searchParams.get('status') || null
+      const fromDate = url.searchParams.get('from') || null
+      const toDate = url.searchParams.get('to') || null
+      const search = url.searchParams.get('search') || null
+
+      const where = {}
+      if (status && ['PENDING', 'ONBOARDED'].includes(status.toUpperCase())) {
+        where.status = status.toUpperCase()
+      }
+      if (fromDate || toDate) {
+        where.createdAt = {}
+        if (fromDate) where.createdAt.gte = new Date(fromDate)
+        if (toDate) {
+          const end = new Date(toDate)
+          end.setHours(23, 59, 59, 999)
+          where.createdAt.lte = end
+        }
+      }
+      if (search) {
+        where.OR = [
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { contactNumber: { contains: search } },
+          { executiveName: { contains: search, mode: 'insensitive' } },
+        ]
+      }
+
+      const [submissions, total] = await Promise.all([
+        prisma.getStartedSubmission.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+        prisma.getStartedSubmission.count({ where }),
+      ])
+
+      sendJson(res, 200, {
+        success: true,
+        submissions,
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      })
+    } catch (err) {
+      console.error('[get-started-submissions] Error:', err.message)
+      sendError(res, err)
+    }
+    return
+  }
+
+  // ── Operations: Update Get Started submission status ───────────────────────
+  const getStartedStatusMatch = path.match(/^\/api\/operations\/get-started-submissions\/([^/]+)\/status$/)
+  if (req.method === 'PATCH' && getStartedStatusMatch) {
+    const submissionId = getStartedStatusMatch[1]
+    try {
+      const body = await readJsonBody(req)
+      const newStatus = String(body.status || '').toUpperCase()
+      if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
+        sendJson(res, 400, { success: false, message: 'Invalid status. Use PENDING or ONBOARDED.' })
+        return
+      }
+      const updated = await prisma.getStartedSubmission.update({
+        where: { id: submissionId },
+        data: { status: newStatus },
+      })
+      sendJson(res, 200, { success: true, submission: updated })
+    } catch (err) {
+      if (err.code === 'P2025') {
+        sendJson(res, 404, { success: false, message: 'Submission not found' })
+      } else {
+        sendError(res, err)
+      }
+    }
+    return
+  }
+
+  // ── Operations: Get Started Domains CRUD ───────────────────────────────────
+  if (req.method === 'GET' && path === '/api/operations/get-started-domains') {
+    try {
+      const domains = await prisma.getStartedDomain.findMany({
+        orderBy: { sortOrder: 'asc' },
+      })
+      sendJson(res, 200, { success: true, domains })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/operations/get-started-domains') {
+    try {
+      const body = await readJsonBody(req)
+      const { name, sessionType } = body
+      if (!name || !sessionType) {
+        sendJson(res, 400, { success: false, message: 'Name and sessionType are required' })
+        return
+      }
+      if (!['LIVE', 'RECORDED', 'BOTH'].includes(sessionType.toUpperCase())) {
+        sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
+        return
+      }
+      const maxOrder = await prisma.getStartedDomain.aggregate({ _max: { sortOrder: true } })
+      const domain = await prisma.getStartedDomain.create({
+        data: {
+          name: sanitizeInput(name.trim()),
+          sessionType: sessionType.toUpperCase(),
+          sortOrder: (maxOrder._max.sortOrder || 0) + 1,
+        },
+      })
+      sendJson(res, 201, { success: true, domain })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  const domainIdMatch = path.match(/^\/api\/operations\/get-started-domains\/([^/]+)$/)
+  if (req.method === 'PATCH' && domainIdMatch) {
+    try {
+      const body = await readJsonBody(req)
+      const updateData = {}
+      if (body.name !== undefined) updateData.name = sanitizeInput(String(body.name).trim())
+      if (body.sessionType !== undefined) {
+        if (!['LIVE', 'RECORDED', 'BOTH'].includes(String(body.sessionType).toUpperCase())) {
+          sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
+          return
+        }
+        updateData.sessionType = String(body.sessionType).toUpperCase()
+      }
+      if (body.isActive !== undefined) updateData.isActive = Boolean(body.isActive)
+      if (body.sortOrder !== undefined) updateData.sortOrder = Number(body.sortOrder)
+
+      const domain = await prisma.getStartedDomain.update({
+        where: { id: domainIdMatch[1] },
+        data: updateData,
+      })
+      sendJson(res, 200, { success: true, domain })
+    } catch (err) {
+      if (err.code === 'P2025') {
+        sendJson(res, 404, { success: false, message: 'Domain not found' })
+      } else {
+        sendError(res, err)
+      }
+    }
+    return
+  }
+
+  if (req.method === 'DELETE' && domainIdMatch) {
+    try {
+      await prisma.getStartedDomain.delete({ where: { id: domainIdMatch[1] } })
+      sendJson(res, 200, { success: true, message: 'Domain deleted' })
+    } catch (err) {
+      if (err.code === 'P2025') {
+        sendJson(res, 404, { success: false, message: 'Domain not found' })
+      } else {
+        sendError(res, err)
+      }
     }
     return
   }
