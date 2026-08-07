@@ -1284,6 +1284,8 @@ async function routeRequest(req, res) {
           lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
           installmentDueDate: e.accessValidTill && Number(e.pendingAmount) > 0 ? e.accessValidTill.toISOString().slice(0, 10) : null,
           discount: Number(e.discount || 0),
+          middleDrop: e.courseMode === 'middle_drop',
+          extendedDate: e.courseMode === 'extended',
           courseDuration: e.courseDurationDays || null,
           payments: e.payments.map(p => ({
             id: p.id,
@@ -1577,7 +1579,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PUT' && path === '/api/operations/enrollments/edit') {
     try {
       const body = await readJsonBody(req)
-      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount } = body
+      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount, reason, extendedDate } = body
       if (!enrollmentId) {
         sendJson(res, 400, { success: false, message: 'enrollmentId is required' })
         return
@@ -1662,6 +1664,16 @@ async function routeRequest(req, res) {
           })
           enrollmentUpdates.courseId = newCourse.id
         }
+      }
+
+      // Handle reason: middle_drop or extended date
+      if (reason === 'middle_drop') {
+        enrollmentUpdates.courseMode = 'middle_drop'
+      } else if (reason === 'extended' && extendedDate) {
+        enrollmentUpdates.courseMode = 'extended'
+        enrollmentUpdates.accessValidTill = new Date(extendedDate)
+      } else if (reason === 'none' || reason === 'discount') {
+        // Don't override courseMode for discount or none
       }
 
       if (Object.keys(enrollmentUpdates).length > 0) {
