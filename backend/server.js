@@ -1639,16 +1639,28 @@ async function routeRequest(req, res) {
 
       // If course name changed, find/match course or create new one
       if (courseName && courseName.trim() && courseName.trim().toLowerCase() !== enrollment.course.name.toLowerCase()) {
-        const matchedCourse = await prisma.course.findFirst({ where: { name: { equals: courseName.trim(), mode: 'insensitive' } } })
+        const trimmedName = courseName.trim()
+        // Try exact match first
+        let matchedCourse = await prisma.course.findFirst({ where: { name: { equals: trimmedName, mode: 'insensitive' } } })
+        if (!matchedCourse) {
+          // Try partial match
+          matchedCourse = await prisma.course.findFirst({ where: { name: { contains: trimmedName, mode: 'insensitive' } } })
+        }
         if (matchedCourse) {
           enrollmentUpdates.courseId = matchedCourse.id
         } else {
-          // Try partial match
-          const partialMatch = await prisma.course.findFirst({ where: { name: { contains: courseName.trim(), mode: 'insensitive' } } })
-          if (partialMatch) {
-            enrollmentUpdates.courseId = partialMatch.id
-          }
-          // If no match at all, don't change the course — keep existing
+          // Course doesn't exist — create it with same category/duration as current course
+          const newCourse = await prisma.course.create({
+            data: {
+              name: trimmedName,
+              category: enrollment.course.category || 'CSE / IT DOMAINS',
+              price: enrollmentUpdates.totalCourseFee || enrollment.totalCourseFee,
+              durationDays: enrollment.course.durationDays || 90,
+              instructorName: enrollment.course.instructorName || 'TBD',
+              isActive: true,
+            },
+          })
+          enrollmentUpdates.courseId = newCourse.id
         }
       }
 
