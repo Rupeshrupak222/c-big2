@@ -72,6 +72,7 @@ type Enrollment = {
   paidAmount: number
   pendingAmount: number
   discount: number
+  middleDrop?: boolean
   batch: string
   poc: string
   status: 'PAID' | 'ACTIVE' | 'REMINDER_DUE' | 'OVERDUE' | 'HOLD'
@@ -129,7 +130,7 @@ export default function OperationsDashboard() {
 
   // Edit enrollment state (for operations team)
   const [editMode, setEditMode] = useState(false)
-  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '' })
+  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended', extendedDate: '' })
   const [savingEdit, setSavingEdit] = useState(false)
 
   // Date Rescheduling state (Option 1)
@@ -226,14 +227,29 @@ export default function OperationsDashboard() {
       })()
       let matchesStatus = true
       if (statusFilter === 'REG_DONE') {
-        // Only reg payment (1 payment), still pending, NOT Job Assistance half paid
+        // Reg done (1st yet to pay): paid registration, only 1 payment, still pending
         matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
       } else if (statusFilter === '1ST_PAID') {
-        // 2+ payments, still pending, NOT Job Assistance
+        // 1st paid (2nd yet to pay): 2+ payments, still pending
         matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
+      } else if (statusFilter === '2ND_YET') {
+        // 2nd installment yet to pay: same as 1st paid (they paid 1st, 2nd is pending)
+        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length === 2) && item.channel !== 'Job Assistance'
+      } else if (statusFilter === '2ND_PAID') {
+        // 2nd installment paid: 3+ payments
+        matchesStatus = !!(item.payments && item.payments.length >= 3) && item.channel !== 'Job Assistance'
       } else if (statusFilter === 'HALF_PAID') {
-        // Job Assistance with half or more paid
-        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount > 0 && item.pendingAmount > 0
+        // Job Assistance: paid 50% or more of total
+        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount >= item.totalCourseFee / 2 && item.pendingAmount > 0
+      } else if (statusFilter === 'JA_PENDING') {
+        // Job Assistance: paid less than 50% (just reg fee)
+        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
+      } else if (statusFilter === 'EXTENDED') {
+        // Extended date: only students explicitly tagged as extended via edit reason
+        matchesStatus = (item as any).extendedDate === true
+      } else if (statusFilter === 'MIDDLE_DROP') {
+        // Middle drop: tagged as middle drop
+        matchesStatus = (item as any).middleDrop === true
       } else if (statusFilter !== 'ALL') {
         matchesStatus = item.status === statusFilter
       }
@@ -1095,14 +1111,17 @@ export default function OperationsDashboard() {
                 className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
               >
                 <option value="ALL">All Status</option>
-                <option value="PAID">Paid</option>
+                <option value="PAID">Full Paid</option>
                 <option value="ACTIVE">Active</option>
                 <option value="REMINDER_DUE">Reminder Due</option>
                 <option value="OVERDUE">Overdue</option>
                 <option value="HOLD">On Hold</option>
-                <option value="REG_DONE">Reg Done</option>
-                <option value="1ST_PAID">1st Paid</option>
-                <option value="HALF_PAID">Half Paid</option>
+                <option value="REG_DONE">Reg Done (1st Yet to Pay)</option>
+                <option value="1ST_PAID">1st Paid (2nd Yet to Pay)</option>
+                <option value="HALF_PAID">Half Paid (JA)</option>
+                <option value="JA_PENDING">JA Pending (Less than half)</option>
+                <option value="EXTENDED">Extended Date</option>
+                <option value="MIDDLE_DROP">Middle Drop</option>
               </select>
             </div>
 
@@ -1133,7 +1152,7 @@ export default function OperationsDashboard() {
           <p className="text-xl font-bold text-emerald-600 mt-1">₹{filteredData.reduce((s, item) => s + item.paidAmount, 0).toLocaleString('en-IN')}</p>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Due</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Yet to Pay</p>
           <p className="text-xl font-bold text-red-600 mt-1">₹{filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')}</p>
         </div>
       </div>
@@ -1151,7 +1170,7 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">COURSE DETAILS</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
-                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">DUE</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">YET TO PAY</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">BATCH</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">POC</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-center">STATUS</th>
@@ -1464,6 +1483,8 @@ export default function OperationsDashboard() {
                         totalCourseFee: String(viewEnrollment.totalCourseFee),
                         paidAmount: String(viewEnrollment.paidAmount),
                         discount: String(viewEnrollment.discount || 0),
+                        reason: 'none',
+                        extendedDate: viewEnrollment.installmentDueDate || '',
                       })
                       setEditMode(true)
                     }}
@@ -1519,6 +1540,25 @@ export default function OperationsDashboard() {
                     <label className="block text-[10px] font-bold text-gray-500 mb-1">Discount (₹)</label>
                     <Input type="number" value={editForm.discount} onChange={e => setEditForm({ ...editForm, discount: e.target.value })} className="h-8 rounded-lg bg-white" />
                   </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Reason for Change</label>
+                    <select
+                      value={editForm.reason}
+                      onChange={e => setEditForm({ ...editForm, reason: e.target.value as any })}
+                      className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 h-8 text-xs focus:outline-none focus:ring-1 focus:ring-orange-400"
+                    >
+                      <option value="none">None</option>
+                      <option value="discount">Discount</option>
+                      <option value="middle_drop">Middle Drop</option>
+                      <option value="extended">Extended Date</option>
+                    </select>
+                  </div>
+                  {editForm.reason === 'extended' && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Extended Due Date</label>
+                      <Input type="date" value={editForm.extendedDate} onChange={e => setEditForm({ ...editForm, extendedDate: e.target.value })} className="h-8 rounded-lg bg-white" />
+                    </div>
+                  )}
                   <div className="flex flex-col justify-end">
                     <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
                     <span className="text-xs font-bold text-orange-600 h-8 flex items-center">
@@ -1526,6 +1566,27 @@ export default function OperationsDashboard() {
                     </span>
                   </div>
                 </div>
+
+                {/* Payment Status Summary */}
+                {viewEnrollment.pendingAmount > 0 && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 mt-2">
+                    <p className="text-[10px] font-bold text-blue-700 mb-1">Payment Summary</p>
+                    <div className="grid grid-cols-3 gap-2 text-[10px]">
+                      <div className="text-center">
+                        <p className="font-bold text-gray-900">₹{Number(editForm.totalCourseFee || 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Total Course</p>
+                      </div>
+                      <div className="text-center">
+                        <p className="font-bold text-emerald-600">₹{Number(editForm.paidAmount || 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Reg/Paid</p>
+                      </div>
+                      <div className="text-center">
+                        <p className="font-bold text-orange-600">₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Yet to Pay</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className="flex justify-end gap-1.5 pt-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => setEditMode(false)} className="h-7 text-xs font-semibold">
                     Cancel
@@ -1547,6 +1608,8 @@ export default function OperationsDashboard() {
                             totalCourseFee: Number(editForm.totalCourseFee),
                             paidAmount: Number(editForm.paidAmount),
                             discount: Number(editForm.discount) || 0,
+                            reason: editForm.reason,
+                            extendedDate: editForm.extendedDate || null,
                           }),
                         })
                         const result = await res.json()
