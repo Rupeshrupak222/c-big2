@@ -994,6 +994,34 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Public: Verify Team Leader for Get Started tracking link ─────────────
+  const tlVerifyMatch = path.match(/^\/api\/public\/get-started-tl\/([^/]+)$/)
+  if (req.method === 'GET' && tlVerifyMatch) {
+    if (checkRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    try {
+      const tlId = tlVerifyMatch[1]
+      const tl = await prisma.user.findFirst({
+        where: {
+          id: tlId,
+          role: 'TEAM_LEADER',
+          isActive: true,
+        },
+        select: { id: true, name: true },
+      })
+      if (!tl) {
+        sendJson(res, 404, { success: false, message: 'Team leader not found or link is invalid.' }, req.headers)
+        return
+      }
+      sendJson(res, 200, { success: true, tlId: tl.id, tlName: tl.name }, req.headers)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: 'Failed to verify link' }, req.headers)
+    }
+    return
+  }
+
   // ── Public: Fetch available domains for Get Started form ───────────────────
   if (req.method === 'GET' && path === '/api/public/get-started-domains') {
     if (checkRateLimit(req)) {
@@ -1082,6 +1110,8 @@ async function routeRequest(req, res) {
           executiveName: sanitizeInput(String(fields.executiveName).trim()),
           referFriends: sanitizeInput(String(fields.referFriends).trim()),
           pendingPaymentDate: sanitizeInput(String(fields.pendingPaymentDate).trim()),
+          referredByTlId: fields.referredByTlId ? String(fields.referredByTlId).trim() : null,
+          referredByTlName: fields.referredByTlName ? sanitizeInput(String(fields.referredByTlName).trim()) : null,
           status: 'PENDING',
         },
       })
@@ -4143,6 +4173,86 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/dashboard') {
     const result = await getTeamLeaderDashboard(prisma, actor.id)
     sendJson(res, result.statusCode || 200, result)
+    return
+  }
+
+  // ── Team Leader: Get Started Submissions attributed to this TL ─────────────
+  if (req.method === 'GET' && path === '/api/team-leader/get-started-submissions') {
+    try {
+      const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
+      const status = url.searchParams.get('status') || null
+      const search = url.searchParams.get('search') || null
+
+      const where = { referredByTlId: actor.id }
+      if (status && ['PENDING', 'ONBOARDED'].includes(status.toUpperCase())) {
+        where.status = status.toUpperCase()
+      }
+      if (search) {
+        where.OR = [
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { contactNumber: { contains: search } },
+        ]
+      }
+
+      const [submissions, total] = await Promise.all([
+        prisma.getStartedSubmission.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+        prisma.getStartedSubmission.count({ where }),
+      ])
+
+      // Generate this TL's permanent tracking link
+      const trackingLink = `/get-started/${actor.id}`
+
+      sendJson(res, 200, {
+        success: true,
+        submissions,
+        trackingLink,
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      })
+    } catch (err) {
+      console.error('[tl-get-started-submissions] Error:', err.message)
+      sendJson(res, 500, { success: false, message: 'Failed to load submissions' })
+    }
+    return
+  }
+
+  // ── Team Leader: Update Get Started submission status ──────────────────────
+  const tlGetStartedStatusMatch = path.match(/^\/api\/team-leader\/get-started-submissions\/([^/]+)\/status$/)
+  if (req.method === 'PATCH' && tlGetStartedStatusMatch) {
+    const submissionId = tlGetStartedStatusMatch[1]
+    try {
+      const body = await readJsonBody(req)
+      const newStatus = String(body.status || '').toUpperCase()
+      if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
+        sendJson(res, 400, { success: false, message: 'Status must be PENDING or ONBOARDED' }, req.headers)
+        return
+      }
+
+      // Ensure submission belongs to this TL
+      const submission = await prisma.getStartedSubmission.findFirst({
+        where: { id: submissionId, referredByTlId: actor.id },
+      })
+      if (!submission) {
+        sendJson(res, 404, { success: false, message: 'Submission not found' }, req.headers)
+        return
+      }
+
+      await prisma.getStartedSubmission.update({
+        where: { id: submissionId },
+        data: { status: newStatus },
+      })
+
+      sendJson(res, 200, { success: true, message: `Status updated to ${newStatus}` }, req.headers)
+    } catch (err) {
+      console.error('[tl-get-started-status] Error:', err.message)
+      sendJson(res, 500, { success: false, message: 'Failed to update status' }, req.headers)
+    }
     return
   }
 

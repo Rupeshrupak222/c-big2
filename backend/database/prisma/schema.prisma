@@ -808,8 +808,8 @@ model GetStartedSubmission {
   fieldOfStudy           String
   yearOfStudy            String
   sessionType            String                  // LIVE or RECORDED
-  preferredDomainLive    String
-  preferredDomainRecorded String
+  preferredDomainLive    String?
+  preferredDomainRecorded String?
   preferredMonth         String
   modeOfTraining         String
   amountPaid             String
@@ -819,6 +819,8 @@ model GetStartedSubmission {
   executiveName          String
   referFriends           String
   pendingPaymentDate     String
+  referredByTlId         String?                 // Team Leader user ID (from tracking link)
+  referredByTlName       String?                 // Team Leader name (denormalized for quick display)
   status                 GetStartedStatus        @default(PENDING)
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
@@ -826,6 +828,7 @@ model GetStartedSubmission {
   @@index([createdAt])
   @@index([status])
   @@index([email])
+  @@index([referredByTlId])
 }
 
 // ── Get Started Domain Options (managed by Operational Head) ─────────────────
