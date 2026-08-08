@@ -1184,6 +1184,15 @@ export default function OperationsDashboard() {
             }
           </p>
         </div>
+        {/* 1st Installment summary for Reg Done filter with ₹15,000 courses */}
+        {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && filteredData.some(item => item.totalCourseFee === 15000) && (
+          <div className="bg-white border border-purple-200 rounded-xl p-4 text-center col-span-3">
+            <p className="text-[10px] font-bold text-purple-500 uppercase tracking-wide">1st Installment Due (₹15K courses: pending ÷ 2)</p>
+            <p className="text-xl font-bold text-purple-600 mt-1">
+              ₹{filteredData.reduce((s, item) => s + (item.totalCourseFee === 15000 ? Math.ceil(item.pendingAmount / 2) : item.pendingAmount), 0).toLocaleString('en-IN')}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Main Table - View Action only */}
@@ -1200,6 +1209,9 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">YET TO PAY</th>
+                {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                  <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">1ST INST</th>
+                )}
                 {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
                   <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">EXT AMOUNT</th>
                 )}
@@ -1272,6 +1284,11 @@ export default function OperationsDashboard() {
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                        <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">
+                          {item.totalCourseFee === 15000 ? formatCurrency(Math.ceil(item.pendingAmount / 2)) : formatCurrency(item.pendingAmount)}
+                        </td>
+                      )}
                       {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
                         <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">{formatCurrency((item as any).extendedAmount || 0)}</td>
                       )}
