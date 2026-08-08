@@ -339,9 +339,8 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   const normalized = verified.role
   if (
     normalized !== role &&
-    !(normalized === 'superadmin' && role === 'admin') &&
-    !(normalized === 'admin' && role === 'operational_head') &&
-    !(normalized === 'superadmin' && role === 'operational_head') &&
+    !(normalized === 'admin') &&
+    !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {
@@ -430,9 +429,8 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   if (
     normalized !== role &&
-    !(normalized === 'superadmin' && role === 'admin') &&
-    !(normalized === 'admin' && role === 'operational_head') &&
-    !(normalized === 'superadmin' && role === 'operational_head') &&
+    !(normalized === 'admin') &&
+    !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech')
   ) {

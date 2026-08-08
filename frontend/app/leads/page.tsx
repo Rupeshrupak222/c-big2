@@ -55,6 +55,19 @@ export default function LeadsPage() {
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
 
+  // Team Sharan members get admin-level lead access (upload + distribute to TLs)
+  const [isLeadAdmin, setIsLeadAdmin] = useState(false)
+  useEffect(() => {
+    // Check if user belongs to Team Sharan (works for both teamlead and teammember roles)
+    import('@/lib/profile-store').then(({ getProfile }) => {
+      const profile = getProfile()
+      const teamName = (profile.company || '').toLowerCase()
+      if (teamName.includes('sharan')) {
+        setIsLeadAdmin(true)
+      }
+    })
+  }, [isTeamLead, isTeamMember])
+
   // Current user's own ID — needed for team leader to detect "held by me" leads
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   useEffect(() => {
@@ -100,7 +113,7 @@ export default function LeadsPage() {
   useEffect(() => {
     async function fetchLeads() {
       try {
-        const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
+        const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
         const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
         const res = await authFetch(`${endpoint}${dateParam}`)
         const data = await res.json()
@@ -113,13 +126,13 @@ export default function LeadsPage() {
       }
     }
     fetchLeads()
-  }, [isAdmin, isTeamMember, dateFilter])
+  }, [isAdmin, isLeadAdmin, isTeamMember, dateFilter])
 
   // Fetch assignable people
   useEffect(() => {
     async function fetchMembers() {
       try {
-        if (isAdmin) {
+        if (isAdmin || isLeadAdmin) {
           const res = await authFetch('/admin/team-leaders')
           const data = await res.json()
           if (Array.isArray(data)) setTeamMembers(data.map((tl: any) => ({ id: tl.id, name: tl.name, email: tl.email, role: 'TEAM_LEADER' })))
@@ -135,7 +148,7 @@ export default function LeadsPage() {
       }
     }
     fetchMembers()
-  }, [isAdmin, isTeamLead])
+  }, [isAdmin, isLeadAdmin, isTeamLead])
 
   const filteredLeads = useMemo(() => {
     const filtered = leads.filter(lead => {
@@ -239,7 +252,7 @@ export default function LeadsPage() {
     try {
       const parsed = await parseFile(selfFileData)
       if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setUploadingSelf(false); return }
-      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
+      const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
       const data = await res.json()
       if (data.success) {
@@ -262,14 +275,14 @@ export default function LeadsPage() {
       const parsed = await parseFile(directFileData)
       if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setSendingDirect(false); return }
       // Create leads
-      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
+      const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
       const data = await res.json()
       if (data.success && data.leads?.length > 0) {
         // Assign them immediately
         const leadIds = data.leads.map((l: any) => l.id)
-        const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
-        const assignBody = isAdmin ? { leadIds, teamLeaderId: directTarget } : { leadIds, memberId: directTarget }
+        const assignEndpoint = (isAdmin || isLeadAdmin) ? '/admin/leads/assign' : '/team-leader/leads/assign'
+        const assignBody = (isAdmin || isLeadAdmin) ? { leadIds, teamLeaderId: directTarget } : { leadIds, memberId: directTarget }
         await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
         const member = teamMembers.find(m => m.id === directTarget)
         const withAssignee = data.leads.map((l: any) => ({ ...l, assignedTo: member ? { id: member.id, name: member.name } : null }))
@@ -304,8 +317,8 @@ export default function LeadsPage() {
         return
       }
       const leadIds = toAssign.map(l => l.id)
-      const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
-      const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
+      const assignEndpoint = (isAdmin || isLeadAdmin) ? '/admin/leads/assign' : '/team-leader/leads/assign'
+      const assignBody = (isAdmin || isLeadAdmin) ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
       const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
       const data = await res.json()
       if (data.success) {
@@ -323,7 +336,7 @@ export default function LeadsPage() {
   }
 
   async function handleDeleteLead(id: string) {
-    if (!isAdmin) return
+    if (!isAdmin && !isLeadAdmin) return
     if (!confirm('Are you sure you want to delete this lead?')) return
     try {
       await authFetch(`/admin/leads/${id}`, { method: 'DELETE' })
@@ -379,7 +392,7 @@ export default function LeadsPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Lead Management</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {isAdmin ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
+            {(isAdmin || isLeadAdmin) ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
           </p>
         </div>
       </div>
@@ -399,8 +412,8 @@ export default function LeadsPage() {
         ))}
       </div>
 
-      {/* Action Cards — Two main features (Admin & Team Lead only) */}
-      {!isTeamMember && (
+      {/* Action Cards — Two main features (Admin & Team Lead & Lead Admin only) */}
+      {(!isTeamMember || isLeadAdmin) && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Card 1: Upload leads to own portal */}
         <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm flex flex-col">
@@ -437,7 +450,7 @@ export default function LeadsPage() {
             </div>
             <div className="flex-1 min-w-0">
               <h3 className="text-base font-bold text-gray-900 dark:text-white">
-                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
+                Send Leads to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Upload a file → select who to send → done</p>
             </div>
@@ -453,15 +466,15 @@ export default function LeadsPage() {
               onClick={() => setShowSendDirect(true)}
             >
               <Upload className="h-4 w-4" />
-              Upload & Send to {isAdmin ? 'Team Leader' : 'Team Member'}
+              Upload & Send to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
             </Button>
           </div>
         </div>
       </div>
       )}
 
-      {/* Distribute section — send N leads from existing pool (Admin & Team Lead only) */}
-      {!isTeamMember && leads.length > 0 && (
+      {/* Distribute section — send N leads from existing pool (Admin & Team Lead & Lead Admin only) */}
+      {(!isTeamMember || isLeadAdmin) && leads.length > 0 && (
         <div className="bg-gradient-to-r from-purple-50 to-indigo-50 dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-6 shadow-sm">
           <div className="flex flex-col lg:flex-row lg:items-center gap-5">
             <div className="flex items-center gap-4 flex-1">
@@ -491,7 +504,7 @@ export default function LeadsPage() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
-                  {isAdmin ? 'Team Leader' : 'Team Member'}
+                  {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
                 </label>
                 <select
                   value={distributeTarget}
@@ -648,8 +661,8 @@ export default function LeadsPage() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-36">
                             <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
-                            {!isTeamMember && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
-                            {isAdmin && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
+                            {(!isTeamMember || isLeadAdmin) && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
+                            {(isAdmin || isLeadAdmin) && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -731,7 +744,7 @@ export default function LeadsPage() {
           <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
+                Send Leads to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
               </h3>
               <button onClick={() => setShowSendDirect(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
                 <X className="h-5 w-5" />
@@ -762,14 +775,14 @@ export default function LeadsPage() {
 
             {/* Step 2: Select who to send */}
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-              Step 2: Select {isAdmin ? 'Team Leader' : 'Team Member'}
+              Step 2: Select {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
             </p>
             <select
               value={directTarget}
               onChange={(e) => setDirectTarget(e.target.value)}
               className="w-full h-10 px-3 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white mb-5"
             >
-              <option value="">— {isAdmin ? 'Choose Team Leader' : 'Choose Team Member'} —</option>
+              <option value="">— {(isAdmin || isLeadAdmin) ? 'Choose Team Leader' : 'Choose Team Member'} —</option>
               {teamMembers.map(m => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
@@ -783,7 +796,7 @@ export default function LeadsPage() {
                 disabled={sendingDirect || !directFileData || !directTarget}
               >
                 {sendingDirect ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="h-4 w-4" />}
-                {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || (isAdmin ? 'Team Leader' : 'Team Member')}`}
+                {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || ((isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member')}`}
               </Button>
             </div>
           </div>

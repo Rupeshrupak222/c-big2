@@ -249,8 +249,8 @@ function sanitizeObject(obj) {
   if (Array.isArray(obj)) return obj.map(item => sanitizeObject(item))
   const sanitized = {}
   for (const [key, value] of Object.entries(obj)) {
-    // Skip sanitization for password fields (they may contain special chars)
-    if (key === 'password' || key === 'currentPassword' || key === 'newPassword' || key === 'passwordHash') {
+    // Skip sanitization for password fields (they may contain special chars) and base64 data
+    if (key === 'password' || key === 'currentPassword' || key === 'newPassword' || key === 'passwordHash' || key === 'pdfBase64') {
       sanitized[key] = value
     } else if (typeof value === 'string') {
       sanitized[key] = sanitizeInput(value)
@@ -741,16 +741,17 @@ async function routeRequest(req, res) {
   }
 
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
-  if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR']
+  if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
+  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
-  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER']
+  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
@@ -758,6 +759,7 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
   // Security is enforced by Razorpay HMAC signature verification inside the handler itself
@@ -1383,6 +1385,8 @@ async function routeRequest(req, res) {
           lastCalledAt: e.lastCalledAt ? e.lastCalledAt.toISOString() : null,
           installmentDueDate: e.accessValidTill && Number(e.pendingAmount) > 0 ? e.accessValidTill.toISOString().slice(0, 10) : null,
           discount: Number(e.discount || 0),
+          middleDrop: e.courseMode === 'middle_drop',
+          extendedDate: e.courseMode === 'extended',
           courseDuration: e.courseDurationDays || null,
           payments: e.payments.map(p => ({
             id: p.id,
@@ -1666,6 +1670,121 @@ async function routeRequest(req, res) {
         data: { courseStartDate: batchDate }
       })
       sendJson(res, 200, { success: true })
+    } catch (err) {
+      sendError(res, err)
+    }
+    return
+  }
+
+  // ── Operations: Edit enrollment (ops team can edit name, amount, course etc.) ──
+  if (req.method === 'PUT' && path === '/api/operations/enrollments/edit') {
+    try {
+      const body = await readJsonBody(req)
+      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount, reason, extendedDate } = body
+      if (!enrollmentId) {
+        sendJson(res, 400, { success: false, message: 'enrollmentId is required' })
+        return
+      }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: { student: true, course: true },
+      })
+      if (!enrollment) {
+        sendJson(res, 404, { success: false, message: 'Enrollment not found' })
+        return
+      }
+
+      // Update student details if provided
+      const studentUpdates = {}
+      if (studentName && studentName.trim()) studentUpdates.name = studentName.trim()
+      if (studentEmail && studentEmail.trim()) studentUpdates.email = studentEmail.trim()
+      if (studentMobile && studentMobile.trim()) studentUpdates.mobile = studentMobile.trim()
+
+      if (Object.keys(studentUpdates).length > 0) {
+        await prisma.student.update({
+          where: { id: enrollment.studentId },
+          data: studentUpdates,
+        })
+      }
+
+      // Update enrollment financial details if provided
+      const enrollmentUpdates = {}
+      const discountVal = (discount !== undefined && discount !== null) ? Number(discount) || 0 : Number(enrollment.discount || 0)
+
+      if (totalCourseFee !== undefined && totalCourseFee !== null) {
+        const newTotal = Number(totalCourseFee)
+        if (newTotal > 0) {
+          const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
+          enrollmentUpdates.totalCourseFee = newTotal
+          enrollmentUpdates.paidAmount = currentPaid
+          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+        }
+      } else if (paidAmount !== undefined && paidAmount !== null) {
+        const newPaid = Number(paidAmount)
+        const total = Number(enrollment.totalCourseFee)
+        enrollmentUpdates.paidAmount = newPaid
+        enrollmentUpdates.pendingAmount = Math.max(total - newPaid - discountVal, 0)
+        enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+      }
+
+      if (discount !== undefined && discount !== null) {
+        enrollmentUpdates.discount = discountVal
+        // If only discount changed (no fee/paid changes), recalculate pending
+        if (totalCourseFee === undefined && paidAmount === undefined) {
+          const total = Number(enrollment.totalCourseFee)
+          const paid = Number(enrollment.paidAmount)
+          enrollmentUpdates.pendingAmount = Math.max(total - paid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (paid + discountVal) >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
+        }
+      }
+
+      // If course name changed, find/match course or create new one
+      if (courseName && courseName.trim() && courseName.trim().toLowerCase() !== enrollment.course.name.toLowerCase()) {
+        const trimmedName = courseName.trim()
+        // Try exact match first
+        let matchedCourse = await prisma.course.findFirst({ where: { name: { equals: trimmedName, mode: 'insensitive' } } })
+        if (!matchedCourse) {
+          // Try partial match
+          matchedCourse = await prisma.course.findFirst({ where: { name: { contains: trimmedName, mode: 'insensitive' } } })
+        }
+        if (matchedCourse) {
+          enrollmentUpdates.courseId = matchedCourse.id
+        } else {
+          // Course doesn't exist — create it with same category/duration as current course
+          const newCourse = await prisma.course.create({
+            data: {
+              name: trimmedName,
+              category: enrollment.course.category || 'CSE / IT DOMAINS',
+              price: enrollmentUpdates.totalCourseFee || enrollment.totalCourseFee,
+              durationDays: enrollment.course.durationDays || 90,
+              instructorName: enrollment.course.instructorName || 'TBD',
+              isActive: true,
+            },
+          })
+          enrollmentUpdates.courseId = newCourse.id
+        }
+      }
+
+      // Handle reason: middle_drop or extended date
+      if (reason === 'middle_drop') {
+        enrollmentUpdates.courseMode = 'middle_drop'
+      } else if (reason === 'extended' && extendedDate) {
+        enrollmentUpdates.courseMode = 'extended'
+        enrollmentUpdates.accessValidTill = new Date(extendedDate)
+      } else if (reason === 'none' || reason === 'discount') {
+        // Don't override courseMode for discount or none
+      }
+
+      if (Object.keys(enrollmentUpdates).length > 0) {
+        await prisma.enrollment.update({
+          where: { id: enrollmentId },
+          data: enrollmentUpdates,
+        })
+      }
+
+      sendJson(res, 200, { success: true, message: 'Enrollment updated successfully' })
     } catch (err) {
       sendError(res, err)
     }
@@ -2232,13 +2351,36 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/operations/payments/collect') {
     try {
       const body = await readJsonBody(req)
+      const discountAmount = Number(body.discount) || 0
+
       const result = await recordManualPayment(prisma, {
         enrollmentId: body.enrollmentId,
         amountPaid: Number(body.amountPaid),
         paymentMode: body.paymentMode,
         paidAt: body.paidAt,
         notes: body.notes,
+        discount: discountAmount,
       })
+
+      // If discount was provided, update enrollment discount and adjust pending
+      if (discountAmount > 0) {
+        const enrollment = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId } })
+        if (enrollment) {
+          const currentDiscount = Number(enrollment.discount || 0)
+          const newDiscount = currentDiscount + discountAmount
+          const newTotal = Number(enrollment.totalCourseFee)
+          const newPaid = Number(enrollment.paidAmount)
+          const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
+          await prisma.enrollment.update({
+            where: { id: body.enrollmentId },
+            data: {
+              discount: newDiscount,
+              pendingAmount: newPending,
+              paymentStatus: newPending === 0 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING',
+            },
+          })
+        }
+      }
 
       sendJson(res, 200, result)
     } catch (err) {
@@ -2320,6 +2462,554 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/admin/payments') {
     const month = url.searchParams.get('month') || null
     sendJson(res, 200, await getAdminPayments(prisma, month))
+    return
+  }
+
+  // ── Admin: Payroll & Salary Management ──────────────────────────────────────
+  if (path.startsWith('/api/salary')) {
+    try {
+      const { calculateSalaryForEmployee } = require('./services/payrollService')
+      
+      // 1. Get Employees — all users who have an EmployeeProfile (payroll-registered)
+      if (req.method === 'GET' && path === '/api/salary/employees') {
+        const users = await prisma.user.findMany({
+          where: { EmployeeProfile: { isNot: null } },
+          include: { EmployeeProfile: true },
+          orderBy: { name: 'asc' }
+        })
+        const employees = users.map(u => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.mobile,
+          employeeNo: u.employeeId || '',
+          designation: u.designation || '',
+          department: u.EmployeeProfile?.department || '',
+          gender: u.EmployeeProfile?.gender || 'Male',
+          employeeType: u.EmployeeProfile?.employmentType === 'INTERN' ? 'Intern' : 'Employee',
+          joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : '',
+          location: u.EmployeeProfile?.address || 'Hyderabad',
+          bankName: u.EmployeeProfile?.bankName || '',
+          bankAccount: u.EmployeeProfile?.bankAccountNumber || '',
+          ifsc: u.EmployeeProfile?.bankIfsc || '',
+          panNo: u.EmployeeProfile?.panNumber || '',
+          pfNo: '',
+          uan: u.EmployeeProfile?.uanNumber || '',
+          baseSalary: Number(u.EmployeeProfile?.baseSalary || 0),
+          hra: Number(u.EmployeeProfile?.hra || 0),
+          conveyance: Number(u.EmployeeProfile?.conveyance || 0),
+          specialAllow: Number(u.EmployeeProfile?.specialAllow || 0),
+          performPay: Number(u.EmployeeProfile?.performPay || 0),
+          pfDeduction: Number(u.EmployeeProfile?.pfDeduction || 0),
+          profTax: Number(u.EmployeeProfile?.profTax || 0),
+          weekOff: u.EmployeeProfile?.weekOff || 'TUESDAY',
+          isActive: u.isActive
+        }))
+        sendJson(res, 200, { success: true, data: employees })
+        return
+      }
+
+      // 2. Create Employee (or add EmployeeProfile to existing user)
+      if (req.method === 'POST' && path === '/api/salary/employees') {
+        const body = await readJsonBody(req)
+        
+        // Check if user already exists by email
+        const existingUser = body.email 
+          ? await prisma.user.findUnique({ where: { email: body.email }, include: { EmployeeProfile: true } })
+          : null
+
+        let user
+        const profileData = {
+          department: body.department || 'General',
+          employmentType: body.employeeType === 'Intern' ? 'INTERN' : 'FULL_TIME',
+          gender: body.gender || 'Male',
+          address: body.location || 'Hyderabad',
+          bankName: body.bankName || null,
+          bankAccountNumber: body.bankAccount || null,
+          bankIfsc: body.ifsc || null,
+          panNumber: body.panNo || null,
+          uanNumber: body.uan || null,
+          baseSalary: parseFloat(body.baseSalary) || 0,
+          hra: parseFloat(body.hra) || 0,
+          conveyance: parseFloat(body.conveyance) || 0,
+          specialAllow: parseFloat(body.specialAllow) || 0,
+          performPay: parseFloat(body.performPay) || 0,
+          pfDeduction: parseFloat(body.pfDeduction) || 0,
+          profTax: parseFloat(body.profTax) || 0,
+          weekOff: body.weekOff || 'TUESDAY',
+        }
+
+        if (existingUser) {
+          // User exists — just upsert EmployeeProfile
+          const { cuid } = (() => { try { return require('@paralleldrive/cuid2') } catch { return { cuid: () => require('crypto').randomBytes(12).toString('hex') } } })()
+          if (existingUser.EmployeeProfile) {
+            await prisma.employeeProfile.update({ where: { userId: existingUser.id }, data: profileData })
+          } else {
+            await prisma.employeeProfile.create({ data: { id: require('crypto').randomBytes(12).toString('hex'), userId: existingUser.id, ...profileData } })
+          }
+          // Also update designation/joiningDate/employeeId on the User row
+          user = await prisma.user.update({
+            where: { id: existingUser.id },
+            data: {
+              designation: body.designation || existingUser.designation,
+              employeeId: body.employeeNo || existingUser.employeeId,
+              joiningDate: body.joiningDate ? new Date(body.joiningDate) : existingUser.joiningDate,
+            }
+          })
+        } else {
+          // New user — create with EmployeeProfile
+          const profileId = require('crypto').randomBytes(12).toString('hex')
+          user = await prisma.user.create({
+            data: {
+              name: body.name,
+              email: body.email || `payroll_${Date.now()}@adyapan.internal`,
+              mobile: body.phone || `0000${Date.now()}`.slice(-10),
+              role: 'SALES_MEMBER',
+              employeeId: body.employeeNo || `ADY${Date.now()}`,
+              designation: body.designation || '',
+              joiningDate: body.joiningDate ? new Date(body.joiningDate) : new Date(),
+              isActive: true,
+              EmployeeProfile: { create: { id: profileId, ...profileData } }
+            }
+          })
+        }
+        sendJson(res, 201, { success: true, data: { id: user.id, name: user.name } })
+        return
+      }
+
+      // 3. Update Employee
+      const empMatch = path.match(/^\/api\/salary\/employees\/([^/]+)$/)
+      if (req.method === 'PUT' && empMatch) {
+        const id = empMatch[1]
+        const body = await readJsonBody(req)
+        
+        // Check if EmployeeProfile exists for this user
+        const existingProfile = await prisma.employeeProfile.findUnique({ where: { userId: id } })
+        
+        const profileData = {
+          department: body.department || 'General',
+          employmentType: body.employeeType === 'Intern' ? 'INTERN' : 'FULL_TIME',
+          gender: body.gender || 'Male',
+          address: body.location || '',
+          bankName: body.bankName || null,
+          bankAccountNumber: body.bankAccount || null,
+          bankIfsc: body.ifsc || null,
+          panNumber: body.panNo || null,
+          uanNumber: body.uan || null,
+          baseSalary: parseFloat(body.baseSalary) || 0,
+          hra: parseFloat(body.hra) || 0,
+          conveyance: parseFloat(body.conveyance) || 0,
+          specialAllow: parseFloat(body.specialAllow) || 0,
+          performPay: parseFloat(body.performPay) || 0,
+          pfDeduction: parseFloat(body.pfDeduction) || 0,
+          profTax: parseFloat(body.profTax) || 0,
+          weekOff: body.weekOff || 'TUESDAY',
+        }
+
+        const updated = await prisma.user.update({
+          where: { id },
+          data: {
+            name: body.name,
+            mobile: body.phone || undefined,
+            employeeId: body.employeeNo || undefined,
+            designation: body.designation || undefined,
+            joiningDate: body.joiningDate ? new Date(body.joiningDate) : undefined,
+            EmployeeProfile: existingProfile
+              ? { update: profileData }
+              : { create: { id: require('crypto').randomBytes(12).toString('hex'), ...profileData } }
+          }
+        })
+        sendJson(res, 200, { success: true, data: updated })
+        return
+      }
+
+      // 4. Delete Employee (removes from payroll — deletes EmployeeProfile only, not the User)
+      if (req.method === 'DELETE' && empMatch) {
+        const id = empMatch[1]
+        // Delete attendance records for this user
+        await prisma.attendanceRecord.deleteMany({ where: { userId: id } })
+        // Remove EmployeeProfile (removes from payroll)
+        await prisma.employeeProfile.deleteMany({ where: { userId: id } })
+        sendJson(res, 200, { success: true })
+        return
+      }
+
+      // 5. Get Attendance
+      if (req.method === 'GET' && path === '/api/salary/attendance') {
+        const month = parseInt(url.searchParams.get('month'))
+        const year = parseInt(url.searchParams.get('year'))
+        const startDate = new Date(year, month - 1, 1)
+        const endDate = new Date(year, month, 0, 23, 59, 59)
+        const records = await prisma.attendanceRecord.findMany({
+          where: { date: { gte: startDate, lte: endDate } }
+        })
+        sendJson(res, 200, { success: true, data: records.map(r => ({ ...r, employeeId: r.userId })) })
+        return
+      }
+
+      // 6. Mark Attendance (Single)
+      if (req.method === 'POST' && path === '/api/salary/attendance/mark') {
+        const { employeeId, date, status } = await readJsonBody(req)
+        const dt = new Date(date)
+        dt.setHours(0,0,0,0)
+        const record = await prisma.attendanceRecord.upsert({
+          where: { userId_date: { userId: employeeId, date: dt } },
+          update: { status },
+          create: { id: crypto.randomUUID(), userId: employeeId, date: dt, status }
+        })
+        sendJson(res, 200, { success: true, data: record })
+        return
+      }
+
+      // 7. Bulk Mark Attendance
+      if (req.method === 'POST' && path === '/api/salary/attendance/bulk-mark') {
+        const body = await readJsonBody(req)
+        const records = Array.isArray(body) ? body : (body.records || [])
+        for (const r of records) {
+          const dt = new Date(r.date)
+          dt.setHours(0,0,0,0)
+          await prisma.attendanceRecord.upsert({
+            where: { userId_date: { userId: r.employeeId, date: dt } },
+            update: { status: r.status },
+            create: { id: crypto.randomUUID(), userId: r.employeeId, date: dt, status: r.status }
+          })
+        }
+        sendJson(res, 200, { success: true })
+        return
+      }
+
+      // 7b. Delete Attendance Record
+      const attDeleteMatch = path.match(/^\/api\/salary\/attendance\/([^/]+)$/)
+      if (req.method === 'DELETE' && attDeleteMatch) {
+        const id = attDeleteMatch[1]
+        await prisma.attendanceRecord.delete({ where: { id } })
+        sendJson(res, 200, { success: true })
+        return
+      }
+
+      // 7c. Download Attendance Import Template
+      if (req.method === 'GET' && path === '/api/salary/attendance/template') {
+        const XLSX = require('xlsx')
+        // Header row
+        const headers = [
+          'Employee ID', 'Employee Name', 'Gender', 'Employee Type',
+          'Department', 'Designation', 'Joining Date', 'Base Salary',
+          ...Array.from({ length: 31 }, (_, i) => String(i + 1))
+        ]
+        const users = await prisma.user.findMany({
+          where: { role: { not: 'STUDENT' }, isActive: true },
+          include: { EmployeeProfile: true }
+        })
+
+        const rows = [headers]
+
+        for (const u of users) {
+          if (!u.employeeId) continue
+          const row = [
+            u.employeeId,
+            u.name || '',
+            u.EmployeeProfile?.gender || 'Male',
+            u.EmployeeProfile?.employmentType || 'Employee',
+            u.EmployeeProfile?.department || '',
+            u.EmployeeProfile?.designation || '',
+            u.EmployeeProfile?.joiningDate ? u.EmployeeProfile.joiningDate.toISOString().slice(0, 10) : '',
+            u.EmployeeProfile?.baseSalary ? String(u.EmployeeProfile.baseSalary) : '0',
+            ...Array.from({ length: 31 }, () => 'P')
+          ]
+          rows.push(row)
+        }
+
+        if (rows.length === 1) {
+          const sampleRow = [
+            'ADY0001', 'Sample Employee', 'Male', 'Employee',
+            'Sales', 'Sales Executive', '2024-01-01', '25000',
+            ...Array.from({ length: 31 }, () => 'P')
+          ]
+          rows.push(sampleRow)
+        }
+
+        const ws = XLSX.utils.aoa_to_sheet(rows)
+        const wb = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(wb, ws, 'Attendance')
+        const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="attendance-template.xlsx"',
+          'Content-Length': buf.length,
+        })
+        res.end(buf)
+        return
+      }
+
+      // 7d. Import Attendance from Excel/CSV
+      if (req.method === 'POST' && path === '/api/salary/attendance/import') {
+        const XLSX = require('xlsx')
+        const form = await readMultipartForm(req)
+        const fileObj = form.files?.file
+        if (!fileObj) {
+          sendJson(res, 400, { success: false, message: 'No file uploaded' })
+          return
+        }
+        const month = parseInt(form.fields?.month || '0')
+        const year = parseInt(form.fields?.year || '0')
+        if (!month || !year) {
+          sendJson(res, 400, { success: false, message: 'Month and year are required' })
+          return
+        }
+
+        const XLSX2 = XLSX
+        const wb = XLSX2.read(fileObj.buffer, { type: 'buffer' })
+        const ws = wb.Sheets[wb.SheetNames[0]]
+        const rows = XLSX2.utils.sheet_to_json(ws, { header: 1, defval: '' })
+
+        if (rows.length < 2) {
+          sendJson(res, 400, { success: false, message: 'File is empty or has no data rows' })
+          return
+        }
+
+        const STATUS_MAP = {
+          'P': 'PRESENT', 'PRESENT': 'PRESENT',
+          'A': 'ABSENT',  'ABSENT': 'ABSENT',
+          'L': 'LATE',    'LATE': 'LATE',
+          'HD': 'HALF_DAY', 'HALF DAY': 'HALF_DAY', 'HALF_DAY': 'HALF_DAY',
+          'WO': 'WEEK_OFF', 'W': 'WEEK_OFF', 'WEEK OFF': 'WEEK_OFF', 'WEEK_OFF': 'WEEK_OFF',
+          'H': 'HOLIDAY', 'HOLIDAY': 'HOLIDAY',
+          'CL': 'CASUAL_LEAVE', 'CASUAL LEAVE': 'CASUAL_LEAVE', 'CASUAL_LEAVE': 'CASUAL_LEAVE',
+        }
+
+        const daysInMonth = new Date(year, month, 0).getDate()
+        const FIXED_COLS = 8
+
+        // ── Step 1: collect all employee IDs from the file ──────────────────
+        const employeeIds = []
+        for (let i = 1; i < rows.length; i++) {
+          const eid = String(rows[i][0] || '').trim()
+          if (eid) employeeIds.push(eid)
+        }
+
+        // ── Step 2: bulk-fetch all users in one query ───────────────────────
+        const users = await prisma.user.findMany({
+          where: { employeeId: { in: employeeIds } },
+          include: { EmployeeProfile: true }
+        })
+        const userMap = new Map(users.map(u => [u.employeeId, u]))
+
+        // ── Step 3: bulk-fetch all existing attendance for this month ────────
+        const startDate = new Date(year, month - 1, 1)
+        const endDate   = new Date(year, month, 0, 23, 59, 59)
+        const existing  = await prisma.attendanceRecord.findMany({
+          where: {
+            userId: { in: users.map(u => u.id) },
+            date:   { gte: startDate, lte: endDate }
+          }
+        })
+        // key: "userId|YYYY-MM-DD"
+        const existingSet = new Set(
+          existing.map(r => `${r.userId}|${r.date.toISOString().slice(0,10)}`)
+        )
+
+        // ── Step 4: build upsert operations ─────────────────────────────────
+        let totalRows = 0, importedRows = 0, updatedRows = 0, skippedRows = 0, failedRows = 0
+        const errors = []
+        const upsertOps = []
+
+        for (let rowIdx = 1; rowIdx < rows.length; rowIdx++) {
+          const row = rows[rowIdx]
+          if (!row || row.every(c => c === '' || c === null || c === undefined)) continue
+          totalRows++
+
+          const employeeId  = String(row[0] || '').trim()
+          const gender       = String(row[2] || 'Male').trim()
+          const employeeType = String(row[3] || 'Employee').trim()
+
+          if (!employeeId) {
+            errors.push({ row: rowIdx + 1, col: 1, reason: 'Employee ID is required' })
+            failedRows++; continue
+          }
+
+          const user = userMap.get(employeeId)
+          if (!user) {
+            errors.push({ row: rowIdx + 1, employeeId, reason: `Employee ID "${employeeId}" not found` })
+            failedRows++; continue
+          }
+
+          const isIntern  = (user.EmployeeProfile?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
+          const isFemale  = (user.EmployeeProfile?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
+          let casualLeaveUsed = 0
+          let rowNew = 0, rowUpd = 0
+
+          for (let day = 1; day <= daysInMonth; day++) {
+            const rawVal = String(row[FIXED_COLS + (day - 1)] || '').trim().toUpperCase()
+            if (!rawVal) continue
+
+            let status = STATUS_MAP[rawVal]
+            if (!status) {
+              errors.push({ row: rowIdx + 1, col: FIXED_COLS + day, employeeId, reason: `Unknown code "${rawVal}" on day ${day}` })
+              continue
+            }
+
+            // Apply rules
+            if (isIntern) {
+              if (status === 'HALF_DAY' || status === 'CASUAL_LEAVE') status = 'ABSENT'
+            } else if (isFemale) {
+              if (status === 'CASUAL_LEAVE') { casualLeaveUsed++; if (casualLeaveUsed > 1) status = 'ABSENT' }
+            } else {
+              if (status === 'CASUAL_LEAVE') status = 'ABSENT'
+            }
+
+            const dt = new Date(year, month - 1, day)
+            dt.setHours(0, 0, 0, 0)
+            const key = `${user.id}|${dt.toISOString().slice(0,10)}`
+
+            if (existingSet.has(key)) rowUpd++; else rowNew++
+
+            upsertOps.push(
+              prisma.attendanceRecord.upsert({
+                where:  { userId_date: { userId: user.id, date: dt } },
+                update: { status },
+                create: { id: crypto.randomUUID(), userId: user.id, date: dt, status }
+              })
+            )
+          }
+
+          if (rowNew > 0) importedRows++
+          if (rowUpd > 0) updatedRows++
+          if (rowNew === 0 && rowUpd === 0) skippedRows++
+        }
+
+        // ── Step 5: run all upserts in a single transaction ─────────────────
+        if (upsertOps.length > 0) {
+          // Batch into chunks of 100 to avoid transaction timeout
+          const CHUNK = 100
+          for (let i = 0; i < upsertOps.length; i += CHUNK) {
+            await prisma.$transaction(upsertOps.slice(i, i + CHUNK))
+          }
+        }
+
+        sendJson(res, 200, {
+          success: true,
+          message: `Import complete. ${importedRows} new, ${updatedRows} updated, ${failedRows} failed.`,
+          data: {
+            month, year,
+            totalRows, importedRows, updatedRows, skippedRows, failedRows,
+            totalAttendanceRecords: importedRows + updatedRows,
+            errors: errors.slice(0, 50)
+          }
+        })
+        return
+      }
+
+      // 8. Calculate Salary
+      if (req.method === 'GET' && path === '/api/salary/calculate') {
+        const month = parseInt(url.searchParams.get('month'))
+        const year = parseInt(url.searchParams.get('year'))
+        const startDate = new Date(year, month - 1, 1)
+        const endDate = new Date(year, month, 0, 23, 59, 59)
+
+        // Determine if this is a past month or current/future month
+        const now = new Date()
+        const currentMonth = now.getMonth() + 1
+        const currentYear = now.getFullYear()
+        const isPastMonth = (year < currentYear) || (year === currentYear && month < currentMonth)
+
+        // ── Past month: return saved snapshot if it exists ────────────────────
+        if (isPastMonth) {
+          const payrollMonth = new Date(year, month - 1, 1)
+          const snapshots = await prisma.payrollRecord.findMany({
+            where: { payrollMonth },
+            include: { User: true },
+          })
+          if (snapshots.length > 0) {
+            // Return the saved snapshot data
+            const data = snapshots.map(s => {
+              try { return JSON.parse(s.notes || '{}') } catch { return null }
+            }).filter(Boolean)
+            if (data.length > 0) {
+              sendJson(res, 200, { success: true, data, fromSnapshot: true })
+              return
+            }
+          }
+        }
+
+        // ── Current/future month OR no snapshot yet: live calculate ──────────
+        const users = await prisma.user.findMany({
+          where: { 
+            isActive: true,
+            EmployeeProfile: { isNot: null }
+          },
+          include: { 
+            EmployeeProfile: true,
+            AttendanceRecord: {
+              where: { date: { gte: startDate, lte: endDate } }
+            }
+          },
+          orderBy: { name: 'asc' }
+        })
+        
+        const data = users.map(u => 
+          calculateSalaryForEmployee(
+            { ...u.EmployeeProfile, User: u, userId: u.id }, 
+            u.AttendanceRecord, 
+            month, 
+            year
+          )
+        )
+
+        // ── Auto-save snapshot for past months (non-destructive upsert) ───────
+        // Only save if it's a past month and snapshot doesn't exist yet
+        if (isPastMonth && data.length > 0) {
+          const payrollMonth = new Date(year, month - 1, 1)
+          const crypto = require('crypto')
+          await Promise.all(data.map(d =>
+            prisma.payrollRecord.upsert({
+              where: { userId_payrollMonth: { userId: d.employeeId, payrollMonth } },
+              create: {
+                id: crypto.randomBytes(12).toString('hex'),
+                userId: d.employeeId,
+                payrollMonth,
+                baseSalary: d.baseSalary,
+                bonus: 0,
+                deductions: d.deductions?.total ?? 0,
+                netSalary: d.netSalary,
+                status: 'DRAFT',
+                notes: JSON.stringify(d),
+                updatedAt: new Date(),
+              },
+              update: {
+                // Don't overwrite if already saved (preserve historical accuracy)
+              },
+            }).catch(() => {}) // silent fail — don't block response
+          ))
+        }
+
+        sendJson(res, 200, { success: true, data })
+        return
+      }
+
+      // 9. Send Payslip Email
+      if (req.method === 'POST' && path === '/api/salary/send-payslip') {
+        const { sendPayslipEmail } = require('./services/payslipEmail')
+        const body = await readJsonBody(req)
+        
+        // Return 200 OK immediately so Next.js proxy doesn't time out while SMTP connects
+        sendJson(res, 200, { success: true }, req.headers)
+
+        // Process email sending in background
+        sendPayslipEmail(
+          body.email || body.toEmail,
+          body.salaryData?.employeeName || body.toName || 'Employee',
+          body.salaryData,
+          body.month,
+          body.year,
+          body.pdfBase64,
+          body.filename || body.pdfFilename
+        ).catch(err => console.error('❌ Async Payslip Email Error:', err.message))
+
+        return
+      }
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
@@ -4091,6 +4781,64 @@ async function routeRequest(req, res) {
       take: 200,
     })
     sendJson(res, 200, { success: true, feedbacks })
+    return
+  }
+
+  // GET /api/feedback/team — Team leader gets feedback for all team members
+  if (req.method === 'GET' && path === '/api/feedback/team') {
+    try {
+      // Find the team this TL leads
+      let teamId = actor.teamId
+      if (!teamId) {
+        const ledTeam = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+        if (ledTeam) teamId = ledTeam.id
+      }
+
+      // Get the TL's team members
+      let teamMembers = []
+      if (teamId) {
+        teamMembers = await prisma.user.findMany({
+          where: { teamId, isActive: true },
+          select: { id: true, name: true },
+        })
+      }
+      // Include the TL themselves
+      const allNames = [...teamMembers.map(m => m.name), actor.name].filter(Boolean)
+
+      // Query feedbacks where pocName contains any team member's first name
+      const firstNames = allNames.map(n => n.split(' ')[0]).filter(n => n.length >= 2)
+
+      let feedbacks = []
+      if (firstNames.length > 0) {
+        feedbacks = await prisma.studentFeedback.findMany({
+          where: {
+            OR: firstNames.map(fn => ({ pocName: { contains: fn, mode: 'insensitive' } })),
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        })
+      }
+
+      const mapped = feedbacks.map(f => ({
+        id: f.id,
+        enrollment_id: f.enrollmentId,
+        student_name: f.studentName,
+        student_mobile: f.studentMobile,
+        course_name: f.courseName,
+        poc_name: f.pocName,
+        poc_email: f.pocEmail,
+        rating: f.rating,
+        feedback_text: f.feedbackText,
+        category: f.category,
+        given_by: f.givenBy,
+        given_by_email: f.givenByEmail,
+        read_by_poc: f.readByPoc,
+        created_at: f.createdAt,
+      }))
+      sendJson(res, 200, { success: true, feedbacks: mapped })
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
