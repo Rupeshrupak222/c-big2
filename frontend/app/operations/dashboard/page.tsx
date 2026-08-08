@@ -97,9 +97,10 @@ export default function OperationsDashboard() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [batchFilter, setBatchFilter] = useState('ALL')
-  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [statusFilters, setStatusFilters] = useState<string[]>(['ALL'])
   const [channelFilter, setChannelFilter] = useState('ALL')
   const [shortcutFilter, setShortcutFilter] = useState<'ALL' | '5th' | '7th' | '10th' | 'Hold'>('ALL')
+  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false)
   
   // Reminder modal state
   const [reminderOpen, setReminderOpen] = useState(false)
@@ -226,32 +227,16 @@ export default function OperationsDashboard() {
         return item.date.startsWith(batchFilter)
       })()
       let matchesStatus = true
-      if (statusFilter === 'REG_DONE') {
-        // Reg done (1st yet to pay): paid registration, only 1 payment, still pending
-        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
-      } else if (statusFilter === '1ST_PAID') {
-        // 1st paid (2nd yet to pay): 2+ payments, still pending
-        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
-      } else if (statusFilter === '2ND_YET') {
-        // 2nd installment yet to pay: same as 1st paid (they paid 1st, 2nd is pending)
-        matchesStatus = item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length === 2) && item.channel !== 'Job Assistance'
-      } else if (statusFilter === '2ND_PAID') {
-        // 2nd installment paid: 3+ payments
-        matchesStatus = !!(item.payments && item.payments.length >= 3) && item.channel !== 'Job Assistance'
-      } else if (statusFilter === 'HALF_PAID') {
-        // Job Assistance: paid 50% or more of total
-        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount >= item.totalCourseFee / 2 && item.pendingAmount > 0
-      } else if (statusFilter === 'JA_PENDING') {
-        // Job Assistance: paid less than 50% (just reg fee)
-        matchesStatus = item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
-      } else if (statusFilter === 'EXTENDED') {
-        // Extended date: only students explicitly tagged as extended via edit reason
-        matchesStatus = (item as any).extendedDate === true
-      } else if (statusFilter === 'MIDDLE_DROP') {
-        // Middle drop: tagged as middle drop
-        matchesStatus = (item as any).middleDrop === true
-      } else if (statusFilter !== 'ALL') {
-        matchesStatus = item.status === statusFilter
+      if (!statusFilters.includes('ALL')) {
+        matchesStatus = statusFilters.some(sf => {
+          if (sf === 'REG_DONE') return item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
+          if (sf === '1ST_PAID') return item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
+          if (sf === 'HALF_PAID') return item.channel === 'Job Assistance' && item.paidAmount >= item.totalCourseFee / 2 && item.pendingAmount > 0
+          if (sf === 'JA_PENDING') return item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
+          if (sf === 'EXTENDED') return (item as any).extendedDate === true
+          if (sf === 'MIDDLE_DROP') return (item as any).middleDrop === true
+          return item.status === sf
+        })
       }
       const matchesChannel = channelFilter === 'ALL' || item.channel === channelFilter
 
@@ -269,12 +254,12 @@ export default function OperationsDashboard() {
 
       return matchesSearch && matchesBatch && matchesStatus && matchesChannel && matchesShortcut
     })
-  }, [data, searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+  }, [data, searchQuery, batchFilter, statusFilters, channelFilter, shortcutFilter])
 
   // Reset page to 1 on filter changes
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+  }, [searchQuery, batchFilter, statusFilters, channelFilter, shortcutFilter])
 
   // Paginated dataset
   const paginatedData = useMemo(() => {
@@ -1102,27 +1087,64 @@ export default function OperationsDashboard() {
               )}
             </div>
 
-            {/* Status Filter */}
-            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
-              <span className="text-[10px] font-bold text-gray-400">Status:</span>
-              <select
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value)}
-                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
+            {/* Status Filter (Multi-select) */}
+            <div className="relative">
+              <button
+                onClick={() => setStatusDropdownOpen(!statusDropdownOpen)}
+                className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8 cursor-pointer hover:bg-gray-100"
               >
-                <option value="ALL">All Status</option>
-                <option value="PAID">Full Paid</option>
-                <option value="ACTIVE">Active</option>
-                <option value="REMINDER_DUE">Reminder Due</option>
-                <option value="OVERDUE">Overdue</option>
-                <option value="HOLD">On Hold</option>
-                <option value="REG_DONE">Reg Done (1st Yet to Pay)</option>
-                <option value="1ST_PAID">1st Paid (2nd Yet to Pay)</option>
-                <option value="HALF_PAID">Half Paid (JA)</option>
-                <option value="JA_PENDING">JA Pending (Less than half)</option>
-                <option value="EXTENDED">Extended Date</option>
-                <option value="MIDDLE_DROP">Middle Drop</option>
-              </select>
+                <span className="text-[10px] font-bold text-gray-400">Status:</span>
+                <span className="text-[11px] font-bold text-gray-700 max-w-[150px] truncate">
+                  {statusFilters.includes('ALL') ? 'All Status' : statusFilters.length === 1 ? statusFilters[0].replace('_', ' ') : `${statusFilters.length} selected`}
+                </span>
+                <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              {statusDropdownOpen && (
+                <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
+                  {[
+                    { value: 'ALL', label: 'All Status' },
+                    { value: 'PAID', label: 'Full Paid' },
+                    { value: 'ACTIVE', label: 'Active' },
+                    { value: 'REMINDER_DUE', label: 'Reminder Due' },
+                    { value: 'OVERDUE', label: 'Overdue' },
+                    { value: 'HOLD', label: 'On Hold' },
+                    { value: 'REG_DONE', label: 'Reg Done (1st Yet to Pay)' },
+                    { value: '1ST_PAID', label: '1st Paid (2nd Yet to Pay)' },
+                    { value: 'HALF_PAID', label: 'Half Paid (JA)' },
+                    { value: 'JA_PENDING', label: 'JA Pending (Less than half)' },
+                    { value: 'EXTENDED', label: 'Extended Date' },
+                    { value: 'MIDDLE_DROP', label: 'Middle Drop' },
+                  ].map(opt => (
+                    <label key={opt.value} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-orange-50 cursor-pointer text-xs font-medium text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={statusFilters.includes(opt.value)}
+                        onChange={() => {
+                          if (opt.value === 'ALL') {
+                            setStatusFilters(['ALL'])
+                          } else {
+                            setStatusFilters(prev => {
+                              const withoutAll = prev.filter(f => f !== 'ALL')
+                              if (withoutAll.includes(opt.value)) {
+                                const next = withoutAll.filter(f => f !== opt.value)
+                                return next.length === 0 ? ['ALL'] : next
+                              }
+                              return [...withoutAll, opt.value]
+                            })
+                          }
+                        }}
+                        className="w-3.5 h-3.5 rounded border-gray-300 text-orange-500 focus:ring-orange-400"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                  <div className="border-t pt-1.5 mt-1.5">
+                    <button onClick={() => { setStatusFilters(['ALL']); setStatusDropdownOpen(false) }} className="w-full text-center text-[10px] font-bold text-orange-500 hover:text-orange-600 py-1">
+                      Clear All
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Channel Filter — 4 buttons */}
