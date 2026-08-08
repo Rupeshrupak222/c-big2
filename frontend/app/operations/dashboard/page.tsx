@@ -1100,7 +1100,9 @@ export default function OperationsDashboard() {
                 <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
               </button>
               {statusDropdownOpen && (
-                <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setStatusDropdownOpen(false)} />
+                  <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
                   {[
                     { value: 'ALL', label: 'All Status' },
                     { value: 'PAID', label: 'Full Paid' },
@@ -1144,6 +1146,7 @@ export default function OperationsDashboard() {
                     </button>
                   </div>
                 </div>
+                </>
               )}
             </div>
 
