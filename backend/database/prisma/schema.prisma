@@ -809,7 +809,7 @@ model GetStartedSubmission {
   yearOfStudy            String
   sessionType            String                  // LIVE or RECORDED
   preferredDomainLive    String
-  preferredDomainRecorded String
+  preferredDomainRecorded String                  @default("")
   preferredMonth         String
   modeOfTraining         String
   amountPaid             String
