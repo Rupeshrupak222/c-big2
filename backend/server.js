@@ -1357,6 +1357,13 @@ async function routeRequest(req, res) {
         take: 500,
       })
 
+      // Fetch extendedAmount values (raw column not in Prisma schema)
+      let extAmountMap = {}
+      try {
+        const extRows = await prisma.$queryRawUnsafe(`SELECT id, "extendedAmount" FROM "Enrollment" WHERE "extendedAmount" > 0`)
+        extRows.forEach(r => { extAmountMap[r.id] = Number(r.extendedAmount || 0) })
+      } catch (_) { /* column may not exist yet */ }
+
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
       const data = enrollments.map(e => {
@@ -1417,6 +1424,7 @@ async function routeRequest(req, res) {
           discount: Number(e.discount || 0),
           middleDrop: e.courseMode === 'middle_drop',
           extendedDate: e.courseMode === 'extended',
+          extendedAmount: extAmountMap[e.id] || 0,
           courseDuration: e.courseDurationDays || null,
           payments: e.payments.map(p => ({
             id: p.id,
@@ -1634,7 +1642,7 @@ async function routeRequest(req, res) {
       const body = await readJsonBody(req)
       const { enrollmentId, installmentDueDate } = body
       if (!enrollmentId || !installmentDueDate) { sendJson(res, 400, { success: false, message: 'Missing enrollmentId or installmentDueDate' }); return }
-      // Store installment due date using accessValidTill field (repurposed for installment tracking)
+      // Store installment due date using accessValidTill field
       await prisma.enrollment.update({
         where: { id: enrollmentId },
         data: { accessValidTill: new Date(installmentDueDate) },
@@ -1710,7 +1718,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PUT' && path === '/api/operations/enrollments/edit') {
     try {
       const body = await readJsonBody(req)
-      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount, reason, extendedDate } = body
+      const { enrollmentId, studentName, studentEmail, studentMobile, courseName, totalCourseFee, paidAmount, discount, reason, extendedDate, extendedAmount } = body
       if (!enrollmentId) {
         sendJson(res, 400, { success: false, message: 'enrollmentId is required' })
         return
@@ -1803,6 +1811,14 @@ async function routeRequest(req, res) {
       } else if (reason === 'extended' && extendedDate) {
         enrollmentUpdates.courseMode = 'extended'
         enrollmentUpdates.accessValidTill = new Date(extendedDate)
+      }
+
+      // Store extended amount via raw SQL (custom column)
+      if (reason === 'extended' && extendedAmount) {
+        try {
+          await prisma.$executeRawUnsafe(`ALTER TABLE "Enrollment" ADD COLUMN IF NOT EXISTS "extendedAmount" DECIMAL(12,2) DEFAULT 0`)
+          await prisma.$executeRawUnsafe(`UPDATE "Enrollment" SET "extendedAmount" = $1 WHERE "id" = $2`, Number(extendedAmount), enrollmentId)
+        } catch (_) { /* column may already exist */ }
       } else if (reason === 'none' || reason === 'discount') {
         // Don't override courseMode for discount or none
       }
@@ -2391,6 +2407,15 @@ async function routeRequest(req, res) {
         notes: body.notes,
         discount: discountAmount,
       })
+
+      // Clear extended tag after payment is collected (student exits extended date once they pay)
+      const enrollmentAfterPay = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId }, select: { courseMode: true } })
+      if (enrollmentAfterPay && enrollmentAfterPay.courseMode === 'extended') {
+        await prisma.enrollment.update({
+          where: { id: body.enrollmentId },
+          data: { courseMode: 'offline' },
+        })
+      }
 
       // If discount was provided, update enrollment discount and adjust pending
       if (discountAmount > 0) {

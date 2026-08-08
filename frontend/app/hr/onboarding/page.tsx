@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { authFetch } from '@/lib/auth'
 
-type OnboardStatus = 'PENDING' | 'JOINED' | 'COMING_LATER' | 'NOT_JOINING' | 'IN_PROGRESS'
+type OnboardStatus = 'PENDING' | 'JOINED' | 'COMING_LATER' | 'NOT_JOINING' | 'IN_PROGRESS' | 'COMPLETED'
 
 interface OnboardCandidate {
   id: string
@@ -45,6 +45,7 @@ const STATUS_CFG: Record<OnboardStatus, { label: string; cls: string; icon: Reac
   COMING_LATER: { label: 'Coming Later', cls: 'bg-blue-100 text-blue-700 border-blue-200',       icon: Calendar },
   NOT_JOINING:  { label: 'Not Joining',  cls: 'bg-red-100 text-red-600 border-red-200',          icon: XCircle },
   IN_PROGRESS:  { label: 'In Progress',  cls: 'bg-orange-100 text-orange-700 border-orange-200', icon: RefreshCw },
+  COMPLETED:    { label: 'Completed',    cls: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: CheckCircle2 },
 }
 
 const DEPT_OPTIONS = ['Sales','HR','Tech','Operations','Finance','Marketing','Support','Other']
@@ -320,7 +321,7 @@ export default function OnboardingPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map(c => {
-            const scfg = STATUS_CFG[c.status]
+            const scfg = STATUS_CFG[c.status] || STATUS_CFG.PENDING
             const SI   = scfg.icon
             const isExp = expandedId === c.id
             const checkDone  = Object.values(c.checklist||{}).filter(Boolean).length

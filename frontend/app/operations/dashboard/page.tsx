@@ -131,7 +131,7 @@ export default function OperationsDashboard() {
 
   // Edit enrollment state (for operations team)
   const [editMode, setEditMode] = useState(false)
-  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended', extendedDate: '' })
+  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended', extendedDate: '', extendedAmount: '' })
   const [savingEdit, setSavingEdit] = useState(false)
 
   // Date Rescheduling state (Option 1)
@@ -1100,7 +1100,9 @@ export default function OperationsDashboard() {
                 <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
               </button>
               {statusDropdownOpen && (
-                <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setStatusDropdownOpen(false)} />
+                  <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
                   {[
                     { value: 'ALL', label: 'All Status' },
                     { value: 'PAID', label: 'Full Paid' },
@@ -1144,6 +1146,7 @@ export default function OperationsDashboard() {
                     </button>
                   </div>
                 </div>
+                </>
               )}
             </div>
 
@@ -1174,9 +1177,25 @@ export default function OperationsDashboard() {
           <p className="text-xl font-bold text-emerald-600 mt-1">₹{filteredData.reduce((s, item) => s + item.paidAmount, 0).toLocaleString('en-IN')}</p>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Yet to Pay</p>
-          <p className="text-xl font-bold text-red-600 mt-1">₹{filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+            {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
+          </p>
+          <p className="text-xl font-bold text-red-600 mt-1">
+            ₹{statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL')
+              ? filteredData.reduce((s, item) => s + ((item as any).extendedAmount || item.pendingAmount), 0).toLocaleString('en-IN')
+              : filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
+            }
+          </p>
         </div>
+        {/* 1st Installment summary for Reg Done filter with ₹15,000 courses */}
+        {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && filteredData.some(item => item.totalCourseFee === 15000) && (
+          <div className="bg-white border border-purple-200 rounded-xl p-4 text-center col-span-3">
+            <p className="text-[10px] font-bold text-purple-500 uppercase tracking-wide">1st Installment Due (₹15K courses: pending ÷ 2)</p>
+            <p className="text-xl font-bold text-purple-600 mt-1">
+              ₹{filteredData.reduce((s, item) => s + (item.totalCourseFee === 15000 ? Math.ceil(item.pendingAmount / 2) : item.pendingAmount), 0).toLocaleString('en-IN')}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Main Table - View Action only */}
@@ -1193,6 +1212,12 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">YET TO PAY</th>
+                {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                  <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">1ST INST</th>
+                )}
+                {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
+                  <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">EXT AMOUNT</th>
+                )}
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">BATCH</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">POC</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-center">STATUS</th>
@@ -1262,6 +1287,14 @@ export default function OperationsDashboard() {
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                        <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">
+                          {item.totalCourseFee === 15000 ? formatCurrency(Math.ceil(item.pendingAmount / 2)) : formatCurrency(item.pendingAmount)}
+                        </td>
+                      )}
+                      {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
+                        <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">{formatCurrency((item as any).extendedAmount || 0)}</td>
+                      )}
                       <td className="px-3 py-2 border-b border-gray-100 font-semibold">
                         <select
                           value={item.courseStartDate ? item.courseStartDate.slice(0, 7) : ''}
@@ -1507,6 +1540,7 @@ export default function OperationsDashboard() {
                         discount: String(viewEnrollment.discount || 0),
                         reason: 'none',
                         extendedDate: viewEnrollment.installmentDueDate || '',
+                        extendedAmount: '',
                       })
                       setEditMode(true)
                     }}
@@ -1576,10 +1610,16 @@ export default function OperationsDashboard() {
                     </select>
                   </div>
                   {editForm.reason === 'extended' && (
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Extended Due Date</label>
-                      <Input type="date" value={editForm.extendedDate} onChange={e => setEditForm({ ...editForm, extendedDate: e.target.value })} className="h-8 rounded-lg bg-white" />
-                    </div>
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Extended Due Date</label>
+                        <Input type="date" value={editForm.extendedDate} onChange={e => setEditForm({ ...editForm, extendedDate: e.target.value })} className="h-8 rounded-lg bg-white" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount for Extended Date (₹)</label>
+                        <Input type="number" value={editForm.extendedAmount} onChange={e => setEditForm({ ...editForm, extendedAmount: e.target.value })} placeholder="e.g. 5000" className="h-8 rounded-lg bg-white" />
+                      </div>
+                    </>
                   )}
                   <div className="flex flex-col justify-end">
                     <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
@@ -1632,6 +1672,7 @@ export default function OperationsDashboard() {
                             discount: Number(editForm.discount) || 0,
                             reason: editForm.reason,
                             extendedDate: editForm.extendedDate || null,
+                            extendedAmount: Number(editForm.extendedAmount) || null,
                           }),
                         })
                         const result = await res.json()
