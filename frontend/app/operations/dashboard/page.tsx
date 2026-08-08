@@ -230,7 +230,7 @@ export default function OperationsDashboard() {
       if (!statusFilters.includes('ALL')) {
         matchesStatus = statusFilters.some(sf => {
           if (sf === 'REG_DONE') return item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
-          if (sf === '1ST_PAID') return item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && item.channel !== 'Job Assistance'
+          if (sf === '1ST_PAID') return item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && !(item as any).extendedDate && item.channel !== 'Job Assistance'
           if (sf === 'HALF_PAID') return item.channel === 'Job Assistance' && item.paidAmount >= item.totalCourseFee / 2 && item.pendingAmount > 0
           if (sf === 'JA_PENDING') return item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
           if (sf === 'EXTENDED') return (item as any).extendedDate === true
