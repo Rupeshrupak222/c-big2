@@ -32,6 +32,7 @@ type InvoiceStudent = {
   status: string
   discount: number
   courseDuration: number | null
+  invoiceSentAt: string | null
 }
 
 function formatCurrency(amount: number) {
@@ -96,8 +97,12 @@ export default function InvoicesPage() {
             status: e.status,
             discount: e.discount || 0,
             courseDuration: e.courseDuration || null,
+            invoiceSentAt: e.invoiceSentAt || null,
           }))
         setStudents(paidStudents)
+        // Populate sentInvoices from persisted data
+        const alreadySent = new Set<string>(paidStudents.filter((s: InvoiceStudent) => s.invoiceSentAt).map((s: InvoiceStudent) => s.id))
+        setSentInvoices(alreadySent)
       }
     } catch (err) {
       console.error(err)

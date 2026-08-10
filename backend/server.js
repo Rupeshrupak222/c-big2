@@ -1364,6 +1364,13 @@ async function routeRequest(req, res) {
         extRows.forEach(r => { extAmountMap[r.id] = Number(r.extendedAmount || 0) })
       } catch (_) { /* column may not exist yet */ }
 
+      // Fetch invoiceSentAt values
+      let invoiceSentMap = {}
+      try {
+        const sentRows = await prisma.$queryRawUnsafe(`SELECT id, "invoiceSentAt" FROM "Enrollment" WHERE "invoiceSentAt" IS NOT NULL`)
+        sentRows.forEach(r => { invoiceSentMap[r.id] = r.invoiceSentAt })
+      } catch (_) { /* column may not exist yet */ }
+
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
       const data = enrollments.map(e => {
@@ -1426,6 +1433,7 @@ async function routeRequest(req, res) {
           extendedDate: e.courseMode === 'extended',
           extendedAmount: extAmountMap[e.id] || 0,
           courseDuration: e.courseDurationDays || null,
+          invoiceSentAt: invoiceSentMap[e.id] ? new Date(invoiceSentMap[e.id]).toISOString() : null,
           payments: e.payments.map(p => ({
             id: p.id,
             amountPaid: Number(p.amountPaid),
@@ -1629,6 +1637,9 @@ async function routeRequest(req, res) {
           contentType: 'application/pdf',
         }],
       })
+
+      // Persist that invoice was sent
+      await prisma.$queryRawUnsafe(`UPDATE "Enrollment" SET "invoiceSentAt" = NOW() WHERE id = $1`, enrollmentId)
 
       sendJson(res, 200, { success: true, message: 'Invoice sent to ' + enrollment.student.email })
     } catch (err) {
