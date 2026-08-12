@@ -1,8 +1,8 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Pencil, Trash2, Loader2, GripVertical, Check, X, ArrowLeft } from 'lucide-react'
+import { Plus, Pencil, Trash2, Loader2, GripVertical, Check, X, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { authFetch } from '@/lib/auth'
 
@@ -15,6 +15,8 @@ type Domain = {
   createdAt: string
 }
 
+const ITEMS_PER_PAGE = 10
+
 export default function DomainsManagementPage() {
   const [domains, setDomains] = useState<Domain[]>([])
   const [loading, setLoading] = useState(true)
@@ -26,6 +28,10 @@ export default function DomainsManagementPage() {
   const [editSessionType, setEditSessionType] = useState('')
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  // Filter & Pagination state
+  const [sessionFilter, setSessionFilter] = useState<string>('ALL')
+  const [currentPage, setCurrentPage] = useState(1)
 
   async function fetchDomains() {
     setLoading(true)
@@ -41,6 +47,24 @@ export default function DomainsManagementPage() {
   }
 
   useEffect(() => { fetchDomains() }, [])
+
+  // Filtered domains
+  const filteredDomains = useMemo(() => {
+    if (sessionFilter === 'ALL') return domains
+    return domains.filter(d => d.sessionType === sessionFilter)
+  }, [domains, sessionFilter])
+
+  // Pagination calculations
+  const totalPages = Math.ceil(filteredDomains.length / ITEMS_PER_PAGE)
+  const paginatedDomains = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE
+    return filteredDomains.slice(start, start + ITEMS_PER_PAGE)
+  }, [filteredDomains, currentPage])
+
+  // Reset to page 1 when filter changes
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [sessionFilter])
 
   async function handleAdd() {
     if (!newName.trim()) return
@@ -134,6 +158,13 @@ export default function DomainsManagementPage() {
     )
   }
 
+  const filterOptions = [
+    { value: 'ALL', label: 'All' },
+    { value: 'LIVE', label: 'Live' },
+    { value: 'RECORDED', label: 'Recorded' },
+    { value: 'BOTH', label: 'Both' },
+  ]
+
   return (
     <div className="p-4 md:p-6 max-w-3xl mx-auto">
       {/* Header */}
@@ -151,6 +182,27 @@ export default function DomainsManagementPage() {
         >
           <Plus className="w-4 h-4" /> Add Domain
         </button>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex items-center gap-2 mb-4">
+        <span className="text-sm text-gray-500 mr-1">Filter:</span>
+        {filterOptions.map(opt => (
+          <button
+            key={opt.value}
+            onClick={() => setSessionFilter(opt.value)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              sessionFilter === opt.value
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+        <span className="ml-auto text-xs text-gray-400">
+          {filteredDomains.length} domain{filteredDomains.length !== 1 ? 's' : ''}
+        </span>
       </div>
 
       {/* Add New Form */}
@@ -207,74 +259,123 @@ export default function DomainsManagementPage() {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
           </div>
-        ) : domains.length === 0 ? (
+        ) : filteredDomains.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
-            <p className="text-sm">No domains yet. Add one to get started.</p>
+            <p className="text-sm">
+              {domains.length === 0
+                ? 'No domains yet. Add one to get started.'
+                : 'No domains match the selected filter.'}
+            </p>
           </div>
         ) : (
           <div className="divide-y divide-gray-100">
-            {domains.map(domain => (
-              <div key={domain.id} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50/60 transition-colors">
-                <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0" />
+            {paginatedDomains.map((domain, index) => {
+              const globalIndex = (currentPage - 1) * ITEMS_PER_PAGE + index + 1
+              return (
+                <div key={domain.id} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50/60 transition-colors">
+                  {/* Numbering */}
+                  <span className="w-6 text-xs font-medium text-gray-400 text-right flex-shrink-0">
+                    {globalIndex}.
+                  </span>
+                  <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0" />
 
-                {editingId === domain.id ? (
-                  /* Editing Mode */
-                  <div className="flex-1 flex items-center gap-2 flex-wrap">
-                    <input
-                      type="text"
-                      value={editName}
-                      onChange={e => setEditName(e.target.value)}
-                      className="h-9 px-3 rounded-lg border border-orange-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 flex-1 min-w-[150px]"
-                      onKeyDown={e => e.key === 'Enter' && handleEdit(domain.id)}
-                      autoFocus
-                    />
-                    <select
-                      value={editSessionType}
-                      onChange={e => setEditSessionType(e.target.value)}
-                      className="h-9 px-2 rounded-lg border border-gray-200 text-xs focus:outline-none"
-                    >
-                      <option value="BOTH">Both</option>
-                      <option value="LIVE">Live</option>
-                      <option value="RECORDED">Recorded</option>
-                    </select>
-                    <button onClick={() => handleEdit(domain.id)} disabled={saving} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 disabled:opacity-50">
-                      <Check className="w-3.5 h-3.5" />
-                    </button>
-                    <button onClick={() => setEditingId(null)} className="p-1.5 rounded-lg hover:bg-gray-200">
-                      <X className="w-3.5 h-3.5 text-gray-500" />
-                    </button>
-                  </div>
-                ) : (
-                  /* Display Mode */
-                  <>
-                    <div className="flex-1 min-w-0">
-                      <span className={`text-sm font-medium ${domain.isActive ? 'text-gray-900' : 'text-gray-400 line-through'}`}>
-                        {domain.name}
-                      </span>
+                  {editingId === domain.id ? (
+                    /* Editing Mode */
+                    <div className="flex-1 flex items-center gap-2 flex-wrap">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={e => setEditName(e.target.value)}
+                        className="h-9 px-3 rounded-lg border border-orange-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 flex-1 min-w-[150px]"
+                        onKeyDown={e => e.key === 'Enter' && handleEdit(domain.id)}
+                        autoFocus
+                      />
+                      <select
+                        value={editSessionType}
+                        onChange={e => setEditSessionType(e.target.value)}
+                        className="h-9 px-2 rounded-lg border border-gray-200 text-xs focus:outline-none"
+                      >
+                        <option value="BOTH">Both</option>
+                        <option value="LIVE">Live</option>
+                        <option value="RECORDED">Recorded</option>
+                      </select>
+                      <button onClick={() => handleEdit(domain.id)} disabled={saving} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 disabled:opacity-50">
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button onClick={() => setEditingId(null)} className="p-1.5 rounded-lg hover:bg-gray-200">
+                        <X className="w-3.5 h-3.5 text-gray-500" />
+                      </button>
                     </div>
-                    {sessionBadge(domain.sessionType)}
-                    <button
-                      onClick={() => toggleActive(domain.id, domain.isActive)}
-                      className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
-                        domain.isActive ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                      }`}
-                    >
-                      {domain.isActive ? 'Active' : 'Inactive'}
-                    </button>
-                    <button onClick={() => startEdit(domain)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-                      <Pencil className="w-3.5 h-3.5 text-gray-500" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(domain.id)}
-                      disabled={deletingId === domain.id}
-                      className="p-1.5 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                    </button>
-                  </>
-                )}
-              </div>
-            ))}
+                  ) : (
+                    /* Display Mode */
+                    <>
+                      <div className="flex-1 min-w-0">
+                        <span className={`text-sm font-medium ${domain.isActive ? 'text-gray-900' : 'text-gray-400 line-through'}`}>
+                          {domain.name}
+                        </span>
+                      </div>
+                      {sessionBadge(domain.sessionType)}
+                      <button
+                        onClick={() => toggleActive(domain.id, domain.isActive)}
+                        className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
+                          domain.isActive ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                        }`}
+                      >
+                        {domain.isActive ? 'Active' : 'Inactive'}
+                      </button>
+                      <button onClick={() => startEdit(domain)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+                        <Pencil className="w-3.5 h-3.5 text-gray-500" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(domain.id)}
+                        disabled={deletingId === domain.id}
+                        className="p-1.5 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {!loading && totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 bg-gray-50/50">
+            <span className="text-xs text-gray-500">
+              Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1}–{Math.min(currentPage * ITEMS_PER_PAGE, filteredDomains.length)} of {filteredDomains.length}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="p-1.5 rounded-lg hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4 text-gray-600" />
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                <button
+                  key={page}
+                  onClick={() => setCurrentPage(page)}
+                  className={`w-7 h-7 rounded-lg text-xs font-medium transition-colors ${
+                    currentPage === page
+                      ? 'bg-orange-500 text-white'
+                      : 'text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="p-1.5 rounded-lg hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronRight className="w-4 h-4 text-gray-600" />
+              </button>
+            </div>
           </div>
         )}
       </div>
