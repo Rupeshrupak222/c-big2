@@ -1542,9 +1542,9 @@ export default function OperationsDashboard() {
                         totalCourseFee: String(viewEnrollment.totalCourseFee),
                         paidAmount: String(viewEnrollment.paidAmount),
                         discount: String(viewEnrollment.discount || 0),
-                        reason: 'none',
+                        reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : 'none',
                         extendedDate: viewEnrollment.installmentDueDate || '',
-                        extendedAmount: '',
+                        extendedAmount: (viewEnrollment as any).extendedAmount ? String((viewEnrollment as any).extendedAmount) : '',
                       })
                       setEditMode(true)
                     }}

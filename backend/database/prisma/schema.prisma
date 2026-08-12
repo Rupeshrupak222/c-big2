@@ -113,6 +113,7 @@ model Enrollment {
   courseDurationDays Int
   accessValidTill    DateTime
   courseMode          String?               @default("offline")
+  extendedAmount     Decimal               @default(0) @db.Decimal(12, 2)
   enrollmentDate     DateTime                @default(now())
   lastCalledAt       DateTime?
   createdAt          DateTime                @default(now())
