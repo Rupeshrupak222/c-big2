@@ -1170,7 +1170,7 @@ export default function OperationsDashboard() {
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Course Amount</p>
-          <p className="text-xl font-bold text-gray-900 mt-1">₹{filteredData.reduce((s, item) => s + item.totalCourseFee, 0).toLocaleString('en-IN')}</p>
+          <p className="text-xl font-bold text-gray-900 mt-1">₹{filteredData.reduce((s, item) => s + (item.totalCourseFee - (item.discount || 0)), 0).toLocaleString('en-IN')}</p>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Paid</p>
@@ -1284,9 +1284,12 @@ export default function OperationsDashboard() {
                       </td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee - (item.discount || 0))}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">
+                        {formatCurrency(item.pendingAmount)}
+                        {item.discount > 0 && <span className="block text-[9px] font-medium text-yellow-600">disc: -{formatCurrency(item.discount)}</span>}
+                      </td>
                       {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
                         <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">
                           {item.totalCourseFee === 15000 ? formatCurrency(Math.ceil(item.pendingAmount / 2)) : formatCurrency(item.pendingAmount)}

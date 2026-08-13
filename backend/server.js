@@ -4458,6 +4458,7 @@ async function routeRequest(req, res) {
       enrolledAt: e.enrollmentDate,
       amount: Number(e.totalCourseFee),
       paidAmount: Number(e.paidAmount),
+      discount: Number(e.discount || 0),
     }))
     sendJson(res, 200, { success: true, students })
     return
@@ -4592,7 +4593,8 @@ async function routeRequest(req, res) {
 
     const totalFee = Number(body.amount) || Number(course.price)
     const paidNow = Math.min(Number(body.paidAmount) || totalFee, totalFee)
-    const pendingNow = totalFee - paidNow
+    const discountForPending = Number(body.discount) || 0
+    const pendingNow = Math.max(totalFee - paidNow - discountForPending, 0)
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
     const enrollDate = body.enrollmentDate ? new Date(body.enrollmentDate) : new Date()
@@ -4631,7 +4633,7 @@ async function routeRequest(req, res) {
       },
     })
 
-    // Store discount (optional, for invoice only — does not affect fee calculations)
+    // Store discount on enrollment
     const discountAmount = Number(body.discount) || 0
     if (discountAmount > 0) {
       try {
@@ -4741,7 +4743,8 @@ async function routeRequest(req, res) {
 
     const totalFee = Number(body.amount) || Number(course.price)
     const paidNow = Math.min(Number(body.paidAmount) || totalFee, totalFee)
-    const pendingNow = totalFee - paidNow
+    const salesDiscountForPending = Number(body.discount) || 0
+    const pendingNow = Math.max(totalFee - paidNow - salesDiscountForPending, 0)
     const payStatus = pendingNow <= 0 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'PENDING'
     const duration = Number(body.duration) || course.durationDays
     const now = new Date()
