@@ -1288,9 +1288,12 @@ export default function OperationsDashboard() {
                       </td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee - (item.discount || 0))}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">
+                        {formatCurrency(item.pendingAmount)}
+                        {item.discount > 0 && <span className="block text-[9px] font-medium text-yellow-600">disc: -{formatCurrency(item.discount)}</span>}
+                      </td>
                       {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
                         <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">
                           {item.totalCourseFee === 15000 ? formatCurrency(Math.ceil(item.pendingAmount / 2)) : formatCurrency(item.pendingAmount)}
