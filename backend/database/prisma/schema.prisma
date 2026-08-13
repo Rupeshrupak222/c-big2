@@ -107,11 +107,13 @@ model Enrollment {
   discount           Decimal                 @default(0) @db.Decimal(12, 2)
   paymentStatus      EnrollmentPaymentStatus @default(PENDING)
   isDraft            Boolean                 @default(false)
+  invoiceSentAt      DateTime?
   courseStartDate    DateTime
   courseEndDate      DateTime
   courseDurationDays Int
   accessValidTill    DateTime
   courseMode          String?               @default("offline")
+  extendedAmount     Decimal               @default(0) @db.Decimal(12, 2)
   enrollmentDate     DateTime                @default(now())
   lastCalledAt       DateTime?
   createdAt          DateTime                @default(now())

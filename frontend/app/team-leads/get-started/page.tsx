@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import {
   BookOpen, Copy, Check, Loader2, Search, Link2, Users,
   Calendar, Mail, Phone, ChevronLeft, ChevronRight, Eye, X,
-  User, GraduationCap, Building2, Clock, CheckCircle2, Download,
+  User, GraduationCap, Building2, Clock, CheckCircle2, Download, FileText,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 
@@ -50,6 +50,7 @@ export default function TLGetStartedPage() {
   const [copied, setCopied] = useState(false)
   const [selectedSubmission, setSelectedSubmission] = useState<Submission | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [downloadingPDF, setDownloadingPDF] = useState(false)
 
   const loadSubmissions = useCallback(async () => {
     setLoading(true)
@@ -110,6 +111,166 @@ export default function TLGetStartedPage() {
     e.preventDefault()
     setPage(1)
     loadSubmissions()
+  }
+
+  async function handleDownloadPDF(sub: Submission) {
+    setDownloadingPDF(true)
+    try {
+      const { jsPDF } = await import('jspdf')
+      const pdf = new jsPDF('portrait', 'mm', 'a4')
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const margin = 15
+      const contentWidth = pageWidth - margin * 2
+      let y = margin
+
+      // Load logo
+      const logoBase64 = await new Promise<string>((resolve) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = img.width
+          c.height = img.height
+          c.getContext('2d')!.drawImage(img, 0, 0)
+          resolve(c.toDataURL('image/png'))
+        }
+        img.onerror = () => resolve('')
+        img.src = '/newlogo.png'
+      })
+
+      // Header with logo
+      if (logoBase64) {
+        pdf.addImage(logoBase64, 'PNG', margin, y, 12, 12)
+      }
+      pdf.setFontSize(16)
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(31, 41, 55)
+      pdf.text('ADYAPAN', margin + 15, y + 5)
+      pdf.setFontSize(8)
+      pdf.setFont('helvetica', 'normal')
+      pdf.setTextColor(107, 114, 128)
+      pdf.text('Student Registration Report', margin + 15, y + 10)
+
+      // Date on right
+      pdf.setFontSize(8)
+      pdf.text(
+        `Generated: ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+        pageWidth - margin, y + 5, { align: 'right' }
+      )
+      y += 18
+
+      // Divider
+      pdf.setDrawColor(229, 231, 235)
+      pdf.setLineWidth(0.3)
+      pdf.line(margin, y, pageWidth - margin, y)
+      y += 8
+
+      // Student name as title
+      pdf.setFontSize(14)
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(31, 41, 55)
+      pdf.text(sub.name, margin, y)
+      y += 5
+
+      // Status badge
+      pdf.setFontSize(9)
+      pdf.setFont('helvetica', 'normal')
+      if (sub.status === 'ONBOARDED') {
+        pdf.setTextColor(21, 128, 61)
+        pdf.text('Status: Onboarded', margin, y)
+      } else {
+        pdf.setTextColor(180, 83, 9)
+        pdf.text('Status: Pending', margin, y)
+      }
+      y += 10
+
+      // Helper to draw section
+      const drawSection = (title: string, rows: { label: string; value: string }[]) => {
+        // Section title
+        pdf.setFontSize(10)
+        pdf.setFont('helvetica', 'bold')
+        pdf.setTextColor(249, 115, 22) // orange
+        pdf.text(title, margin, y)
+        y += 1
+        pdf.setDrawColor(249, 115, 22)
+        pdf.setLineWidth(0.4)
+        pdf.line(margin, y, margin + pdf.getTextWidth(title), y)
+        y += 5
+
+        // Rows
+        rows.forEach(row => {
+          if (y > 270) {
+            pdf.addPage()
+            y = margin
+          }
+          pdf.setFontSize(9)
+          pdf.setFont('helvetica', 'normal')
+          pdf.setTextColor(107, 114, 128)
+          pdf.text(`${row.label}:`, margin, y)
+          pdf.setFont('helvetica', 'bold')
+          pdf.setTextColor(31, 41, 55)
+          pdf.text(row.value || '-', margin + 45, y)
+          y += 6
+        })
+        y += 4
+      }
+
+      // Personal Information
+      drawSection('Personal Information', [
+        { label: 'Name', value: sub.name },
+        { label: 'Email', value: sub.email },
+        { label: 'Contact', value: sub.contactNumber },
+        { label: 'WhatsApp', value: sub.whatsappNumber },
+      ])
+
+      // Academic Details
+      drawSection('Academic Details', [
+        { label: 'College', value: sub.collegeName },
+        { label: 'Field of Study', value: sub.fieldOfStudy },
+        { label: 'Year', value: sub.yearOfStudy },
+      ])
+
+      // Course Preferences
+      const courseRows: { label: string; value: string }[] = [
+        { label: 'Session Type', value: sub.sessionType },
+      ]
+      if (sub.preferredDomainLive) courseRows.push({ label: 'Domain (Live)', value: sub.preferredDomainLive })
+      if (sub.preferredDomainRecorded) courseRows.push({ label: 'Domain (Recorded)', value: sub.preferredDomainRecorded })
+      courseRows.push({ label: 'Preferred Month', value: sub.preferredMonth })
+      courseRows.push({ label: 'Mode of Training', value: sub.modeOfTraining })
+      drawSection('Course Preferences', courseRows)
+
+      // Payment Details
+      drawSection('Payment Details', [
+        { label: 'Amount Paid', value: sub.amountPaid },
+        { label: 'Pending Amount', value: sub.pendingAmount || '-' },
+        { label: 'Total Fee', value: sub.totalFee },
+        { label: 'Pending Date', value: sub.pendingPaymentDate || '-' },
+      ])
+
+      // Other Details
+      drawSection('Other Details', [
+        { label: 'Executive', value: sub.executiveName },
+        { label: 'Referrals', value: sub.referFriends },
+        { label: 'Submitted On', value: formatDate(sub.createdAt) },
+      ])
+
+      // Footer
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      pdf.setFontSize(7)
+      pdf.setFont('helvetica', 'normal')
+      pdf.setTextColor(156, 163, 175)
+      pdf.text('This is a system-generated report from Adyapan CRM.', margin, pageHeight - 10)
+      pdf.text(`Report ID: ${sub.id}`, pageWidth - margin, pageHeight - 10, { align: 'right' })
+
+      // Save
+      const fileName = `${sub.name.replace(/\s+/g, '_')}_Registration_Report.pdf`
+      pdf.save(fileName)
+    } catch (err) {
+      console.error('Failed to generate PDF:', err)
+    } finally {
+      setDownloadingPDF(false)
+    }
   }
 
   return (
@@ -342,9 +503,20 @@ export default function TLGetStartedPage() {
             >
               <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between rounded-t-2xl z-10">
                 <h3 className="font-bold text-gray-900">Submission Details</h3>
-                <button onClick={() => setSelectedSubmission(null)} className="p-1 hover:bg-gray-100 rounded-lg">
-                  <X className="w-5 h-5 text-gray-500" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleDownloadPDF(selectedSubmission)}
+                    disabled={downloadingPDF}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-500 text-white rounded-lg text-xs font-medium hover:bg-orange-600 transition-colors disabled:opacity-50"
+                    title="Download PDF Report"
+                  >
+                    {downloadingPDF ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                    {downloadingPDF ? 'Generating...' : 'Download PDF'}
+                  </button>
+                  <button onClick={() => setSelectedSubmission(null)} className="p-1 hover:bg-gray-100 rounded-lg">
+                    <X className="w-5 h-5 text-gray-500" />
+                  </button>
+                </div>
               </div>
               <div className="p-6 space-y-4">
                 <DetailSection title="Personal Information">

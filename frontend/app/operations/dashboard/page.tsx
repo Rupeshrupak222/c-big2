@@ -1167,10 +1167,14 @@ export default function OperationsDashboard() {
       </Card>
 
       {/* Channel Summary Bar */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-4 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Course Amount</p>
           <p className="text-xl font-bold text-gray-900 mt-1">₹{filteredData.reduce((s, item) => s + (item.totalCourseFee - (item.discount || 0)), 0).toLocaleString('en-IN')}</p>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Discount</p>
+          <p className="text-xl font-bold text-orange-500 mt-1">₹{filteredData.reduce((s, item) => s + (item.discount || 0), 0).toLocaleString('en-IN')}</p>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Paid</p>
@@ -1541,9 +1545,9 @@ export default function OperationsDashboard() {
                         totalCourseFee: String(viewEnrollment.totalCourseFee),
                         paidAmount: String(viewEnrollment.paidAmount),
                         discount: String(viewEnrollment.discount || 0),
-                        reason: 'none',
+                        reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : 'none',
                         extendedDate: viewEnrollment.installmentDueDate || '',
-                        extendedAmount: '',
+                        extendedAmount: (viewEnrollment as any).extendedAmount ? String((viewEnrollment as any).extendedAmount) : '',
                       })
                       setEditMode(true)
                     }}

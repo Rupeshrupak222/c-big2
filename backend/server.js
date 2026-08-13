@@ -1357,11 +1357,13 @@ async function routeRequest(req, res) {
         take: 500,
       })
 
-      // Fetch extendedAmount values (raw column not in Prisma schema)
-      let extAmountMap = {}
+      // extendedAmount is now a proper Prisma schema field - no raw SQL needed
+
+      // Fetch invoiceSentAt values
+      let invoiceSentMap = {}
       try {
-        const extRows = await prisma.$queryRawUnsafe(`SELECT id, "extendedAmount" FROM "Enrollment" WHERE "extendedAmount" > 0`)
-        extRows.forEach(r => { extAmountMap[r.id] = Number(r.extendedAmount || 0) })
+        const sentRows = await prisma.$queryRawUnsafe(`SELECT id, "invoiceSentAt" FROM "Enrollment" WHERE "invoiceSentAt" IS NOT NULL`)
+        sentRows.forEach(r => { invoiceSentMap[r.id] = r.invoiceSentAt })
       } catch (_) { /* column may not exist yet */ }
 
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -1424,8 +1426,9 @@ async function routeRequest(req, res) {
           discount: Number(e.discount || 0),
           middleDrop: e.courseMode === 'middle_drop',
           extendedDate: e.courseMode === 'extended',
-          extendedAmount: extAmountMap[e.id] || 0,
+          extendedAmount: Number(e.extendedAmount || 0),
           courseDuration: e.courseDurationDays || null,
+          invoiceSentAt: invoiceSentMap[e.id] ? new Date(invoiceSentMap[e.id]).toISOString() : null,
           payments: e.payments.map(p => ({
             id: p.id,
             amountPaid: Number(p.amountPaid),
@@ -1630,6 +1633,9 @@ async function routeRequest(req, res) {
         }],
       })
 
+      // Persist that invoice was sent
+      await prisma.$queryRawUnsafe(`UPDATE "Enrollment" SET "invoiceSentAt" = NOW() WHERE id = $1`, enrollmentId)
+
       sendJson(res, 200, { success: true, message: 'Invoice sent to ' + enrollment.student.email })
     } catch (err) {
       sendJson(res, 500, { success: false, message: err.message })
@@ -1808,20 +1814,17 @@ async function routeRequest(req, res) {
       // Handle reason: middle_drop or extended date
       if (reason === 'middle_drop') {
         enrollmentUpdates.courseMode = 'middle_drop'
+        enrollmentUpdates.extendedAmount = 0
       } else if (reason === 'extended' && extendedDate) {
         enrollmentUpdates.courseMode = 'extended'
         enrollmentUpdates.accessValidTill = new Date(extendedDate)
+        if (extendedAmount) {
+          enrollmentUpdates.extendedAmount = Number(extendedAmount)
+        }
       }
 
-      // Store extended amount via raw SQL (custom column)
-      if (reason === 'extended' && extendedAmount) {
-        try {
-          await prisma.$executeRawUnsafe(`ALTER TABLE "Enrollment" ADD COLUMN IF NOT EXISTS "extendedAmount" DECIMAL(12,2) DEFAULT 0`)
-          await prisma.$executeRawUnsafe(`UPDATE "Enrollment" SET "extendedAmount" = $1 WHERE "id" = $2`, Number(extendedAmount), enrollmentId)
-        } catch (_) { /* column may already exist */ }
-      } else if (reason === 'none' || reason === 'discount') {
-        // Don't override courseMode for discount or none
-      }
+      // If reason is 'none' or 'discount', don't override courseMode
+      // but also don't clear extendedAmount (it persists until explicitly changed)
 
       if (Object.keys(enrollmentUpdates).length > 0) {
         await prisma.enrollment.update({
