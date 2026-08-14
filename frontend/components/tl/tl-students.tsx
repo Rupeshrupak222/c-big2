@@ -25,6 +25,7 @@ interface StudentRow {
   enrolledAt: string
   amount: number
   paidAmount: number
+  discount: number
 }
 
 export function TLStudents({
@@ -95,6 +96,7 @@ export function TLStudents({
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
           amount:        s.amount ?? s.totalCourseFee ?? 0,
           paidAmount:    s.paidAmount ?? 0,
+          discount:      s.discount ?? 0,
         }))
         setStudents(rows)
       }
@@ -194,7 +196,7 @@ export function TLStudents({
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.reduce((s, st) => s + st.amount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
         </div>
       </div>
 
@@ -261,9 +263,9 @@ export function TLStudents({
                           {s.paymentStatus}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
                       <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
-                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(s.amount - s.paidAmount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}</td>
                     </tr>
                   ))}
                 </tbody>
