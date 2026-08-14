@@ -1,8 +1,8 @@
 const path = require('path')
 const dotenv = require('dotenv')
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') })
-dotenv.config({ path: path.resolve(__dirname, '.env') })
+dotenv.config({ path: path.resolve(__dirname, '..', '.env'), override: true })
+dotenv.config({ path: path.resolve(__dirname, '.env'), override: true })
 
 const fs = require('fs')
 const http = require('http')
@@ -1101,6 +1101,7 @@ async function routeRequest(req, res) {
           sessionType: sanitizeInput(String(fields.sessionType).trim()),
           preferredDomainLive: fields.preferredDomainLive ? sanitizeInput(String(fields.preferredDomainLive).trim()) : null,
           preferredDomainRecorded: fields.preferredDomainRecorded ? sanitizeInput(String(fields.preferredDomainRecorded).trim()) : null,
+          jobAssistanceDomain: fields.jobAssistanceDomain ? sanitizeInput(String(fields.jobAssistanceDomain).trim()) : null,
           preferredMonth: sanitizeInput(String(fields.preferredMonth).trim()),
           modeOfTraining: sanitizeInput(String(fields.modeOfTraining).trim()),
           amountPaid: sanitizeInput(String(fields.amountPaid).trim()),

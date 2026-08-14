@@ -5,8 +5,8 @@ const admin = require('firebase-admin')
 const { getFirestore } = require('firebase-admin/firestore')
 const { getDatabase } = require('firebase-admin/database')
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') })
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') })
+dotenv.config({ path: path.resolve(__dirname, '..', '.env'), override: true })
+dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env'), override: true })
 
 const KOLKATA_TIME_ZONE = 'Asia/Kolkata'
 const DEFAULT_ATTENDANCE_INTERVAL_MS = 60 * 1000

@@ -21,6 +21,7 @@ type Submission = {
   sessionType: string
   preferredDomainLive: string | null
   preferredDomainRecorded: string | null
+  jobAssistanceDomain: string | null
   preferredMonth: string
   modeOfTraining: string
   amountPaid: string
@@ -378,6 +379,7 @@ export default function GetStartedDataPage() {
                   <DetailRow label="Session Type" value={selectedSubmission.sessionType} />
                   {selectedSubmission.preferredDomainLive && <DetailRow label="Domain (Live)" value={selectedSubmission.preferredDomainLive} />}
                   {selectedSubmission.preferredDomainRecorded && <DetailRow label="Domain (Recorded)" value={selectedSubmission.preferredDomainRecorded} />}
+                  {selectedSubmission.jobAssistanceDomain && <DetailRow label="Job Assistance Domain" value={selectedSubmission.jobAssistanceDomain} />}
                   <DetailRow label="Preferred Month" value={selectedSubmission.preferredMonth} />
                   <DetailRow label="Mode" value={selectedSubmission.modeOfTraining} />
                 </DetailSection>

@@ -812,6 +812,7 @@ model GetStartedSubmission {
   sessionType            String                  // LIVE or RECORDED
   preferredDomainLive    String?
   preferredDomainRecorded String?
+  jobAssistanceDomain    String?
   preferredMonth         String
   modeOfTraining         String
   amountPaid             String

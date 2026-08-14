@@ -4,8 +4,8 @@ import React, { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle2, Loader2, AlertCircle, GraduationCap, BookOpen, CreditCard, Users, FileImage } from 'lucide-react'
 
-const SESSION_TYPES = ['LIVE', 'RECORDED'] as const
-const TRAINING_MODES = ['Online', 'Offline', 'Hybrid']
+const SESSION_TYPES = ['LIVE', 'RECORDED', 'PLACEMENT ASSISTANCE'] as const
+const TRAINING_MODES = ['Online', 'Offline']
 const YEAR_OPTIONS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', 'Graduated', 'Other']
 const MONTH_OPTIONS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -36,6 +36,7 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
     preferredDomainRecorded: '',
     preferredMonth: '',
     modeOfTraining: '',
+    jobAssistanceDomain: '',
     amountPaid: '',
     pendingAmount: '',
     totalFee: '',
@@ -107,6 +108,7 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
       if (!formData.sessionType) return 'Session type is required'
       if (formData.sessionType === 'LIVE' && !formData.preferredDomainLive) return 'Preferred domain for Live Session is required'
       if (formData.sessionType === 'RECORDED' && !formData.preferredDomainRecorded) return 'Preferred domain for Recorded Session is required'
+      if (formData.sessionType === 'PLACEMENT ASSISTANCE' && !formData.jobAssistanceDomain.trim()) return 'Domain for placement assistance is required'
       if (!formData.preferredMonth) return 'Preferred month is required'
       if (!formData.modeOfTraining) return 'Mode of training is required'
     }
@@ -291,8 +293,8 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
             {step === 2 && (
               <div className="space-y-5">
                 <StepHeader title="Course Preferences" subtitle="Choose your training options" />
-                <Field label="What session do you want?" required hint="Live Session or Recorded Session">
-                  <div className="grid grid-cols-2 gap-3">
+                <Field label="What session do you want?" required hint="Live Session, Recorded Session, or Placement Assistance">
+                  <div className="grid grid-cols-3 gap-3">
                     {SESSION_TYPES.map(type => (
                       <label
                         key={type}
@@ -332,6 +334,12 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
                         {recordedDomains.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
                       </select>
                     )}
+                  </Field>
+                )}
+
+                {formData.sessionType === 'PLACEMENT ASSISTANCE' && (
+                  <Field label="Domain for Placement Assistance" required hint="Enter the domain you are looking for placement assistance">
+                    <input type="text" name="jobAssistanceDomain" value={formData.jobAssistanceDomain} onChange={handleChange} placeholder="e.g. Full Stack Development, Data Science, DevOps" className="fi" />
                   </Field>
                 )}
 

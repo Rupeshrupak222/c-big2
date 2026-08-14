@@ -7,8 +7,8 @@ try {
   PrismaClient = require(path.resolve(__dirname, '..', 'node_modules', '@prisma', 'client')).PrismaClient
 }
 
-require('dotenv').config({ path: path.resolve(process.cwd(), '.env') })
-require('dotenv').config({ path: path.resolve(process.cwd(), '..', '.env') })
+require('dotenv').config({ path: path.resolve(process.cwd(), '..', '.env'), override: true })
+require('dotenv').config({ path: path.resolve(process.cwd(), '.env'), override: true })
 
 const globalForPrisma = global
 
