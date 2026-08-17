@@ -37,6 +37,12 @@ const emptyForm = {
   specialization: '',
   department: '',
   joiningDate: '',
+  onboardingDate: '',
+  ojtStartDate: '',
+  ojtEndDate: '',
+  trainingStartDate: '',
+  trainingEndDate: '',
+  probationPeriod: '',
   dateOfBirth: '',
   gender: '',
   role: 'SALES_MEMBER',
@@ -44,6 +50,8 @@ const emptyForm = {
   teamName: '',
   employmentType: 'FULL_TIME',
   baseSalary: '0',
+  currentAddress: '',
+  permanentAddress: '',
   address: '',
   emergencyContactName: '',
   emergencyContactPhone: '',
@@ -54,6 +62,8 @@ const emptyForm = {
   uanNumber: '',
   notes: '',
   isActive: true,
+  exitDate: '',
+  exitReason: '',
 }
 
 function EmployeesPageInner() {
@@ -461,7 +471,19 @@ function EmployeesPageInner() {
                 <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></HRField>
               )}
               <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={event => update('joiningDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Onboarding date"><input type="date" value={form.onboardingDate} onChange={event => update('onboardingDate', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="mb-3 text-sm font-bold text-gray-900">Training & Probation</h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="OJT Start Date"><input type="date" value={form.ojtStartDate} onChange={event => update('ojtStartDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="OJT End Date"><input type="date" value={form.ojtEndDate} onChange={event => update('ojtEndDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Training Start Date"><input type="date" value={form.trainingStartDate} onChange={event => update('trainingStartDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Training End Date"><input type="date" value={form.trainingEndDate} onChange={event => update('trainingEndDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Probation Period"><input value={form.probationPeriod} onChange={event => update('probationPeriod', event.target.value)} placeholder="e.g. 3 months, 6 months" className={hrInputClass} /></HRField>
             </div>
           </section>
 
@@ -472,9 +494,21 @@ function EmployeesPageInner() {
               <HRField label="Gender"><input value={form.gender} onChange={event => update('gender', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency contact"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency phone"><input value={form.emergencyContactPhone} onChange={event => update('emergencyContactPhone', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Address" className="sm:col-span-2"><textarea value={form.address} onChange={event => update('address', event.target.value)} className={hrTextareaClass} /></HRField>
+              <HRField label="Current Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.currentAddress} onChange={event => update('currentAddress', event.target.value)} placeholder="Current residential address" className={hrTextareaClass} /></HRField>
+              <HRField label="Permanent Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.permanentAddress} onChange={event => update('permanentAddress', event.target.value)} placeholder="Permanent / hometown address" className={hrTextareaClass} /></HRField>
             </div>
           </section>
+
+          {/* Exit details — only show when employee is inactive */}
+          {editing && !form.isActive && (
+            <section>
+              <h3 className="mb-3 text-sm font-bold text-red-600">Exit Details</h3>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <HRField label="Exit Date"><input type="date" value={form.exitDate} onChange={event => update('exitDate', event.target.value)} className={hrInputClass} /></HRField>
+                <HRField label="Exit Reason" className="sm:col-span-2"><textarea value={form.exitReason} onChange={event => update('exitReason', event.target.value)} placeholder="Reason for leaving..." className={hrTextareaClass} /></HRField>
+              </div>
+            </section>
+          )}
 
           <section>
             <h3 className="mb-3 text-sm font-bold text-gray-900">Payroll & Statutory</h3>
