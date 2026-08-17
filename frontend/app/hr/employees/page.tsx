@@ -160,6 +160,19 @@ function EmployeesPageInner() {
 
   function openEdit(employee: Employee) {
     setEditing(employee)
+    // Parse combined address into current/permanent if it contains the separator
+    let currentAddress = ''
+    let permanentAddress = ''
+    if (employee.address) {
+      const parts = employee.address.split(' | ')
+      if (parts.length === 2) {
+        permanentAddress = parts[0].replace(/^Permanent:\s*/, '')
+        currentAddress = parts[1].replace(/^Current:\s*/, '')
+      } else {
+        currentAddress = employee.address
+        permanentAddress = employee.address
+      }
+    }
     setForm({
       name: employee.name,
       email: employee.email,
@@ -170,6 +183,12 @@ function EmployeesPageInner() {
       specialization: employee.specialization || '',
       department: employee.department,
       joiningDate: employee.joiningDate?.slice(0, 10) || '',
+      onboardingDate: employee.onboardingDate?.slice(0, 10) || '',
+      ojtStartDate: employee.ojtStartDate?.slice(0, 10) || '',
+      ojtEndDate: employee.ojtEndDate?.slice(0, 10) || '',
+      trainingStartDate: employee.trainingStartDate?.slice(0, 10) || '',
+      trainingEndDate: employee.trainingEndDate?.slice(0, 10) || '',
+      probationPeriod: employee.probationPeriod || '',
       dateOfBirth: employee.dateOfBirth?.slice(0, 10) || '',
       gender: employee.gender,
       role: employee.role,
@@ -177,6 +196,8 @@ function EmployeesPageInner() {
       teamName: employee.teamName,
       employmentType: employee.employmentType,
       baseSalary: String(employee.baseSalary),
+      currentAddress,
+      permanentAddress,
       address: employee.address,
       emergencyContactName: employee.emergencyContactName,
       emergencyContactPhone: employee.emergencyContactPhone,
@@ -187,6 +208,8 @@ function EmployeesPageInner() {
       uanNumber: employee.uanNumber,
       notes: employee.notes,
       isActive: employee.isActive,
+      exitDate: '',
+      exitReason: '',
     })
     setFormError('')
     setOpen(true)
@@ -370,6 +393,7 @@ function EmployeesPageInner() {
                 <DetailRow label="Specialization" value={viewing.specialization} />
                 <DetailRow label="Employment Type" value={viewing.employmentType.replace(/_/g, ' ')} />
                 <DetailRow label="Joining Date" value={formatDate(viewing.joiningDate)} />
+                <DetailRow label="Onboarding Date" value={formatDate(viewing.onboardingDate)} />
               </Section>
 
               {/* Team */}
@@ -385,6 +409,17 @@ function EmployeesPageInner() {
                 <DetailRow label="Gender" value={viewing.gender || '—'} />
                 <DetailRow label="Blood Group" value={viewing.notes?.match(/Blood Group: ([^\s|]+)/)?.[1] ?? '—'} />
               </Section>
+
+              {/* Training & Probation */}
+              {(viewing.ojtStartDate || viewing.ojtEndDate || viewing.trainingStartDate || viewing.trainingEndDate || viewing.probationPeriod) && (
+                <Section title="Training & Probation" icon={<Calendar className="h-4 w-4 text-teal-500" />}>
+                  <DetailRow label="OJT Start" value={formatDate(viewing.ojtStartDate)} />
+                  <DetailRow label="OJT End" value={formatDate(viewing.ojtEndDate)} />
+                  <DetailRow label="Training Start" value={formatDate(viewing.trainingStartDate)} />
+                  <DetailRow label="Training End" value={formatDate(viewing.trainingEndDate)} />
+                  <DetailRow label="Probation Period" value={viewing.probationPeriod || '—'} />
+                </Section>
+              )}
 
               {/* Address */}
               <Section title="Address" icon={<MapPin className="h-4 w-4 text-green-500" />} className="sm:col-span-2">

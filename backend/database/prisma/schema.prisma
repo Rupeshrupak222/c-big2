@@ -327,6 +327,14 @@ model EmployeeProfile {
   uanNumber             String?
   notes                 String?
 
+  // Training & Probation fields
+  onboardingDate        DateTime?
+  ojtStartDate          DateTime?
+  ojtEndDate            DateTime?
+  trainingStartDate     DateTime?
+  trainingEndDate       DateTime?
+  probationPeriod       String?
+
   // Payroll specific fields
   hra                   Decimal        @default(0) @db.Decimal(12, 2)
   conveyance            Decimal        @default(0) @db.Decimal(12, 2)
