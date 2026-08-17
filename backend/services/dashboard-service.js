@@ -575,6 +575,7 @@ function formatEnrollment(enrollment) {
     totalCourseFee: toNumber(enrollment.totalCourseFee),
     paidAmount: toNumber(enrollment.paidAmount),
     pendingAmount: toNumber(enrollment.pendingAmount),
+    discount: toNumber(enrollment.discount),
     paymentStatus: enrollment.paymentStatus,
     courseStartDate: enrollment.courseStartDate,
     courseEndDate: enrollment.courseEndDate,
