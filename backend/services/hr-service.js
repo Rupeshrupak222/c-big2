@@ -113,6 +113,12 @@ function employeeShape(user) {
     panNumber: profile?.panNumber || '',
     uanNumber: profile?.uanNumber || '',
     notes: profile?.notes || '',
+    onboardingDate: profile?.onboardingDate || null,
+    ojtStartDate: profile?.ojtStartDate || null,
+    ojtEndDate: profile?.ojtEndDate || null,
+    trainingStartDate: profile?.trainingStartDate || null,
+    trainingEndDate: profile?.trainingEndDate || null,
+    probationPeriod: profile?.probationPeriod || '',
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -131,11 +137,30 @@ async function listEmployeeRows(prisma) {
 }
 
 async function getEmployees(prisma) {
-  const [users, teams] = await Promise.all([
+  const [users, teams, trainingData] = await Promise.all([
     listEmployeeRows(prisma),
     prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    prisma.$queryRawUnsafe(`SELECT "userId", "onboardingDate", "ojtStartDate", "ojtEndDate", "trainingStartDate", "trainingEndDate", "probationPeriod" FROM "EmployeeProfile"`).catch(() => []),
   ])
-  return { success: true, employees: users.map(employeeShape), teams }
+  // Build a lookup map for training fields by userId
+  const trainingMap = new Map()
+  for (const row of trainingData) {
+    trainingMap.set(row.userId, row)
+  }
+  const employees = users.map(user => {
+    const shaped = employeeShape(user)
+    const training = trainingMap.get(user.id)
+    if (training) {
+      shaped.onboardingDate = training.onboardingDate || null
+      shaped.ojtStartDate = training.ojtStartDate || null
+      shaped.ojtEndDate = training.ojtEndDate || null
+      shaped.trainingStartDate = training.trainingStartDate || null
+      shaped.trainingEndDate = training.trainingEndDate || null
+      shaped.probationPeriod = training.probationPeriod || ''
+    }
+    return shaped
+  })
+  return { success: true, employees, teams }
 }
 
 async function createEmployee(prisma, input) {
@@ -167,7 +192,9 @@ async function createEmployee(prisma, input) {
             department: required(input.department || input.specialization || input.designation || 'General', 'department'),
             dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
             gender: optional(input.gender),
-            address: optional(input.address),
+            address: input.currentAddress || input.permanentAddress
+              ? `Permanent: ${input.permanentAddress || ''}${input.currentAddress ? ' | Current: ' + input.currentAddress : ''}`
+              : optional(input.address),
             emergencyContactName: optional(input.emergencyContactName),
             emergencyContactPhone: optional(input.emergencyContactPhone),
             employmentType,
@@ -226,6 +253,21 @@ async function createEmployee(prisma, input) {
     throw error
   }
 
+  // Update training & probation fields via raw SQL (columns may not be in generated Prisma client yet)
+  const profile = await prisma.employeeProfile.findUnique({ where: { userId: result.id } })
+  if (profile && (input.onboardingDate || input.ojtStartDate || input.ojtEndDate || input.trainingStartDate || input.trainingEndDate || input.probationPeriod)) {
+    await prisma.$executeRawUnsafe(
+      `UPDATE "EmployeeProfile" SET "onboardingDate" = $1, "ojtStartDate" = $2, "ojtEndDate" = $3, "trainingStartDate" = $4, "trainingEndDate" = $5, "probationPeriod" = $6 WHERE "id" = $7`,
+      input.onboardingDate ? dateValue(input.onboardingDate, 'onboardingDate') : null,
+      input.ojtStartDate ? dateValue(input.ojtStartDate, 'ojtStartDate') : null,
+      input.ojtEndDate ? dateValue(input.ojtEndDate, 'ojtEndDate') : null,
+      input.trainingStartDate ? dateValue(input.trainingStartDate, 'trainingStartDate') : null,
+      input.trainingEndDate ? dateValue(input.trainingEndDate, 'trainingEndDate') : null,
+      optional(input.probationPeriod) || null,
+      profile.id,
+    )
+  }
+
   return { success: true, employee: result, login }
 }
 
@@ -237,7 +279,9 @@ async function updateEmployee(prisma, id, input) {
     department: required(input.department || input.specialization || input.designation || 'General', 'department'),
     dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
     gender: optional(input.gender),
-    address: optional(input.address),
+    address: input.currentAddress || input.permanentAddress
+      ? `Permanent: ${input.permanentAddress || ''}${input.currentAddress ? ' | Current: ' + input.currentAddress : ''}`
+      : optional(input.address),
     emergencyContactName: optional(input.emergencyContactName),
     emergencyContactPhone: optional(input.emergencyContactPhone),
     employmentType: enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME'),
@@ -275,7 +319,47 @@ async function updateEmployee(prisma, id, input) {
     },
   })
 
-  return { success: true, employee: employeeShape(user) }
+  // Update training & probation fields via raw SQL (these columns may not be in generated Prisma client yet)
+  if (user.EmployeeProfile) {
+    await prisma.$executeRawUnsafe(
+      `UPDATE "EmployeeProfile" SET "onboardingDate" = $1, "ojtStartDate" = $2, "ojtEndDate" = $3, "trainingStartDate" = $4, "trainingEndDate" = $5, "probationPeriod" = $6 WHERE "id" = $7`,
+      input.onboardingDate ? dateValue(input.onboardingDate, 'onboardingDate') : null,
+      input.ojtStartDate ? dateValue(input.ojtStartDate, 'ojtStartDate') : null,
+      input.ojtEndDate ? dateValue(input.ojtEndDate, 'ojtEndDate') : null,
+      input.trainingStartDate ? dateValue(input.trainingStartDate, 'trainingStartDate') : null,
+      input.trainingEndDate ? dateValue(input.trainingEndDate, 'trainingEndDate') : null,
+      optional(input.probationPeriod) || null,
+      user.EmployeeProfile.id,
+    )
+  }
+
+  // Re-fetch with updated training fields
+  const updated = await prisma.user.findUnique({
+    where: { id },
+    include: {
+      EmployeeProfile: true,
+      leadingTeam: true,
+      team: { include: { teamLeader: true } },
+    },
+  })
+
+  const shaped = employeeShape(updated)
+  // Fetch training fields via raw SQL since they may not be in Prisma client yet
+  const trainingRows = await prisma.$queryRawUnsafe(
+    `SELECT "onboardingDate", "ojtStartDate", "ojtEndDate", "trainingStartDate", "trainingEndDate", "probationPeriod" FROM "EmployeeProfile" WHERE "userId" = $1`,
+    id
+  ).catch(() => [])
+  if (trainingRows.length > 0) {
+    const t = trainingRows[0]
+    shaped.onboardingDate = t.onboardingDate || null
+    shaped.ojtStartDate = t.ojtStartDate || null
+    shaped.ojtEndDate = t.ojtEndDate || null
+    shaped.trainingStartDate = t.trainingStartDate || null
+    shaped.trainingEndDate = t.trainingEndDate || null
+    shaped.probationPeriod = t.probationPeriod || ''
+  }
+
+  return { success: true, employee: shaped }
 }
 
 async function deactivateEmployee(prisma, id) {
