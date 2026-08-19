@@ -32,6 +32,8 @@ export type Employee = {
   trainingStartDate: string | null
   trainingEndDate: string | null
   probationPeriod: string
+  exitDate: string | null
+  exitReason: string | null
   createdAt: string
   updatedAt: string
 }
