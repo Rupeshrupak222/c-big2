@@ -208,8 +208,8 @@ function EmployeesPageInner() {
       uanNumber: employee.uanNumber,
       notes: employee.notes,
       isActive: employee.isActive,
-      exitDate: '',
-      exitReason: '',
+      exitDate: employee.exitDate?.slice(0, 10) || '',
+      exitReason: employee.exitReason || '',
     })
     setFormError('')
     setOpen(true)
@@ -279,7 +279,7 @@ function EmployeesPageInner() {
           <select
             value={selectedMonth}
             onChange={e => setSelectedMonth(e.target.value)}
-            className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 dark:bg-gray-800 dark:text-emerald-300 dark:border-emerald-700"
+            className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 dark:bg-gray-800 dark:text-emerald-300"
           >
             {monthOptions.map(opt => (
               <option key={opt.key} value={opt.key}>{opt.label}</option>
@@ -292,7 +292,7 @@ function EmployeesPageInner() {
         </div>
       )}
 
-      <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'} onRetry={reload}>
+      <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
@@ -496,18 +496,18 @@ function EmployeesPageInner() {
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="TEAM_LEADER">Team Leader</option><option value="OPERATIONAL_HEAD">Operational Head</option></select></HRField>
+              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
               {form.role === 'TEAM_LEADER' && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
               ) : (
-                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></HRField>
+                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>
               )}
               <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={event => update('joiningDate', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Onboarding date"><input type="date" value={form.onboardingDate} onChange={event => update('onboardingDate', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
+              <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
             </div>
           </section>
 
@@ -530,7 +530,7 @@ function EmployeesPageInner() {
               <HRField label="Emergency contact"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency phone"><input value={form.emergencyContactPhone} onChange={event => update('emergencyContactPhone', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Current Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.currentAddress} onChange={event => update('currentAddress', event.target.value)} placeholder="Current residential address" className={hrTextareaClass} /></HRField>
-              <HRField label="Permanent Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.permanentAddress} onChange={event => update('permanentAddress', event.target.value)} placeholder="Permanent / hometown address" className={hrTextareaClass} /></HRField>
+              <HRField label="Permanent Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.permanentAddress} onChange={event => update('permanentAddress', event.target.value)} placeholder="Permanent residential address" className={hrTextareaClass} /></HRField>
             </div>
           </section>
 
@@ -540,7 +540,7 @@ function EmployeesPageInner() {
               <h3 className="mb-3 text-sm font-bold text-red-600">Exit Details</h3>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <HRField label="Exit Date"><input type="date" value={form.exitDate} onChange={event => update('exitDate', event.target.value)} className={hrInputClass} /></HRField>
-                <HRField label="Exit Reason" className="sm:col-span-2"><textarea value={form.exitReason} onChange={event => update('exitReason', event.target.value)} placeholder="Reason for leaving..." className={hrTextareaClass} /></HRField>
+                <HRField label="Exit Reason" className="sm:col-span-2"><textarea value={form.exitReason} onChange={event => update('exitReason', event.target.value)} placeholder="Reason for leaving" className={hrTextareaClass} /></HRField>
               </div>
             </section>
           )}
@@ -558,7 +558,7 @@ function EmployeesPageInner() {
             </div>
           </section>
 
-          {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} /> Employee account is active</label>}
+          {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} className="rounded border-gray-300" /> Employee is active</label>}
           {formError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{formError}</p>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
