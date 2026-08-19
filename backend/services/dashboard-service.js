@@ -348,6 +348,14 @@ async function getSalesDashboard(prisma, salespersonId) {
   const ownRevenue = sumDecimal(enrollments, 'paidAmount')
   const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
 
+  // Calculate pending accounting for discount: pending = (totalCourseFee - discount) - paidAmount
+  const ownPendingPayments = enrollments.reduce((sum, e) => {
+    const fee = toNumber(e.totalCourseFee)
+    const discount = toNumber(e.discount)
+    const paid = toNumber(e.paidAmount)
+    return sum + Math.max(0, fee - discount - paid)
+  }, 0)
+
   return {
     success: true,
     salesperson: {
@@ -360,7 +368,7 @@ async function getSalesDashboard(prisma, salespersonId) {
     },
     summary: {
       ownRevenue,
-      ownPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      ownPendingPayments,
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       ownLeads: leads.length,
       ownSales: sales.length,
