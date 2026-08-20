@@ -280,7 +280,12 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
     },
     summary: {
       teamRevenue,
-      teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      teamPendingPayments: enrollments.reduce((sum, e) => {
+        const fee = toNumber(e.totalCourseFee)
+        const discount = toNumber(e.discount)
+        const paid = toNumber(e.paidAmount)
+        return sum + Math.max(0, fee - discount - paid)
+      }, 0),
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
       teamSales: enrollments.length,

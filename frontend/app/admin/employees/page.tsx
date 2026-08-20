@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Search, Eye, Pencil, UserMinus, Plus } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -67,6 +67,9 @@ export default function AdminEmployeesPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
   const rows = useMemo(() => data.employees.filter(e => {
     // Never show admin/super-admin accounts in the employee list
     if (e.role === 'ADMIN' || e.role === 'SUPER_ADMIN') return false
@@ -77,6 +80,10 @@ export default function AdminEmployeesPage() {
     const r = roleFilter === 'ALL' || e.role === roleFilter
     return q && r
   }), [data.employees, query, roleFilter])
+
+  useEffect(() => { setPage(1) }, [query, roleFilter])
+
+  const paginatedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   function openCreate() { setEditing(null); setForm(emptyForm); setFormError(''); setOpen(true) }
   function openEdit(e: Employee) {
@@ -123,7 +130,7 @@ export default function AdminEmployeesPage() {
       <HRDataState loading={loading} error={error} empty={rows.length === 0} emptyLabel="No employees found." onRetry={reload}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Role</HRTh><HRTh>Team</HRTh><HRTh>Joined</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
-          <tbody>{rows.map(e => (
+          <tbody>{paginatedRows.map(e => (
             <tr key={e.id} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
               <HRTd><div className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700">{initials(e.name)}</AvatarFallback></Avatar><div><p className="font-semibold text-gray-900 dark:text-white">{e.name}</p><p className="text-xs text-gray-400">{e.employeeId || e.email}</p></div></div></HRTd>
               <HRTd><p className="font-medium">{e.department}</p><p className="text-xs text-gray-400">{e.designation}</p></HRTd>
@@ -139,6 +146,16 @@ export default function AdminEmployeesPage() {
             </tr>
           ))}</tbody>
         </HRTable>
+        {rows.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, rows.length)} of {rows.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(rows.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(rows.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       {/* View Modal */}

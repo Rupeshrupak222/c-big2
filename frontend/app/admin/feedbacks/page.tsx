@@ -114,13 +114,20 @@ export default function AdminFeedbacksPage() {
     return matchSearch && g.feedbacks.some(f => f.rating === targetRating)
   })
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 10
+
+  useEffect(() => { setPage(1) }, [search, ratingFilter])
+
+  const paginatedGroups = filteredGroups.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   // Top Performers (avg >= 4)
   const topPerformers = pocGroups.filter(g => g.avgRating >= 4 && g.totalFeedbacks > 0).slice(0, 5)
 
   // Overall stats
   const avgRating = feedbacks.length ? (feedbacks.reduce((s, f) => s + f.rating, 0) / feedbacks.length).toFixed(1) : '—'
   const totalPositive = feedbacks.filter(f => f.rating >= 4).length
-  const totalNegative = feedbacks.filter(f => f.rating <= 2).length
+  const totalNegative = feedbacks.filter(f => f.rating < 3).length
 
   return (
     <div className="p-4 sm:p-6 space-y-6">
@@ -242,8 +249,9 @@ export default function AdminFeedbacksPage() {
           <p className="text-sm">No feedbacks found</p>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredGroups.map(group => {
+          {paginatedGroups.map(group => {
             const hasLowRating = group.feedbacks.some(f => f.rating < 4)
             return (
               <div
@@ -271,6 +279,17 @@ export default function AdminFeedbacksPage() {
             )
           })}
         </div>
+        {filteredGroups.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500 mt-4">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filteredGroups.length)} of {filteredGroups.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filteredGroups.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filteredGroups.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {/* POC Detail Modal */}

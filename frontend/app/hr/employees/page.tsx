@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState, Suspense } from 'react'
+import React, { useEffect, useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Building2, Calendar, CreditCard, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -146,6 +146,13 @@ function EmployeesPageInner() {
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   }, [data.employees, query, status, birthdayFilter, newThisMonthFilter, selectedMonth])
+
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [query, status, birthdayFilter, newThisMonthFilter, selectedMonth])
+
+  const paginatedFiltered = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   function update(name: string, value: string | boolean) {
     setForm(current => ({ ...current, [name]: value }))
@@ -296,7 +303,7 @@ function EmployeesPageInner() {
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {filtered.map(employee => (
+            {paginatedFiltered.map(employee => (
               <tr
                 key={employee.id}
                 className="cursor-pointer border-t border-gray-100 hover:bg-orange-50/40 dark:border-gray-800 dark:hover:bg-orange-950/10"
@@ -356,6 +363,16 @@ function EmployeesPageInner() {
             ))}
           </tbody>
         </HRTable>
+        {filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filtered.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filtered.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       {/* ── Employee Detail Modal ── */}
