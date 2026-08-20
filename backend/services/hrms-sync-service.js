@@ -121,7 +121,6 @@ async function getHrmsSyncEmployees(prisma, req) {
   const where = {
     role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] },
     ...(updatedSince ? { updatedAt: { gte: new Date(updatedSince) } } : {}),
-    ...(!includeInactive ? { isActive: true } : {}),
   }
 
   const employees = await prisma.user.findMany({
