@@ -148,6 +148,7 @@ const {
   getHrmsSyncEmployees,
   getHrmsSyncEmployeeById,
   getHrmsSyncDocuments,
+  getHrmsSyncEmployeeDocuments,
   getHrmsSyncAttendance,
   updateHrmsSyncEmployee,
   notifyHrmsEmployeeChange,
@@ -5949,6 +5950,13 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/hrms-sync/documents') {
     const result = await getHrmsSyncDocuments(prisma, req)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'GET' && /^\/api\/hrms-sync\/employees\/[^/]+\/documents$/.test(path)) {
+    const employeeId = path.split('/')[4]
+    const result = await getHrmsSyncEmployeeDocuments(prisma, req, employeeId)
     sendJson(res, 200, result, req.headers)
     return
   }

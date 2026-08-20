@@ -951,6 +951,10 @@ async function createDocument(prisma, input) {
       updatedAt: new Date(),
     },
   })
+
+  // Notify HRMS about new document (fire-and-forget)
+  notifyHrmsEmployeeChange(prisma, input.userId, 'document.created').catch(() => {})
+
   return { success: true, document: row }
 }
 
@@ -969,11 +973,20 @@ async function updateDocument(prisma, id, input) {
       notes: optional(input.notes),
     },
   })
+
+  // Notify HRMS about document update (fire-and-forget)
+  notifyHrmsEmployeeChange(prisma, current.userId, 'document.updated').catch(() => {})
+
   return { success: true, document: row }
 }
 
 async function deleteDocument(prisma, id) {
+  const doc = await prisma.employeeDocument.findUnique({ where: { id } })
   await prisma.employeeDocument.delete({ where: { id } }).catch(() => notFound('Document not found'))
+
+  // Notify HRMS about document deletion (fire-and-forget)
+  if (doc) notifyHrmsEmployeeChange(prisma, doc.userId, 'document.deleted').catch(() => {})
+
   return { success: true, deletedId: id }
 }
 

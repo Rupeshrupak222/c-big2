@@ -375,6 +375,53 @@ async function notifyHrmsEmployeeChange(prisma, userId, event) {
 }
 
 /**
+ * GET /api/hrms-sync/employees/:id/documents
+ * Returns all documents for a specific employee
+ */
+async function getHrmsSyncEmployeeDocuments(prisma, req, employeeId) {
+  validateHrmsSyncApiKey(req)
+
+  const user = await prisma.user.findUnique({
+    where: { id: employeeId },
+    select: { id: true, name: true, email: true, employeeId: true },
+  })
+
+  if (!user) {
+    const err = new Error('Employee not found')
+    err.statusCode = 404
+    throw err
+  }
+
+  const documents = await prisma.employeeDocument.findMany({
+    where: { userId: employeeId },
+    orderBy: { createdAt: 'desc' },
+  })
+
+  return {
+    success: true,
+    employee: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      employeeId: user.employeeId,
+    },
+    count: documents.length,
+    documents: documents.map(doc => ({
+      id: doc.id,
+      name: doc.name,
+      documentType: doc.documentType,
+      fileUrl: doc.fileUrl,
+      issuedAt: doc.issuedAt,
+      expiresAt: doc.expiresAt,
+      status: doc.status,
+      notes: doc.notes,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    })),
+  }
+}
+
+/**
  * PUT /api/hrms-sync/employees/:id
  * HRMS can update employee data in CRM (two-way sync)
  */
@@ -473,6 +520,7 @@ module.exports = {
   getHrmsSyncEmployees,
   getHrmsSyncEmployeeById,
   getHrmsSyncDocuments,
+  getHrmsSyncEmployeeDocuments,
   getHrmsSyncAttendance,
   updateHrmsSyncEmployee,
   fireHrmsWebhook,
