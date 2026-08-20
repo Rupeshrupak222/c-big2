@@ -145,6 +145,13 @@ const {
   updateSettings,
 } = require('./services/hr-service')
 const {
+  getHrmsSyncEmployees,
+  getHrmsSyncEmployeeById,
+  getHrmsSyncDocuments,
+  getHrmsSyncAttendance,
+  notifyHrmsEmployeeChange,
+} = require('./services/hrms-sync-service')
+const {
   createDisplay,
   deleteDisplay,
   getDisplay,
@@ -746,7 +753,7 @@ async function routeRequest(req, res) {
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
-  else if (path.startsWith('/api/hr')) allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
+  else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
@@ -5919,6 +5926,35 @@ async function routeRequest(req, res) {
     }
 
     sendJson(res, 404, { success: false, message: 'Mobile route not found' })
+    return
+  }
+
+  // ══════════════════════ HRMS SYNC API ══════════════════════
+  // These endpoints are authenticated via X-HRMS-API-KEY header (not JWT)
+  // Used by hrms.adyapan.com to pull employee data
+
+  if (req.method === 'GET' && path === '/api/hrms-sync/employees') {
+    const result = await getHrmsSyncEmployees(prisma, req)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'GET' && /^\/api\/hrms-sync\/employees\/[^/]+$/.test(path)) {
+    const employeeId = path.split('/').pop()
+    const result = await getHrmsSyncEmployeeById(prisma, req, employeeId)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hrms-sync/documents') {
+    const result = await getHrmsSyncDocuments(prisma, req)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/hrms-sync/attendance') {
+    const result = await getHrmsSyncAttendance(prisma, req)
+    sendJson(res, 200, result, req.headers)
     return
   }
 

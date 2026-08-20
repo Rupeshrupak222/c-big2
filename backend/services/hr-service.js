@@ -1,6 +1,7 @@
 const { provisionLogin } = require('./user-management-service')
 const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
+const { notifyHrmsEmployeeChange } = require('./hrms-sync-service')
 
 const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
@@ -268,6 +269,9 @@ async function createEmployee(prisma, input) {
     )
   }
 
+  // Notify HRMS about new employee (fire-and-forget)
+  notifyHrmsEmployeeChange(prisma, result.id, 'employee.created').catch(() => {})
+
   return { success: true, employee: result, login }
 }
 
@@ -359,6 +363,9 @@ async function updateEmployee(prisma, id, input) {
     shaped.probationPeriod = t.probationPeriod || ''
   }
 
+  // Notify HRMS about employee update (fire-and-forget)
+  notifyHrmsEmployeeChange(prisma, id, 'employee.updated').catch(() => {})
+
   return { success: true, employee: shaped }
 }
 
@@ -366,6 +373,10 @@ async function deactivateEmployee(prisma, id) {
   const existing = await prisma.user.findUnique({ where: { id } })
   if (!existing || !EMPLOYEE_ROLES.includes(existing.role)) notFound('Employee not found')
   await prisma.user.update({ where: { id }, data: { isActive: false } })
+
+  // Notify HRMS about deactivation (fire-and-forget)
+  notifyHrmsEmployeeChange(prisma, id, 'employee.deactivated').catch(() => {})
+
   return { success: true, employeeId: id, isActive: false }
 }
 
