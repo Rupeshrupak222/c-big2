@@ -149,6 +149,7 @@ const {
   getHrmsSyncEmployeeById,
   getHrmsSyncDocuments,
   getHrmsSyncAttendance,
+  updateHrmsSyncEmployee,
   notifyHrmsEmployeeChange,
 } = require('./services/hrms-sync-service')
 const {
@@ -5954,6 +5955,13 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/hrms-sync/attendance') {
     const result = await getHrmsSyncAttendance(prisma, req)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'PUT' && /^\/api\/hrms-sync\/employees\/[^/]+$/.test(path)) {
+    const employeeId = path.split('/').pop()
+    const result = await updateHrmsSyncEmployee(prisma, req, employeeId)
     sendJson(res, 200, result, req.headers)
     return
   }

@@ -374,12 +374,107 @@ async function notifyHrmsEmployeeChange(prisma, userId, event) {
   }
 }
 
+/**
+ * PUT /api/hrms-sync/employees/:id
+ * HRMS can update employee data in CRM (two-way sync)
+ */
+async function updateHrmsSyncEmployee(prisma, req, employeeId) {
+  validateHrmsSyncApiKey(req)
+
+  const user = await prisma.user.findUnique({
+    where: { id: employeeId },
+    include: { EmployeeProfile: true },
+  })
+
+  if (!user) {
+    const err = new Error('Employee not found')
+    err.statusCode = 404
+    throw err
+  }
+
+  // Parse request body
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const input = JSON.parse(Buffer.concat(chunks).toString())
+
+  // Update User fields
+  const userData = {}
+  if (input.name !== undefined) userData.name = input.name
+  if (input.email !== undefined) userData.email = input.email.toLowerCase()
+  if (input.mobile !== undefined) userData.mobile = input.mobile.replace(/\D/g, '')
+  if (input.designation !== undefined) userData.designation = input.designation
+  if (input.specialization !== undefined) userData.specialization = input.specialization
+  if (input.joiningDate !== undefined) userData.joiningDate = input.joiningDate ? new Date(input.joiningDate) : null
+  if (input.isActive !== undefined) userData.isActive = input.isActive
+  if (input.employeeId !== undefined) userData.employeeId = input.employeeId
+
+  // Update EmployeeProfile fields
+  const profileData = {}
+  if (input.department !== undefined) profileData.department = input.department
+  if (input.dateOfBirth !== undefined) profileData.dateOfBirth = input.dateOfBirth ? new Date(input.dateOfBirth) : null
+  if (input.gender !== undefined) profileData.gender = input.gender
+  if (input.address !== undefined) profileData.address = input.address
+  if (input.emergencyContactName !== undefined) profileData.emergencyContactName = input.emergencyContactName
+  if (input.emergencyContactPhone !== undefined) profileData.emergencyContactPhone = input.emergencyContactPhone
+  if (input.employmentType !== undefined) profileData.employmentType = input.employmentType
+  if (input.baseSalary !== undefined) profileData.baseSalary = Number(input.baseSalary)
+  if (input.hra !== undefined) profileData.hra = Number(input.hra)
+  if (input.conveyance !== undefined) profileData.conveyance = Number(input.conveyance)
+  if (input.specialAllow !== undefined) profileData.specialAllow = Number(input.specialAllow)
+  if (input.performPay !== undefined) profileData.performPay = Number(input.performPay)
+  if (input.pfDeduction !== undefined) profileData.pfDeduction = Number(input.pfDeduction)
+  if (input.profTax !== undefined) profileData.profTax = Number(input.profTax)
+  if (input.weekOff !== undefined) profileData.weekOff = input.weekOff
+  if (input.bankName !== undefined) profileData.bankName = input.bankName
+  if (input.bankAccountNumber !== undefined) profileData.bankAccountNumber = input.bankAccountNumber
+  if (input.bankIfsc !== undefined) profileData.bankIfsc = input.bankIfsc
+  if (input.panNumber !== undefined) profileData.panNumber = input.panNumber
+  if (input.uanNumber !== undefined) profileData.uanNumber = input.uanNumber
+  if (input.notes !== undefined) profileData.notes = input.notes
+
+  // Apply updates
+  if (Object.keys(userData).length > 0) {
+    await prisma.user.update({ where: { id: employeeId }, data: userData })
+  }
+
+  if (Object.keys(profileData).length > 0 && user.EmployeeProfile) {
+    profileData.updatedAt = new Date()
+    await prisma.employeeProfile.update({
+      where: { userId: employeeId },
+      data: profileData,
+    })
+  }
+
+  // Fetch updated employee with full details
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+  const updated = await prisma.user.findUnique({
+    where: { id: employeeId },
+    include: {
+      EmployeeProfile: true,
+      EmployeeDocument: true,
+      leadingTeam: true,
+      team: { include: { teamLeader: true } },
+      AttendanceRecord: {
+        where: { date: { gte: thirtyDaysAgo } },
+        orderBy: { date: 'desc' },
+      },
+    },
+  })
+
+  return {
+    success: true,
+    message: 'Employee updated successfully',
+    employee: employeeFullShape(updated),
+  }
+}
+
 module.exports = {
   validateHrmsSyncApiKey,
   getHrmsSyncEmployees,
   getHrmsSyncEmployeeById,
   getHrmsSyncDocuments,
   getHrmsSyncAttendance,
+  updateHrmsSyncEmployee,
   fireHrmsWebhook,
   notifyHrmsEmployeeChange,
 }
