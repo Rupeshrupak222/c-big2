@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   Building2, ChevronDown, ChevronUp, ExternalLink,
   FileText, Pencil, Plus, Search, Trash2, Upload,
@@ -118,6 +118,13 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
       .sort((a, b) => a.employeeName.localeCompare(b.employeeName))
   }, [safeDocuments, query])
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [query])
+
+  const paginatedGrouped = grouped.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   function toggleExpand(id: string) {
     setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   }
@@ -160,7 +167,7 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
       <HRDataState loading={loading} error={error} empty={grouped.length === 0}
         emptyLabel={safeDocuments.length ? 'No documents match your search.' : 'No employee documents yet.'} onRetry={reload}>
         <div className="space-y-3">
-          {grouped.map(({ userId, employeeName, employeeCode, docs }) => {
+          {paginatedGrouped.map(({ userId, employeeName, employeeCode, docs }) => {
             const isOpen = expanded.has(userId)
             return (
               <div key={userId} className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
@@ -223,6 +230,16 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
             )
           })}
         </div>
+        {grouped.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, grouped.length)} of {grouped.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(grouped.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(grouped.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Document' : 'Add Employee Document'} size="md">
@@ -299,6 +316,13 @@ function CorporateFilesTab() {
       [f.title, f.description, f.category, f.uploadedByName].some(v => v.toLowerCase().includes(needle)))
   }, [safeFiles, query])
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [query])
+
+  const paginatedFiltered = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   function openCreate() {
     setEditing(null); setForm(emptyCorporateForm); setFormError(''); setOpen(true)
   }
@@ -338,7 +362,7 @@ function CorporateFilesTab() {
         emptyLabel={safeFiles.length ? 'No files match your search.' : 'No corporate files yet. Add company policies, SOPs and more.'}
         onRetry={reload}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map(file => (
+          {paginatedFiltered.map(file => (
             <div key={file.id} className="group relative flex flex-col rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900 hover:shadow-md hover:shadow-orange-500/5 transition-shadow">
               <div className="mb-3 flex items-start justify-between gap-2">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50">
@@ -362,6 +386,16 @@ function CorporateFilesTab() {
             </div>
           ))}
         </div>
+        {filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filtered.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filtered.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Corporate File' : 'Add Corporate File'} size="md">
         <form onSubmit={save} className="space-y-4">
@@ -409,6 +443,13 @@ function EmployeeUploadsTab() {
         v.toLowerCase().includes(needle))
     })
   }, [safeUploads, query, statusFilter])
+
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [query, statusFilter])
+
+  const paginatedFiltered = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   function openReview(upload: EmployeeUpload) {
     setReviewing(upload)
@@ -467,7 +508,7 @@ function EmployeeUploadsTab() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(upload => (
+              {paginatedFiltered.map(upload => (
                 <tr key={upload.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
                   <td className="px-4 py-3">
                     <p className="font-medium text-gray-900 dark:text-gray-100">{upload.employeeName}</p>
@@ -505,6 +546,16 @@ function EmployeeUploadsTab() {
             </tbody>
           </table>
         </div>
+        {filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filtered.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filtered.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
       <Modal open={reviewOpen} onClose={() => setReviewOpen(false)} title="Review Upload" size="sm">
         {reviewing && (

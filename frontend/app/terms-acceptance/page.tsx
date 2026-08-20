@@ -12,6 +12,8 @@ export default function TermsAcceptancePage() {
   const [allAcceptances, setAllAcceptances] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedCard, setSelectedCard] = useState<any>(null)
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 10
 
   useEffect(() => {
     async function load() {
@@ -51,6 +53,8 @@ export default function TermsAcceptancePage() {
 
   // Admin view — show all acceptances as cards
   if (isAdmin) {
+    const paginatedAcceptances = allAcceptances.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
     return (
       <div className="p-5 sm:p-8 space-y-6 max-w-[1200px] mx-auto">
         <div>
@@ -65,7 +69,7 @@ export default function TermsAcceptancePage() {
           <div className="text-center py-12 text-gray-400">No acceptances recorded yet</div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {allAcceptances.map(a => (
+          {paginatedAcceptances.map(a => (
             <div key={a.id} onClick={() => setSelectedCard(a)} className="relative bg-white border border-gray-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group overflow-hidden">
               {/* Rubber stamp image */}
               <div className="absolute top-2 right-2 w-[65px] h-[65px] opacity-85 rotate-[-10deg]">
@@ -100,6 +104,16 @@ export default function TermsAcceptancePage() {
             </div>
           ))}
         </div>
+        {allAcceptances.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, allAcceptances.length)} of {allAcceptances.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(allAcceptances.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(allAcceptances.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
 
         {/* Terms modal — shown when clicking a card */}
         {selectedCard && (
