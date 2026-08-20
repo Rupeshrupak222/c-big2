@@ -14,21 +14,106 @@ const https = require('https')
 const HRMS_SYNC_API_KEY = process.env.HRMS_SYNC_API_KEY || ''
 const HRMS_WEBHOOK_URL = process.env.HRMS_WEBHOOK_URL || '' // e.g. https://hrms.adyapan.com/api/sync/employee
 const HRMS_WEBHOOK_SECRET = process.env.HRMS_WEBHOOK_SECRET || ''
+const HRMS_ALLOWED_IPS = (process.env.HRMS_ALLOWED_IPS || '').split(',').map(s => s.trim()).filter(Boolean)
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
 
+// Rate limiter for HRMS sync endpoints (separate from main rate limiter)
+const _hrmsSyncAttempts = new Map() // ip → { count, resetAt, blocked }
+const HRMS_RATE_LIMIT_MAX = 100 // max 100 requests per minute
+const HRMS_RATE_LIMIT_WINDOW = 60 * 1000
+const HRMS_BLOCK_AFTER_FAILURES = 5 // block IP after 5 failed auth attempts
+const HRMS_BLOCK_DURATION = 15 * 60 * 1000 // 15 minutes block
+
+function getRequestIp(req) {
+  return String(
+    req.headers['x-forwarded-for']?.split(',')[0] ||
+    req.socket?.remoteAddress ||
+    'unknown'
+  ).trim()
+}
+
 function validateHrmsSyncApiKey(req) {
+  const ip = getRequestIp(req)
   const apiKey = req.headers['x-hrms-api-key'] || ''
+  const now = Date.now()
+
+  // Check if IP is blocked due to too many failed attempts
+  const attempt = _hrmsSyncAttempts.get(ip)
+  if (attempt?.blocked && attempt.blockedUntil > now) {
+    console.warn(`[hrms-sync] BLOCKED IP ${ip} tried to access sync API (blocked until ${new Date(attempt.blockedUntil).toISOString()})`)
+    const err = new Error('Too many failed attempts. Access temporarily blocked.')
+    err.statusCode = 429
+    throw err
+  }
+
+  // Reset block if expired
+  if (attempt?.blocked && attempt.blockedUntil <= now) {
+    _hrmsSyncAttempts.delete(ip)
+  }
+
   if (!HRMS_SYNC_API_KEY) {
     const err = new Error('HRMS sync is not configured on this server (missing HRMS_SYNC_API_KEY)')
     err.statusCode = 503
     throw err
   }
+
+  // IP whitelist check (if configured)
+  if (HRMS_ALLOWED_IPS.length > 0 && !HRMS_ALLOWED_IPS.includes(ip)) {
+    console.warn(`[hrms-sync] UNAUTHORIZED IP ${ip} attempted HRMS sync access`)
+    const err = new Error('Access denied: IP not whitelisted')
+    err.statusCode = 403
+    throw err
+  }
+
+  // API key validation
   if (!apiKey || apiKey !== HRMS_SYNC_API_KEY) {
+    // Track failed attempts
+    const entry = _hrmsSyncAttempts.get(ip) || { failures: 0, count: 0, resetAt: now + HRMS_RATE_LIMIT_WINDOW }
+    entry.failures = (entry.failures || 0) + 1
+    console.warn(`[hrms-sync] FAILED AUTH from IP ${ip} (attempt ${entry.failures}/${HRMS_BLOCK_AFTER_FAILURES})`)
+
+    if (entry.failures >= HRMS_BLOCK_AFTER_FAILURES) {
+      entry.blocked = true
+      entry.blockedUntil = now + HRMS_BLOCK_DURATION
+      _hrmsSyncAttempts.set(ip, entry)
+      console.error(`[hrms-sync] IP ${ip} BLOCKED for 15 minutes after ${HRMS_BLOCK_AFTER_FAILURES} failed auth attempts`)
+      const err = new Error('Too many failed attempts. Access temporarily blocked.')
+      err.statusCode = 429
+      throw err
+    }
+
+    _hrmsSyncAttempts.set(ip, entry)
     const err = new Error('Invalid or missing API key')
     err.statusCode = 401
     throw err
   }
+
+  // Successful auth — reset failure count for this IP
+  if (attempt) {
+    attempt.failures = 0
+    _hrmsSyncAttempts.set(ip, attempt)
+  }
+
+  // Rate limiting for authenticated requests
+  const rateEntry = _hrmsSyncAttempts.get(ip) || { count: 0, resetAt: now + HRMS_RATE_LIMIT_WINDOW, failures: 0 }
+  if (now > rateEntry.resetAt) {
+    rateEntry.count = 1
+    rateEntry.resetAt = now + HRMS_RATE_LIMIT_WINDOW
+  } else {
+    rateEntry.count += 1
+  }
+  _hrmsSyncAttempts.set(ip, rateEntry)
+
+  if (rateEntry.count > HRMS_RATE_LIMIT_MAX) {
+    console.warn(`[hrms-sync] RATE LIMITED IP ${ip} (${rateEntry.count} requests/min)`)
+    const err = new Error('Rate limit exceeded. Please slow down.')
+    err.statusCode = 429
+    throw err
+  }
+
+  // Log successful access
+  console.log(`[hrms-sync] Authenticated access from IP ${ip} — ${req.method} ${req.url}`)
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
