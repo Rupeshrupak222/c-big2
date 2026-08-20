@@ -151,6 +151,10 @@ const {
   getHrmsSyncEmployeeDocuments,
   getHrmsSyncAttendance,
   updateHrmsSyncEmployee,
+  createHrmsSyncEmployee,
+  deleteHrmsSyncEmployee,
+  createHrmsSyncDocument,
+  deleteHrmsSyncDocument,
   notifyHrmsEmployeeChange,
 } = require('./services/hrms-sync-service')
 const {
@@ -5970,6 +5974,33 @@ async function routeRequest(req, res) {
   if (req.method === 'PUT' && /^\/api\/hrms-sync\/employees\/[^/]+$/.test(path)) {
     const employeeId = path.split('/').pop()
     const result = await updateHrmsSyncEmployee(prisma, req, employeeId)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/hrms-sync/employees') {
+    const result = await createHrmsSyncEmployee(prisma, req)
+    sendJson(res, 201, result, req.headers)
+    return
+  }
+
+  if (req.method === 'DELETE' && /^\/api\/hrms-sync\/employees\/[^/]+$/.test(path)) {
+    const employeeId = path.split('/').pop()
+    const result = await deleteHrmsSyncEmployee(prisma, req, employeeId)
+    sendJson(res, 200, result, req.headers)
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/hrms-sync\/employees\/[^/]+\/documents$/.test(path)) {
+    const employeeId = path.split('/')[4]
+    const result = await createHrmsSyncDocument(prisma, req, employeeId)
+    sendJson(res, 201, result, req.headers)
+    return
+  }
+
+  if (req.method === 'DELETE' && /^\/api\/hrms-sync\/documents\/[^/]+$/.test(path)) {
+    const documentId = path.split('/').pop()
+    const result = await deleteHrmsSyncDocument(prisma, req, documentId)
     sendJson(res, 200, result, req.headers)
     return
   }

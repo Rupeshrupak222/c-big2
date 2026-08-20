@@ -514,6 +514,220 @@ async function updateHrmsSyncEmployee(prisma, req, employeeId) {
   }
 }
 
+/**
+ * POST /api/hrms-sync/employees
+ * HRMS can create a new employee in CRM (bidirectional sync)
+ */
+async function createHrmsSyncEmployee(prisma, req) {
+  validateHrmsSyncApiKey(req)
+
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const input = JSON.parse(Buffer.concat(chunks).toString())
+
+  // Validate required fields
+  if (!input.name || !input.email || !input.mobile || !input.password) {
+    const err = new Error('name, email, mobile, and password are required')
+    err.statusCode = 400
+    throw err
+  }
+
+  const crypto = require('crypto')
+
+  const role = (input.role || 'SALES_MEMBER').toUpperCase()
+  const validRoles = ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
+  if (!validRoles.includes(role)) {
+    const err = new Error(`role must be one of: ${validRoles.join(', ')}`)
+    err.statusCode = 400
+    throw err
+  }
+
+  const employmentType = (input.employmentType || 'FULL_TIME').toUpperCase()
+
+  // Create user
+  const user = await prisma.user.create({
+    data: {
+      name: input.name.trim(),
+      email: input.email.trim().toLowerCase(),
+      mobile: input.mobile.replace(/\D/g, ''),
+      employeeId: input.employeeId || null,
+      designation: input.designation || null,
+      specialization: input.specialization || null,
+      joiningDate: input.joiningDate ? new Date(input.joiningDate) : new Date(),
+      role,
+      isActive: input.isActive !== false,
+      EmployeeProfile: {
+        create: {
+          id: crypto.randomUUID(),
+          department: input.department || input.specialization || input.designation || 'General',
+          dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
+          gender: input.gender || null,
+          address: input.address || null,
+          emergencyContactName: input.emergencyContactName || null,
+          emergencyContactPhone: input.emergencyContactPhone || null,
+          employmentType,
+          baseSalary: Number(input.baseSalary || 0),
+          bankName: input.bankName || null,
+          bankAccountNumber: input.bankAccountNumber || null,
+          bankIfsc: input.bankIfsc || null,
+          panNumber: input.panNumber || null,
+          uanNumber: input.uanNumber || null,
+          notes: input.notes || null,
+          updatedAt: new Date(),
+        },
+      },
+    },
+  })
+
+  // Create team if team leader
+  if (role === 'TEAM_LEADER' && input.teamName) {
+    const team = await prisma.team.create({
+      data: {
+        id: crypto.randomUUID(),
+        name: input.teamName,
+        teamLeaderId: user.id,
+        updatedAt: new Date(),
+      },
+    })
+    await prisma.user.update({ where: { id: user.id }, data: { teamId: team.id } })
+  } else if (input.teamId) {
+    await prisma.user.update({ where: { id: user.id }, data: { teamId: input.teamId } })
+  }
+
+  // Provision login (hash password)
+  const bcrypt = require('bcryptjs')
+  const passwordHash = await bcrypt.hash(input.password, 10)
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } })
+
+  // Fetch full details
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+  const created = await prisma.user.findUnique({
+    where: { id: user.id },
+    include: {
+      EmployeeProfile: true,
+      EmployeeDocument: true,
+      leadingTeam: true,
+      team: { include: { teamLeader: true } },
+      AttendanceRecord: {
+        where: { date: { gte: thirtyDaysAgo } },
+        orderBy: { date: 'desc' },
+      },
+    },
+  })
+
+  return {
+    success: true,
+    message: 'Employee created successfully',
+    employee: employeeFullShape(created),
+  }
+}
+
+/**
+ * DELETE /api/hrms-sync/employees/:id
+ * HRMS can deactivate (soft-delete) an employee in CRM
+ */
+async function deleteHrmsSyncEmployee(prisma, req, employeeId) {
+  validateHrmsSyncApiKey(req)
+
+  const user = await prisma.user.findUnique({ where: { id: employeeId } })
+  if (!user) {
+    const err = new Error('Employee not found')
+    err.statusCode = 404
+    throw err
+  }
+
+  await prisma.user.update({ where: { id: employeeId }, data: { isActive: false } })
+
+  return {
+    success: true,
+    message: 'Employee deactivated successfully',
+    employeeId,
+    isActive: false,
+  }
+}
+
+/**
+ * POST /api/hrms-sync/employees/:id/documents
+ * HRMS can add a document to an employee in CRM
+ */
+async function createHrmsSyncDocument(prisma, req, employeeId) {
+  validateHrmsSyncApiKey(req)
+
+  const user = await prisma.user.findUnique({ where: { id: employeeId } })
+  if (!user) {
+    const err = new Error('Employee not found')
+    err.statusCode = 404
+    throw err
+  }
+
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const input = JSON.parse(Buffer.concat(chunks).toString())
+
+  if (!input.name || !input.documentType || !input.fileUrl) {
+    const err = new Error('name, documentType, and fileUrl are required')
+    err.statusCode = 400
+    throw err
+  }
+
+  const crypto = require('crypto')
+  const doc = await prisma.employeeDocument.create({
+    data: {
+      id: crypto.randomBytes(12).toString('hex'),
+      userId: employeeId,
+      name: input.name.trim(),
+      documentType: input.documentType.trim(),
+      fileUrl: input.fileUrl.trim(),
+      issuedAt: input.issuedAt ? new Date(input.issuedAt) : null,
+      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      status: input.status || 'ACTIVE',
+      notes: input.notes || null,
+      updatedAt: new Date(),
+    },
+  })
+
+  return {
+    success: true,
+    message: 'Document created successfully',
+    document: {
+      id: doc.id,
+      userId: doc.userId,
+      name: doc.name,
+      documentType: doc.documentType,
+      fileUrl: doc.fileUrl,
+      issuedAt: doc.issuedAt,
+      expiresAt: doc.expiresAt,
+      status: doc.status,
+      notes: doc.notes,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    },
+  }
+}
+
+/**
+ * DELETE /api/hrms-sync/documents/:id
+ * HRMS can delete a document from CRM
+ */
+async function deleteHrmsSyncDocument(prisma, req, documentId) {
+  validateHrmsSyncApiKey(req)
+
+  const doc = await prisma.employeeDocument.findUnique({ where: { id: documentId } })
+  if (!doc) {
+    const err = new Error('Document not found')
+    err.statusCode = 404
+    throw err
+  }
+
+  await prisma.employeeDocument.delete({ where: { id: documentId } })
+
+  return {
+    success: true,
+    message: 'Document deleted successfully',
+    deletedId: documentId,
+  }
+}
+
 module.exports = {
   validateHrmsSyncApiKey,
   getHrmsSyncEmployees,
@@ -522,6 +736,10 @@ module.exports = {
   getHrmsSyncEmployeeDocuments,
   getHrmsSyncAttendance,
   updateHrmsSyncEmployee,
+  createHrmsSyncEmployee,
+  deleteHrmsSyncEmployee,
+  createHrmsSyncDocument,
+  deleteHrmsSyncDocument,
   fireHrmsWebhook,
   notifyHrmsEmployeeChange,
 }
