@@ -35,6 +35,13 @@ const databaseUrl = (() => {
     url.searchParams.delete('pgbouncer')
   }
 
+  // Enforce SSL for production to prevent network sniffing of DB queries
+  if (process.env.NODE_ENV === 'production' || url.hostname.includes('supabase.com')) {
+    if (!url.searchParams.has('sslmode')) {
+      url.searchParams.set('sslmode', 'require')
+    }
+  }
+
   // Connection limit: transaction mode can handle more
   const defaultLimit = url.port === '6543' ? '15' : '5'
   const connectionLimit = process.env.PRISMA_CONNECTION_LIMIT || defaultLimit

@@ -44,11 +44,19 @@ function getSupabaseAuthConfig() {
 
 async function validateActiveSession(actor, req, prisma) {
   const sessionId = getSessionId(req)
-  if (!sessionId) return // No session ID sent — skip validation
 
   // Skip session validation for auth/me and session-check — they handle it themselves
   const path = String(req.url || '').split('?')[0]
-  if (path === '/api/auth/me' || path === '/api/auth/session-check') return
+  if (path === '/api/auth/me' || path === '/api/auth/session-check' || path === '/api/auth/logout') return
+
+  // In production, session ID is mandatory for all authenticated requests.
+  // This prevents clients from bypassing session enforcement by not sending the header.
+  if (!sessionId) {
+    if (process.env.NODE_ENV === 'production') {
+      throw authError('Session ID is required. Please log in again.', 401)
+    }
+    return // Allow missing session ID in development for easier testing
+  }
 
   try {
     const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
