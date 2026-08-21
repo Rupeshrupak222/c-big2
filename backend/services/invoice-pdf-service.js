@@ -47,7 +47,7 @@ async function generateInvoicePDF(data) {
   } = data
 
   const subtotal = totalCourseFee
-  const grandTotal = paidAmount
+  const grandTotal = totalCourseFee - (discount || 0)
 
   const pdfDoc = await PDFDocument.create()
   const page = pdfDoc.addPage([595, 842]) // A4
