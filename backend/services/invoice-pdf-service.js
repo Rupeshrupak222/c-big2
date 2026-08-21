@@ -46,7 +46,7 @@ async function generateInvoicePDF(data) {
     channel,
   } = data
 
-  const subtotal = totalCourseFee + (discount || 0)
+  const subtotal = totalCourseFee
   const grandTotal = paidAmount
 
   const pdfDoc = await PDFDocument.create()
