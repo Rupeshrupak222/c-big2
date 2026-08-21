@@ -46,14 +46,24 @@ env PATH=$PATH:/usr/bin pm2 startup systemd -u ubuntu --hp /home/ubuntu | tail -
 echo "→ [8/9] Configuring Nginx..."
 cat > "$NGINX_CONF" << 'NGINXEOF'
 limit_req_zone $binary_remote_addr zone=api:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=login:10m rate=5r/s;
 
 server {
     listen 80;
-    server_name 65.0.18.59 ec2-65-0-18-59.ap-south-1.compute.amazonaws.com;
+    server_name 65.0.18.59 ec2-65-0-18-59.ap-south-1.compute.amazonaws.com api.adyapan.com;
+
+    # Allow Certbot ACME challenge
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+
+    # Redirect all HTTP to HTTPS (enable after certbot setup)
+    # return 301 https://$host$request_uri;
 
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-XSS-Protection "1; mode=block" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript;
@@ -65,7 +75,28 @@ server {
         access_log off;
     }
 
+    location = /api/auth/login {
+        limit_req zone=login burst=3 nodelay;
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
     location = /api/cashfree/webhook {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    location = /api/razorpay/webhook {
         proxy_pass http://127.0.0.1:4000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -84,6 +115,13 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
+    }
+
+    # Block access to hidden files
+    location ~ /\. {
+        deny all;
+        access_log off;
+        log_not_found off;
     }
 }
 NGINXEOF

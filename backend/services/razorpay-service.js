@@ -125,7 +125,11 @@ function verifyPaymentSignature({ razorpay_order_id, razorpay_payment_id, razorp
     .update(body)
     .digest('hex')
 
-  return expectedSignature === razorpay_signature
+  // Use timing-safe comparison to prevent signature brute-force via timing attacks
+  const expected = Buffer.from(expectedSignature, 'hex')
+  const received = Buffer.from(razorpay_signature, 'hex')
+  if (expected.length !== received.length) return false
+  return crypto.timingSafeEqual(expected, received)
 }
 
 // ── Webhook Verification ──────────────────────────────────────────────────────
@@ -145,7 +149,11 @@ function verifyWebhookSignature(rawBody, signature) {
     .update(rawBody)
     .digest('hex')
 
-  return expectedSignature === signature
+  // Use timing-safe comparison to prevent signature brute-force via timing attacks
+  const expected = Buffer.from(expectedSignature, 'hex')
+  const received = Buffer.from(signature, 'hex')
+  if (expected.length !== received.length) return false
+  return crypto.timingSafeEqual(expected, received)
 }
 
 // ── Refund ────────────────────────────────────────────────────────────────────

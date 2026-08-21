@@ -544,53 +544,14 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
   if (!student) forbidden()
 }
 
-// ── Simple in-memory rate limiter ────────────────────────────────────────────
-// Limits requests per IP per window. Resets after the window expires.
-// NOTE: For multi-process deployments, use Redis-backed rate limiting instead.
-const _rateLimitStore = new Map() // ip → { count, resetAt }
-const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
-const RATE_LIMIT_MAX_PUBLIC = 60 // max requests per window for public endpoints
-const RATE_LIMIT_MAX_API = 1000 // max requests per window for authenticated API (high for shared office WiFi)
-
-// Stricter rate limit store for form submissions (separate from page views)
-const _formRateLimitStore = new Map() // ip → { count, resetAt }
-const FORM_RATE_LIMIT_MAX = 5 // max 5 form submissions per minute per IP
-const FORM_RATE_LIMIT_WINDOW_MS = 60 * 1000
-
-function getClientIp(req) {
-  return String(
-    req.headers['x-forwarded-for']?.split(',')[0] ||
-    req.socket?.remoteAddress ||
-    'unknown'
-  ).trim()
-}
-
-function checkRateLimit(req, maxRequests) {
-  const ip = getClientIp(req)
-  const limit = maxRequests || RATE_LIMIT_MAX_PUBLIC
-  const now = Date.now()
-  const entry = _rateLimitStore.get(ip)
-  if (!entry || now > entry.resetAt) {
-    _rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
-    return false // not limited
-  }
-  entry.count += 1
-  if (entry.count > limit) return true // limited
-  return false
-}
-
-function checkFormRateLimit(req) {
-  const ip = getClientIp(req)
-  const now = Date.now()
-  const entry = _formRateLimitStore.get(ip)
-  if (!entry || now > entry.resetAt) {
-    _formRateLimitStore.set(ip, { count: 1, resetAt: now + FORM_RATE_LIMIT_WINDOW_MS })
-    return false
-  }
-  entry.count += 1
-  if (entry.count > FORM_RATE_LIMIT_MAX) return true
-  return false
-}
+const {
+  checkRateLimit,
+  checkFormRateLimit,
+  getClientIp,
+  RATE_LIMIT_MAX_API,
+  RATE_LIMIT_MAX_PUBLIC,
+  FORM_RATE_LIMIT_MAX,
+} = require('./services/rate-limiter')
 
 // ── Login lockout: 5 failed attempts → 3 min block ──────────────────────────
 const _loginAttempts = new Map() // email → { count, lockedUntil }
@@ -4180,7 +4141,7 @@ function addSecurityHeaders(res) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.razorpay.com; frame-ancestors 'self'")
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.razorpay.com https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com; frame-ancestors 'self'")
 }
 
 let io = null
