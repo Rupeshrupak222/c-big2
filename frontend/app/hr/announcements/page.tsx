@@ -90,7 +90,27 @@ export default function AnnouncementsPage() {
                 <div className="flex"><Button variant="ghost" size="icon" aria-label={`Edit ${row.title}`} onClick={() => openEdit(row)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete ${row.title}`} className="text-red-500" onClick={() => void remove(row)}><Trash2 className="h-4 w-4" /></Button></div>
               </CardHeader>
               <CardContent>
-                <p className="whitespace-pre-wrap text-sm leading-6 text-gray-600 dark:text-gray-300">{row.content}</p>
+                {(() => {
+                  // Render HR Daily Report JSON as formatted summary
+                  if (row.audience === 'HR_DAILY_REPORT' && row.content.startsWith('{')) {
+                    try {
+                      const parsed = JSON.parse(row.content)
+                      const r = parsed.report || parsed
+                      return (
+                        <div className="text-sm space-y-1.5">
+                          <div className="grid grid-cols-3 gap-2 text-xs">
+                            <div className="bg-blue-50 rounded-lg p-2 text-center"><p className="font-bold text-blue-700">{r.totalEmployees || '-'}</p><p className="text-blue-500 text-[10px]">Employees</p></div>
+                            <div className="bg-green-50 rounded-lg p-2 text-center"><p className="font-bold text-green-700">{r.present || '-'}</p><p className="text-green-500 text-[10px]">Present</p></div>
+                            <div className="bg-red-50 rounded-lg p-2 text-center"><p className="font-bold text-red-700">{r.absent || '-'}</p><p className="text-red-500 text-[10px]">Absent</p></div>
+                          </div>
+                          {r.newJoinersToday && Number(r.newJoinersToday) > 0 && <p className="text-xs text-orange-600 font-medium">🆕 {r.newJoinersToday} new joiner(s) today</p>}
+                          {r.interviewsScheduled && Number(r.interviewsScheduled) > 0 && <p className="text-xs text-purple-600 font-medium">📋 {r.interviewsScheduled} interview(s) scheduled</p>}
+                        </div>
+                      )
+                    } catch { /* fall through to default */ }
+                  }
+                  return <p className="whitespace-pre-wrap text-sm leading-6 text-gray-600 dark:text-gray-300">{row.content}</p>
+                })()}
                 <p className="mt-4 border-t border-gray-100 pt-3 text-xs text-gray-400 dark:border-gray-800">Created by {row.createdByName} · {formatDate(row.createdAt)}{row.publishedAt ? ` · Published ${formatDate(row.publishedAt)}` : ''}</p>
               </CardContent>
             </Card>

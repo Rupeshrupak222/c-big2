@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Standalone output required for EC2 PM2 deployment (server.js entrypoint)
   output: 'standalone',
   images: {
     remotePatterns: [
@@ -21,7 +22,7 @@ const nextConfig = {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://ipapi.co https://api.adyapancrm.in http://localhost:* ws://localhost:*",
+      "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://ipapi.co https://adyapancrm.in https://api.adyapancrm.in https://api.adyapan.com wss://adyapancrm.in wss://api.adyapancrm.in wss://api.adyapan.com http://localhost:* ws://localhost:*",
       "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://api.adyapancrm.in",
       "frame-ancestors 'none'",
       "base-uri 'self'",
@@ -31,6 +32,14 @@ const nextConfig = {
     ].join('; ')
 
     return [
+      {
+        source: '/api/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, proxy-revalidate' },
+          { key: 'Pragma', value: 'no-cache' },
+          { key: 'Expires', value: '0' },
+        ],
+      },
       {
         source: '/(.*)',
         headers: [

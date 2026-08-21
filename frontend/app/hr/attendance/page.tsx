@@ -186,6 +186,13 @@ export default function AttendancePage() {
     return fullAttendanceList.filter(r => r.status === statusFilter)
   }, [fullAttendanceList, statusFilter])
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [date, statusFilter])
+
+  const paginatedAttendanceList = filteredAttendanceList.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   function openCreate() {
     setForm({ ...blankForm, date })
     setFormError('')
@@ -264,7 +271,7 @@ export default function AttendancePage() {
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Date</HRTh><HRTh>Check in</HRTh><HRTh>Check out</HRTh><HRTh>Hours</HRTh><HRTh>Status</HRTh><HRTh>Notes</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {filteredAttendanceList.map(row => {
+            {paginatedAttendanceList.map(row => {
               const isVirtual = row.id.startsWith('virtual-')
               return (
               <tr key={row.id} className={`border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40 ${isVirtual ? 'opacity-60' : ''}`}>
@@ -322,6 +329,16 @@ export default function AttendancePage() {
             )})}
           </tbody>
         </HRTable>
+        {filteredAttendanceList.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filteredAttendanceList.length)} of {filteredAttendanceList.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filteredAttendanceList.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filteredAttendanceList.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Mark Attendance" size="md">

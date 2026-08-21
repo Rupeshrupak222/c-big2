@@ -170,19 +170,21 @@ export default function SalesPage() {
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [monthFilter, setMonthFilter] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const data = await adminApi<AdminDashboardData>('/dashboard')
+      const query = monthFilter ? `?month=${monthFilter}` : ''
+      const data = await adminApi<AdminDashboardData>(`/dashboard${query}`)
       setDashboard(data)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load sales data')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [monthFilter])
 
   useEffect(() => { void load() }, [load])
 
@@ -224,10 +226,17 @@ export default function SalesPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Sales Analytics</h1>
           <p className="text-sm text-gray-500 mt-0.5">Live sales data from Supabase.</p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+            <span className="text-xs font-bold text-gray-500">Month:</span>
+            <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
+            {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
+          </div>
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {error && (

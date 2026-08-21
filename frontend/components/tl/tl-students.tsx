@@ -25,6 +25,7 @@ interface StudentRow {
   enrolledAt: string
   amount: number
   paidAmount: number
+  discount: number
 }
 
 export function TLStudents({
@@ -36,11 +37,12 @@ export function TLStudents({
 } = {}) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [monthFilter, setMonthFilter] = useState('')
   const [students, setStudents] = useState<StudentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online' as 'online' | 'offline', salespersonId: '', enrollmentDate: '' })
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', discount: '', paymentMode: 'online' as 'online' | 'offline' | 'job_assistance', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
   const [teamMembers, setTeamMembers] = useState<{ id: string; name: string }[]>([])
@@ -83,10 +85,18 @@ export function TLStudents({
           place:         s.place ?? '',
           collegeName:   s.collegeName ?? '',
           assignedMember: s.assignedMember ?? s.salespersonName ?? '',
-          paymentStatus: (s.paymentStatus === 'PAID' ? 'paid' : s.paymentStatus === 'PARTIAL' ? 'partial' : 'pending') as 'paid' | 'pending' | 'partial',
+          paymentStatus: (() => {
+            const total = s.amount ?? s.totalCourseFee ?? 0
+            const paid = s.paidAmount ?? 0
+            if (paid >= total && total > 0) return 'paid'
+            if (s.paymentStatus === 'PAID') return 'paid'
+            if (s.paymentStatus === 'PARTIAL') return 'partial'
+            return 'pending'
+          })() as 'paid' | 'pending' | 'partial',
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
           amount:        s.amount ?? s.totalCourseFee ?? 0,
           paidAmount:    s.paidAmount ?? 0,
+          discount:      s.discount ?? 0,
         }))
         setStudents(rows)
       }
@@ -103,7 +113,8 @@ export function TLStudents({
       s.phone.includes(search) ||
       s.collegeName.toLowerCase().includes(search.toLowerCase())
     const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
-    return ms && mf
+    const mm = !monthFilter || (s.enrolledAt && new Date(s.enrolledAt).toISOString().slice(0, 7) === monthFilter)
+    return ms && mf && mm
   })
 
   // Pagination
@@ -132,12 +143,12 @@ export function TLStudents({
       const paidAmount = addForm.pendingAmount !== '' ? addForm.pendingAmount : addForm.amount
       const res = await authFetch(addEndpoint, {
         method: 'POST',
-        body: JSON.stringify({ ...addForm, paidAmount }),
+        body: JSON.stringify({ ...addForm, paidAmount, discount: addForm.discount || '0' }),
       })
       const data = await res.json()
       if (data.success) {
         addToast({ title: 'Student Added', description: `${addForm.name} has been added.`, type: 'success' })
-        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
+        setAddForm({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', discount: '', paymentMode: 'online', salespersonId: '', enrollmentDate: '' })
         setCourseOtherMode(false)
         setAddOpen(false)
         fetchStudents()
@@ -166,30 +177,46 @@ export function TLStudents({
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{students.length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{filtered.length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center"><Users className="w-5 h-5 text-green-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{students.filter(s => s.paymentStatus === 'paid').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid').length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center"><Users className="w-5 h-5 text-yellow-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{students.filter(s => s.paymentStatus === 'pending').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{filtered.filter(s => s.paymentStatus === 'pending').length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(students.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input placeholder="Search by name, email, phone, course, college..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+        </div>
+        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+          <span className="text-xs font-bold text-gray-500">Month:</span>
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={e => setMonthFilter(e.target.value)}
+            className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent"
+          />
+          {monthFilter && (
+            <button onClick={() => setMonthFilter('')} className="text-gray-400 hover:text-gray-600 text-sm font-bold">×</button>
+          )}
         </div>
         <div className="flex gap-2">
           {['all','paid','pending','partial'].map(s => (
@@ -236,9 +263,9 @@ export function TLStudents({
                           {s.paymentStatus}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
                       <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
-                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(s.amount - s.paidAmount)}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -405,12 +432,20 @@ export function TLStudents({
                       className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'offline' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
                       Offline
                     </button>
+                    <button type="button" onClick={() => setAddForm({...addForm, paymentMode: 'job_assistance'})}
+                      className={`flex-1 py-2.5 rounded-lg text-sm font-semibold border transition-colors ${addForm.paymentMode === 'job_assistance' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+                      Job Assistance
+                    </button>
                   </div>
                 </div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Total Course Fee (₹) *</label><Input value={addForm.amount} onChange={e => setAddForm({...addForm, amount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 15000" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></div>
                 <div>
                   <label className="text-xs font-medium text-gray-600 mb-1 block">Paid Now (₹) <span className="text-gray-400 font-normal">— leave blank if full amount</span></label>
                   <Input value={addForm.pendingAmount} onChange={e => setAddForm({...addForm, pendingAmount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 2000 (reg. fee)" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">Discount (₹) <span className="text-gray-400 font-normal">— optional, for invoice only</span></label>
+                  <Input value={addForm.discount} onChange={e => setAddForm({...addForm, discount: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 500" inputMode="numeric" className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                 </div>
               </div>
               <div className="flex gap-3 mt-5">

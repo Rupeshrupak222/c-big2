@@ -31,9 +31,20 @@ function setCache(key, data) {
   }
 }
 
-async function getAdminDashboard(prisma) {
-  const cached = getCached('admin_dashboard')
+async function getAdminDashboard(prisma, month = null) {
+  const cacheKey = month ? `admin_dashboard_${month}` : 'admin_dashboard'
+  const cached = getCached(cacheKey)
   if (cached) return cached
+
+  // Build enrollment date filter if month provided
+  let enrollmentDateFilter = {}
+  if (month) {
+    const [yr, mo] = month.split('-').map(Number)
+    const start = new Date(yr, mo - 1, 1)
+    const end = new Date(yr, mo, 0, 23, 59, 59)
+    enrollmentDateFilter = { enrollmentDate: { gte: start, lte: end } }
+  }
+  const enrollWhere = { isDraft: false, ...enrollmentDateFilter }
   // Split into sequential batches of ≤8 to respect PgBouncer pool_size=10
 
   // Batch 1 — lightweight counts and aggregates
@@ -47,13 +58,16 @@ async function getAdminDashboard(prisma) {
     connectedLeadsCount,
     convertedLeadsCount,
   ] = await Promise.all([
-    prisma.enrollment.aggregate({ where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true } }),
+    prisma.enrollment.aggregate({ where: enrollWhere, _sum: { paidAmount: true, pendingAmount: true } }),
     prisma.enrollment.findMany({
-      where: { isDraft: false },
+      where: enrollWhere,
       select: { pendingAmount: true, enrollmentDate: true },
-    }).then(rows => rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10).length),
+    }).then(rows => {
+      const overdue = rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10)
+      return { count: overdue.length, amount: overdue.reduce((sum, e) => sum + Number(e.pendingAmount), 0) }
+    }),
     prisma.sale.count(),
-    prisma.enrollment.groupBy({ by: ['studentId'], where: { isDraft: false }, _count: { id: true } }).then(r => r.length), // distinct students with enrollments
+    prisma.enrollment.groupBy({ by: ['studentId'], where: enrollWhere, _count: { id: true } }).then(r => r.length),
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] } } }),
     prisma.lead.count(),
     prisma.lead.count({ where: { status: 'CONNECTED' } }),
@@ -63,45 +77,46 @@ async function getAdminDashboard(prisma) {
   // Batch 2 — groupBys + lookups
   const [
     teamEnrollments,
-    teamSalesRaw,
-    courseSalesRaw,
+    courseEnrollRaw,
     teams,
     courses,
   ] = await Promise.all([
-    prisma.enrollment.groupBy({ by: ['teamId'], where: { isDraft: false }, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
-    prisma.sale.groupBy({ by: ['teamId'], _count: { id: true }, _sum: { amount: true } }),
-    prisma.sale.groupBy({ by: ['courseId'], _count: { id: true }, _sum: { amount: true } }),
+    prisma.enrollment.groupBy({ by: ['teamId'], where: enrollWhere, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
+    prisma.enrollment.groupBy({ by: ['courseId'], where: enrollWhere, _count: { id: true }, _sum: { paidAmount: true } }),
     prisma.team.findMany({ include: { teamLeader: true, _count: { select: { users: true } } } }),
     prisma.course.findMany({ select: { id: true, name: true, category: true } }),
   ])
 
-  // Batch 3 — recent payments + top performers
-  const memberSalesRaw = await prisma.sale.groupBy({
-    by: ['salespersonId', 'teamId'],
-    _count: { id: true }, _sum: { amount: true },
-    orderBy: { _sum: { amount: 'desc' } },
-    take: 10,
-  })
-  const [payments, members] = await Promise.all([
+  // Batch 3 — recent payments + top performers (use enrollments, not sales — payments create duplicate sale records)
+  const memberEnrollRaw = (await prisma.enrollment.groupBy({
+    by: ['salespersonId'],
+    where: enrollWhere,
+    _count: { id: true }, _sum: { paidAmount: true },
+    orderBy: { _sum: { paidAmount: 'desc' } },
+    take: 15,
+  })).filter(m => m.salespersonId != null).slice(0, 10)
+  const [payments, members, memberTeams] = await Promise.all([
     prisma.payment.findMany({
       include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
       take: 20,
     }),
-    memberSalesRaw.length
-      ? prisma.user.findMany({ where: { id: { in: memberSalesRaw.map(m => m.salespersonId) } }, select: { id: true, name: true } })
+    memberEnrollRaw.length
+      ? prisma.user.findMany({ where: { id: { in: memberEnrollRaw.map(m => m.salespersonId) } }, select: { id: true, name: true, teamId: true } })
       : Promise.resolve([]),
+    Promise.resolve([]),
   ])
 
   const paidAmount    = toNumber(enrollmentAgg._sum.paidAmount)
   const pendingAmount = toNumber(enrollmentAgg._sum.pendingAmount)
-  const overdueCount  = overdueAgg // this is now a count, not an aggregate
+  const overdueCount  = overdueAgg.count
+  const overdueAmount = overdueAgg.amount
 
   const teamEnrollMap = new Map(teamEnrollments.map(t => [t.teamId, t]))
-  const teamSalesMap  = new Map(teamSalesRaw.map(t => [t.teamId, t]))
   const teamNameMap   = new Map(teams.map(t => [t.id, t.name]))
   const courseMap     = new Map(courses.map(c => [c.id, c]))
   const memberNameMap = new Map(members.map(m => [m.id, m.name]))
+  const memberTeamMap = new Map(members.map(m => [m.id, m.teamId]))
 
   const teamWiseRevenue = teams
     .filter(team => {
@@ -111,35 +126,34 @@ async function getAdminDashboard(prisma) {
     })
     .map(team => {
     const te = teamEnrollMap.get(team.id)
-    const ts = teamSalesMap.get(team.id)
     return {
       teamId:           team.id,
       teamName:         team.name,
       teamLeader:       team.teamLeader?.name || null,
       revenue:          toNumber(te?._sum?.paidAmount),
       pendingAmount:    toNumber(te?._sum?.pendingAmount),
-      totalSales:       ts?._count?.id || 0,
+      totalSales:       te?._count?.id || 0,
       totalEnrollments: te?._count?.id || 0,
     }
   }).sort((a, b) => b.revenue - a.revenue)
 
-  const courseWiseSales = courseSalesRaw.map(cs => {
+  const courseWiseSales = courseEnrollRaw.map(cs => {
     const course = courseMap.get(cs.courseId)
     return {
       courseId:   cs.courseId,
       courseName: course?.name || '',
       category:   course?.category || '',
-      revenue:    toNumber(cs._sum?.amount),
+      revenue:    toNumber(cs._sum?.paidAmount),
       totalSales: cs._count?.id || 0,
     }
   }).sort((a, b) => b.revenue - a.revenue)
 
-  const topSalesMembers = memberSalesRaw.map(m => ({
+  const topSalesMembers = memberEnrollRaw.map(m => ({
     salespersonId: m.salespersonId,
     name:          memberNameMap.get(m.salespersonId) || '',
-    teamId:        m.teamId,
-    teamName:      m.teamId ? (teamNameMap.get(m.teamId) || null) : null,
-    revenue:       toNumber(m._sum?.amount),
+    teamId:        memberTeamMap.get(m.salespersonId) || null,
+    teamName:      memberTeamMap.get(m.salespersonId) ? (teamNameMap.get(memberTeamMap.get(m.salespersonId)) || null) : null,
+    revenue:       toNumber(m._sum?.paidAmount),
     salesCount:    m._count?.id || 0,
   }))
 
@@ -151,11 +165,11 @@ async function getAdminDashboard(prisma) {
       totalRevenue:     paidAmount,
       paidAmount,
       pendingAmount,
-      overdueAmount: overdueCount,
+      overdueAmount,
       overdueCount,
       totalStudents:    studentsCount,
       totalEnrollments,
-      totalSales:       salesCount || convertedLeadsCount,
+      totalSales:       totalEnrollments || convertedLeadsCount,
       totalTeamLeaders: teams.length,
       totalEmployees:   employeesCount,
       totalLeads:       totalLeadsCount,
@@ -171,7 +185,7 @@ async function getAdminDashboard(prisma) {
     topPerformingTeam:        teamWiseRevenue[0] || null,
     topPerformingSalesMembers: topSalesMembers,
   }
-  setCache('admin_dashboard', result)
+  setCache(cacheKey, result)
   return result
 }
 
@@ -180,8 +194,14 @@ async function getAdminTeamsPerformance(prisma) {
   return { success: true, teams: dashboard.teamWiseRevenue }
 }
 
-async function getAdminPayments(prisma) {
+async function getAdminPayments(prisma, month = null) {
+  let dateWhere = {}
+  if (month) {
+    const [yr, mo] = month.split('-').map(Number)
+    dateWhere = { createdAt: { gte: new Date(yr, mo - 1, 1), lte: new Date(yr, mo, 0, 23, 59, 59) } }
+  }
   const payments = await prisma.payment.findMany({
+    where: dateWhere,
     include: { student: true, course: true, salesperson: true, team: true },
     orderBy: { createdAt: 'desc' },
     take: 500,
@@ -260,10 +280,15 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
     },
     summary: {
       teamRevenue,
-      teamPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      teamPendingPayments: enrollments.reduce((sum, e) => {
+        const fee = toNumber(e.totalCourseFee)
+        const discount = toNumber(e.discount)
+        const paid = toNumber(e.paidAmount)
+        return sum + Math.max(0, fee - discount - paid)
+      }, 0),
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
-      teamSales: sales.length,
+      teamSales: enrollments.length,
     },
     targetProgress: {
       revenue: teamRevenue,
@@ -328,6 +353,14 @@ async function getSalesDashboard(prisma, salespersonId) {
   const ownRevenue = sumDecimal(enrollments, 'paidAmount')
   const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
 
+  // Calculate pending accounting for discount: pending = (totalCourseFee - discount) - paidAmount
+  const ownPendingPayments = enrollments.reduce((sum, e) => {
+    const fee = toNumber(e.totalCourseFee)
+    const discount = toNumber(e.discount)
+    const paid = toNumber(e.paidAmount)
+    return sum + Math.max(0, fee - discount - paid)
+  }, 0)
+
   return {
     success: true,
     salesperson: {
@@ -340,7 +373,7 @@ async function getSalesDashboard(prisma, salespersonId) {
     },
     summary: {
       ownRevenue,
-      ownPendingPayments: sumDecimal(enrollments, 'pendingAmount'),
+      ownPendingPayments,
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       ownLeads: leads.length,
       ownSales: sales.length,
@@ -479,9 +512,8 @@ function buildMembersPerformance(users, sales, enrollments) {
   return users
     .filter(user => ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR'].includes(user.role))
     .map(user => {
-      const userSales = sales.filter(sale => sale.salespersonId === user.id)
       const userEnrollments = enrollments.filter(enrollment => enrollment.salespersonId === user.id)
-      const revenue = userSales.reduce((sum, sale) => sum + toNumber(sale.amount), 0)
+      const revenue = userEnrollments.reduce((sum, enrollment) => sum + toNumber(enrollment.paidAmount), 0)
       const pendingAmount = userEnrollments.reduce((sum, enrollment) => sum + toNumber(enrollment.pendingAmount), 0)
       return {
         salespersonId: user.id,
@@ -490,7 +522,7 @@ function buildMembersPerformance(users, sales, enrollments) {
         mobile: user.mobile,
         revenue,
         pendingAmount,
-        salesCount: userSales.length,
+        salesCount: userEnrollments.length,
         students: new Set(userEnrollments.map(enrollment => enrollment.studentId)).size,
       }
     })
@@ -556,6 +588,7 @@ function formatEnrollment(enrollment) {
     totalCourseFee: toNumber(enrollment.totalCourseFee),
     paidAmount: toNumber(enrollment.paidAmount),
     pendingAmount: toNumber(enrollment.pendingAmount),
+    discount: toNumber(enrollment.discount),
     paymentStatus: enrollment.paymentStatus,
     courseStartDate: enrollment.courseStartDate,
     courseEndDate: enrollment.courseEndDate,

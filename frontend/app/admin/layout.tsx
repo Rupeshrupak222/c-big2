@@ -6,9 +6,9 @@ import { usePathname, useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   LayoutDashboard, Users, CalendarCheck, Clock, DollarSign,
-  MessageSquare, Briefcase, FileText, BarChart3, Bell,
+  Briefcase, FileText, BarChart3, Bell,
   Target, ShoppingCart, Settings, LogOut, ChevronLeft,
-  ChevronRight, X, Shield, Monitor, GraduationCap, BookOpen, TrendingUp, Globe, Star,
+  ChevronRight, X, Shield, Monitor, GraduationCap, Star, BadgeCheck, IndianRupee,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -19,21 +19,21 @@ const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
   { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
   { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
-  { icon: BookOpen,        label: 'Courses',       href: '/admin/courses' },
   { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
   { icon: DollarSign,      label: 'Payments',      href: '/admin/payments' },
+  { icon: IndianRupee,     label: 'Payroll',       href: '/admin/payroll' },
   { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
   { icon: Users,           label: 'Employees',     href: '/admin/employees' },
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
-  { icon: MessageSquare,   label: 'Messages',      href: '/admin/messages' },
-  { icon: Briefcase,       label: 'Recruitment',   href: '/admin/recruitment' },
+  { icon: Briefcase,       label: 'HR Updates',    href: '/admin/hr-updates' },
+  { icon: BadgeCheck,      label: 'Onboarding',    href: '/admin/onboarding' },
   { icon: FileText,        label: 'Documents',     href: '/admin/documents' },
   { icon: BarChart3,       label: 'Performance',   href: '/admin/performance' },
   { icon: Bell,            label: 'Announcements', href: '/admin/announcements' },
   { icon: Monitor,         label: 'Tech Team',     href: '/tech-team' },
   { icon: BarChart3,       label: 'Reports',       href: '/admin/reports' },
-  { icon: Globe,           label: 'Visitors',      href: '/admin/visitors' },
+  { icon: Monitor,         label: 'Displays',      href: '/admin/displays' },
   { icon: Star,            label: 'Student Feedbacks', href: '/admin/feedbacks' },
   { icon: Shield,          label: 'T&C Accepted',  href: '/terms-acceptance' },
   { icon: Bell,            label: 'Notifications', href: '/admin/notifications' },

@@ -11,9 +11,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { createClient } from '@/lib/supabase/client'
+import { authFetch } from '@/lib/auth'
 
-type OnboardStatus = 'PENDING' | 'JOINED' | 'COMING_LATER' | 'NOT_JOINING' | 'IN_PROGRESS'
+type OnboardStatus = 'PENDING' | 'JOINED' | 'COMING_LATER' | 'NOT_JOINING' | 'IN_PROGRESS' | 'COMPLETED'
 
 interface OnboardCandidate {
   id: string
@@ -45,6 +45,7 @@ const STATUS_CFG: Record<OnboardStatus, { label: string; cls: string; icon: Reac
   COMING_LATER: { label: 'Coming Later', cls: 'bg-blue-100 text-blue-700 border-blue-200',       icon: Calendar },
   NOT_JOINING:  { label: 'Not Joining',  cls: 'bg-red-100 text-red-600 border-red-200',          icon: XCircle },
   IN_PROGRESS:  { label: 'In Progress',  cls: 'bg-orange-100 text-orange-700 border-orange-200', icon: RefreshCw },
+  COMPLETED:    { label: 'Completed',    cls: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: CheckCircle2 },
 }
 
 const DEPT_OPTIONS = ['Sales','HR','Tech','Operations','Finance','Marketing','Support','Other']
@@ -78,35 +79,23 @@ export default function OnboardingPage() {
   const [importMsg, setImportMsg]       = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // ── Fetch from Supabase ─────────────────────────────────────────────────────
+  // ── Fetch from backend API ───────────────────────────────────────────────────
   const fetchCandidates = useCallback(async () => {
     setLoading(true); setError(null)
     try {
-      const sb = createClient()
-      const { data, error: err } = await sb
-        .from('onboarding_candidates')
-        .select('*')
-        .order('created_at', { ascending: false })
-      if (err) throw err
-      setCandidates((data as OnboardCandidate[]) || [])
+      const res = await authFetch('/hr/onboarding')
+      const data = await res.json()
+      if (data.success) {
+        setCandidates((data.candidates as OnboardCandidate[]) || [])
+      } else {
+        setError(data.message || 'Failed to load')
+      }
     } catch (e: any) {
-      setError(e.message?.includes('does not exist')
-        ? 'Table not set up yet. Run the SQL migration in Supabase.'
-        : (e.message || 'Failed to load'))
+      setError(e.message || 'Failed to load')
     } finally { setLoading(false) }
   }, [])
 
   useEffect(() => { fetchCandidates() }, [fetchCandidates])
-
-  // ── Realtime updates ────────────────────────────────────────────────────────
-  useEffect(() => {
-    const sb = createClient()
-    const ch = sb.channel('onboarding-rt')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'onboarding_candidates' },
-        () => fetchCandidates())
-      .subscribe()
-    return () => { sb.removeChannel(ch) }
-  }, [fetchCandidates])
 
   // ── Add / Edit ──────────────────────────────────────────────────────────────
   function openAdd()  { setForm(EMPTY_FORM); setEditingId(null); setShowForm(true) }
@@ -122,17 +111,14 @@ export default function OnboardingPage() {
     if (!form.name.trim()) return
     setSaving(true)
     try {
-      const sb = createClient()
       if (editingId) {
-        const { error: err } = await sb.from('onboarding_candidates').update({ ...form, updated_at: new Date().toISOString() }).eq('id', editingId)
-        if (err) throw err
+        const res = await authFetch(`/hr/onboarding/${editingId}`, { method: 'PATCH', body: JSON.stringify(form) })
+        const data = await res.json()
+        if (!data.success) throw new Error(data.message)
       } else {
-        const { error: err } = await sb.from('onboarding_candidates').insert({
-          ...form,
-          status: 'PENDING',
-          checklist: Object.fromEntries(CHECKLIST_ITEMS.map(k => [k, false])),
-        })
-        if (err) throw err
+        const res = await authFetch('/hr/onboarding', { method: 'POST', body: JSON.stringify({ ...form, status: 'PENDING' }) })
+        const data = await res.json()
+        if (!data.success) throw new Error(data.message)
       }
       setShowForm(false)
       await fetchCandidates()
@@ -142,21 +128,18 @@ export default function OnboardingPage() {
 
   async function handleDelete(id: string) {
     if (!confirm('Delete this candidate?')) return
-    const sb = createClient()
-    await sb.from('onboarding_candidates').delete().eq('id', id)
+    await authFetch(`/hr/onboarding/${id}`, { method: 'DELETE' })
     await fetchCandidates()
   }
 
   async function updateStatus(id: string, status: OnboardStatus) {
-    const sb = createClient()
-    await sb.from('onboarding_candidates').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+    await authFetch(`/hr/onboarding/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
     setCandidates(prev => prev.map(c => c.id === id ? { ...c, status } : c))
   }
 
   async function toggleChecklist(id: string, item: string, current: Record<string, boolean>) {
     const updated = { ...current, [item]: !current[item] }
-    const sb = createClient()
-    await sb.from('onboarding_candidates').update({ checklist: updated, updated_at: new Date().toISOString() }).eq('id', id)
+    await authFetch(`/hr/onboarding/${id}`, { method: 'PATCH', body: JSON.stringify({ checklist: updated }) })
     setCandidates(prev => prev.map(c => c.id === id ? { ...c, checklist: updated } : c))
   }
 
@@ -191,9 +174,9 @@ export default function OnboardingPage() {
           })
         }
         if (!rows.length) { setImportMsg('❌ No valid rows found.'); return }
-        const sb = createClient()
-        const { error: err } = await sb.from('onboarding_candidates').insert(rows)
-        if (err) throw err
+        for (const row of rows) {
+          await authFetch('/hr/onboarding', { method: 'POST', body: JSON.stringify(row) })
+        }
         setImportMsg(`✅ Imported ${rows.length} candidates.`)
         await fetchCandidates()
       } catch (err: any) { setImportMsg('❌ ' + err.message) }
@@ -285,9 +268,6 @@ export default function OnboardingPage() {
           <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-medium">{error}</p>
-            {error.includes('SQL migration') && (
-              <p className="text-xs mt-1 text-red-500">Run <code className="bg-red-100 px-1 rounded">onboarding-table.sql</code> in Supabase SQL editor.</p>
-            )}
           </div>
         </div>
       )}
@@ -341,7 +321,7 @@ export default function OnboardingPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map(c => {
-            const scfg = STATUS_CFG[c.status]
+            const scfg = STATUS_CFG[c.status] || STATUS_CFG.PENDING
             const SI   = scfg.icon
             const isExp = expandedId === c.id
             const checkDone  = Object.values(c.checklist||{}).filter(Boolean).length

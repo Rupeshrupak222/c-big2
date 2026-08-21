@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { PDFDocument, rgb, StandardFonts, PDFName, PDFString, PDFArray } = require('pdf-lib')
+const QRCode = require('qrcode')
 const { writeAuditLog } = require('./certificate-service')
 
 function parseWord(word, styleState) {
@@ -147,12 +148,12 @@ function notFound(message) {
 
 function resolveLocalPdfPath(pdfPath) {
   const rawPath = String(pdfPath || '').trim().replace(/\\/g, '/')
-  const templateRoot = path.resolve(__dirname, '..', 'uploads', 'certificate-templates')
+  const templateRoot = path.resolve(__dirname, '..', '..', 'uploads', 'certificate-templates')
   const candidate = path.resolve(__dirname, '..', '..', rawPath)
   const relativePath = path.relative(templateRoot, candidate)
 
   if (
-    !rawPath.startsWith('backend/uploads/certificate-templates/') ||
+    !rawPath.startsWith('uploads/certificate-templates/') ||
     !relativePath ||
     relativePath.startsWith('..') ||
     path.isAbsolute(relativePath) ||
@@ -209,6 +210,8 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   const endDateStr = formatPdfDate(row.endDate)
   const issueDateStr = formatWreathDate(row.issueDate)
   const courseName = String(row.courseName || '').trim()
+  const duration = String(row.duration || '').trim()
+  const durationPrefix = duration ? `${duration} ` : ''
 
   let typeName = 'project'
   let dynamicLabel = 'Project'
@@ -245,7 +248,7 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     const idWidth = fontRegular.widthOfTextAtSize(idText, 9)
     const idX = width - 20 - idWidth
     const idY = 570
-    
+
     page.drawText(idText, {
       x: idX,
       y: idY,
@@ -259,11 +262,33 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     const baseAppUrl = appUrl.endsWith('/') ? appUrl.slice(0, -1) : appUrl
     const verificationUrl = `${baseAppUrl}/verify/${row.certificateId}`
 
+    // Generate QR Code pointing to the verification URL
+    const qrPngBuffer = await QRCode.toBuffer(verificationUrl, {
+      type: 'png',
+      margin: 1,
+      width: 120,
+      color: {
+        dark: '#000000',
+        light: '#FFFFFF'
+      }
+    })
+    const qrImage = await pdfDoc.embedPng(qrPngBuffer)
+    const qrSize = 55
+    const qrX = (idX + idWidth / 2) - qrSize / 2
+    const qrY = idY - 8 - qrSize
+
+    page.drawImage(qrImage, {
+      x: qrX,
+      y: qrY,
+      width: qrSize,
+      height: qrSize
+    })
+
     const linkAnnotation = pdfDoc.context.register(
       pdfDoc.context.obj({
         Type: 'Annot',
         Subtype: 'Link',
-        Rect: [idX, idY - 2, idX + idWidth, idY + 10],
+        Rect: [idX, qrY, idX + idWidth, idY + 10],
         Border: [0, 0, 0],
         A: {
           Type: 'Action',
@@ -317,20 +342,20 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
   let paragraphText = ''
   switch (row.certificateType) {
     case 'Course Completion':
-      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Course offered by <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant actively engaged in the course and successfully fulfilled all learning objectives and assessment requirements. We commend their commitment to skill development and wish them every success in their future endeavors.`
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${durationPrefix}${courseName}</strong> Course offered by <b><y>ADYAPAN</y></b>\u00A0from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant actively engaged in the course and successfully fulfilled all learning objectives and assessment requirements. We commend their commitment to skill development and wish them every success in their future endeavors.`
       break
     case 'Project Completion':
-      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Project at <b><y>ADYAPAN</y></b> \nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant demonstrated commitment, technical skills, and professionalism throughout the project and successfully fulfilled all project requirements. We wish them success in all their future endeavors.`
+      paragraphText = `This is to certify that ${studentName} has successfully completed the <strong>${courseName}</strong> Project at <b><y>ADYAPAN</y></b>\u00A0from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. The participant demonstrated commitment, technical skills, and professionalism throughout the project and successfully fulfilled all project requirements. We wish them success in all their future endeavors.`
       break
     case 'Best Performer':
-      paragraphText = `This certificate is awarded to ${studentName} for being the Best Performer in the <strong>${courseName}</strong> Program conducted by <b><y>ADYAPAN</y></b>\n from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. In recognition of outstanding dedication, exceptional performance, and commitment to excellence, we proudly acknowledge this achievement and wish them continuous success in their future endeavors.`
+      paragraphText = `This certificate is awarded to ${studentName} for being the Best Performer in the <strong>${courseName}</strong> Program conducted by <b><y>ADYAPAN</y></b>\u00A0from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. In recognition of outstanding dedication, exceptional performance, and commitment to excellence, we proudly acknowledge this achievement and wish them continuous success in their future endeavors.`
       break
     case 'Employee Certificate':
-      paragraphText = `This is to certify that ${studentName} has successfully served as a <strong>${courseName}</strong> at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During their tenure, they demonstrated outstanding professionalism, dedication, \n and valuable contributions to our organization. We wish them the very best in all their future endeavors.`
+      paragraphText = `This is to certify that ${studentName} has successfully served as a <strong>${courseName}</strong> at <b><y>ADYAPAN</y></b>\u00A0from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During their tenure, they demonstrated outstanding professionalism, dedication,  and valuable contributions to our organization. We wish them the very best in all their future endeavors.`
       break
     case 'Internship Completion':
     default:
-      paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN</y></b>\nfrom <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
+      paragraphText = `This certification confirms that ${studentName} successfully completed the <strong>${durationPrefix}${courseName} ${dynamicLabel}</strong> Programme at <b><y>ADYAPAN</y></b>\u00A0from <strong>${startDateStr}</strong> to <strong>${endDateStr}</strong>. During the programme, the participant demonstrated dedication, technical skills, professionalism and commitment. We wish them continued success in all future endeavours.`
       break
   }
 
@@ -351,7 +376,13 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
     let lineWidth = 0
     for (const segment of line) {
       const font = segment.isBold ? bold : normal
-      lineWidth += font.widthOfTextAtSize(segment.text, textSize)
+      let text = segment.text
+      let extraGap = 0
+      if (segment.isYellow) {
+        if (text.endsWith(' ')) text = text.slice(0, -1)
+        extraGap = 3.5 // Force a physical gap (equivalent to space width)
+      }
+      lineWidth += font.widthOfTextAtSize(text, textSize) + extraGap
     }
 
     // Centered start X
@@ -359,16 +390,22 @@ async function generateFilledCertificate(templatePath, row, outputPath) {
 
     for (const segment of line) {
       const font = segment.isBold ? bold : normal
+      let text = segment.text
+      let extraGap = 0
+      if (segment.isYellow) {
+        if (text.endsWith(' ')) text = text.slice(0, -1)
+        extraGap = 3.5 // Force a physical gap (equivalent to space width)
+      }
       // segment.isYellow corresponds to the <y> tag (rendered in bold brand orange color)
       const color = segment.isYellow ? rgb(1, 0.42, 0) : rgb(0.25, 0.25, 0.25)
-      page.drawText(segment.text, {
+      page.drawText(text, {
         x: segmentX,
         y: paragraphY - i * lineHeight,
         size: textSize,
         font,
         color
       })
-      segmentX += font.widthOfTextAtSize(segment.text, textSize)
+      segmentX += font.widthOfTextAtSize(text, textSize) + extraGap
     }
   }
   // 3. Date of Issue (Centered inside wreath below the "Date of Issue" line)

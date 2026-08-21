@@ -29,6 +29,7 @@ export default function PaymentsPage() {
   const role = getAuthRole()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [monthFilter, setMonthFilter] = useState('')
   const [payments, setPayments] = useState<Payment[]>([])
   const [viewOpen, setViewOpen] = useState(false)
   const [selected, setSelected] = useState<Payment | null>(null)
@@ -40,7 +41,8 @@ export default function PaymentsPage() {
   useEffect(() => {
     async function fetchPayments() {
       try {
-        const res = await authFetch('/admin/payments')
+        const monthQuery = monthFilter ? `?month=${monthFilter}` : ''
+        const res = await authFetch(`/admin/payments${monthQuery}`)
         const data = await res.json()
         if (data.success && data.payments) {
           setPayments(data.payments.map((p: any) => ({
@@ -57,7 +59,7 @@ export default function PaymentsPage() {
           })))
         }
         // Fetch summary from dashboard for pending/overdue
-        const dashRes = await authFetch('/admin/dashboard')
+        const dashRes = await authFetch(`/admin/dashboard${monthQuery}`)
         const dashData = await dashRes.json()
         if (dashData.success && dashData.summary) {
           setSummaryStats({
@@ -69,7 +71,7 @@ export default function PaymentsPage() {
       } catch (err) { console.error('Failed to load payments:', err) }
     }
     fetchPayments()
-  }, [])
+  }, [monthFilter])
 
   if (role === 'teamlead') return <TLPayments />
 
@@ -145,7 +147,12 @@ export default function PaymentsPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Track payments, manage dues, and monitor collection rates.</p>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+            <span className="text-xs font-bold text-gray-500">Month:</span>
+            <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
+            {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
+          </div>
           <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Export</span></Button>
           <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSendReminders}><Send className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Send Reminders</span></Button>
         </div>

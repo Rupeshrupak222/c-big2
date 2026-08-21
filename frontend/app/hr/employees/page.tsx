@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState, Suspense } from 'react'
+import React, { useEffect, useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Building2, Calendar, CreditCard, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -37,6 +37,12 @@ const emptyForm = {
   specialization: '',
   department: '',
   joiningDate: '',
+  onboardingDate: '',
+  ojtStartDate: '',
+  ojtEndDate: '',
+  trainingStartDate: '',
+  trainingEndDate: '',
+  probationPeriod: '',
   dateOfBirth: '',
   gender: '',
   role: 'SALES_MEMBER',
@@ -44,6 +50,8 @@ const emptyForm = {
   teamName: '',
   employmentType: 'FULL_TIME',
   baseSalary: '0',
+  currentAddress: '',
+  permanentAddress: '',
   address: '',
   emergencyContactName: '',
   emergencyContactPhone: '',
@@ -54,11 +62,14 @@ const emptyForm = {
   uanNumber: '',
   notes: '',
   isActive: true,
+  exitDate: '',
+  exitReason: '',
 }
 
 function EmployeesPageInner() {
   const searchParams = useSearchParams()
   const birthdayFilter = searchParams.get('filter') === 'birthday'
+  const newThisMonthFilter = searchParams.get('filter') === 'new-this-month'
 
   const { data, loading, error, reload } = useHrData('/employees', emptyPayload)
   const [query, setQuery] = useState('')
@@ -71,6 +82,23 @@ function EmployeesPageInner() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+
+  // Month filter for "new this month" — defaults to current month
+  const now = new Date()
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey)
+
+  // Generate last 12 months for dropdown
+  const monthOptions = useMemo(() => {
+    const options = []
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      const label = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+      options.push({ key, label })
+    }
+    return options
+  }, [])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -104,10 +132,27 @@ function EmployeesPageInner() {
           return false
         }
 
+        // New this month filter: joined in selected month
+        if (newThisMonthFilter) {
+          const joinDate = employee.joiningDate ? new Date(employee.joiningDate) : (employee.createdAt ? new Date(employee.createdAt) : null)
+          if (!joinDate) return false
+          const [year, month] = selectedMonth.split('-').map(Number)
+          const monthStart = new Date(year, month - 1, 1)
+          const monthEnd = new Date(year, month, 1)
+          if (joinDate < monthStart || joinDate >= monthEnd) return false
+        }
+
         return matchesQuery && matchesStatus
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-  }, [data.employees, query, status, birthdayFilter])
+  }, [data.employees, query, status, birthdayFilter, newThisMonthFilter, selectedMonth])
+
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+
+  useEffect(() => { setPage(1) }, [query, status, birthdayFilter, newThisMonthFilter, selectedMonth])
+
+  const paginatedFiltered = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   function update(name: string, value: string | boolean) {
     setForm(current => ({ ...current, [name]: value }))
@@ -122,6 +167,19 @@ function EmployeesPageInner() {
 
   function openEdit(employee: Employee) {
     setEditing(employee)
+    // Parse combined address into current/permanent if it contains the separator
+    let currentAddress = ''
+    let permanentAddress = ''
+    if (employee.address) {
+      const parts = employee.address.split(' | ')
+      if (parts.length === 2) {
+        permanentAddress = parts[0].replace(/^Permanent:\s*/, '')
+        currentAddress = parts[1].replace(/^Current:\s*/, '')
+      } else {
+        currentAddress = employee.address
+        permanentAddress = employee.address
+      }
+    }
     setForm({
       name: employee.name,
       email: employee.email,
@@ -132,6 +190,12 @@ function EmployeesPageInner() {
       specialization: employee.specialization || '',
       department: employee.department,
       joiningDate: employee.joiningDate?.slice(0, 10) || '',
+      onboardingDate: employee.onboardingDate?.slice(0, 10) || '',
+      ojtStartDate: employee.ojtStartDate?.slice(0, 10) || '',
+      ojtEndDate: employee.ojtEndDate?.slice(0, 10) || '',
+      trainingStartDate: employee.trainingStartDate?.slice(0, 10) || '',
+      trainingEndDate: employee.trainingEndDate?.slice(0, 10) || '',
+      probationPeriod: employee.probationPeriod || '',
       dateOfBirth: employee.dateOfBirth?.slice(0, 10) || '',
       gender: employee.gender,
       role: employee.role,
@@ -139,6 +203,8 @@ function EmployeesPageInner() {
       teamName: employee.teamName,
       employmentType: employee.employmentType,
       baseSalary: String(employee.baseSalary),
+      currentAddress,
+      permanentAddress,
       address: employee.address,
       emergencyContactName: employee.emergencyContactName,
       emergencyContactPhone: employee.emergencyContactPhone,
@@ -149,6 +215,8 @@ function EmployeesPageInner() {
       uanNumber: employee.uanNumber,
       notes: employee.notes,
       isActive: employee.isActive,
+      exitDate: employee.exitDate?.slice(0, 10) || '',
+      exitReason: employee.exitReason || '',
     })
     setFormError('')
     setOpen(true)
@@ -208,11 +276,34 @@ function EmployeesPageInner() {
         </div>
       )}
 
-      <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'} onRetry={reload}>
+      {/* New this month filter banner */}
+      {newThisMonthFilter && (
+        <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900/40 dark:bg-emerald-950/20">
+          <span className="text-lg">🆕</span>
+          <p className="flex-1 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+            Showing employees who joined in
+          </p>
+          <select
+            value={selectedMonth}
+            onChange={e => setSelectedMonth(e.target.value)}
+            className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 dark:bg-gray-800 dark:text-emerald-300"
+          >
+            {monthOptions.map(opt => (
+              <option key={opt.key} value={opt.key}>{opt.label}</option>
+            ))}
+          </select>
+          <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">— {filtered.length} found</span>
+          <a href="/hr/employees" className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400">
+            Clear filter
+          </a>
+        </div>
+      )}
+
+      <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'}>
         <HRTable>
           <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {filtered.map(employee => (
+            {paginatedFiltered.map(employee => (
               <tr
                 key={employee.id}
                 className="cursor-pointer border-t border-gray-100 hover:bg-orange-50/40 dark:border-gray-800 dark:hover:bg-orange-950/10"
@@ -272,6 +363,16 @@ function EmployeesPageInner() {
             ))}
           </tbody>
         </HRTable>
+        {filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+            <div className="flex gap-1">
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 text-gray-700 font-medium">{page} / {Math.ceil(filtered.length / PAGE_SIZE)}</span>
+              <button className="px-3 py-1.5 rounded-md border border-gray-200 disabled:opacity-50" disabled={page >= Math.ceil(filtered.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       {/* ── Employee Detail Modal ── */}
@@ -309,6 +410,7 @@ function EmployeesPageInner() {
                 <DetailRow label="Specialization" value={viewing.specialization} />
                 <DetailRow label="Employment Type" value={viewing.employmentType.replace(/_/g, ' ')} />
                 <DetailRow label="Joining Date" value={formatDate(viewing.joiningDate)} />
+                <DetailRow label="Onboarding Date" value={formatDate(viewing.onboardingDate)} />
               </Section>
 
               {/* Team */}
@@ -324,6 +426,17 @@ function EmployeesPageInner() {
                 <DetailRow label="Gender" value={viewing.gender || '—'} />
                 <DetailRow label="Blood Group" value={viewing.notes?.match(/Blood Group: ([^\s|]+)/)?.[1] ?? '—'} />
               </Section>
+
+              {/* Training & Probation */}
+              {(viewing.ojtStartDate || viewing.ojtEndDate || viewing.trainingStartDate || viewing.trainingEndDate || viewing.probationPeriod) && (
+                <Section title="Training & Probation" icon={<Calendar className="h-4 w-4 text-teal-500" />}>
+                  <DetailRow label="OJT Start" value={formatDate(viewing.ojtStartDate)} />
+                  <DetailRow label="OJT End" value={formatDate(viewing.ojtEndDate)} />
+                  <DetailRow label="Training Start" value={formatDate(viewing.trainingStartDate)} />
+                  <DetailRow label="Training End" value={formatDate(viewing.trainingEndDate)} />
+                  <DetailRow label="Probation Period" value={viewing.probationPeriod || '—'} />
+                </Section>
+              )}
 
               {/* Address */}
               <Section title="Address" icon={<MapPin className="h-4 w-4 text-green-500" />} className="sm:col-span-2">
@@ -400,17 +513,29 @@ function EmployeesPageInner() {
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="TEAM_LEADER">Team Leader</option><option value="OPERATIONAL_HEAD">Operational Head</option></select></HRField>
+              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
               {form.role === 'TEAM_LEADER' && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
               ) : (
-                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></HRField>
+                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>
               )}
               <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={event => update('joiningDate', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full time</option><option value="PART_TIME">Part time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
+              <HRField label="Onboarding date"><input type="date" value={form.onboardingDate} onChange={event => update('onboardingDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Employment type"><select value={form.employmentType} onChange={event => update('employmentType', event.target.value)} className={hrInputClass}><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="mb-3 text-sm font-bold text-gray-900">Training & Probation</h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HRField label="OJT Start Date"><input type="date" value={form.ojtStartDate} onChange={event => update('ojtStartDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="OJT End Date"><input type="date" value={form.ojtEndDate} onChange={event => update('ojtEndDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Training Start Date"><input type="date" value={form.trainingStartDate} onChange={event => update('trainingStartDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Training End Date"><input type="date" value={form.trainingEndDate} onChange={event => update('trainingEndDate', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Probation Period"><input value={form.probationPeriod} onChange={event => update('probationPeriod', event.target.value)} placeholder="e.g. 3 months, 6 months" className={hrInputClass} /></HRField>
             </div>
           </section>
 
@@ -421,9 +546,21 @@ function EmployeesPageInner() {
               <HRField label="Gender"><input value={form.gender} onChange={event => update('gender', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency contact"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency phone"><input value={form.emergencyContactPhone} onChange={event => update('emergencyContactPhone', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Address" className="sm:col-span-2"><textarea value={form.address} onChange={event => update('address', event.target.value)} className={hrTextareaClass} /></HRField>
+              <HRField label="Current Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.currentAddress} onChange={event => update('currentAddress', event.target.value)} placeholder="Current residential address" className={hrTextareaClass} /></HRField>
+              <HRField label="Permanent Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.permanentAddress} onChange={event => update('permanentAddress', event.target.value)} placeholder="Permanent residential address" className={hrTextareaClass} /></HRField>
             </div>
           </section>
+
+          {/* Exit details — only show when employee is inactive */}
+          {editing && !form.isActive && (
+            <section>
+              <h3 className="mb-3 text-sm font-bold text-red-600">Exit Details</h3>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <HRField label="Exit Date"><input type="date" value={form.exitDate} onChange={event => update('exitDate', event.target.value)} className={hrInputClass} /></HRField>
+                <HRField label="Exit Reason" className="sm:col-span-2"><textarea value={form.exitReason} onChange={event => update('exitReason', event.target.value)} placeholder="Reason for leaving" className={hrTextareaClass} /></HRField>
+              </div>
+            </section>
+          )}
 
           <section>
             <h3 className="mb-3 text-sm font-bold text-gray-900">Payroll & Statutory</h3>
@@ -438,7 +575,7 @@ function EmployeesPageInner() {
             </div>
           </section>
 
-          {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} /> Employee account is active</label>}
+          {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} className="rounded border-gray-300" /> Employee is active</label>}
           {formError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{formError}</p>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

@@ -5,8 +5,8 @@ const admin = require('firebase-admin')
 const { getFirestore } = require('firebase-admin/firestore')
 const { getDatabase } = require('firebase-admin/database')
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') })
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') })
+dotenv.config({ path: path.resolve(__dirname, '..', '.env'), override: true })
+dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env'), override: true })
 
 const KOLKATA_TIME_ZONE = 'Asia/Kolkata'
 const DEFAULT_ATTENDANCE_INTERVAL_MS = 60 * 1000
@@ -548,23 +548,37 @@ async function upsertSingleLead(prisma, uid, leadId, lead) {
       select: { id: true },
     }))?.id || users[0]?.teamId || null : null
 
-    const existing = await prisma.lead.findFirst({ where: { firebaseId }, select: { id: true, status: true } })
-    if (existing) {
-      const newP = STATUS_PRIORITY[status] || 0
-      const dbP  = STATUS_PRIORITY[existing.status] || 0
-      await prisma.lead.update({
-        where: { id: existing.id },
-        data: {
-          name, status: newP >= dbP ? status : existing.status,
-          source, email, assignedToId, teamId,
-          ...(callDuration != null && { callDuration }),
-          updatedAt: new Date(),
-        },
-      })
-    } else {
-      await prisma.lead.create({
-        data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() },
-      })
+    let retries = 1
+    while (true) {
+      try {
+        const existing = await prisma.lead.findFirst({ where: { firebaseId }, select: { id: true, status: true } })
+        if (existing) {
+          const newP = STATUS_PRIORITY[status] || 0
+          const dbP  = STATUS_PRIORITY[existing.status] || 0
+          await prisma.lead.update({
+            where: { id: existing.id },
+            data: {
+              name, status: newP >= dbP ? status : existing.status,
+              source, email, assignedToId, teamId,
+              ...(callDuration != null && { callDuration }),
+              updatedAt: new Date(),
+            },
+          })
+        } else {
+          await prisma.lead.create({
+            data: { firebaseId, name, mobile, email, source, status, assignedToId, teamId, callDuration, createdAt, updatedAt: new Date() },
+          })
+        }
+        break // Success
+      } catch (err) {
+        if ((err.code === 'P2002' || err.code === 'P2025') && retries > 0) {
+          retries--
+          // Random backoff to avoid collision with the competing query
+          await new Promise(r => setTimeout(r, 10 + Math.random() * 40))
+          continue
+        }
+        throw err // Re-throw to be caught by the outer block
+      }
     }
     lastLeadsSync = { upserted: 1, syncedAt: new Date().toISOString(), realtime: true }
   } catch (e) {

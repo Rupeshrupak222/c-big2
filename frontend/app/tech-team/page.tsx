@@ -260,6 +260,13 @@ export default function TechTeamPage() {
   const [editProjectData, setEditProjectData] = useState({ progress: '0', status: 'in-progress', note: '' })
   const [savingProject, setSavingProject] = useState(false)
 
+  // Delete project modals
+  const [deleteProjectOpen, setDeleteProjectOpen] = useState(false)
+  const [deleteVerifyOpen, setDeleteVerifyOpen] = useState(false)
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deletingInProgress, setDeletingInProgress] = useState(false)
+
   // Team member management (tech lead only)
   const [teamMembers, setTeamMembers] = useState<TechMember[]>(TECH_TEAM)
   const [addMemberOpen, setAddMemberOpen] = useState(false)
@@ -280,16 +287,12 @@ export default function TechTeamPage() {
 
   // Merge static PROJECTS with customProjects and apply local storage overrides
   const mergedProjects = (() => {
-    return [...PROJECTS, ...customProjects].map(p => {
-      const override = projectOverrides[p.id]
-      return override
-        ? { ...p, progress: override.progress, status: override.status as typeof p.status }
-        : p
-    })
     // Filter out custom projects that have the same name as a static project to prevent duplicates
     const filteredCustom = customProjects.filter(cp => 
       !PROJECTS.some(sp => sp.name.toLowerCase() === cp.name.toLowerCase())
     )
+    
+    // Merge and apply overrides
     return [...PROJECTS, ...filteredCustom]
       .map(p => {
         const override = projectOverrides[p.id]
@@ -402,6 +405,7 @@ export default function TechTeamPage() {
 
       const res = await fetch(apiUrl(`/messages/project-overrides${queryParams}`), { headers })
       const data = await res.json()
+      
       if (res.ok && data.success && data.data) {
         const overrides: Record<string, { progress: number; status: string }> = {}
         data.data.forEach((row: any) => {
@@ -1072,10 +1076,18 @@ export default function TechTeamPage() {
       // Sync project overrides state dynamically from backend data
       await fetchProjectOverrides()
 
-      setProjectSaveMsg(isComplete
-        ? `🎉 Congratulations! ${editingProject.name} has got live!`
-        : '✅ Project progress updated!')
-      setTimeout(() => { setEditProjectOpen(false); setProjectSaveMsg(null) }, 2000)
+      // Show appropriate success message based on status
+      let successMsg = '✅ Project updated successfully!'
+      if (newStatus === 'live') {
+        successMsg = `🎉 Congratulations! ${editingProject.name} is now LIVE!`
+      } else if (newStatus === 'in-progress') {
+        successMsg = `🔵 ${editingProject.name} status updated to In Progress`
+      } else if (newStatus === 'planning') {
+        successMsg = `⚪ ${editingProject.name} status updated to Planning`
+      }
+      
+      setProjectSaveMsg(successMsg)
+      setTimeout(() => { setEditProjectOpen(false); setProjectSaveMsg(null) }, 2500)
       // Refresh updates so leader/admin sees the new entry
       fetchUpdates()
     } catch (e: any) {
@@ -1084,6 +1096,89 @@ export default function TechTeamPage() {
       setSavingProject(false)
     }
   }
+
+  // Delete project handlers
+  function openDeleteProject(project: Project) {
+    setDeletingProject(project)
+    setDeleteConfirmText('')
+    setDeleteProjectOpen(true)
+  }
+
+  function proceedToVerification() {
+    setDeleteProjectOpen(false)
+    setDeleteVerifyOpen(true)
+  }
+
+  function cancelDelete() {
+    setDeleteProjectOpen(false)
+    setDeleteVerifyOpen(false)
+    setDeletingProject(null)
+    setDeleteConfirmText('')
+  }
+
+  async function confirmDeleteProject() {
+    if (!deletingProject || !profile || deletingInProgress) return
+    
+    // Final validation: Check if input matches project name in uppercase
+    const expectedText = deletingProject.name.toUpperCase()
+    if (deleteConfirmText !== expectedText) {
+      return // Button should be disabled, but double-check
+    }
+
+    setDeletingInProgress(true)
+
+    try {
+      const token = localStorage.getItem('crm_access_token')
+      const sessionId = localStorage.getItem('crm_session_id')
+      const queryParams = sessionId ? `?sessionId=${sessionId}` : ''
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const res = await fetch(apiUrl(`/messages/custom-projects/${deletingProject.id}${queryParams}`), {
+        method: 'DELETE',
+        headers
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to delete project')
+      }
+
+      // Remove from local state
+      if (deletingProject.id.startsWith('custom-')) {
+        const updated = customProjects.filter(p => p.id !== deletingProject.id)
+        setCustomProjects(updated)
+        localStorage.setItem('tech_custom_projects', JSON.stringify(updated))
+      } else {
+        // For built-in projects, mark as deleted in overrides
+        const overrides = { ...projectOverrides, [deletingProject.id]: { progress: 0, status: 'deleted' } }
+        setProjectOverrides(overrides)
+        localStorage.setItem('tech_project_overrides', JSON.stringify(overrides))
+      }
+
+      // Show success message
+      alert(`✅ Project "${deletingProject.name}" has been deleted successfully`)
+
+      // Close modals and reset state
+      cancelDelete()
+      
+      // Refresh data
+      await fetchProjectOverrides()
+      await fetchCustomProjects()
+      fetchUpdates()
+
+    } catch (e: any) {
+      alert(`❌ Error: ${e?.message || 'Could not delete project. Try again.'}`)
+    } finally {
+      setDeletingInProgress(false)
+    }
+  }
+
+  // Computed property for delete verification
+  const deleteVerificationValid = deletingProject 
+    ? deleteConfirmText === deletingProject.name.toUpperCase()
+    : false
 
   // ─── Reply & Progress handlers ─────────────────────────────────────────────
   async function handleReply(updateId: string, replyText: string) {
@@ -1497,6 +1592,39 @@ export default function TechTeamPage() {
                   <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Tech Leader Updates</h3>
                   {leaderUpdates.length > 0 ? leaderUpdates.map(u => {
                     const photos = getPhotoUrls(u)
+                    const isCongratsMessage = u.update_text.includes('🎉 Congratulations!')
+                    
+                    // Special styling for congratulatory messages
+                    if (isCongratsMessage) {
+                      return (
+                        <div key={u.id} className="relative overflow-hidden bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 dark:from-green-950/30 dark:via-emerald-950/30 dark:to-teal-950/30 border-2 border-green-300 dark:border-green-700 rounded-2xl p-5 shadow-lg">
+                          <div className="absolute top-0 right-0 w-32 h-32 bg-green-200/30 dark:bg-green-800/20 rounded-full -mr-16 -mt-16"></div>
+                          <div className="absolute bottom-0 left-0 w-24 h-24 bg-emerald-200/30 dark:bg-emerald-800/20 rounded-full -ml-12 -mb-12"></div>
+                          <div className="relative z-10">
+                            <div className="flex flex-wrap items-center gap-2 mb-3">
+                              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-md">
+                                <span className="text-white text-sm font-bold">🎉</span>
+                              </div>
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-gray-900 dark:text-white">{u.name}</span>
+                                  <span className="text-xs font-semibold text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/40 px-2 py-0.5 rounded">{u.project}</span>
+                                  <Badge className="text-[10px] border-0 bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400">Live 🚀</Badge>
+                                </div>
+                                <span className="text-[10px] text-gray-500 dark:text-gray-400">{fmtTime(u.created_at)}</span>
+                              </div>
+                            </div>
+                            <div className="bg-white/60 dark:bg-gray-900/60 backdrop-blur-sm rounded-xl p-4 border border-green-200 dark:border-green-800">
+                              <p className="text-base font-semibold text-green-800 dark:text-green-300 leading-relaxed text-center animate-pulse">
+                                {u.update_text}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }
+                    
+                    // Regular update styling
                     return (
                     <div key={u.id} className="bg-white dark:bg-gray-900 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 shadow-sm">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -1509,11 +1637,6 @@ export default function TechTeamPage() {
                         <span className="text-[10px] text-gray-400">{fmtTime(u.created_at)}</span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{u.update_text}</p>
-                      {u.progress === 100 && (
-                        <div className="mt-3 bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 border border-green-100 dark:border-green-900/40 rounded-xl p-2.5 text-center text-xs text-green-700 dark:text-green-400 font-semibold animate-pulse">
-                          🎉 Congratulations! Project {u.project} has got live!
-                        </div>
-                      )}
                       {/* ── Photos submitted by the leader ── */}
                       {photos.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -2208,10 +2331,19 @@ export default function TechTeamPage() {
                     {displayProject.url && <a href={displayProject.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
                     {/* Edit button — only Tech Team Leader can edit projects */}
                     {isLeader && (
-                      <button onClick={() => openEditProject(displayProject)}
-                        className="text-gray-300 hover:text-orange-500 transition-colors" title="Update project progress">
-                        <Pencil className="w-4 h-4" />
-                      </button>
+                      <>
+                        <button onClick={() => openEditProject(displayProject)}
+                          className="text-gray-300 hover:text-orange-500 transition-colors" title="Update project progress">
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        {/* Delete button — only Rupesh can delete projects */}
+                        {profile?.email === LEADER_EMAIL && (
+                          <button onClick={() => openDeleteProject(displayProject)}
+                            className="text-gray-300 hover:text-red-500 transition-colors" title="Delete project">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -2375,6 +2507,123 @@ export default function TechTeamPage() {
                     onClick={saveProjectEdit} disabled={savingProject}>
                     {savingProject ? <RefreshCw className="w-4 h-4 animate-spin" /> : Number(editProjectData.progress) >= 100 ? <Flag className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
                     {Number(editProjectData.progress) >= 100 ? 'Mark Complete & Notify Admin' : 'Save Progress'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Delete Project Confirmation Modal (Step 1) ── */}
+          {deleteProjectOpen && deletingProject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={cancelDelete} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-red-100 dark:bg-red-900/20 flex items-center justify-center">
+                    <Trash2 className="w-6 h-6 text-red-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">Delete Project</h2>
+                    <p className="text-xs text-gray-500">This action requires confirmation</p>
+                  </div>
+                  <button onClick={cancelDelete} className="ml-auto text-gray-400 hover:text-gray-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-xl p-4 mb-4">
+                  <p className="text-sm text-red-800 dark:text-red-200 font-medium mb-2">
+                    Are you sure you want to permanently delete this project?
+                  </p>
+                  <p className="text-xs text-red-700 dark:text-red-300">
+                    <strong>Project: {deletingProject.name}</strong>
+                  </p>
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-2">
+                    ⚠️ This action cannot be undone.
+                  </p>
+                </div>
+
+                <div className="flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={cancelDelete}>
+                    Cancel
+                  </Button>
+                  <Button 
+                    className="flex-1 bg-red-500 hover:bg-red-600 text-white"
+                    onClick={proceedToVerification}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Delete Project Verification Modal (Step 2) ── */}
+          {deleteVerifyOpen && deletingProject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={cancelDelete} />
+              <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-red-100 dark:bg-red-900/20 flex items-center justify-center">
+                    <AlertCircle className="w-6 h-6 text-red-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">Final Verification</h2>
+                    <p className="text-xs text-gray-500">Type project name to confirm</p>
+                  </div>
+                  <button onClick={cancelDelete} className="ml-auto text-gray-400 hover:text-gray-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="mb-4">
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mb-3">
+                    To confirm deletion, please type the project name exactly in <strong>CAPITAL LETTERS</strong>:
+                  </p>
+                  
+                  <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-3 mb-3">
+                    <p className="text-sm font-mono font-bold text-gray-900 dark:text-white">
+                      {deletingProject.name.toUpperCase()}
+                    </p>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="Type project name in CAPITALS"
+                    className="w-full bg-white dark:bg-gray-800 border-2 border-gray-300 dark:border-gray-700 rounded-xl px-4 py-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-400 focus:border-transparent"
+                    disabled={deletingInProgress}
+                  />
+
+                  {deleteConfirmText && !deleteVerificationValid && (
+                    <p className="text-xs text-red-600 mt-2">
+                      ❌ Text does not match. Please type exactly: <strong>{deletingProject.name.toUpperCase()}</strong>
+                    </p>
+                  )}
+
+                  {deleteVerificationValid && (
+                    <p className="text-xs text-green-600 mt-2">
+                      ✅ Verification successful
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex gap-3">
+                  <Button 
+                    variant="outline" 
+                    className="flex-1" 
+                    onClick={cancelDelete}
+                    disabled={deletingInProgress}
+                  >
+                    Cancel
+                  </Button>
+                  <Button 
+                    className="flex-1 bg-red-500 hover:bg-red-600 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={confirmDeleteProject}
+                    disabled={!deleteVerificationValid || deletingInProgress}
+                  >
+                    {deletingInProgress ? 'Deleting...' : 'Delete Project'}
                   </Button>
                 </div>
               </div>

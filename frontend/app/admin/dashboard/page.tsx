@@ -2,9 +2,8 @@
 
 import React from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Users, DollarSign, TrendingUp, Target, CalendarCheck, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, MessageSquare, Megaphone, Settings, Globe } from 'lucide-react'
+import { RefreshCw, Users, DollarSign, TrendingUp, Target, Clock, Briefcase, PhoneCall, PhoneIncoming, CalendarDays, Leaf, FileText, BarChart2, Megaphone, Settings } from 'lucide-react'
 import { useAdminLiveData } from '@/lib/use-admin-live-data'
-import { useVisitorStats } from '@/lib/use-visitor-data'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
 
@@ -201,8 +200,11 @@ function StatCard({ title, value, icon: Icon, color, href, onClick }: { title: s
 }
 
 export default function AdminDashboardPage() {
-  const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData()
-  const { stats: visitorStats, loading: visitorLoading } = useVisitorStats()
+  const [teamMonth, setTeamMonth] = React.useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const { dashboard, loading, error, isLive, lastUpdated, reload } = useAdminLiveData(teamMonth || undefined)
   const s = dashboard?.summary
 
   const [overdueOpen, setOverdueOpen] = React.useState(false)
@@ -230,9 +232,7 @@ export default function AdminDashboardPage() {
     { title: 'Projected Revenue', value: loading ? '…' : formatCurrency((s?.totalRevenue ?? 0) + (s?.pendingAmount ?? 0)), icon: DollarSign, color: 'bg-gradient-to-r from-emerald-400 to-emerald-500', href: '/sales' },
     { title: 'Pending',         value: loading ? '…' : formatCurrency(s?.pendingAmount ?? 0),         icon: TrendingUp,    color: 'bg-gradient-to-r from-violet-400 to-violet-500',  href: '/sales' },
     { title: 'Total Students',  value: loading ? '…' : (s?.totalStudents ?? 0).toLocaleString(),      icon: Users,         color: 'bg-gradient-to-r from-sky-400 to-sky-500',        href: '/students' },
-    { title: 'Enrollments',     value: loading ? '…' : (s?.totalEnrollments ?? 0).toLocaleString(),   icon: CalendarCheck, color: 'bg-gradient-to-r from-teal-400 to-teal-500',      href: '/sales' },
     { title: 'Overdue',         value: loading ? '…' : (s?.overdueCount ?? 0).toString(),              icon: Clock,         color: 'bg-gradient-to-r from-red-400 to-red-500',        onClick: () => setOverdueOpen(true) },
-    { title: 'Visitors',        value: visitorLoading ? '…' : (visitorStats?.totalVisitors ?? 0).toLocaleString(), icon: Globe, color: 'bg-gradient-to-r from-cyan-400 to-cyan-500', href: '/admin/visitors' },
   ]
 
   return (
@@ -258,8 +258,8 @@ export default function AdminDashboardPage() {
 
       {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-      {/* Stats — 2 rows of 5/6 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      {/* Stats — 2 rows of 4 */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
         {stats.map((s, i) => (
           <motion.div key={s.title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <StatCard {...s} />
@@ -270,7 +270,21 @@ export default function AdminDashboardPage() {
       {/* Team performance */}
       {!loading && (dashboard?.teamWiseRevenue?.length ?? 0) > 0 && (
         <div>
-          <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Team Performance</h2>
+          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">Team Performance</h2>
+            <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+              <span className="text-xs font-bold text-gray-500">Month:</span>
+              <input
+                type="month"
+                value={teamMonth}
+                onChange={e => setTeamMonth(e.target.value)}
+                className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent"
+              />
+              {teamMonth && (
+                <button onClick={() => setTeamMonth('')} className="text-xs font-bold text-orange-600 hover:text-orange-800 ml-1">× All Time</button>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {dashboard!.teamWiseRevenue.map(team => (
               <div key={team.teamId} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4">
@@ -293,9 +307,8 @@ export default function AdminDashboardPage() {
       {/* Quick nav */}
       <div>
         <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Quick Access</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
           {[
-            { label: 'Visitors',      href: '/admin/visitors',      icon: Globe,          bg: 'bg-cyan-50 dark:bg-cyan-900/20',    color: 'text-cyan-600' },
             { label: 'Employees',     href: '/admin/employees',     icon: Users,          bg: 'bg-blue-50 dark:bg-blue-900/20',    color: 'text-blue-600' },
             { label: 'Attendance',    href: '/admin/attendance',    icon: CalendarDays,   bg: 'bg-indigo-50 dark:bg-indigo-900/20', color: 'text-indigo-600' },
             { label: 'Leaves',        href: '/admin/leaves',        icon: Leaf,           bg: 'bg-emerald-50 dark:bg-emerald-900/20', color: 'text-emerald-600' },
@@ -303,7 +316,6 @@ export default function AdminDashboardPage() {
             { label: 'Recruitment',   href: '/admin/recruitment',   icon: Briefcase,      bg: 'bg-violet-50 dark:bg-violet-900/20', color: 'text-violet-600' },
             { label: 'Documents',     href: '/admin/documents',     icon: FileText,       bg: 'bg-slate-50 dark:bg-slate-900/20',  color: 'text-slate-600' },
             { label: 'Performance',   href: '/admin/performance',   icon: BarChart2,      bg: 'bg-pink-50 dark:bg-pink-900/20',    color: 'text-pink-600' },
-            { label: 'Messages',      href: '/admin/messages',      icon: MessageSquare,  bg: 'bg-teal-50 dark:bg-teal-900/20',   color: 'text-teal-600' },
             { label: 'Announcements', href: '/admin/announcements', icon: Megaphone,      bg: 'bg-amber-50 dark:bg-amber-900/20',  color: 'text-amber-600' },
             { label: 'Leads',         href: '/leads',               icon: Target,         bg: 'bg-rose-50 dark:bg-rose-900/20',   color: 'text-rose-600' },
             { label: 'Settings',      href: '/settings',            icon: Settings,       bg: 'bg-gray-50 dark:bg-gray-800',      color: 'text-gray-600' },

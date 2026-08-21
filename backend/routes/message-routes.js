@@ -272,13 +272,15 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
     if (req.method === 'GET' && path === '/api/messages/project-overrides') {
       try {
         await ensureTechWorkUpdatesTable(dbPrisma)
+        
+        // Get the latest status for each project (most recent update wins)
         const rows = await dbPrisma.$queryRaw`
-          SELECT project, progress, status 
+          SELECT DISTINCT ON (project) 
+            project, progress, status 
           FROM public.tech_work_updates 
           WHERE progress IS NOT NULL 
-            AND email = 'rupeshrupak@adyapan.com'
             AND update_text LIKE '[PROJECT UPDATE]%'
-          ORDER BY created_at ASC
+          ORDER BY project, created_at DESC
         `
         sendJson(res, 200, { success: true, data: rows })
       } catch (err) {
@@ -294,8 +296,24 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
         await ensureTechWorkUpdatesTable(dbPrisma)
         const body = await readJsonBody(req)
         const { projectName, progress, status, note } = body
+        
+        // Validate inputs
+        if (!projectName) {
+          sendJson(res, 400, { success: false, message: 'Project name is required' })
+          return
+        }
+
+        // Validate and sanitize progress
         const newProgress = Math.min(100, Math.max(0, Number(progress) || 0))
         const cleanNote = String(note || '').trim()
+        
+        // Validate status - must be one of the allowed values
+        const allowedStatuses = ['planning', 'in-progress', 'live']
+        const projectStatus = allowedStatuses.includes(status) 
+          ? status 
+          : 'in-progress' // Default fallback
+        
+        // Progress completion is independent of status
         const isComplete = newProgress >= 100
 
         // Find the sender user (leader)
@@ -305,7 +323,13 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
           return
         }
 
-        const updateText = `[PROJECT UPDATE] ${projectName} — Progress: ${newProgress}%${isComplete ? ' 🎉 COMPLETED' : ''}${cleanNote ? ` | Note: ${cleanNote}` : ''}`
+        // Build update text based on status and progress
+        let statusEmoji = ''
+        if (projectStatus === 'live') statusEmoji = '🟢'
+        else if (projectStatus === 'in-progress') statusEmoji = '🔵'
+        else if (projectStatus === 'planning') statusEmoji = '⚪'
+
+        const updateText = `[PROJECT UPDATE] ${projectName} — Status: ${statusEmoji} ${projectStatus.charAt(0).toUpperCase() + projectStatus.slice(1)} | Progress: ${newProgress}%${cleanNote ? ` | Note: ${cleanNote}` : ''}`
         const workDateStr = new Date().toISOString().slice(0, 10)
 
         // Insert into public.tech_work_updates table
@@ -317,24 +341,59 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
             ${sender.name}, 
             ${updateText}, 
             ${projectName}, 
-            ${isComplete ? 'completed' : 'in-progress'}, 
+            ${projectStatus}, 
             CAST(${workDateStr} AS date), 
             ${newProgress}, 
-            ${isComplete}, 
+            ${projectStatus === 'live' && isComplete}, 
             CAST('[]' AS jsonb)
           )
         `
-        // If it's a custom project, update it in public.tech_projects as well
+
+        // If project is marked as live, create a congratulatory message for admin
+        if (projectStatus === 'live' && isComplete) {
+          const congratsText = `🎉 Congratulations! Project "${projectName}" has gone live!`
+          await dbPrisma.$executeRaw`
+            INSERT INTO public.tech_work_updates (
+              email, name, update_text, project, status, work_date, progress, submitted_for_review, replies
+            ) VALUES (
+              ${sender.email}, 
+              ${sender.name}, 
+              ${congratsText}, 
+              ${projectName}, 
+              'completed', 
+              CAST(${workDateStr} AS date), 
+              ${newProgress}, 
+              ${true}, 
+              CAST('[]' AS jsonb)
+            )
+          `
+        }
+        
+        // Upsert the project status in tech_projects table (works for both built-in and custom projects)
         if (projectName) {
           await ensureTechProjectsTable(dbPrisma)
+          
+          // Generate stable ID for the project
+          const projectId = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+          
           await dbPrisma.$executeRaw`
-            UPDATE public.tech_projects 
-            SET progress = ${newProgress}, status = ${isComplete ? 'completed' : 'in-progress'}
-            WHERE name = ${projectName}
+            INSERT INTO public.tech_projects (id, name, progress, status)
+            VALUES (${projectId}, ${projectName}, ${newProgress}, ${projectStatus})
+            ON CONFLICT (name) DO UPDATE 
+            SET progress = EXCLUDED.progress, 
+                status = EXCLUDED.status
           `
         }
 
-        sendJson(res, 200, { success: true })
+        sendJson(res, 200, { 
+          success: true, 
+          message: 'Project updated successfully',
+          data: {
+            projectName,
+            status: projectStatus,
+            progress: newProgress
+          }
+        })
       } catch (err) {
         console.error('Error saving project edit:', err)
         sendJson(res, 500, { success: false, message: err.message })
@@ -386,6 +445,113 @@ async function handleMessageRequest(req, res, path, url, dbPrisma, actor, io, he
         sendJson(res, 200, { success: true })
       } catch (err) {
         console.error('Error saving custom project:', err)
+        sendJson(res, 500, { success: false, message: err.message })
+      }
+      return
+    }
+
+    // DELETE /api/messages/custom-projects/:projectId
+    if (req.method === 'DELETE' && path.startsWith('/api/messages/custom-projects/')) {
+      try {
+        const projectId = path.split('/').pop()
+        
+        if (!projectId) {
+          sendJson(res, 400, { success: false, message: 'Project ID is required' })
+          return
+        }
+
+        // Authorization: Only Rupesh can delete projects
+        const user = await dbPrisma.user.findUnique({ 
+          where: { id: currentUserId },
+          select: { role: true, email: true, name: true }
+        })
+
+        if (!user) {
+          sendJson(res, 401, { success: false, message: 'User not found' })
+          return
+        }
+
+        // Only allow Rupesh to delete projects
+        const AUTHORIZED_EMAIL = 'rupeshrupak@adyapan.com'
+        if (user.email !== AUTHORIZED_EMAIL) {
+          sendJson(res, 403, { success: false, message: 'Unauthorized: Only authorized personnel can delete projects' })
+          return
+        }
+
+        await ensureTechProjectsTable(dbPrisma)
+
+        // Check if project exists
+        const project = await dbPrisma.$queryRaw`
+          SELECT id, name, status FROM public.tech_projects WHERE id = ${projectId}
+        `
+
+        if (!project || project.length === 0) {
+          sendJson(res, 404, { success: false, message: 'Project not found' })
+          return
+        }
+
+        const projectName = project[0].name
+
+        // Check if this is a built-in project (IDs starting with 'p-')
+        const isBuiltIn = projectId.startsWith('p-')
+
+        // Execute deletion in a transaction
+        await dbPrisma.$transaction(async (tx) => {
+          if (isBuiltIn) {
+            // Soft delete for built-in projects - mark as deleted
+            await tx.$executeRaw`
+              UPDATE public.tech_projects 
+              SET status = 'deleted'
+              WHERE id = ${projectId}
+            `
+          } else {
+            // Hard delete for custom projects
+            
+            // 1. Delete all project updates from tech_work_updates
+            await tx.$executeRaw`
+              DELETE FROM public.tech_work_updates 
+              WHERE project = ${projectName}
+            `
+
+            // 2. Delete the project itself
+            await tx.$executeRaw`
+              DELETE FROM public.tech_projects 
+              WHERE id = ${projectId}
+            `
+          }
+
+          // 3. Create audit log entry
+          const auditMessage = isBuiltIn 
+            ? `[PROJECT DELETED - SOFT] ${projectName} marked as deleted by ${user.name}`
+            : `[PROJECT DELETED] ${projectName} permanently deleted by ${user.name}`
+          
+          await tx.$executeRaw`
+            INSERT INTO public.tech_work_updates (
+              email, name, update_text, project, status, work_date, progress, submitted_for_review, replies
+            ) VALUES (
+              ${user.email},
+              ${user.name},
+              ${auditMessage},
+              ${projectName},
+              'deleted',
+              CAST(${new Date().toISOString().slice(0, 10)} AS date),
+              0,
+              false,
+              CAST('[]' AS jsonb)
+            )
+          `
+        })
+
+        console.log(`Project deleted: ${projectName} (ID: ${projectId}) by ${user.email}`)
+        
+        sendJson(res, 200, { 
+          success: true, 
+          message: `Project "${projectName}" deleted successfully`,
+          deletionType: isBuiltIn ? 'soft' : 'hard'
+        })
+        
+      } catch (err) {
+        console.error('Error deleting project:', err)
         sendJson(res, 500, { success: false, message: err.message })
       }
       return

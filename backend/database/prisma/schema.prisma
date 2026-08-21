@@ -104,12 +104,16 @@ model Enrollment {
   totalCourseFee     Decimal                 @db.Decimal(12, 2)
   paidAmount         Decimal                 @db.Decimal(12, 2)
   pendingAmount      Decimal                 @db.Decimal(12, 2)
+  discount           Decimal                 @default(0) @db.Decimal(12, 2)
   paymentStatus      EnrollmentPaymentStatus @default(PENDING)
   isDraft            Boolean                 @default(false)
+  invoiceSentAt      DateTime?
   courseStartDate    DateTime
   courseEndDate      DateTime
   courseDurationDays Int
   accessValidTill    DateTime
+  courseMode          String?               @default("offline")
+  extendedAmount     Decimal               @default(0) @db.Decimal(12, 2)
   enrollmentDate     DateTime                @default(now())
   lastCalledAt       DateTime?
   createdAt          DateTime                @default(now())
@@ -322,6 +326,25 @@ model EmployeeProfile {
   panNumber             String?
   uanNumber             String?
   notes                 String?
+
+  // Training & Probation fields
+  onboardingDate        DateTime?
+  ojtStartDate          DateTime?
+  ojtEndDate            DateTime?
+  trainingStartDate     DateTime?
+  trainingEndDate       DateTime?
+  probationPeriod       String?
+
+  // Payroll specific fields
+  hra                   Decimal        @default(0) @db.Decimal(12, 2)
+  conveyance            Decimal        @default(0) @db.Decimal(12, 2)
+  specialAllow          Decimal        @default(0) @db.Decimal(12, 2)
+  performPay            Decimal        @default(0) @db.Decimal(12, 2)
+  pfDeduction           Decimal        @default(0) @db.Decimal(12, 2)
+  profTax               Decimal        @default(0) @db.Decimal(12, 2)
+  weekOff               String         @default("TUESDAY")
+  isActive              Boolean        @default(true)
+
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
   User                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -571,6 +594,9 @@ enum AttendanceStatus {
   HALF_DAY
   WORK_FROM_HOME
   LEAVE
+  WEEK_OFF
+  HOLIDAY
+  CASUAL_LEAVE
 }
 
 enum DocumentStatus {
@@ -757,3 +783,123 @@ model Message {
   @@index([createdAt])
 }
 
+
+model onboarding_candidates {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  email           String?   @default("")
+  phone           String?   @default("")
+  role            String?   @default("")
+  department      String?   @default("")
+  location        String?   @default("")
+  employment_type String?   @default("FULL_TIME")
+  salary          String?   @default("")
+  joining_date    DateTime? @db.Date
+  offer_sent_date DateTime? @db.Date
+  status          String    @default("PENDING")
+  checklist       Json      @default("{}")
+  notes           String?   @default("")
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_onboarding_created")
+  @@index([status], map: "idx_onboarding_status")
+}
+
+
+// ── Get Started Form Submissions (Public) ────────────────────────────────────
+model GetStartedSubmission {
+  id                     String                  @id @default(cuid())
+  name                   String
+  email                  String
+  contactNumber          String
+  whatsappNumber         String
+  collegeName            String
+  fieldOfStudy           String
+  yearOfStudy            String
+  sessionType            String                  // LIVE or RECORDED
+  preferredDomainLive    String?
+  preferredDomainRecorded String?
+  jobAssistanceDomain    String?
+  preferredMonth         String
+  modeOfTraining         String
+  amountPaid             String
+  pendingAmount          String?
+  totalFee               String
+  paymentScreenshotUrl   String?
+  executiveName          String
+  referFriends           String
+  pendingPaymentDate     String
+  referredByTlId         String?                 // Team Leader user ID (from tracking link)
+  referredByTlName       String?                 // Team Leader name (denormalized for quick display)
+  status                 GetStartedStatus        @default(PENDING)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([email])
+  @@index([referredByTlId])
+}
+
+// ── Get Started Domain Options (managed by Operational Head) ─────────────────
+model GetStartedDomain {
+  id          String   @id @default(cuid())
+  name        String
+  sessionType String   // LIVE, RECORDED, or BOTH
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sessionType])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+enum GetStartedStatus {
+  PENDING
+  ONBOARDED
+}
+
+// ── Display Management (Sales TV) ────────────────────────────────────────────
+
+enum DisplayStatus {
+  ONLINE
+  OFFLINE
+}
+
+model DisplayScreen {
+  id        String        @id @default(cuid())
+  name      String
+  token     String        @unique
+  location  String?
+  status    DisplayStatus @default(OFFLINE)
+  theme     String        @default("dark")
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  pings DisplayPing[]
+
+  @@index([token])
+  @@index([isActive])
+  @@index([createdAt])
+}
+
+// ── Display Pings — TL manual sale pings for the sales display board ─────────
+// Isolated from CRM data. Only used by the display board.
+model DisplayPing {
+  id            String   @id @default(cuid())
+  displayId     String
+  executiveName String
+  tlName        String
+  teamName      String
+  course        String
+  createdAt     DateTime @default(now())
+
+  display DisplayScreen @relation(fields: [displayId], references: [id], onDelete: Cascade)
+
+  @@index([displayId])
+  @@index([createdAt])
+}

@@ -221,10 +221,10 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
       </div>
 
       {/* Tabs */}
-      {!isNonSales && (
+      {(!isNonSales || member.dbRole === 'HR') && (
         <div className="flex border-b border-gray-100 bg-white flex-shrink-0">
-          {(['overview', 'leads', 'history'] as const).map(tab => (
-            <button key={tab} onClick={() => { setActiveTab(tab); if ((tab === 'leads' || tab === 'history') && leads.length === 0 && !leadsLoading) fetchLeads() }}
+          {(member.dbRole === 'HR' ? ['overview', 'history'] as const : ['overview', 'leads', 'history'] as const).map(tab => (
+            <button key={tab} onClick={() => { setActiveTab(tab as any); if ((tab === 'leads' || tab === 'history') && leads.length === 0 && !leadsLoading) fetchLeads() }}
               className={cn('flex-1 py-3 text-sm font-semibold transition-colors border-b-2',
                 activeTab === tab ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-800')}>
               {tab === 'overview' ? 'Overview' : tab === 'leads' ? `Leads${leadStats.total ? ` (${leadStats.total})` : ''}` : 'History'}
@@ -236,7 +236,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
       {/* Body */}
       <div className="flex-1 overflow-y-auto">
         {/* ── OVERVIEW ── */}
-        {(activeTab === 'overview' || isNonSales) && (
+        {(activeTab === 'overview' || (isNonSales && activeTab !== 'history')) && (
           <div className="p-5 space-y-4">
             <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
               <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Contact</h3>
@@ -361,7 +361,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
         )}
 
         {/* ── HISTORY TAB ── */}
-        {activeTab === 'history' && !isNonSales && (() => {
+        {activeTab === 'history' && (!isNonSales || member.dbRole === 'HR') && (() => {
           if (leadsLoading) return <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>
           if (leads.length === 0) return <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-8 h-8 mb-2 opacity-30" /><p className="text-sm">No call history available</p></div>
 
@@ -1022,7 +1022,7 @@ function TeamMembersView({
                   View Details
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </Button>
-                {!['TECH','TECH_LEAD','HR'].includes(member.dbRole) && (
+                {!['TECH','TECH_LEAD'].includes(member.dbRole) && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1525,6 +1525,135 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   )
 }
 
+// ─── Team Feedback Widget (for Team Leader Dashboard) ────────────────────────
+function TeamFeedbackWidget() {
+  const [feedbacks, setFeedbacks] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const res = await authFetch('/feedback/team')
+        const data = await res.json()
+        if (data.success) setFeedbacks(data.feedbacks || [])
+      } catch { /* ignore */ }
+      finally { setLoading(false) }
+    }
+    load()
+  }, [])
+
+  const avg = feedbacks.length
+    ? (feedbacks.reduce((s: number, f: any) => s + f.rating, 0) / feedbacks.length).toFixed(1)
+    : null
+
+  const ratingColor = avg
+    ? Number(avg) >= 4 ? 'text-green-600' : Number(avg) >= 3 ? 'text-yellow-600' : 'text-red-500'
+    : 'text-gray-400'
+
+  if (loading) {
+    return (
+      <Card className="border border-gray-100 bg-white shadow-sm">
+        <CardContent className="p-5 flex justify-center py-8">
+          <RefreshCw className="w-5 h-5 animate-spin text-orange-400" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (feedbacks.length === 0) return null
+
+  // Group by POC
+  const byPoc: Record<string, { count: number; totalRating: number; feedbacks: any[] }> = {}
+  feedbacks.forEach((f: any) => {
+    const name = f.poc_name || 'Unknown'
+    if (!byPoc[name]) byPoc[name] = { count: 0, totalRating: 0, feedbacks: [] }
+    byPoc[name].count++
+    byPoc[name].totalRating += f.rating
+    byPoc[name].feedbacks.push(f)
+  })
+
+  return (
+    <Card className="border border-gray-100 bg-white shadow-sm">
+      <CardHeader className="border-b border-gray-100 pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="flex items-center gap-2 text-lg font-bold">
+            <Star className="h-5 w-5 text-yellow-500 fill-yellow-400" /> Team Feedback
+          </CardTitle>
+          <div className="flex items-center gap-3">
+            {avg && (
+              <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-xl px-3 py-1.5">
+                <span className={`text-xl font-black ${ratingColor}`}>{avg}</span>
+                <div className="flex gap-0.5">
+                  {[1,2,3,4,5].map(s => (
+                    <Star key={s} className={`w-3.5 h-3.5 ${s <= Math.round(Number(avg)) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                  ))}
+                </div>
+                <span className="text-xs text-gray-500 ml-1">({feedbacks.length})</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="p-5">
+        {/* Per-member breakdown */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
+          {Object.entries(byPoc).sort((a, b) => b[1].count - a[1].count).map(([name, data]) => {
+            const memberAvg = (data.totalRating / data.count).toFixed(1)
+            return (
+              <div key={name} className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-bold text-gray-900 truncate">{name}</span>
+                  <span className="text-xs text-gray-400">{data.count} review{data.count > 1 ? 's' : ''}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-lg font-black ${Number(memberAvg) >= 4 ? 'text-green-600' : Number(memberAvg) >= 3 ? 'text-yellow-600' : 'text-red-500'}`}>{memberAvg}</span>
+                  <div className="flex gap-0.5">
+                    {[1,2,3,4,5].map(s => (
+                      <Star key={s} className={`w-3 h-3 ${s <= Math.round(Number(memberAvg)) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Latest feedbacks */}
+        <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Recent Feedback</h4>
+        <div className="space-y-2">
+          {feedbacks.slice(0, 5).map((f: any) => (
+            <div key={f.id} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl border border-gray-100">
+              <div className="w-8 h-8 rounded-lg bg-orange-100 flex items-center justify-center text-xs font-bold text-orange-700 flex-shrink-0">
+                {f.student_name?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-gray-900 truncate">{f.student_name}</p>
+                  <div className="flex gap-0.5 flex-shrink-0">
+                    {[1,2,3,4,5].map((s: number) => (
+                      <Star key={s} className={`w-3 h-3 ${s <= f.rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                    ))}
+                  </div>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  POC: <span className="font-medium text-gray-700">{f.poc_name}</span>
+                  <span className="text-gray-300 mx-1">·</span>
+                  {f.course_name}
+                  <span className="text-gray-300 mx-1">·</span>
+                  {new Date(f.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                </p>
+                {f.feedback_text && (
+                  <p className="text-[11px] text-gray-500 mt-1 italic line-clamp-1">"{f.feedback_text}"</p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function TeamLeadDashboard() {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [search, setSearch] = useState('')
@@ -1532,6 +1661,13 @@ function TeamLeadDashboard() {
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState(emptyMemberForm)
   const { toasts, addToast, removeToast } = useToast()
+
+  // ── Sale Ping state ────────────────────────────────────────────────────────
+  const [pingOpen, setPingOpen] = useState(false)
+  const [pingMemberId, setPingMemberId] = useState('')
+  const [pingMemberName, setPingMemberName] = useState('')
+  const [pingCourse, setPingCourse] = useState('')
+  const [pinging, setPinging] = useState(false)
   const [dashboardSummary, setDashboardSummary] = useState({
     teamRevenue: 0,
     teamPendingPayments: 0,
@@ -1680,6 +1816,35 @@ function TeamLeadDashboard() {
     }
   }
 
+  async function handlePingSale() {
+    if (!pingMemberId) {
+      addToast({ title: 'Select a member', description: 'Choose who made the sale.', type: 'error' })
+      return
+    }
+    setPinging(true)
+    try {
+      const response = await authFetch('/team-leader/ping-sale', {
+        method: 'POST',
+        body: JSON.stringify({
+          memberId: pingMemberId,
+          memberName: pingMemberName,
+          course: pingCourse.trim() || 'Course',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Failed to send ping.')
+      setPingOpen(false)
+      setPingMemberId('')
+      setPingMemberName('')
+      setPingCourse('')
+      addToast({ title: '🎉 Sale Pinged!', description: `${pingMemberName}'s sale is now live on the display.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Ping failed', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+    } finally {
+      setPinging(false)
+    }
+  }
+
   const profile = useProfile()
 
   return (
@@ -1690,6 +1855,13 @@ function TeamLeadDashboard() {
           <p className="mt-0.5 text-sm text-gray-500">Welcome back, {profile.name || TL_PROFILE.name}! Here's your team performance.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          <Button
+            className="bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm"
+            onClick={() => { setPingMemberId(''); setPingMemberName(''); setPingCourse(''); setPingOpen(true) }}
+          >
+            <Trophy className="mr-2 h-4 w-4" />
+            Sale Recorded
+          </Button>
           <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyMemberForm); setAddOpen(true) }}>
             <Plus className="mr-2 h-4 w-4" />
             Add Team Member
@@ -1737,6 +1909,9 @@ function TeamLeadDashboard() {
           </motion.div>
         ))}
       </div>
+
+      {/* ── Team Feedback Section ── */}
+      <TeamFeedbackWidget />
 
       <Card className="border border-gray-100 bg-white shadow-sm">
         <CardHeader className="border-b border-gray-100 pb-3">
@@ -1801,6 +1976,97 @@ function TeamLeadDashboard() {
           {leaderboard.length === 0 && <div className="py-12 text-center text-gray-400">No members found</div>}
         </CardContent>
       </Card>
+
+      {/* ── Sale Recorded Modal ── */}
+      <Modal open={pingOpen} onClose={() => setPingOpen(false)} title="🎯 Sale Recorded">
+        <div className="space-y-5">
+          <p className="text-sm text-gray-500">Select who made the sale — it will appear live on the display board immediately.</p>
+
+          {/* Member selector */}
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-700">Team Member</label>
+            <div className="grid grid-cols-1 gap-2 max-h-52 overflow-y-auto pr-1">
+              {/* TL themselves — always shown first */}
+              {(() => {
+                const tlId = getAuthUserId() || ''
+                const tlName = profile.name || ''
+                if (!tlId || !tlName) return null
+                return (
+                  <button
+                    key={tlId}
+                    onClick={() => { setPingMemberId(tlId); setPingMemberName(tlName) }}
+                    className={`flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-all ${
+                      pingMemberId === tlId
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-orange-200 bg-orange-50 hover:border-orange-400'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
+                      {tlName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{tlName}</p>
+                      <p className="text-xs text-orange-500 font-medium">Team Leader (You)</p>
+                    </div>
+                    {pingMemberId === tlId && <span className="text-emerald-500 font-bold text-lg">✓</span>}
+                  </button>
+                )
+              })()}
+              {/* Team members */}
+              {members.filter(m => m.status === 'active' && !NON_SALES_ROLES.includes(m.dbRole)).map(m => (
+                <button
+                  key={m.id}
+                  onClick={() => { setPingMemberId(m.id); setPingMemberName(m.name) }}
+                  className={`flex items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-all ${
+                    pingMemberId === m.id
+                      ? 'border-emerald-500 bg-emerald-50'
+                      : 'border-gray-100 bg-white hover:border-orange-200 hover:bg-orange-50'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-xl bg-orange-100 flex items-center justify-center text-sm font-bold text-orange-700 flex-shrink-0">
+                    {m.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{m.name}</p>
+                    <p className="text-xs text-gray-400">{m.role}</p>
+                  </div>
+                  {pingMemberId === m.id && (
+                    <span className="text-emerald-500 font-bold text-lg">✓</span>
+                  )}
+                </button>
+              ))}
+              {members.filter(m => m.status === 'active' && !NON_SALES_ROLES.includes(m.dbRole)).length === 0 && (
+                <p className="text-sm text-gray-400 text-center py-4">No active sales members found.</p>
+              )}
+            </div>
+          </div>
+
+          {/* Course field */}
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Course <span className="text-gray-400 font-normal">(optional)</span></label>
+            <Input
+              placeholder="e.g. Data Science, Python Bootcamp..."
+              value={pingCourse}
+              onChange={e => setPingCourse(e.target.value)}
+            />
+          </div>
+
+          <div className="flex gap-3 pt-1">
+            <Button
+              className="flex-1 bg-emerald-500 text-white hover:bg-emerald-600 disabled:opacity-50"
+              onClick={handlePingSale}
+              disabled={pinging || !pingMemberId}
+            >
+              {pinging ? (
+                <span className="flex items-center gap-2"><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Sending...</span>
+              ) : (
+                <span className="flex items-center gap-2"><Trophy className="h-4 w-4" />Ping the Display!</span>
+              )}
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => setPingOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Member">
         <div className="space-y-4">

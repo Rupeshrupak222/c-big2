@@ -31,6 +31,7 @@ import {
   Trash2,
   RefreshCw,
   MessageSquare,
+  Bell,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -70,13 +71,17 @@ type Enrollment = {
   totalCourseFee: number
   paidAmount: number
   pendingAmount: number
+  discount: number
+  middleDrop?: boolean
   batch: string
   poc: string
   status: 'PAID' | 'ACTIVE' | 'REMINDER_DUE' | 'OVERDUE' | 'HOLD'
-  channel: 'Online' | 'Offline'
+  channel: 'Online' | 'Offline' | 'Job Assistance'
   daysElapsed: number
   lastCalledAt?: string | null
   payments?: EnrollmentPayment[]
+  installmentDueDate?: string | null
+  installmentDaysOverdue?: number
 }
 
 type CallReminder = {
@@ -92,24 +97,42 @@ export default function OperationsDashboard() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [batchFilter, setBatchFilter] = useState('ALL')
-  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [statusFilters, setStatusFilters] = useState<string[]>(['ALL'])
   const [channelFilter, setChannelFilter] = useState('ALL')
   const [shortcutFilter, setShortcutFilter] = useState<'ALL' | '5th' | '7th' | '10th' | 'Hold'>('ALL')
+  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false)
   
+  // Reminder modal state
+  const [reminderOpen, setReminderOpen] = useState(false)
+  const [reminderStudent, setReminderStudent] = useState<any>(null)
+  const [reminderMethod, setReminderMethod] = useState<'whatsapp' | 'email' | null>(null)
+  const [reminderAmount, setReminderAmount] = useState('')
+  const [reminderDueDate, setReminderDueDate] = useState('')
+  const [reminderSending, setReminderSending] = useState(false)
+
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1)
   const [rowsPerPage, setRowsPerPage] = useState(25)
 
   // Payment states (rendered inside View Modal)
   const [showCollectForm, setShowCollectForm] = useState(false)
+  const [showInstallmentPrompt, setShowInstallmentPrompt] = useState(false)
+  const [installmentDueDate, setInstallmentDueDate] = useState('')
+  const [savingInstallmentDate, setSavingInstallmentDate] = useState(false)
   const [payAmount, setPayAmount] = useState('')
   const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER'>('CASH')
   const [payNotes, setPayNotes] = useState('')
+  const [payDiscount, setPayDiscount] = useState('')
   const [submittingPayment, setSubmittingPayment] = useState(false)
 
   // View Details drawer modal state
   const [viewModalOpen, setViewModalOpen] = useState(false)
   const [viewEnrollment, setViewEnrollment] = useState<Enrollment | null>(null)
+
+  // Edit enrollment state (for operations team)
+  const [editMode, setEditMode] = useState(false)
+  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended', extendedDate: '', extendedAmount: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
 
   // Date Rescheduling state (Option 1)
   const [editDateMode, setEditDateMode] = useState(false)
@@ -128,10 +151,14 @@ export default function OperationsDashboard() {
   const [linkGenAmount, setLinkGenAmount] = useState('')
   const [generatingLink, setGeneratingLink] = useState(false)
   const [generatedLink, setGeneratedLink] = useState('')
+  const [linkGenStep, setLinkGenStep] = useState<'amount' | 'duedate' | 'generate'>('amount')
+  const [linkInstallmentDueDate, setLinkInstallmentDueDate] = useState('')
 
   // Dismissed alerts tracking (manual call logging)
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
-
+  const [callDueDatePrompt, setCallDueDatePrompt] = useState<CallReminder | null>(null)
+  const [callDueDate, setCallDueDate] = useState('')
+  const [savingCallLog, setSavingCallLog] = useState(false)
   // Delete enrollment state (two-step confirmation)
   const [deleteTarget, setDeleteTarget] = useState<Enrollment | null>(null)
   const [deleteStep, setDeleteStep] = useState<1 | 2>(1)
@@ -194,8 +221,23 @@ export default function OperationsDashboard() {
         item.courseName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.poc.toLowerCase().includes(searchQuery.toLowerCase())
 
-      const matchesBatch = batchFilter === 'ALL' || item.batch === batchFilter
-      const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter
+      const matchesBatch = batchFilter === 'ALL' || (() => {
+        if (!item.date) return false
+        // item.date is "YYYY-MM-DD", batchFilter is "YYYY-MM"
+        return item.date.startsWith(batchFilter)
+      })()
+      let matchesStatus = true
+      if (!statusFilters.includes('ALL')) {
+        matchesStatus = statusFilters.some(sf => {
+          if (sf === 'REG_DONE') return item.paidAmount > 0 && item.pendingAmount > 0 && (!item.payments || item.payments.length <= 1) && item.channel !== 'Job Assistance'
+          if (sf === '1ST_PAID') return item.paidAmount > 0 && item.pendingAmount > 0 && !!(item.payments && item.payments.length >= 2) && !(item as any).extendedDate && item.channel !== 'Job Assistance'
+          if (sf === 'HALF_PAID') return item.channel === 'Job Assistance' && item.paidAmount >= item.totalCourseFee / 2 && item.pendingAmount > 0
+          if (sf === 'JA_PENDING') return item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
+          if (sf === 'EXTENDED') return (item as any).extendedDate === true
+          if (sf === 'MIDDLE_DROP') return (item as any).middleDrop === true
+          return item.status === sf
+        })
+      }
       const matchesChannel = channelFilter === 'ALL' || item.channel === channelFilter
 
       // Shortcut Filters (Option 4)
@@ -212,12 +254,12 @@ export default function OperationsDashboard() {
 
       return matchesSearch && matchesBatch && matchesStatus && matchesChannel && matchesShortcut
     })
-  }, [data, searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+  }, [data, searchQuery, batchFilter, statusFilters, channelFilter, shortcutFilter])
 
   // Reset page to 1 on filter changes
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, batchFilter, statusFilter, channelFilter, shortcutFilter])
+  }, [searchQuery, batchFilter, statusFilters, channelFilter, shortcutFilter])
 
   // Paginated dataset
   const paginatedData = useMemo(() => {
@@ -287,16 +329,16 @@ export default function OperationsDashboard() {
 
   // Aggregated metrics counts
   const metrics = useMemo(() => {
-    const totalSalesCount = data.length
-    const totalCollected = data.reduce((sum, item) => sum + item.paidAmount, 0)
-    const totalPending = data.reduce((sum, item) => sum + item.pendingAmount, 0)
-    const holdAccountsCount = data.filter(item => item.status === 'HOLD').length
+    const totalSalesCount = filteredData.length
+    const totalCollected = filteredData.reduce((sum, item) => sum + item.paidAmount, 0)
+    const totalPending = filteredData.reduce((sum, item) => sum + item.pendingAmount, 0)
+    const holdAccountsCount = filteredData.filter(item => item.status === 'HOLD').length
 
     // Active counts for shortcut filter counts
-    const count5th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 5).length
-    const count7th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 7).length
-    const count10th = data.filter(item => item.pendingAmount > 0 && item.daysElapsed === 10).length
-    const countHold = data.filter(item => item.pendingAmount > 0 && item.daysElapsed > 10).length
+    const count5th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 5).length
+    const count7th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 7).length
+    const count10th = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed === 10).length
+    const countHold = filteredData.filter(item => item.pendingAmount > 0 && item.daysElapsed > 10).length
 
     return {
       totalSalesCount,
@@ -308,7 +350,7 @@ export default function OperationsDashboard() {
       count10th,
       countHold,
     }
-  }, [data])
+  }, [filteredData])
 
   // Export as CSV
   function handleExport() {
@@ -363,12 +405,13 @@ export default function OperationsDashboard() {
     e.preventDefault()
     if (!viewEnrollment) return
     const amount = Number(payAmount)
+    const discount = Number(payDiscount) || 0
     if (isNaN(amount) || amount <= 0) {
       addToast({ title: 'Invalid Amount', description: 'Please enter a valid payment amount.', type: 'error' })
       return
     }
-    if (amount > viewEnrollment.pendingAmount) {
-      addToast({ title: 'Amount Exceeded', description: 'Payment amount cannot exceed the pending due amount.', type: 'error' })
+    if ((amount + discount) > viewEnrollment.pendingAmount) {
+      addToast({ title: 'Amount Exceeded', description: 'Payment + discount cannot exceed the pending due amount.', type: 'error' })
       return
     }
 
@@ -381,11 +424,12 @@ export default function OperationsDashboard() {
           amountPaid: amount,
           paymentMode: payMode,
           notes: payNotes,
+          discount: discount,
         }),
       })
       const result = await res.json()
       if (result.success) {
-        addToast({ title: 'Payment Recorded', description: 'The payment has been successfully logged.', type: 'success' })
+        addToast({ title: 'Payment Recorded', description: `Payment of ₹${amount.toLocaleString()}${discount > 0 ? ` with ₹${discount.toLocaleString()} discount` : ''} logged successfully.`, type: 'success' })
 
         // Append payment to list in View Details Modal to update UI dynamically
         const newPayment: EnrollmentPayment = {
@@ -397,12 +441,13 @@ export default function OperationsDashboard() {
         }
 
         const updatedPayments = viewEnrollment.payments ? [newPayment, ...viewEnrollment.payments] : [newPayment]
-        const remainingDues = Math.max(viewEnrollment.pendingAmount - amount, 0)
+        const remainingDues = Math.max(viewEnrollment.pendingAmount - amount - discount, 0)
 
         setViewEnrollment({
           ...viewEnrollment,
           paidAmount: viewEnrollment.paidAmount + amount,
           pendingAmount: remainingDues,
+          discount: (viewEnrollment.discount || 0) + discount,
           status: remainingDues === 0 ? 'PAID' : viewEnrollment.status,
           payments: updatedPayments,
         })
@@ -410,6 +455,13 @@ export default function OperationsDashboard() {
         setShowCollectForm(false)
         setPayAmount('')
         setPayNotes('')
+        setPayDiscount('')
+
+        // If still has pending amount, ask for next installment date
+        if (remainingDues > 0) {
+          setInstallmentDueDate('')
+          setShowInstallmentPrompt(true)
+        }
 
         void fetchDashboardData()
       } else {
@@ -420,6 +472,31 @@ export default function OperationsDashboard() {
       addToast({ title: 'Error', description: 'Network error submitting payment.', type: 'error' })
     } finally {
       setSubmittingPayment(false)
+    }
+  }
+
+  // Save next installment due date
+  async function handleSaveInstallmentDate() {
+    if (!viewEnrollment || !installmentDueDate) return
+    setSavingInstallmentDate(true)
+    try {
+      const res = await authFetch('/operations/set-installment-date', {
+        method: 'POST',
+        body: JSON.stringify({ enrollmentId: viewEnrollment.id, installmentDueDate }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        addToast({ title: '2nd Installment Date Set', description: `Reminder will trigger on ${new Date(installmentDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`, type: 'success' })
+        void fetchDashboardData()
+      } else {
+        addToast({ title: 'Failed', description: data.message || 'Could not save due date.', type: 'error' })
+      }
+    } catch (e) {
+      console.error(e)
+      addToast({ title: 'Error', description: 'Network error saving due date.', type: 'error' })
+    } finally {
+      setSavingInstallmentDate(false)
+      setShowInstallmentPrompt(false)
     }
   }
 
@@ -469,9 +546,25 @@ export default function OperationsDashboard() {
       return
     }
 
+    // If there's already been a partial payment AND this link doesn't cover full pending,
+    // ask for next installment due date first
+    const remainingAfterThisLink = viewEnrollment.pendingAmount - amount
+    if (viewEnrollment.paidAmount > 0 && remainingAfterThisLink > 0 && linkGenStep === 'amount') {
+      setLinkGenStep('duedate')
+      return
+    }
+    // Proceed to generate the link
     setGeneratingLink(true)
     setGeneratedLink('')
     try {
+      // If due date was set, save it first
+      if (linkInstallmentDueDate) {
+        await authFetch('/operations/set-installment-date', {
+          method: 'POST',
+          body: JSON.stringify({ enrollmentId: viewEnrollment.id, installmentDueDate: linkInstallmentDueDate }),
+        })
+      }
+
       const res = await authFetch('/operations/generate-payment-link', {
         method: 'POST',
         body: JSON.stringify({
@@ -483,6 +576,7 @@ export default function OperationsDashboard() {
       const result = await res.json()
       if (result.success && result.paymentLink) {
         setGeneratedLink(result.paymentLink)
+        setLinkGenStep('generate')
         addToast({ title: 'Payment Link Generated', description: 'Copy or share the link with the student.', type: 'success' })
       } else {
         addToast({ title: 'Generation Failed', description: result.message || 'Could not generate payment link.', type: 'error' })
@@ -705,19 +799,34 @@ export default function OperationsDashboard() {
     }
   }
 
-  // Log physical call and persist to DB (Option 2)
+  // Log physical call — first ask for due date
   async function handleCallCompleted(reminder: CallReminder) {
-    setDismissedAlerts(prev => [...prev, reminder.enrollment.id])
+    setCallDueDatePrompt(reminder)
+    setCallDueDate('')
+  }
+
+  // Confirm call log with due date
+  async function handleConfirmCallLog() {
+    if (!callDueDatePrompt || !callDueDate) return
+    setSavingCallLog(true)
+    setDismissedAlerts(prev => [...prev, callDueDatePrompt.enrollment.id])
     try {
+      // Log the call
       const res = await authFetch('/operations/call-log', {
         method: 'POST',
-        body: JSON.stringify({ enrollmentId: reminder.enrollment.id }),
+        body: JSON.stringify({ enrollmentId: callDueDatePrompt.enrollment.id }),
       })
       const result = await res.json()
+
+      // Save the due date for reminder
       if (result.success) {
+        await authFetch('/operations/set-installment-date', {
+          method: 'POST',
+          body: JSON.stringify({ enrollmentId: callDueDatePrompt.enrollment.id, installmentDueDate: callDueDate }),
+        })
         addToast({
-          title: 'Call Logged in DB',
-          description: `Physical call log registered for ${reminder.enrollment.studentName}.`,
+          title: 'Call Logged & Due Date Set',
+          description: `Reminder set for ${new Date(callDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
           type: 'success',
         })
         void fetchDashboardData()
@@ -726,7 +835,10 @@ export default function OperationsDashboard() {
       }
     } catch (err) {
       console.error(err)
-      addToast({ title: 'Error', description: 'Connection error while saving call log.', type: 'error' })
+      addToast({ title: 'Error', description: 'Connection error while saving.', type: 'error' })
+    } finally {
+      setSavingCallLog(false)
+      setCallDueDatePrompt(null)
     }
   }
 
@@ -821,6 +933,28 @@ export default function OperationsDashboard() {
       )}
 
       {/* Metrics Cards - Minimized Layout */}
+      {/* Month Picker Banner */}
+      <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl px-4 py-2.5 shadow-xs">
+        <CalendarCheck className="h-4 w-4 text-orange-500 flex-shrink-0" />
+        <span className="text-xs font-bold text-gray-600">Filter by Month:</span>
+        <input
+          type="month"
+          value={batchFilter === 'ALL' ? '' : batchFilter}
+          onChange={e => setBatchFilter(e.target.value || 'ALL')}
+          className="border border-gray-200 rounded-lg px-3 py-1 text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50"
+        />
+        {batchFilter !== 'ALL' && (
+          <>
+            <span className="text-xs text-gray-500">Showing {filteredData.length} enrollments</span>
+            <button
+              onClick={() => setBatchFilter('ALL')}
+              className="text-xs font-bold text-orange-600 hover:text-orange-800 border border-orange-200 rounded-lg px-2 py-1 hover:bg-orange-50 transition-colors"
+            >
+              Clear → Show All
+            </button>
+          </>
+        )}
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card className="border border-gray-150 bg-white shadow-xs">
           <CardContent className="p-3.5 flex items-center justify-between">
@@ -933,54 +1067,140 @@ export default function OperationsDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Batch Filter */}
+            {/* Batch Filter — Month Calendar Picker */}
             <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
-              <span className="text-[10px] font-bold text-gray-400">Batch:</span>
-              <select
-                value={batchFilter}
-                onChange={e => setBatchFilter(e.target.value)}
+              <span className="text-[10px] font-bold text-gray-400">Month:</span>
+              <input
+                type="month"
+                value={batchFilter === 'ALL' ? '' : batchFilter}
+                onChange={e => setBatchFilter(e.target.value || 'ALL')}
                 className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
-              >
-                <option value="ALL">All</option>
-                {uniqueBatches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+              />
+              {batchFilter !== 'ALL' && (
+                <button
+                  onClick={() => setBatchFilter('ALL')}
+                  className="text-gray-400 hover:text-gray-600 ml-1"
+                  title="Clear filter"
+                >
+                  ×
+                </button>
+              )}
             </div>
 
-            {/* Status Filter */}
-            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
-              <span className="text-[10px] font-bold text-gray-400">Status:</span>
-              <select
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value)}
-                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
+            {/* Status Filter (Multi-select) */}
+            <div className="relative">
+              <button
+                onClick={() => setStatusDropdownOpen(!statusDropdownOpen)}
+                className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8 cursor-pointer hover:bg-gray-100"
               >
-                <option value="ALL">All Status</option>
-                <option value="PAID">Paid</option>
-                <option value="ACTIVE">Active</option>
-                <option value="REMINDER_DUE">Reminder Due</option>
-                <option value="OVERDUE">Overdue</option>
-                <option value="HOLD">On Hold</option>
-              </select>
+                <span className="text-[10px] font-bold text-gray-400">Status:</span>
+                <span className="text-[11px] font-bold text-gray-700 max-w-[150px] truncate">
+                  {statusFilters.includes('ALL') ? 'All Status' : statusFilters.length === 1 ? statusFilters[0].replace('_', ' ') : `${statusFilters.length} selected`}
+                </span>
+                <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              {statusDropdownOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setStatusDropdownOpen(false)} />
+                  <div className="absolute top-9 left-0 z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[220px] space-y-0.5 max-h-[300px] overflow-y-auto">
+                  {[
+                    { value: 'ALL', label: 'All Status' },
+                    { value: 'PAID', label: 'Full Paid' },
+                    { value: 'ACTIVE', label: 'Active' },
+                    { value: 'REMINDER_DUE', label: 'Reminder Due' },
+                    { value: 'OVERDUE', label: 'Overdue' },
+                    { value: 'HOLD', label: 'On Hold' },
+                    { value: 'REG_DONE', label: 'Reg Done (1st Yet to Pay)' },
+                    { value: '1ST_PAID', label: '1st Paid (2nd Yet to Pay)' },
+                    { value: 'HALF_PAID', label: 'Half Paid (JA)' },
+                    { value: 'JA_PENDING', label: 'JA Pending (Less than half)' },
+                    { value: 'EXTENDED', label: 'Extended Date' },
+                    { value: 'MIDDLE_DROP', label: 'Middle Drop' },
+                  ].map(opt => (
+                    <label key={opt.value} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-orange-50 cursor-pointer text-xs font-medium text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={statusFilters.includes(opt.value)}
+                        onChange={() => {
+                          if (opt.value === 'ALL') {
+                            setStatusFilters(['ALL'])
+                          } else {
+                            setStatusFilters(prev => {
+                              const withoutAll = prev.filter(f => f !== 'ALL')
+                              if (withoutAll.includes(opt.value)) {
+                                const next = withoutAll.filter(f => f !== opt.value)
+                                return next.length === 0 ? ['ALL'] : next
+                              }
+                              return [...withoutAll, opt.value]
+                            })
+                          }
+                        }}
+                        className="w-3.5 h-3.5 rounded border-gray-300 text-orange-500 focus:ring-orange-400"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                  <div className="border-t pt-1.5 mt-1.5">
+                    <button onClick={() => { setStatusFilters(['ALL']); setStatusDropdownOpen(false) }} className="w-full text-center text-[10px] font-bold text-orange-500 hover:text-orange-600 py-1">
+                      Clear All
+                    </button>
+                  </div>
+                </div>
+                </>
+              )}
             </div>
 
-            {/* Channel Filter */}
-            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 h-8">
-              <span className="text-[10px] font-bold text-gray-400">Chan:</span>
-              <select
-                value={channelFilter}
-                onChange={e => setChannelFilter(e.target.value)}
-                className="bg-transparent text-[11px] font-bold text-gray-700 focus:outline-none border-none cursor-pointer"
-              >
-                <option value="ALL">All</option>
-                <option value="Online">Online</option>
-                <option value="Offline">Offline</option>
-              </select>
+            {/* Channel Filter — 4 buttons */}
+            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-1 py-0.5 h-8">
+              {[{ label: 'All', value: 'ALL' }, { label: 'Online', value: 'Online' }, { label: 'Offline', value: 'Offline' }, { label: 'Job Assistance', value: 'Job Assistance' }].map(opt => (
+                <button
+                  key={opt.value}
+                  onClick={() => setChannelFilter(opt.value)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${channelFilter === opt.value ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
         </CardContent>
       </Card>
+
+      {/* Channel Summary Bar */}
+      <div className="grid grid-cols-4 gap-4">
+        <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Course Amount</p>
+          <p className="text-xl font-bold text-gray-900 mt-1">₹{filteredData.reduce((s, item) => s + (item.totalCourseFee - (item.discount || 0)), 0).toLocaleString('en-IN')}</p>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Discount</p>
+          <p className="text-xl font-bold text-orange-500 mt-1">₹{filteredData.reduce((s, item) => s + (item.discount || 0), 0).toLocaleString('en-IN')}</p>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Total Paid</p>
+          <p className="text-xl font-bold text-emerald-600 mt-1">₹{filteredData.reduce((s, item) => s + item.paidAmount, 0).toLocaleString('en-IN')}</p>
+        </div>
+        <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+            {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
+          </p>
+          <p className="text-xl font-bold text-red-600 mt-1">
+            ₹{statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL')
+              ? filteredData.reduce((s, item) => s + ((item as any).extendedAmount || item.pendingAmount), 0).toLocaleString('en-IN')
+              : filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
+            }
+          </p>
+        </div>
+        {/* 1st Installment summary for Reg Done filter with ₹15,000 courses */}
+        {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && filteredData.some(item => item.totalCourseFee === 15000) && (
+          <div className="bg-white border border-purple-200 rounded-xl p-4 text-center col-span-3">
+            <p className="text-[10px] font-bold text-purple-500 uppercase tracking-wide">1st Installment Due (₹15K courses: pending ÷ 2)</p>
+            <p className="text-xl font-bold text-purple-600 mt-1">
+              ₹{filteredData.reduce((s, item) => s + (item.totalCourseFee === 15000 ? Math.ceil(item.pendingAmount / 2) : item.pendingAmount), 0).toLocaleString('en-IN')}
+            </p>
+          </div>
+        )}
+      </div>
 
       {/* Main Table - View Action only */}
       <Card className="border border-gray-150 bg-white shadow-xs overflow-hidden">
@@ -995,7 +1215,13 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">COURSE DETAILS</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
-                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">DUE</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">YET TO PAY</th>
+                {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                  <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">1ST INST</th>
+                )}
+                {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
+                  <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">EXT AMOUNT</th>
+                )}
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">BATCH</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">POC</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-center">STATUS</th>
@@ -1019,16 +1245,63 @@ export default function OperationsDashboard() {
               ) : (
                 paginatedData.map((item, index) => {
                   const globalIndex = (currentPage - 1) * rowsPerPage + index + 1
+                  // Highlight row if installment due date is approaching or overdue
+                  const installmentDue = item.installmentDueDate ? new Date(item.installmentDueDate) : null
+                  const today = new Date()
+                  const daysUntilInstallment = installmentDue ? Math.floor((installmentDue.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : null
+                  const isInstallmentDueSoon = daysUntilInstallment !== null && daysUntilInstallment <= 3 && daysUntilInstallment >= 0 && item.pendingAmount > 0
+                  const isInstallmentOverdue = daysUntilInstallment !== null && daysUntilInstallment < 0 && item.pendingAmount > 0
+                  const rowClass = isInstallmentOverdue ? 'bg-red-50 hover:bg-red-100' : isInstallmentDueSoon ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-orange-50/10'
                   return (
-                    <tr key={item.id} className="hover:bg-orange-50/10 transition-colors">
+                    <tr key={item.id} className={`${rowClass} transition-colors`}>
                       <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-400">{globalIndex}</td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap font-bold text-indigo-700">{formatDate(item.date)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">{item.studentName}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 font-bold text-gray-900">
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          {item.studentName}
+                          {isInstallmentDueSoon && (
+                            <span className="text-[8px] font-bold text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                              {item.channel === 'Job Assistance' ? `Due ${daysUntilInstallment}d` : `2nd in ${daysUntilInstallment}d`}
+                            </span>
+                          )}
+                          {isInstallmentOverdue && (
+                            <span className="text-[8px] font-bold text-red-700 bg-red-100 border border-red-200 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                              {item.channel === 'Job Assistance' ? 'OVERDUE' : '2nd OVERDUE'}
+                            </span>
+                          )}
+                          {!isInstallmentDueSoon && !isInstallmentOverdue && item.paidAmount > 0 && item.pendingAmount > 0 && (
+                            <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                              item.channel === 'Job Assistance'
+                                ? (item.paidAmount >= item.totalCourseFee / 2
+                                  ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                  : 'text-orange-700 bg-orange-50 border border-orange-200')
+                                : (item.payments && item.payments.length >= 2)
+                                  ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                  : 'text-blue-700 bg-blue-50 border border-blue-200'
+                            }`}>
+                              {item.channel === 'Job Assistance'
+                                ? (item.paidAmount >= item.totalCourseFee / 2 ? 'Half Paid' : 'Pending')
+                                : (item.payments && item.payments.length >= 2) ? '1st Paid ✓' : 'Reg Done'}
+                            </span>
+                          )}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 border-b border-gray-100 whitespace-nowrap">{item.studentMobile}</td>
                       <td className="px-3 py-2 border-b border-gray-100 max-w-40 truncate font-semibold text-gray-800">{item.courseName}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee - (item.discount || 0))}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
-                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">{formatCurrency(item.pendingAmount)}</td>
+                      <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">
+                        {formatCurrency(item.pendingAmount)}
+                        {item.discount > 0 && <span className="block text-[9px] font-medium text-yellow-600">disc: -{formatCurrency(item.discount)}</span>}
+                      </td>
+                      {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
+                        <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">
+                          {item.totalCourseFee === 15000 ? formatCurrency(Math.ceil(item.pendingAmount / 2)) : formatCurrency(item.pendingAmount)}
+                        </td>
+                      )}
+                      {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') && (
+                        <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">{formatCurrency((item as any).extendedAmount || 0)}</td>
+                      )}
                       <td className="px-3 py-2 border-b border-gray-100 font-semibold">
                         <select
                           value={item.courseStartDate ? item.courseStartDate.slice(0, 7) : ''}
@@ -1042,10 +1315,15 @@ export default function OperationsDashboard() {
                           className="text-xs font-semibold bg-transparent border border-gray-200 rounded-lg px-1.5 py-1 cursor-pointer focus:outline-none focus:ring-1 focus:ring-orange-400"
                         >
                           {(() => {
-                            const months = []
+                            const months: React.ReactNode[] = []
+                            const seen = new Set<string>()
                             for (let i = -3; i <= 12; i++) {
-                              const d = new Date(); d.setMonth(d.getMonth() + i); d.setDate(1)
-                              const val = d.toISOString().slice(0, 7)
+                              const d = new Date()
+                              d.setDate(1)
+                              d.setMonth(d.getMonth() + i)
+                              const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+                              if (seen.has(val)) continue
+                              seen.add(val)
                               const label = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
                               months.push(<option key={val} value={val}>{label}</option>)
                             }
@@ -1084,6 +1362,7 @@ export default function OperationsDashboard() {
                               setViewEnrollment(item)
                               setRescheduleDate(item.courseStartDate)
                               setEditDateMode(false)
+                              setEditMode(false)
                               setShowCollectForm(false)
                               setShowLinkGenForm(false)
                               setLinkGenAmount('')
@@ -1120,6 +1399,17 @@ export default function OperationsDashboard() {
                           >
                             <Star className="h-3 w-3 mr-1" /> {feedbackMap[item.id] ? `Reviewed ⭐${feedbackMap[item.id].rating}` : 'Feedback'}
                           </Button>
+                          {item.pendingAmount > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => { setReminderStudent(item); setReminderAmount(String(item.pendingAmount)); setReminderDueDate(''); setReminderMethod(null); setReminderOpen(true) }}
+                              className="bg-blue-50 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200 hover:border-blue-300 h-6.5 px-2.5 text-[10.5px] font-bold rounded-xl shadow-xs transition-all duration-150"
+                              title="Send payment reminder"
+                            >
+                              <Bell className="h-3 w-3 mr-1" /> Remind
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1233,7 +1523,7 @@ export default function OperationsDashboard() {
       </Card>
 
       {/* View Student Sales Profile Details Modal */}
-      <Modal open={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Student Sales Profile" size="lg">
+      <Modal open={viewModalOpen} onClose={() => { setViewModalOpen(false); setEditMode(false) }} title="Student Sales Profile" size="lg">
         {viewEnrollment && (
           <div className="space-y-4">
             <div className="flex items-start justify-between border-b pb-3 gap-4">
@@ -1241,7 +1531,31 @@ export default function OperationsDashboard() {
                 <h3 className="font-black text-gray-900 text-base">{viewEnrollment.studentName}</h3>
                 <span className="text-xs text-gray-400 block mt-0.5 font-medium">System Reference ID: {viewEnrollment.id}</span>
               </div>
-              <div className="text-right">
+              <div className="text-right flex items-center gap-2">
+                {!editMode && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditForm({
+                        studentName: viewEnrollment.studentName,
+                        studentEmail: viewEnrollment.studentEmail,
+                        studentMobile: viewEnrollment.studentMobile,
+                        courseName: viewEnrollment.courseName,
+                        totalCourseFee: String(viewEnrollment.totalCourseFee),
+                        paidAmount: String(viewEnrollment.paidAmount),
+                        discount: String(viewEnrollment.discount || 0),
+                        reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : 'none',
+                        extendedDate: viewEnrollment.installmentDueDate || '',
+                        extendedAmount: (viewEnrollment as any).extendedAmount ? String((viewEnrollment as any).extendedAmount) : '',
+                      })
+                      setEditMode(true)
+                    }}
+                    className="border-orange-200 hover:bg-orange-50 text-orange-600 font-bold h-7 text-xs"
+                  >
+                    ✏️ Edit Details
+                  </Button>
+                )}
                 {viewEnrollment.status === 'PAID' && (
                   <Badge className="bg-green-100 text-green-800 border-green-200 text-xs px-2.5 py-0.5 font-bold">Fully Settled</Badge>
                 )}
@@ -1250,6 +1564,163 @@ export default function OperationsDashboard() {
                 )}
               </div>
             </div>
+
+            {/* Edit Mode Form */}
+            {editMode && (
+              <div className="border border-orange-200 bg-orange-50/30 p-4 rounded-xl space-y-3">
+                <div className="flex items-center justify-between border-b border-orange-200 pb-2">
+                  <span className="text-xs font-bold text-orange-800 flex items-center gap-1">✏️ Edit Enrollment Details</span>
+                  <button type="button" onClick={() => setEditMode(false)} className="text-gray-400 hover:text-gray-600">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Student Name</label>
+                    <Input value={editForm.studentName} onChange={e => setEditForm({ ...editForm, studentName: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Email</label>
+                    <Input value={editForm.studentEmail} onChange={e => setEditForm({ ...editForm, studentEmail: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Mobile</label>
+                    <Input value={editForm.studentMobile} onChange={e => setEditForm({ ...editForm, studentMobile: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Course Name</label>
+                    <Input value={editForm.courseName} onChange={e => setEditForm({ ...editForm, courseName: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Total Course Fee (₹)</label>
+                    <Input type="number" value={editForm.totalCourseFee} onChange={e => setEditForm({ ...editForm, totalCourseFee: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Paid Amount (₹)</label>
+                    <Input type="number" value={editForm.paidAmount} onChange={e => setEditForm({ ...editForm, paidAmount: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Discount (₹)</label>
+                    <Input type="number" value={editForm.discount} onChange={e => setEditForm({ ...editForm, discount: e.target.value })} className="h-8 rounded-lg bg-white" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Reason for Change</label>
+                    <select
+                      value={editForm.reason}
+                      onChange={e => setEditForm({ ...editForm, reason: e.target.value as any })}
+                      className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 h-8 text-xs focus:outline-none focus:ring-1 focus:ring-orange-400"
+                    >
+                      <option value="none">None</option>
+                      <option value="discount">Discount</option>
+                      <option value="middle_drop">Middle Drop</option>
+                      <option value="extended">Extended Date</option>
+                    </select>
+                  </div>
+                  {editForm.reason === 'extended' && (
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Extended Due Date</label>
+                        <Input type="date" value={editForm.extendedDate} onChange={e => setEditForm({ ...editForm, extendedDate: e.target.value })} className="h-8 rounded-lg bg-white" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount for Extended Date (₹)</label>
+                        <Input type="number" value={editForm.extendedAmount} onChange={e => setEditForm({ ...editForm, extendedAmount: e.target.value })} placeholder="e.g. 5000" className="h-8 rounded-lg bg-white" />
+                      </div>
+                    </>
+                  )}
+                  <div className="flex flex-col justify-end">
+                    <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
+                    <span className="text-xs font-bold text-orange-600 h-8 flex items-center">
+                      ₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Payment Status Summary */}
+                {viewEnrollment.pendingAmount > 0 && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 mt-2">
+                    <p className="text-[10px] font-bold text-blue-700 mb-1">Payment Summary</p>
+                    <div className="grid grid-cols-3 gap-2 text-[10px]">
+                      <div className="text-center">
+                        <p className="font-bold text-gray-900">₹{Number(editForm.totalCourseFee || 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Total Course</p>
+                      </div>
+                      <div className="text-center">
+                        <p className="font-bold text-emerald-600">₹{Number(editForm.paidAmount || 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Reg/Paid</p>
+                      </div>
+                      <div className="text-center">
+                        <p className="font-bold text-orange-600">₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}</p>
+                        <p className="text-gray-500">Yet to Pay</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className="flex justify-end gap-1.5 pt-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditMode(false)} className="h-7 text-xs font-semibold">
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={savingEdit}
+                    onClick={async () => {
+                      setSavingEdit(true)
+                      try {
+                        const res = await authFetch('/operations/enrollments/edit', {
+                          method: 'PUT',
+                          body: JSON.stringify({
+                            enrollmentId: viewEnrollment.id,
+                            studentName: editForm.studentName,
+                            studentEmail: editForm.studentEmail,
+                            studentMobile: editForm.studentMobile,
+                            courseName: editForm.courseName,
+                            totalCourseFee: Number(editForm.totalCourseFee),
+                            paidAmount: Number(editForm.paidAmount),
+                            discount: Number(editForm.discount) || 0,
+                            reason: editForm.reason,
+                            extendedDate: editForm.extendedDate || null,
+                            extendedAmount: Number(editForm.extendedAmount) || null,
+                          }),
+                        })
+                        const result = await res.json()
+                        if (result.success) {
+                          addToast({ title: 'Updated', description: 'Enrollment details updated successfully. Changes reflected everywhere.', type: 'success' })
+                          setEditMode(false)
+                          // Update local state
+                          const newTotal = Number(editForm.totalCourseFee)
+                          const newPaid = Number(editForm.paidAmount)
+                          const newDiscount = Number(editForm.discount) || 0
+                          const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
+                          setViewEnrollment({
+                            ...viewEnrollment,
+                            studentName: editForm.studentName,
+                            studentEmail: editForm.studentEmail,
+                            studentMobile: editForm.studentMobile,
+                            courseName: editForm.courseName,
+                            totalCourseFee: newTotal,
+                            paidAmount: newPaid,
+                            pendingAmount: newPending,
+                            discount: newDiscount,
+                            status: newPending === 0 ? 'PAID' : viewEnrollment.status,
+                          })
+                          void fetchDashboardData()
+                        } else {
+                          addToast({ title: 'Failed', description: result.message || 'Could not update enrollment.', type: 'error' })
+                        }
+                      } catch (err) {
+                        console.error(err)
+                        addToast({ title: 'Error', description: 'Network error updating enrollment.', type: 'error' })
+                      } finally {
+                        setSavingEdit(false)
+                      }
+                    }}
+                    className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-7 text-xs"
+                  >
+                    {savingEdit ? 'Saving...' : 'Save Changes'}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Box 1: Contact Details */}
@@ -1305,7 +1776,7 @@ export default function OperationsDashboard() {
             </div>
 
             {/* Financial Status Summary */}
-            <div className="grid grid-cols-3 gap-3 p-3.5 bg-gray-900 text-white rounded-xl text-center">
+            <div className="grid grid-cols-4 gap-3 p-3.5 bg-gray-900 text-white rounded-xl text-center">
               <div>
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Total Course Fee</span>
                 <span className="text-base font-black tracking-tight">{formatCurrency(viewEnrollment.totalCourseFee)}</span>
@@ -1314,6 +1785,12 @@ export default function OperationsDashboard() {
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Amount Collected</span>
                 <span className="text-base font-black text-emerald-400 tracking-tight">{formatCurrency(viewEnrollment.paidAmount)}</span>
               </div>
+              {viewEnrollment.discount > 0 && (
+                <div className="border-r border-white/10">
+                  <span className="text-[9px] font-bold opacity-60 uppercase block">Discount</span>
+                  <span className="text-base font-black text-yellow-400 tracking-tight">- {formatCurrency(viewEnrollment.discount)}</span>
+                </div>
+              )}
               <div>
                 <span className="text-[9px] font-bold opacity-60 uppercase block">Outstanding Balance</span>
                 <span className="text-base font-black text-orange-400 tracking-tight">{formatCurrency(viewEnrollment.pendingAmount)}</span>
@@ -1359,10 +1836,65 @@ export default function OperationsDashboard() {
             {/* In-Modal Payment Collection Form (Requested Update) */}
             {viewEnrollment.pendingAmount > 0 && (
               <div className="border border-emerald-100 bg-emerald-50/10 p-3.5 rounded-xl space-y-3">
+                {/* Installment status banner — always show when partial payment exists */}
+                {viewEnrollment.paidAmount > 0 && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                        {viewEnrollment.channel === 'Job Assistance' ? (
+                          viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
+                            ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                            : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                        ) : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                          ? `✓ 1st Installment Paid — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                          : `✓ Registration Done — ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                        }
+                      </p>
+                      <p className="text-[10px] text-gray-500 mt-0.5">
+                        {viewEnrollment.channel === 'Job Assistance' ? (
+                          <>Remaining balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        ) : (viewEnrollment.payments && viewEnrollment.payments.length >= 2) ? (
+                          <>Pending next installment: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        ) : (
+                          <>Pending course fee: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></>
+                        )}
+                        {viewEnrollment.installmentDueDate && (
+                          <span className="ml-1.5 text-gray-600">
+                            • Due: <strong>{new Date(viewEnrollment.installmentDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong>
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {(() => {
+                      if (!viewEnrollment.installmentDueDate) return null
+                      const daysLeft = Math.floor((new Date(viewEnrollment.installmentDueDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
+                      if (daysLeft < 0) return (
+                        <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-200 px-2 py-1 rounded-md">
+                          OVERDUE by {Math.abs(daysLeft)}d
+                        </span>
+                      )
+                      if (daysLeft <= 3) return (
+                        <span className="text-[9px] font-bold text-amber-600 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md">
+                          Due in {daysLeft}d
+                        </span>
+                      )
+                      return null
+                    })()}
+                  </div>
+                )}
+
                 {!showCollectForm && !showLinkGenForm ? (
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-800">Unpaid Outstanding Dues Available</h4>
+                      <h4 className="text-xs font-bold text-emerald-800">
+                        {viewEnrollment.paidAmount > 0
+                          ? (viewEnrollment.channel === 'Job Assistance'
+                            ? 'Remaining Balance Payment Pending'
+                            : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                              ? '2nd Installment Payment Pending'
+                              : '1st Installment Payment Pending')
+                          : 'Unpaid Outstanding Dues Available'}
+                      </h4>
                       <p className="text-[10px] text-gray-500 mt-0.5">Offline/physical logs or online payment links can be created below.</p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1372,6 +1904,7 @@ export default function OperationsDashboard() {
                           setPayAmount(String(viewEnrollment.pendingAmount))
                           setPayMode('CASH')
                           setPayNotes('')
+                          setPayDiscount('')
                           setShowCollectForm(true)
                         }}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-sm"
@@ -1383,6 +1916,8 @@ export default function OperationsDashboard() {
                         onClick={() => {
                           setLinkGenAmount(String(viewEnrollment.pendingAmount))
                           setGeneratedLink('')
+                          setLinkGenStep('amount')
+                          setLinkInstallmentDueDate('')
                           setShowLinkGenForm(true)
                         }}
                         className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-8 text-xs shadow-sm"
@@ -1439,6 +1974,32 @@ export default function OperationsDashboard() {
                       />
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Discount (₹) <span className="text-gray-400 font-normal">— optional</span></label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max={viewEnrollment.pendingAmount}
+                          value={payDiscount}
+                          onChange={e => setPayDiscount(e.target.value)}
+                          placeholder="e.g. 1500"
+                          className="h-8 rounded-lg bg-white placeholder:text-gray-300"
+                        />
+                        {Number(payDiscount) > 0 && (
+                          <p className="text-[9px] text-emerald-600 mt-0.5 font-medium">
+                            Student pays ₹{(Number(payAmount) || 0).toLocaleString()}, discount of ₹{Number(payDiscount).toLocaleString()} applied. Effective pending after: ₹{Math.max(viewEnrollment.pendingAmount - (Number(payAmount) || 0) - Number(payDiscount), 0).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <span className="text-[10px] text-gray-400 font-semibold block mb-1">Net outstanding after payment:</span>
+                        <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
+                          ₹{Math.max(viewEnrollment.pendingAmount - (Number(payAmount) || 0) - (Number(payDiscount) || 0), 0).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+
                     <div className="flex justify-end gap-1.5 pt-1">
                       <Button type="button" size="sm" variant="outline" onClick={() => setShowCollectForm(false)} className="h-7 text-xs font-semibold">
                         Cancel
@@ -1460,37 +2021,110 @@ export default function OperationsDashboard() {
                     </div>
 
                     {!generatedLink ? (
-                      <form onSubmit={handleGeneratePaymentLink} className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-500 mb-1">Link Amount (INR)</label>
-                            <Input
-                              type="number"
-                              required
-                              min="1"
-                              max={viewEnrollment.pendingAmount}
-                              value={linkGenAmount}
-                              onChange={e => setLinkGenAmount(e.target.value)}
-                              className="h-8 rounded-lg bg-white"
-                            />
-                          </div>
-                          <div className="flex flex-col justify-end">
-                            <span className="text-[10px] text-gray-400 font-semibold block mb-1">Remaining Dues after payment:</span>
-                            <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
-                              {formatCurrency(Math.max(viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0), 0))}
-                            </span>
-                          </div>
-                        </div>
+                      <>
+                        {linkGenStep === 'amount' && (
+                          <form onSubmit={handleGeneratePaymentLink} className="space-y-3">
+                            {/* Show installment status if partial payment already made */}
+                            {viewEnrollment.paidAmount > 0 && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                                <p className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                                  {viewEnrollment.channel === 'Job Assistance'
+                                    ? (viewEnrollment.paidAmount >= viewEnrollment.totalCourseFee / 2
+                                      ? `✓ Half Payment Done — ₹${viewEnrollment.paidAmount.toLocaleString()}`
+                                      : `⏳ Pending — ₹${viewEnrollment.paidAmount.toLocaleString()} received`)
+                                    : (viewEnrollment.payments && viewEnrollment.payments.length >= 2)
+                                      ? `✓ 1st Installment Paid — ₹${viewEnrollment.paidAmount.toLocaleString()}`
+                                      : `✓ Registration Done — ₹${viewEnrollment.paidAmount.toLocaleString()}`}
+                                </p>
+                                <p className="text-[10px] text-gray-500 mt-0.5">
+                                  Outstanding balance: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong>
+                                </p>
+                              </div>
+                            )}
 
-                        <div className="flex justify-end gap-1.5 pt-1">
-                          <Button type="button" size="sm" variant="outline" onClick={() => setShowLinkGenForm(false)} className="h-7 text-xs font-semibold">
-                            Cancel
-                          </Button>
-                          <Button type="submit" size="sm" disabled={generatingLink} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs">
-                            {generatingLink ? 'Generating...' : 'Confirm Generate'}
-                          </Button>
-                        </div>
-                      </form>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-500 mb-1">Link Amount (INR)</label>
+                                <Input
+                                  type="number"
+                                  required
+                                  min="1"
+                                  max={viewEnrollment.pendingAmount}
+                                  value={linkGenAmount}
+                                  onChange={e => setLinkGenAmount(e.target.value)}
+                                  className="h-8 rounded-lg bg-white"
+                                />
+                              </div>
+                              <div className="flex flex-col justify-end">
+                                <span className="text-[10px] text-gray-400 font-semibold block mb-1">Remaining Dues after payment:</span>
+                                <span className="text-xs font-bold text-gray-750 h-8 flex items-center">
+                                  {formatCurrency(Math.max(viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0), 0))}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex justify-end gap-1.5 pt-1">
+                              <Button type="button" size="sm" variant="outline" onClick={() => setShowLinkGenForm(false)} className="h-7 text-xs font-semibold">
+                                Cancel
+                              </Button>
+                              <Button type="submit" size="sm" disabled={generatingLink} className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs">
+                                {generatingLink ? 'Generating...' : (
+                                  viewEnrollment.paidAmount > 0 && (viewEnrollment.pendingAmount - (Number(linkGenAmount) || 0)) > 0
+                                    ? 'Next →'
+                                    : 'Confirm Generate'
+                                )}
+                              </Button>
+                            </div>
+                          </form>
+                        )}
+
+                        {linkGenStep === 'duedate' && (
+                          <div className="space-y-3">
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                              <p className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                                {viewEnrollment.channel === 'Job Assistance'
+                                  ? `✓ ₹${viewEnrollment.paidAmount.toLocaleString()} received`
+                                  : `✓ 1st Installment Done — ₹${viewEnrollment.paidAmount.toLocaleString()} paid`}
+                              </p>
+                              <p className="text-[10px] text-gray-600 mt-0.5">
+                                Generating link for remaining balance: <strong>₹{Number(linkGenAmount).toLocaleString()}</strong>
+                              </p>
+                              {(viewEnrollment.pendingAmount - Number(linkGenAmount)) > 0 && (
+                                <p className="text-[10px] text-gray-500 mt-0.5">
+                                  Will still remain after this: ₹{(viewEnrollment.pendingAmount - Number(linkGenAmount)).toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-700 block mb-1.5">Payment Due Date *</label>
+                              <input
+                                type="date"
+                                value={linkInstallmentDueDate}
+                                onChange={e => setLinkInstallmentDueDate(e.target.value)}
+                                min={new Date().toISOString().slice(0, 10)}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400"
+                              />
+                              <p className="text-[10px] text-gray-400 mt-1">Set when the student should pay. Reminder triggers 3 days before due date.</p>
+                            </div>
+
+                            <div className="flex justify-end gap-1.5 pt-1">
+                              <Button type="button" size="sm" variant="outline" onClick={() => setLinkGenStep('amount')} className="h-7 text-xs font-semibold">
+                                Back
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={!linkInstallmentDueDate || generatingLink}
+                                onClick={(e) => { setLinkGenStep('generate'); handleGeneratePaymentLink(e as any) }}
+                                className="bg-orange-600 hover:bg-orange-700 text-white font-bold h-7 text-xs"
+                              >
+                                {generatingLink ? 'Generating...' : 'Set Date & Generate Link'}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="space-y-3 bg-white p-3 rounded-lg border border-orange-100">
                         <div className="space-y-1">
@@ -1918,6 +2552,205 @@ export default function OperationsDashboard() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ 2ND INSTALLMENT DATE PROMPT ═══ */}
+      {showInstallmentPrompt && viewEnrollment && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowInstallmentPrompt(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="bg-gradient-to-br from-orange-500 to-orange-600 px-5 py-4 text-white">
+              <h3 className="text-base font-bold">1st Installment Received ✓</h3>
+              <p className="text-xs text-orange-100 mt-0.5">Set due date for the 2nd installment</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-gray-50 rounded-xl p-3 text-sm">
+                <p className="text-gray-600">Student: <strong>{viewEnrollment.studentName}</strong></p>
+                <p className="text-gray-600">Pending: <strong className="text-red-600">₹{viewEnrollment.pendingAmount.toLocaleString()}</strong></p>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">2nd Installment Due Date *</label>
+                <input
+                  type="date"
+                  value={installmentDueDate}
+                  onChange={e => setInstallmentDueDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">You'll get a reminder 3 days before. After due date it goes OVERDUE.</p>
+              </div>
+              <div className="flex gap-3">
+                <Button size="sm" variant="outline" className="flex-1" onClick={() => setShowInstallmentPrompt(false)}>Skip</Button>
+                <Button
+                  size="sm"
+                  disabled={!installmentDueDate || savingInstallmentDate}
+                  onClick={handleSaveInstallmentDate}
+                  className="flex-1 bg-orange-500 hover:bg-orange-600 text-white"
+                >
+                  {savingInstallmentDate ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                  Set Date
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ CALL LOG DUE DATE PROMPT ═══ */}
+      {callDueDatePrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setCallDueDatePrompt(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="bg-gradient-to-br from-blue-500 to-blue-600 px-5 py-4 text-white">
+              <h3 className="text-base font-bold">Call Logged ✓</h3>
+              <p className="text-xs text-blue-100 mt-0.5">Set next payment due date for reminder</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-gray-50 rounded-xl p-3 text-sm">
+                <p className="text-gray-600">Student: <strong>{callDueDatePrompt.enrollment.studentName}</strong></p>
+                <p className="text-gray-600">Pending: <strong className="text-red-600">₹{callDueDatePrompt.enrollment.pendingAmount.toLocaleString()}</strong></p>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">Payment Due Date *</label>
+                <input
+                  type="date"
+                  value={callDueDate}
+                  onChange={e => setCallDueDate(e.target.value)}
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Reminder will appear on this date in the dashboard.</p>
+              </div>
+              <div className="flex gap-3">
+                <Button size="sm" variant="outline" className="flex-1" onClick={() => setCallDueDatePrompt(null)}>Cancel</Button>
+                <Button
+                  size="sm"
+                  disabled={!callDueDate || savingCallLog}
+                  onClick={handleConfirmCallLog}
+                  className="flex-1 bg-blue-500 hover:bg-blue-600 text-white"
+                >
+                  {savingCallLog ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                  Set Date & Log Call
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ SEND REMINDER MODAL ═══ */}
+      {reminderOpen && reminderStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setReminderOpen(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Send Payment Reminder</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{reminderStudent.studentName} • {reminderStudent.courseName}</p>
+              </div>
+              <button onClick={() => setReminderOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+            </div>
+            <div className="p-6 space-y-4">
+              {/* Method selection */}
+              {!reminderMethod && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-gray-700">Choose how to send the reminder:</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button onClick={() => setReminderMethod('whatsapp')}
+                      className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 hover:border-green-400 hover:bg-green-50 transition-all">
+                      <Phone className="w-6 h-6 text-green-600" />
+                      <span className="text-sm font-bold text-gray-700">WhatsApp</span>
+                    </button>
+                    <button onClick={() => setReminderMethod('email')}
+                      className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 hover:border-blue-400 hover:bg-blue-50 transition-all">
+                      <Mail className="w-6 h-6 text-blue-600" />
+                      <span className="text-sm font-bold text-gray-700">Email</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Amount input after method selection */}
+              {reminderMethod && (
+                <div className="space-y-4">
+                  <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                    <p className="text-xs text-gray-500">Student: <strong>{reminderStudent.studentName}</strong></p>
+                    <p className="text-xs text-gray-500">Course: <strong>{reminderStudent.courseName}</strong></p>
+                    <p className="text-xs text-gray-500">Method: <strong className={reminderMethod === 'whatsapp' ? 'text-green-600' : 'text-blue-600'}>{reminderMethod === 'whatsapp' ? 'WhatsApp' : 'Email'}</strong></p>
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-gray-700 block mb-1">Reminder Amount (₹)</label>
+                    <Input
+                      type="number"
+                      value={reminderAmount}
+                      onChange={e => setReminderAmount(e.target.value)}
+                      placeholder="Enter pending amount"
+                      className="text-lg font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-gray-700 block mb-1">Clear Before Date</label>
+                    <Input
+                      type="date"
+                      value={reminderDueDate}
+                      onChange={e => setReminderDueDate(e.target.value)}
+                      className="text-sm"
+                    />
+                  </div>
+                  <div className="flex gap-3">
+                    <Button variant="outline" className="flex-1" onClick={() => setReminderMethod(null)}>Back</Button>
+                    <Button
+                      className={`flex-1 text-white font-bold ${reminderMethod === 'whatsapp' ? 'bg-green-500 hover:bg-green-600' : 'bg-blue-500 hover:bg-blue-600'}`}
+                      disabled={!reminderAmount || reminderSending}
+                      onClick={async () => {
+                        setReminderSending(true)
+                        try {
+                          const res = await authFetch('/operations/send-reminder', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              studentName: reminderStudent.studentName,
+                              studentEmail: reminderStudent.studentEmail,
+                              studentMobile: reminderStudent.studentMobile,
+                              amount: Number(reminderAmount),
+                              paidAmount: reminderStudent.paidAmount,
+                              dueDate: reminderDueDate ? new Date(reminderDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
+                              courseName: reminderStudent.courseName,
+                              method: reminderMethod,
+                            }),
+                          })
+                          const data = await res.json()
+                          if (data.success) {
+                            if (reminderMethod === 'whatsapp' && data.whatsappUrl) {
+                              // Use location.assign to avoid popup blocker
+                              const link = document.createElement('a')
+                              link.href = data.whatsappUrl
+                              link.target = '_blank'
+                              link.rel = 'noopener noreferrer'
+                              document.body.appendChild(link)
+                              link.click()
+                              document.body.removeChild(link)
+                            }
+                            addToast({ title: 'Reminder Sent', description: `${reminderMethod === 'whatsapp' ? 'WhatsApp' : 'Email'} reminder sent to ${reminderStudent.studentName}`, type: 'success' })
+                            setReminderOpen(false)
+                          } else {
+                            addToast({ title: 'Failed', description: data.message || 'Could not send reminder', type: 'error' })
+                          }
+                        } catch (e: any) {
+                          addToast({ title: 'Error', description: e.message || 'Failed to send', type: 'error' })
+                        } finally {
+                          setReminderSending(false)
+                        }
+                      }}
+                    >
+                      {reminderSending ? <RefreshCw className="w-4 h-4 animate-spin mr-1" /> : <Send className="w-4 h-4 mr-1" />}
+                      Send Reminder
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -26,6 +26,14 @@ export type Employee = {
   panNumber: string
   uanNumber: string
   notes: string
+  onboardingDate: string | null
+  ojtStartDate: string | null
+  ojtEndDate: string | null
+  trainingStartDate: string | null
+  trainingEndDate: string | null
+  probationPeriod: string
+  exitDate: string | null
+  exitReason: string | null
   createdAt: string
   updatedAt: string
 }

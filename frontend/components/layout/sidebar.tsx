@@ -53,6 +53,8 @@ const teamLeadMenuItems = [
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
   { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: UserCheck, label: 'Team Members', href: '/team-members' },
+  { icon: Globe, label: 'Get Started', href: '/team-leads/get-started' },
+  { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
 ]
