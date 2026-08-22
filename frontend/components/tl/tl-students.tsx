@@ -4,7 +4,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Search, Download, RefreshCw, GraduationCap, Users, Phone, Mail, MapPin, Building, Plus } from 'lucide-react'
+import { Search, RefreshCw, GraduationCap, Users, Phone, Mail, MapPin, Building, Plus } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { formatCurrency } from '@/lib/utils'
 import { authFetch } from '@/lib/auth'
 import { useToast, ToastContainer } from '@/components/ui/toast'
@@ -172,7 +174,7 @@ export function TLStudents({
             <Plus className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Add Student</span>
           </Button>
           <Button variant="outline" size="sm" onClick={fetchStudents}><RefreshCw className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Refresh</span></Button>
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Export CSV</span></Button>
+          <AnimatedDownloadButton onClick={handleExport} label="Export CSV" size="sm" variant="outline" />
         </div>
       </div>
 
@@ -229,7 +231,7 @@ export function TLStudents({
       <Card className="border border-gray-200 bg-white">
         <CardContent className="p-0">
           {loading ? (
-            <div className="flex items-center justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+            <div className="flex items-center justify-center py-12"><AdyapanLoader message="Loading students" size="sm" /></div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1000px]">

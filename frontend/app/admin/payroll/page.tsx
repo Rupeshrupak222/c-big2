@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatCurrency } from '@/lib/utils';
 import * as salaryApi from '@/lib/salary-api';
+import { AdyapanLoader } from '@/components/ui/adyapan-loader';
 import { hrApi } from '@/lib/hr-api';
 import { useToast } from '@/hooks/use-toast';
 
@@ -500,7 +501,7 @@ export default function SalaryPage() {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-16 gap-2 text-gray-400"><Loader2 size={18} className="animate-spin" /> Loading payroll data...</div>
+        <div className="flex items-center justify-center py-16"><AdyapanLoader message="Loading payroll data" /></div>
       ) : activeTab === 'dashboard' ? (
         <PayrollDashboard employees={employees} salaryData={salaryData} totalPayroll={totalPayroll} totalDeductions={totalDeductions} totalBaseSalary={totalBaseSalary} avgAttendance={avgAttendance} month={month} year={year} onAddEmployee={() => { setActiveTab('employees'); setShowEmpModal(true); }} onImport={() => setShowImportModal(true)} />
       ) : activeTab === 'attendance' ? (
@@ -842,8 +843,8 @@ function AttendanceView({ employees, month, year, getStatus: _getStatus, isWeekO
       <Card>
         <CardContent className="p-0">
           {loadingDaily ? (
-            <div className="flex items-center justify-center py-12 gap-2 text-gray-500">
-              <Loader2 size={18} className="animate-spin" /> Loading attendance...
+            <div className="flex items-center justify-center py-12">
+              <AdyapanLoader message="Loading attendance" size="sm" />
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1197,8 +1198,8 @@ function MonthlyAttendanceView({ employees, year }: { employees: Employee[]; yea
   const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   if (loading) return (
-    <div className="flex items-center justify-center py-16 gap-2 text-gray-500">
-      <Loader2 size={18} className="animate-spin" /> Loading monthly attendance data...
+    <div className="flex items-center justify-center py-16">
+      <AdyapanLoader message="Loading monthly attendance data" />
     </div>
   );
 

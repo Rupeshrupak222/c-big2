@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Pencil, Trash2, Loader2, GripVertical, Check, X, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { authFetch } from '@/lib/auth'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 type Domain = {
   id: string
@@ -257,7 +258,7 @@ export default function DomainsManagementPage() {
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center py-16">
-            <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+            <AdyapanLoader message="Loading domains" />
           </div>
         ) : filteredDomains.length === 0 ? (
           <div className="text-center py-16 text-gray-400">

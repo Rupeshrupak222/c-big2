@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Bell, Check, Trash2, RefreshCw, Zap } from 'lucide-react'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { hrApi } from '@/lib/hr-api'
 import { createClient } from '@/lib/supabase/client'
 import type { Announcement } from '@/types/hr'
@@ -158,8 +159,7 @@ export default function NotificationsPage() {
       {!error && loading && (
         <Card className="border-0 shadow-lg">
           <CardContent className="text-center py-16">
-            <RefreshCw className="mx-auto h-10 w-10 animate-spin text-orange-400 mb-4" />
-            <h3 className="text-lg font-bold text-gray-500">Loading live messages from Firebase…</h3>
+            <AdyapanLoader message="Loading live messages" />
           </CardContent>
         </Card>
       )}

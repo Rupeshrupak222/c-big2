@@ -6,7 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ToastContainer, useToast } from '@/components/ui/toast'
-import { BarChart3, Download, TrendingUp, Users, DollarSign, FileText, Calendar, Loader2, RefreshCw, AlertCircle } from 'lucide-react'
+import { BarChart3, Download, TrendingUp, Users, DollarSign, Calendar, Loader2, RefreshCw, AlertCircle } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import { formatCurrency } from '@/lib/utils'
 import { adminApi } from '@/lib/admin-api'
 import type { AdminDashboardData, RecentTransaction } from '@/lib/admin-api'
@@ -154,9 +155,7 @@ export default function ReportsPage() {
           <Button variant="outline" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Refresh
           </Button>
-          <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => REPORT_DEFS.forEach(r => handleDownload(r.key, r.title))} disabled={loading}>
-            <FileText className="h-4 w-4 mr-2" />Export All
-          </Button>
+          <AnimatedDownloadButton onClick={() => REPORT_DEFS.forEach(r => handleDownload(r.key, r.title))} label="Export All" />
         </div>
       </div>
 

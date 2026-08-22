@@ -23,6 +23,7 @@ import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
 import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
@@ -319,7 +320,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
                 ))}
               </div>
             </div>
-            {leadsLoading && <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>}
+            {leadsLoading && <div className="flex items-center justify-center py-12"><AdyapanLoader message="Loading leads" size="sm" /></div>}
             {!leadsLoading && leadsError && <div className="p-4 text-sm text-red-500 text-center">{leadsError}<button onClick={fetchLeads} className="block mx-auto mt-2 text-orange-500 text-xs underline">Retry</button></div>}
             {!leadsLoading && !leadsError && filteredLeads.length === 0 && <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-10 h-10 mb-2 opacity-30" /><p className="text-sm">No leads found</p></div>}
             {!leadsLoading && !leadsError && filteredLeads.map(lead => {
@@ -362,7 +363,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
 
         {/* ── HISTORY TAB ── */}
         {activeTab === 'history' && (!isNonSales || member.dbRole === 'HR') && (() => {
-          if (leadsLoading) return <div className="flex items-center justify-center py-12"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>
+          if (leadsLoading) return <div className="flex items-center justify-center py-12"><AdyapanLoader message="Loading leads" size="sm" /></div>
           if (leads.length === 0) return <div className="flex flex-col items-center py-12 text-gray-400"><Target className="w-8 h-8 mb-2 opacity-30" /><p className="text-sm">No call history available</p></div>
 
           const dayMap: Record<string, { dials: number; talkTimeSeconds: number; leads: any[]; dateObj: Date }> = {}
@@ -1554,7 +1555,7 @@ function TeamFeedbackWidget() {
     return (
       <Card className="border border-gray-100 bg-white shadow-sm">
         <CardContent className="p-5 flex justify-center py-8">
-          <RefreshCw className="w-5 h-5 animate-spin text-orange-400" />
+          <AdyapanLoader message="Loading" size="sm" />
         </CardContent>
       </Card>
     )

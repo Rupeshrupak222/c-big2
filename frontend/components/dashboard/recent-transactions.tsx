@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { Search, Download, Filter, MoreHorizontal, Eye, Loader2 } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -65,9 +66,7 @@ export function RecentTransactions({ transactions = [], loading = false }: Recen
             <Badge variant="outline" className="text-xs font-medium">{filtered.length}</Badge>
           </CardTitle>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={handleExport}>
-              <Download className="h-3.5 w-3.5 mr-1.5" />Export
-            </Button>
+            <AnimatedDownloadButton onClick={handleExport} label="Export" size="sm" variant="outline" />
             <Button variant="outline" size="sm" className="h-8 w-8 p-0">
               <Filter className="h-3.5 w-3.5" />
             </Button>

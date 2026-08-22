@@ -19,6 +19,7 @@ import { createClient } from '@/lib/supabase/client'
 import { apiUrl } from '@/lib/api-base'
 import { io as socketIO } from 'socket.io-client'
 import { Modal } from '@/components/ui/modal'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Reply { by: string; text: string; at: string }
@@ -954,7 +955,7 @@ export default function TechTeamPage() {
 
   // Access check
   if (!profile) {
-    return <div className="flex items-center justify-center min-h-screen"><RefreshCw className="w-8 h-8 animate-spin text-orange-500" /></div>
+    return <div className="flex items-center justify-center min-h-screen"><AdyapanLoader message="Loading" size="lg" /></div>
   }
   if (role !== 'admin' && role !== 'superadmin' && role !== 'hr' && role !== 'tech' && role !== 'tech_lead') {
     return (
@@ -1459,7 +1460,7 @@ export default function TechTeamPage() {
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+            <div className="flex items-center justify-center py-12"><AdyapanLoader message="Loading updates" size="sm" /></div>
           ) : (
             <>
               {/* ─ Leader view: member updates + own updates ─ */}
