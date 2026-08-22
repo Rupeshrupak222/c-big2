@@ -4,6 +4,7 @@ import React from 'react'
 import { AlertCircle, Inbox, Loader2, Plus, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 export function HRPageHeader({
   title,
@@ -72,7 +73,7 @@ export function HRDataState({
   if (loading) {
     return (
       <div className="flex min-h-64 items-center justify-center rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        <Loader2 className="h-7 w-7 animate-spin text-orange-500" />
+        <AdyapanLoader message="Loading data" size="md" />
       </div>
     )
   }

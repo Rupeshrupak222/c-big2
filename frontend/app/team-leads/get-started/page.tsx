@@ -12,6 +12,7 @@ import {
   User, GraduationCap, Building2, Clock, CheckCircle2, Download, FileText,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 type Submission = {
   id: string
@@ -365,7 +366,7 @@ export default function TLGetStartedPage() {
         <CardContent className="p-0">
           {loading ? (
             <div className="flex items-center justify-center py-16">
-              <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+              <AdyapanLoader message="Loading submissions" />
             </div>
           ) : submissions.length === 0 ? (
             <div className="text-center py-16 px-4">

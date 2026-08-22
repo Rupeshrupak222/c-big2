@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Send, RefreshCw, MessageSquare, Users, UserCheck, UserPlus, Calendar, FileText, AlertCircle, Clock } from 'lucide-react'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { authFetch } from '@/lib/auth'
 
 interface DailyReport {
@@ -252,7 +253,7 @@ export default function HRMessagesPage() {
             {dateFilter && <button onClick={() => setDateFilter('')} className="text-xs text-orange-500 font-semibold hover:underline">Clear</button>}
           </div>
         </div>
-        {loading && <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" /></div>}
+        {loading && <div className="flex justify-center py-8"><AdyapanLoader message="Loading reports" size="sm" /></div>}
         {!loading && messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter)).length === 0 && (
           <p className="text-sm text-gray-400 text-center py-8">No reports sent yet. Send your first daily report above.</p>
         )}

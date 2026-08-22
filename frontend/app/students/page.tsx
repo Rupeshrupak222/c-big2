@@ -16,10 +16,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { 
-  Search, Filter, Plus, Download, MoreHorizontal,
+  Search, Filter, Plus, MoreHorizontal,
   Eye, Edit, MessageSquare, Phone, Mail, Calendar,
   Users, TrendingUp, X
 } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Student } from '@/types'
 
@@ -162,7 +163,7 @@ export default function StudentsPage() {
           <p className="text-sm text-gray-500 mt-0.5">Manage and track all student enrollments and payments.</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Export</span></Button>
+          <AnimatedDownloadButton onClick={handleExport} label="Export" size="sm" variant="outline" />
           <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={() => { setForm(emptyStudent); setAddOpen(true) }}><Plus className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Add Student</span></Button>
         </div>
       </div>

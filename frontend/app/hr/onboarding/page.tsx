@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { authFetch } from '@/lib/auth'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 type OnboardStatus = 'PENDING' | 'JOINED' | 'COMING_LATER' | 'NOT_JOINING' | 'IN_PROGRESS' | 'COMPLETED'
 
@@ -310,7 +311,7 @@ export default function OnboardingPage() {
       {/* List */}
       {loading ? (
         <div className="flex items-center justify-center py-16">
-          <RefreshCw className="w-7 h-7 animate-spin text-orange-500" />
+          <AdyapanLoader message="Loading candidates" />
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-gray-900 border border-dashed border-gray-200 dark:border-gray-700 rounded-2xl">

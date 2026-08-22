@@ -16,6 +16,7 @@ import {
   Search, Filter, Download, CreditCard, Clock, AlertTriangle, CheckCircle,
   MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp
 } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Payment } from '@/types'
 
@@ -153,7 +154,7 @@ export default function PaymentsPage() {
             <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
             {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
           </div>
-          <Button variant="outline" size="sm" onClick={handleExport}><Download className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Export</span></Button>
+          <AnimatedDownloadButton onClick={handleExport} label="Export" size="sm" variant="outline" />
           <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSendReminders}><Send className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Send Reminders</span></Button>
         </div>
       </div>
