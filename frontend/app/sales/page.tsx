@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle } from 'lucide-react'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { formatCurrency, getInitials } from '@/lib/utils'
 import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLSales } from '@/components/tl'
@@ -32,7 +33,7 @@ function EmployeeSales() {
 
   useEffect(() => { void load() }, [load])
 
-  if (loading) return <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-orange-500" /></div>
+  if (loading) return <div className="flex items-center justify-center py-20"><AdyapanLoader message="Loading sales" /></div>
   if (error) return (
     <div className="p-6">
       <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
@@ -270,7 +271,7 @@ export default function SalesPage() {
 
       {loading ? (
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+          <AdyapanLoader message="Loading sales" />
         </div>
       ) : (
         <>

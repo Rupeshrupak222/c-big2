@@ -9,8 +9,10 @@ import {
 import {
   Phone, PhoneCall, TrendingUp, Users, DollarSign, Clock, Target,
   Calendar, RefreshCw, ChevronDown, Award, Activity, UserCheck,
-  BookOpen, CreditCard, BarChart2, ArrowUpRight, ArrowDownRight, Download,
+  BookOpen, CreditCard, BarChart2, ArrowUpRight, ArrowDownRight,
 } from 'lucide-react'
+import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ADYAPAN_LOGO_BASE64 } from '@/lib/logo-base64'
@@ -294,14 +296,7 @@ export default function PerformancePage() {
           <p className="text-sm text-gray-500 mt-1">Employee performance insights with charts, KPIs, and filters</p>
         </div>
         {data && !loading && (
-          <button
-            onClick={handleDownload}
-            disabled={downloading}
-            className="flex items-center gap-2 px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-medium shadow-sm transition-all disabled:opacity-50"
-          >
-            <Download className="w-4 h-4" />
-            {downloading ? 'Downloading...' : 'Download Report'}
-          </button>
+          <AnimatedDownloadButton onClick={handleDownload} label="Download Report" />
         )}
       </div>
 
@@ -372,7 +367,7 @@ export default function PerformancePage() {
       {/* Loading */}
       {loading && (
         <div className="flex items-center justify-center py-24">
-          <RefreshCw className="w-8 h-8 animate-spin text-orange-500" />
+          <AdyapanLoader message="Loading performance data" />
         </div>
       )}
 

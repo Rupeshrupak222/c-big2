@@ -1,6 +1,7 @@
 'use client'
 import React, { useState, useEffect, useCallback } from 'react'
 import { Star, RefreshCw, CheckCircle2, MessageSquare, Phone, User, TrendingUp, Award, X, Users } from 'lucide-react'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { cn } from '@/lib/utils'
 import { authFetch, getAuthRole } from '@/lib/auth'
 import { getProfile } from '@/lib/profile-store'
@@ -183,7 +184,7 @@ export default function FeedbackPage() {
 
       {/* Feedback List */}
       {loading ? (
-        <div className="flex justify-center py-12"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+        <div className="flex justify-center py-12"><AdyapanLoader message="Loading feedbacks" size="sm" /></div>
       ) : activeFeedbacks.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-gray-900 border border-dashed border-gray-200 rounded-2xl">
           <Award className="w-12 h-12 mx-auto mb-3 text-gray-200" />
