@@ -24,8 +24,8 @@ async function getManagerDashboard(prisma, managerId, month = null) {
   let dateParams = [teamIds]
   if (month) {
     const [yr, mo] = month.split('-').map(Number)
-    const start = new Date(yr, mo - 1, 1).toISOString()
-    const end = new Date(yr, mo, 0, 23, 59, 59).toISOString()
+    const start = new Date(yr, mo - 1, 1)
+    const end = new Date(yr, mo, 0, 23, 59, 59)
     dateFilter = ` AND "createdAt" >= $2 AND "createdAt" <= $3`
     dateParams = [teamIds, start, end]
   }
