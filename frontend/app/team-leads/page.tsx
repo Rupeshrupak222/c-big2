@@ -24,8 +24,6 @@ import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
-import { AdyapanLoader } from '@/components/ui/adyapan-loader'
-import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
 import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
