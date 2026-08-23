@@ -1,7 +1,7 @@
 import { saveProfile } from '@/lib/profile-store'
 import { apiUrl } from '@/lib/api-base'
 
-export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead' | 'operational_head'
+export type LoginRole = 'admin' | 'superadmin' | 'teamlead' | 'teammember' | 'hr' | 'tech' | 'tech_lead' | 'operational_head' | 'manager'
 
 const ROLE_KEY = 'crm_login_role'
 const USER_ID_KEY = 'crm_user_id'
@@ -155,6 +155,7 @@ export function clearLocalSession(): void {
   localStorage.removeItem('crm_profile_admin')
   localStorage.removeItem('crm_profile_teamlead')
   localStorage.removeItem('crm_profile_tech')
+  localStorage.removeItem('crm_profile_manager')
   document.cookie = 'crm_access_token=; path=/; max-age=0'
   _authCache = null
 }
@@ -183,6 +184,7 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   if (role === 'TECH_LEAD') return 'tech_lead'
   if (role === 'TECH') return 'tech'
   if (role === 'OPERATIONAL_HEAD') return 'operational_head'
+  if (role === 'MANAGER') return 'manager'
   return null
 }
 
@@ -432,20 +434,24 @@ export async function signInWithPassword(email: string, password: string, role: 
     !(normalized === 'admin') &&
     !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
-    !(normalized === 'teamlead' && role === 'tech')
+    !(normalized === 'teamlead' && role === 'tech') &&
+    !(normalized === 'manager' && role === 'teamlead') &&
+    !(normalized === 'manager' && role === 'manager')
   ) {
     localStorage.removeItem('crm_access_token')
     const labels: Record<string, string> = {
       superadmin: 'Super Admin', admin: 'Admin', teamlead: 'Team Leader',
       hr: 'HR', tech: 'Tech Team', tech_lead: 'Tech Team Leader', teammember: 'Team Member',
-      operational_head: 'Operational Head',
+      operational_head: 'Operational Head', manager: 'Manager',
     }
     throw new Error(
       `This account is registered as ${labels[normalized] ?? normalized} and cannot sign in as ${labels[role] ?? role}.`
     )
   }
 
-  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead'
+    : (normalized === 'manager' && role === 'teamlead') ? 'teamlead'
+    : verified.role
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
 }
