@@ -718,6 +718,8 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
+  else if (req.method === 'POST' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
+  else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -3157,14 +3159,77 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/admin/managers') {
     try {
       const managers = await prisma.$queryRawUnsafe(
-        `SELECT DISTINCT u.id, u.name, u.email, u.mobile FROM "User" u
+        `SELECT DISTINCT u.id, u.name, u.email, u.mobile, u."employeeId", u.designation, u."joiningDate", u."isActive", u."createdAt"
+         FROM "User" u
          WHERE (u.role = 'MANAGER' OR u.id IN (SELECT DISTINCT "managerId" FROM "Team" WHERE "managerId" IS NOT NULL))
-         AND u."isActive" = true ORDER BY u.name ASC`
+         ORDER BY u.name ASC`
       )
       sendJson(res, 200, { success: true, managers })
     } catch (e) {
       console.error('[GET /api/admin/managers]', e.message)
       sendJson(res, 500, { success: false, message: e.message || 'Failed to fetch managers' })
+    }
+    return
+  }
+
+  // POST /api/admin/managers — create a new manager
+  if (req.method === 'POST' && path === '/api/admin/managers') {
+    try {
+      const body = await readJsonBody(req)
+      const name = (body.name || '').trim()
+      const email = (body.email || '').trim().toLowerCase()
+      const mobile = (body.mobile || body.phone || '').trim()
+      if (!name || !email) {
+        sendJson(res, 400, { success: false, message: 'Name and email are required' })
+        return
+      }
+      // Check if email already exists
+      const existing = await prisma.user.findUnique({ where: { email } })
+      if (existing) {
+        sendJson(res, 409, { success: false, message: 'A user with this email already exists' })
+        return
+      }
+      const manager = await prisma.user.create({
+        data: {
+          name,
+          email,
+          mobile: mobile || null,
+          employeeId: body.employeeId || null,
+          designation: body.designation || 'Manager',
+          joiningDate: body.joiningDate ? new Date(body.joiningDate) : null,
+          role: 'MANAGER',
+          isActive: true,
+        },
+      })
+      // Provision login credentials
+      const { provisionLogin } = require('./services/user-management-service')
+      const login = await provisionLogin({
+        email: manager.email,
+        password: body.password || undefined,
+        role: 'MANAGER',
+        employeeId: manager.employeeId,
+        name: manager.name,
+      })
+      sendJson(res, 201, { success: true, manager: { id: manager.id, name: manager.name, email: manager.email, mobile: manager.mobile, designation: manager.designation }, login })
+    } catch (e) {
+      console.error('[POST /api/admin/managers]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to create manager' })
+    }
+    return
+  }
+
+  // DELETE /api/admin/managers/:id — deactivate or remove a manager
+  const deleteManagerMatch = path.match(/^\/api\/admin\/managers\/([^/]+)$/)
+  if (req.method === 'DELETE' && deleteManagerMatch) {
+    const managerId = deleteManagerMatch[1]
+    try {
+      await prisma.user.update({ where: { id: managerId }, data: { isActive: false } })
+      // Remove manager assignment from teams
+      await prisma.$executeRawUnsafe('UPDATE "Team" SET "managerId" = NULL WHERE "managerId" = $1', managerId)
+      sendJson(res, 200, { success: true, message: 'Manager deactivated successfully' })
+    } catch (e) {
+      console.error('[DELETE /api/admin/managers]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to deactivate manager' })
     }
     return
   }
