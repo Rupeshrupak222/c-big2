@@ -4664,6 +4664,21 @@ async function routeRequest(req, res) {
     let member = null
     if (['ADMIN', 'OPERATIONAL_HEAD'].includes(actor.role)) {
       member = await prisma.user.findFirst({ where: { id: memberId } })
+    } else if (actor.role === 'MANAGER') {
+      // Manager can view leads for members in teams they manage
+      const managedTeams = await prisma.team.findMany({ where: { managerId: actor.id }, select: { id: true, teamLeaderId: true } })
+      const managedTeamIds = managedTeams.map(t => t.id)
+      const managedTLIds = managedTeams.map(t => t.teamLeaderId).filter(Boolean)
+      // Check if memberId is a TL or a member within managed teams
+      member = await prisma.user.findFirst({
+        where: {
+          id: memberId,
+          OR: [
+            { teamId: { in: managedTeamIds } },
+            { id: { in: managedTLIds } },
+          ],
+        },
+      })
     } else {
       const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
       if (!team) { sendJson(res, 403, { success: false, message: 'No team found' }); return }
