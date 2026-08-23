@@ -1309,6 +1309,8 @@ async function routeRequest(req, res) {
   // ── MANAGER PORTAL ROUTES ─────────────────────────────────────────────────
   if (req.method === 'GET' && path === '/api/manager/dashboard') {
     const { getManagerDashboard } = require('./services/manager-service')
+    const month = url.searchParams.get('month') || null
+    sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
     sendJson(res, 200, await getManagerDashboard(prisma, actor.id))
     return
   }
