@@ -37,6 +37,14 @@ type DashboardData = {
   totalMembers: number
   totalEnrollments: number
   teams: Team[]
+  teams: {
+    id: string
+    teamName: string
+    teamLeaderName: string
+    revenue: number
+    pending: number
+    enrollments: number
+  }[]
 }
 
 function StatCard({ title, value, icon: Icon, color }: {
@@ -113,6 +121,22 @@ export default function ManagerDashboardPage() {
             students: m.students ?? 0,
           })),
         })),
+
+  async function loadDashboard() {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await authFetch('/manager/dashboard')
+      const json = await res.json()
+      if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load dashboard')
+      setData({
+        totalRevenue: json.totalRevenue ?? json.data?.totalRevenue ?? 0,
+        pendingPayments: json.pendingPayments ?? json.data?.pendingPayments ?? 0,
+        totalStudents: json.totalStudents ?? json.data?.totalStudents ?? 0,
+        teamLeaders: json.teamLeaders ?? json.data?.teamLeaders ?? 0,
+        totalMembers: json.totalMembers ?? json.data?.totalMembers ?? 0,
+        totalEnrollments: json.totalEnrollments ?? json.data?.totalEnrollments ?? 0,
+        teams: json.teams ?? json.data?.teams ?? [],
       })
     } catch (err: any) {
       setError(err.message || 'Something went wrong')
@@ -135,6 +159,7 @@ export default function ManagerDashboardPage() {
       return next
     })
   }
+  useEffect(() => { loadDashboard() }, [])
 
   if (loading) {
     return (
@@ -150,6 +175,8 @@ export default function ManagerDashboardPage() {
         <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
           {error}
           <button onClick={() => loadDashboard(month || undefined)} className="ml-3 text-orange-500 underline text-xs">Retry</button>
+
+          <button onClick={loadDashboard} className="ml-3 text-orange-500 underline text-xs">Retry</button>
         </div>
       </div>
     )
@@ -205,6 +232,10 @@ export default function ManagerDashboardPage() {
           <span>{new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
         </div>
       )}
+        <button onClick={loadDashboard} disabled={loading} className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-600 hover:border-orange-300 hover:text-orange-600 transition-all disabled:opacity-50">
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh
+        </button>
+      </motion.div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
@@ -296,6 +327,40 @@ export default function ManagerDashboardPage() {
                 </motion.div>
               )
             })}
+
+            {data.teams.map((team, i) => (
+              <motion.div
+                key={team.id}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 + i * 0.04 }}
+                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 hover:shadow-md transition-all"
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{team.teamName}</p>
+                    <p className="text-xs text-orange-600 mt-0.5">TL: {team.teamLeaderName}</p>
+                  </div>
+                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center flex-shrink-0">
+                    <Users className="w-4 h-4 text-orange-500" />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-500">Revenue</span>
+                    <span className="text-sm font-bold text-emerald-600">{formatCurrency(team.revenue)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-500">Pending</span>
+                    <span className="text-sm font-bold text-amber-600">{formatCurrency(team.pending)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-500">Enrollments</span>
+                    <span className="text-sm font-bold text-gray-900 dark:text-white">{team.enrollments}</span>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
           </div>
         </div>
       )}

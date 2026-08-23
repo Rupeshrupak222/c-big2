@@ -1311,6 +1311,7 @@ async function routeRequest(req, res) {
     const { getManagerDashboard } = require('./services/manager-service')
     const month = url.searchParams.get('month') || null
     sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
+    sendJson(res, 200, await getManagerDashboard(prisma, actor.id))
     return
   }
 
