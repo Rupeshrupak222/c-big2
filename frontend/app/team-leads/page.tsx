@@ -22,6 +22,7 @@ import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
@@ -565,7 +566,7 @@ function TeamMembersPanel({
         <div className="flex-1 overflow-y-auto">
           {loading && (
             <div className="flex items-center justify-center py-16">
-              <div className="w-6 h-6 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
+              <AdyapanLoader message="Loading team leaders" size="sm" />
             </div>
           )}
           {!loading && error && (
@@ -943,7 +944,7 @@ function TeamMembersView({
       {/* Loading */}
       {loading && (
         <div className="flex items-center justify-center py-20">
-          <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+          <AdyapanLoader message="Loading team leaders" />
         </div>
       )}
 
@@ -1317,7 +1318,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         {/* Loading */}
         {loading && (
           <div className="flex items-center justify-center py-20">
-            <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+            <AdyapanLoader message="Loading team leaders" />
           </div>
         )}
 

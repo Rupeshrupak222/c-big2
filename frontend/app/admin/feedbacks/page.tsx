@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { Star, RefreshCw, Search, ChevronRight, X, Phone, BookOpen, AlertTriangle, Trophy, CheckCircle } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { Badge } from '@/components/ui/badge'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 
 interface Feedback {
   id: string
@@ -242,7 +243,7 @@ export default function AdminFeedbacksPage() {
 
       {/* POC Cards */}
       {loading ? (
-        <div className="flex items-center justify-center py-20"><RefreshCw className="w-6 h-6 animate-spin text-orange-500" /></div>
+        <div className="flex items-center justify-center py-20"><AdyapanLoader message="Loading feedbacks" /></div>
       ) : filteredGroups.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <Star className="w-10 h-10 mx-auto mb-3 opacity-30" />
