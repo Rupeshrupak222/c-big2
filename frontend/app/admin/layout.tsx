@@ -9,6 +9,7 @@ import {
   Briefcase, FileText, BarChart3, Bell,
   Target, ShoppingCart, Settings, LogOut, ChevronLeft,
   ChevronRight, X, Shield, Monitor, GraduationCap, Star, BadgeCheck, IndianRupee,
+  UserCog,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ const adminMenuItems = [
   { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
   { icon: DollarSign,      label: 'Payments',      href: '/admin/payments' },
   { icon: IndianRupee,     label: 'Payroll',       href: '/admin/payroll' },
+  { icon: UserCog,         label: 'Managers',      href: '/admin/managers' },
   { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
   { icon: Users,           label: 'Employees',     href: '/admin/employees' },
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
