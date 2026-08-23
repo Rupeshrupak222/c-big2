@@ -723,7 +723,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']

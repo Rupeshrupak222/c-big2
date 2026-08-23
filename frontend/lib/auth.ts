@@ -434,7 +434,9 @@ export async function signInWithPassword(email: string, password: string, role: 
     !(normalized === 'admin') &&
     !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
-    !(normalized === 'teamlead' && role === 'tech')
+    !(normalized === 'teamlead' && role === 'tech') &&
+    !(normalized === 'manager' && role === 'teamlead') &&
+    !(normalized === 'manager' && role === 'manager')
   ) {
     localStorage.removeItem('crm_access_token')
     const labels: Record<string, string> = {
@@ -447,7 +449,9 @@ export async function signInWithPassword(email: string, password: string, role: 
     )
   }
 
-  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead'
+    : (normalized === 'manager' && role === 'teamlead') ? 'teamlead'
+    : verified.role
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
 }
