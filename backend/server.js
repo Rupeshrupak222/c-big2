@@ -717,6 +717,8 @@ async function routeRequest(req, res) {
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
   if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
+  else if (req.method === 'GET' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
+  else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
   else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
@@ -3112,6 +3114,37 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/admin/team-leaders') {
     sendJson(res, 200, await listTeamLeaders(prisma))
+    return
+  }
+
+  // GET /api/admin/managers — returns all users with role MANAGER
+  if (req.method === 'GET' && path === '/api/admin/managers') {
+    try {
+      const managers = await prisma.$queryRawUnsafe(
+        'SELECT id, name, email, mobile FROM "User" WHERE role = $1 AND "isActive" = true ORDER BY name ASC',
+        'MANAGER'
+      )
+      sendJson(res, 200, { success: true, managers })
+    } catch (e) {
+      console.error('[GET /api/admin/managers]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to fetch managers' })
+    }
+    return
+  }
+
+  // PUT /api/admin/teams/:teamId/assign-manager — updates Team.managerId
+  const assignManagerMatch = path.match(/^\/api\/admin\/teams\/([^/]+)\/assign-manager$/)
+  if (req.method === 'PUT' && assignManagerMatch) {
+    const teamId = assignManagerMatch[1]
+    try {
+      const body = await readJsonBody(req)
+      const managerId = body.managerId || null
+      await prisma.$executeRawUnsafe('UPDATE "Team" SET "managerId" = $1 WHERE id = $2', managerId, teamId)
+      sendJson(res, 200, { success: true, message: 'Manager assigned successfully' })
+    } catch (e) {
+      console.error('[PUT /api/admin/teams/:teamId/assign-manager]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to assign manager' })
+    }
     return
   }
 

@@ -4,11 +4,12 @@ import React, { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, Mail, Phone, Calendar, RefreshCw, ArrowLeft,
-  DollarSign, ShoppingCart, TrendingUp, ChevronRight, Activity,
+  DollarSign, ShoppingCart, TrendingUp, ChevronRight,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency, cn, getInitials, formatDate } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
+import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
 
 type TeamMemberData = {
   id: string
@@ -110,10 +111,7 @@ function MemberCard({ member, index }: { member: TeamMemberData; index: number }
 
       {/* Actions */}
       <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-        <button className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-orange-50 hover:bg-orange-100 text-orange-600 rounded-xl text-xs font-semibold transition-colors">
-          <Activity className="w-3.5 h-3.5" />
-          View Calls History
-        </button>
+        <MemberCallAnalyticsV2 memberId={member.id} memberName={member.name} />
       </div>
     </motion.div>
   )
@@ -210,10 +208,9 @@ function TeamLeaderCard({
 
         {/* Actions */}
         <div className="flex gap-2 mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-          <button className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl text-xs font-semibold transition-colors">
-            <Activity className="w-3.5 h-3.5" />
-            View Calls History
-          </button>
+          <div className="flex-1" onClick={(e) => e.stopPropagation()}>
+            <MemberCallAnalyticsV2 memberId={tl.id} memberName={tl.name} />
+          </div>
           <button
             onClick={onViewDetails}
             className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-semibold transition-colors"
