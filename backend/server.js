@@ -1330,6 +1330,42 @@ async function routeRequest(req, res) {
     return
   }
 
+  // GET /api/manager/students — all students from manager's teams
+  if (req.method === 'GET' && path === '/api/manager/students') {
+    try {
+      const teamIds = (await prisma.$queryRawUnsafe(
+        'SELECT id FROM "Team" WHERE "managerId" = $1', actor.id
+      )).map(t => t.id)
+      if (teamIds.length === 0) { sendJson(res, 200, { success: true, students: [] }); return }
+      const enrollments = await prisma.enrollment.findMany({
+        where: { teamId: { in: teamIds }, isDraft: false },
+        include: { student: true, course: true, salesperson: true, team: { include: { teamLeader: true } } },
+        orderBy: { createdAt: 'desc' },
+      })
+      const students = enrollments.map(e => ({
+        id: e.id,
+        studentName: e.student?.name || '',
+        studentEmail: e.student?.email || '',
+        studentMobile: e.student?.mobile || '',
+        courseName: e.course?.name || '',
+        courseCategory: e.course?.category || '',
+        totalCourseFee: Number(e.totalCourseFee),
+        paidAmount: Number(e.paidAmount),
+        discount: Number(e.discount || 0),
+        paymentStatus: e.paymentStatus,
+        salespersonName: e.salesperson?.name || '',
+        teamName: e.team?.name || '',
+        teamLeaderName: e.team?.teamLeader?.name || '',
+        enrollmentDate: e.enrollmentDate,
+        createdAt: e.createdAt,
+      }))
+      sendJson(res, 200, { success: true, students })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
@@ -3117,12 +3153,13 @@ async function routeRequest(req, res) {
     return
   }
 
-  // GET /api/admin/managers — returns all users with role MANAGER
+  // GET /api/admin/managers — returns all users with role MANAGER or who manage teams
   if (req.method === 'GET' && path === '/api/admin/managers') {
     try {
       const managers = await prisma.$queryRawUnsafe(
-        'SELECT id, name, email, mobile FROM "User" WHERE role = $1 AND "isActive" = true ORDER BY name ASC',
-        'MANAGER'
+        `SELECT DISTINCT u.id, u.name, u.email, u.mobile FROM "User" u
+         WHERE (u.role = 'MANAGER' OR u.id IN (SELECT DISTINCT "managerId" FROM "Team" WHERE "managerId" IS NOT NULL))
+         AND u."isActive" = true ORDER BY u.name ASC`
       )
       sendJson(res, 200, { success: true, managers })
     } catch (e) {
