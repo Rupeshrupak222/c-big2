@@ -723,16 +723,17 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'ADMIN']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
-  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD']
+  else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
@@ -1302,6 +1303,27 @@ async function routeRequest(req, res) {
       success: true,
       keyId: process.env.RAZORPAY_KEY_ID || '',
     })
+    return
+  }
+
+  // ── MANAGER PORTAL ROUTES ─────────────────────────────────────────────────
+  if (req.method === 'GET' && path === '/api/manager/dashboard') {
+    const { getManagerDashboard } = require('./services/manager-service')
+    const month = url.searchParams.get('month') || null
+    sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/manager/team-leaders') {
+    const { getManagerTeamLeaders } = require('./services/manager-service')
+    sendJson(res, 200, await getManagerTeamLeaders(prisma, actor.id))
+    return
+  }
+
+  const managerTLDetailMatch = path.match(/^\/api\/manager\/team-leaders\/([^/]+)$/)
+  if (req.method === 'GET' && managerTLDetailMatch) {
+    const { getManagerTeamLeaderDetail } = require('./services/manager-service')
+    sendJson(res, 200, await getManagerTeamLeaderDetail(prisma, actor.id, managerTLDetailMatch[1]))
     return
   }
 
