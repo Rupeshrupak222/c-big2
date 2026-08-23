@@ -7,6 +7,7 @@ import {
   Power, PowerOff, Eye, Link2, RotateCw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { authFetch } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
@@ -139,7 +140,7 @@ export default function DisplayManagementPage() {
       {/* Loading */}
       {loading && displays.length === 0 && (
         <div className="flex items-center justify-center py-16">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
+          <AdyapanLoader message="Loading displays" />
         </div>
       )}
 
