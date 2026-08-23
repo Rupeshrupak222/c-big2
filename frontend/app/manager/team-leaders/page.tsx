@@ -113,27 +113,7 @@ function MemberProfile360({ member, onClose, initialTab }: { member: TeamMember;
   useEffect(() => { fetchLeads() }, [])
 
   const [perfData, setPerfData] = useState(member.performance)
-  useEffect(() => {
-    if (member.performance.revenue > 0 || member.performance.salesCount > 0 || member.performance.leadsTotal > 0) return
-    async function fetchPerf() {
-      try {
-        const res = await authFetch(`/admin/employee-analytics/${member.id}?period=30d`)
-        const data = await res.json()
-        if (data.success && data.summary) {
-          setPerfData({
-            revenue: data.summary.revenue || 0,
-            pendingAmount: data.summary.pendingAmount || 0,
-            salesCount: data.summary.totalSales || 0,
-            conversionRate: data.summary.conversionRate || 0,
-            leadsTotal: data.summary.totalCalls || 0,
-            leadsConverted: data.summary.totalEnrollments || 0,
-            studentsAdded: data.summary.totalStudents || 0,
-          })
-        }
-      } catch {}
-    }
-    fetchPerf()
-  }, [member.id])
+  // Performance data is already passed from the members list, no need to re-fetch
 
   const filteredLeads = leads.filter(l =>
     (!leadSearch || l.name?.toLowerCase().includes(leadSearch.toLowerCase()) || l.mobile?.includes(leadSearch)) &&
@@ -422,7 +402,7 @@ function TeamMembersView({
     let cancelled = false
     async function load() {
       try {
-        const res = await authFetch(`/admin/team-leaders/${leader.id}/members`)
+        const res = await authFetch(`/manager/team-leaders/${leader.id}/members`)
         const data = await res.json()
         if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load members')
         if (!cancelled) {
