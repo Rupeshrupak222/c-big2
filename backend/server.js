@@ -1368,6 +1368,197 @@ async function routeRequest(req, res) {
     return
   }
 
+  // GET /api/manager/team-leaders/:id/members — get members for a team leader under this manager
+  const managerTLMembersMatch = path.match(/^\/api\/manager\/team-leaders\/([^/]+)\/members$/)
+  if (req.method === 'GET' && managerTLMembersMatch) {
+    const teamLeaderId = managerTLMembersMatch[1]
+    try {
+      // Verify this TL belongs to a team managed by the current manager
+      const team = await prisma.team.findFirst({
+        where: { teamLeaderId, managerId: actor.id },
+      })
+      if (!team) {
+        sendJson(res, 403, { success: false, message: 'This team leader is not under your management' })
+        return
+      }
+      const { listTeamMembersForLeader } = require('./services/user-management-service')
+      sendJson(res, 200, await listTeamMembersForLeader(prisma, teamLeaderId))
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/manager/revenue-targets — get revenue targets for TLs/members under this manager
+  if (req.method === 'GET' && path === '/api/manager/revenue-targets') {
+    try {
+      const month = Number(url.searchParams.get('month')) || (new Date().getMonth() + 1)
+      const year = Number(url.searchParams.get('year')) || new Date().getFullYear()
+      // Get all team IDs managed by this manager
+      const teamIds = (await prisma.$queryRawUnsafe(
+        'SELECT id FROM "Team" WHERE "managerId" = $1', actor.id
+      )).map(t => t.id)
+      if (teamIds.length === 0) { sendJson(res, 200, { success: true, targets: [] }); return }
+      // Get all user IDs in those teams (TLs + members)
+      const userIds = (await prisma.$queryRawUnsafe(
+        `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i+1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
+        ...teamIds, ...teamIds
+      )).map(u => u.id)
+      const targets = await prisma.revenueTarget.findMany({
+        where: { month, year, userId: { in: userIds } },
+      })
+      sendJson(res, 200, { success: true, targets })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch targets' })
+    }
+    return
+  }
+
+  // POST /api/manager/revenue-targets — set target for a TL/member under this manager
+  if (req.method === 'POST' && path === '/api/manager/revenue-targets') {
+    try {
+      const body = await readJsonBody(req)
+      const userId = String(body.userId || '').trim()
+      const amount = Number(body.amount)
+      const month = Number(body.month) || (new Date().getMonth() + 1)
+      const year = Number(body.year) || new Date().getFullYear()
+      if (!userId || isNaN(amount) || amount <= 0) {
+        sendJson(res, 400, { success: false, message: 'userId and valid amount are required' })
+        return
+      }
+      // Verify user belongs to manager's teams
+      const teamIds = (await prisma.$queryRawUnsafe(
+        'SELECT id FROM "Team" WHERE "managerId" = $1', actor.id
+      )).map(t => t.id)
+      const user = await prisma.user.findUnique({ where: { id: userId } })
+      if (!user) { sendJson(res, 404, { success: false, message: 'User not found' }); return }
+      const userInTeam = await prisma.$queryRawUnsafe(
+        `SELECT id FROM "User" WHERE id = $1 AND ("teamId" IN (${teamIds.map((_, i) => `$${i+2}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE "managerId" = $${teamIds.length + 2}))`,
+        userId, ...teamIds, actor.id
+      )
+      if (!userInTeam || userInTeam.length === 0) {
+        sendJson(res, 403, { success: false, message: 'This user is not under your management' })
+        return
+      }
+      // Upsert target
+      const existing = await prisma.revenueTarget.findFirst({ where: { userId, month, year } })
+      let target
+      if (existing) {
+        target = await prisma.revenueTarget.update({ where: { id: existing.id }, data: { amount } })
+      } else {
+        target = await prisma.revenueTarget.create({ data: { userId, amount, month, year } })
+      }
+      // Send email notification
+      try {
+        const { sendTargetEmail } = require('./services/email-service')
+        if (sendTargetEmail) await sendTargetEmail(user.email, user.name, user.role, amount)
+      } catch (emailErr) {
+        console.warn('[manager/revenue-targets] Email send failed:', emailErr.message)
+      }
+      sendJson(res, 200, { success: true, target })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to set target' })
+    }
+    return
+  }
+
+  // GET /api/manager/team-leaders/:id/call-report — call report for a TL's team
+  const managerTLCallReportMatch = path.match(/^\/api\/manager\/team-leaders\/([^/]+)\/call-report$/)
+  if (req.method === 'GET' && managerTLCallReportMatch) {
+    const teamLeaderId = managerTLCallReportMatch[1]
+    try {
+      // Verify team belongs to this manager
+      const team = await prisma.team.findFirst({
+        where: { teamLeaderId, managerId: actor.id },
+        include: {
+          teamLeader: true,
+          users: { where: { isActive: true }, orderBy: { name: 'asc' } },
+        },
+      })
+      if (!team) {
+        sendJson(res, 403, { success: false, message: 'This team leader is not under your management' })
+        return
+      }
+      const { getFirebaseCallHistory } = require('./services/firebase-sync-service')
+      const range = url.searchParams.get('range') || 'daily'
+      const monthParam = url.searchParams.get('month') || null
+
+      // All people to report on: TL + members
+      const seen = new Set()
+      const allMembers = [team.teamLeader, ...team.users].filter(m => {
+        if (seen.has(m.id)) return false
+        seen.add(m.id)
+        return true
+      })
+
+      const now = new Date()
+      let startDate, endDate
+      if (range === 'monthly' && monthParam) {
+        const [yr, mo] = monthParam.split('-').map(Number)
+        startDate = new Date(yr, mo - 1, 1)
+        endDate = new Date(yr, mo, 0, 23, 59, 59)
+      } else if (range === 'weekly') {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+      } else if (range === 'monthly') {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+      } else {
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      }
+
+      const reportData = []
+      for (const member of allMembers) {
+        let calls = []
+        if (member.firebaseUid) {
+          try {
+            const firebaseData = await getFirebaseCallHistory(member.firebaseUid, member.email)
+            calls = (firebaseData || []).filter(c => {
+              const d = new Date(c.createdAt)
+              return d >= startDate && (endDate ? d <= endDate : true)
+            })
+          } catch (e) { /* ignore firebase errors */ }
+        }
+        if (calls.length === 0) {
+          const dbLeads = await prisma.lead.findMany({
+            where: { assignedToId: member.id, createdAt: { gte: startDate, ...(endDate ? { lte: endDate } : {}) } },
+          })
+          calls = dbLeads.map(l => ({
+            name: l.name || 'Unknown', mobile: l.mobile || '', status: l.status || 'NEW',
+            callDuration: l.callDuration || 0, createdAt: l.createdAt,
+          }))
+        }
+        const totalCalls = calls.length
+        const totalTalkTimeSeconds = calls.reduce((sum, c) => sum + (c.callDuration || 0), 0)
+        const connected = calls.filter(c => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const interested = calls.filter(c => ['INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)).length
+        const converted = calls.filter(c => c.status === 'CONVERTED').length
+        const dailyBreakdown = {}
+        calls.forEach(c => {
+          const day = new Date(c.createdAt).toISOString().slice(0, 10)
+          if (!dailyBreakdown[day]) dailyBreakdown[day] = { calls: 0, talkTime: 0, connected: 0, converted: 0 }
+          dailyBreakdown[day].calls += 1
+          dailyBreakdown[day].talkTime += (c.callDuration || 0)
+          if (['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(c.status)) dailyBreakdown[day].connected += 1
+          if (c.status === 'CONVERTED') dailyBreakdown[day].converted += 1
+        })
+        reportData.push({
+          memberId: member.id, memberName: member.name, role: member.role,
+          designation: member.designation || '', totalCalls, totalTalkTimeSeconds,
+          avgCallDuration: totalCalls > 0 ? Math.round(totalTalkTimeSeconds / totalCalls) : 0,
+          connected, interested, converted,
+          conversionRate: totalCalls > 0 ? Math.round((converted / totalCalls) * 100) : 0,
+          dailyBreakdown,
+        })
+      }
+      sendJson(res, 200, {
+        success: true, teamName: team.name, teamLeader: team.teamLeader.name,
+        range, startDate: startDate.toISOString(), endDate: now.toISOString(), members: reportData,
+      })
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate call report' })
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/operations/dashboard') {
     try {
       const enrollments = await prisma.enrollment.findMany({
