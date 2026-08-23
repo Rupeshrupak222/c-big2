@@ -12,6 +12,7 @@ import { signInWithPassword, forceSignIn } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
+type TeamleadSubRole = 'teamlead' | 'manager'
 
 const MODE_LABELS: Record<string, string> = {
   admin:      'Admin',
@@ -33,6 +34,7 @@ export default function LoginPage() {
   const router = useRouter()
   const [mode, setMode]         = useState<Mode>(null)
   const [subRole, setSubRole]   = useState<'admin' | 'operational_head'>('admin')
+  const [tlSubRole, setTlSubRole] = useState<TeamleadSubRole>('teamlead')
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw]     = useState(false)
@@ -56,6 +58,7 @@ export default function LoginPage() {
   function selectMode(m: Mode) {
     setMode(m)
     setSubRole('admin')
+    setTlSubRole('teamlead')
     setEmail('')
     setPassword('')
     setError('')
@@ -84,7 +87,7 @@ export default function LoginPage() {
       return
     }
 
-    const activeRole = mode === 'admin' ? subRole : mode
+    const activeRole = mode === 'admin' ? subRole : mode === 'teamlead' ? tlSubRole : mode
 
     setLoading(true)
     try {
@@ -102,18 +105,19 @@ export default function LoginPage() {
   }
 
   function redirectAfterLogin(activeRole: string) {
-    if (activeRole === 'teamlead')              router.replace('/team-leads')
-    else if (activeRole === 'teammember')      router.replace('/employee-dashboard')
-    else if (activeRole === 'hr')              router.replace('/hr/dashboard')
-    else if (activeRole === 'tech')            router.replace('/tech-team')
+    if (activeRole === 'manager')            router.replace('/manager/dashboard')
+    else if (activeRole === 'teamlead')      router.replace('/team-leads')
+    else if (activeRole === 'teammember')    router.replace('/employee-dashboard')
+    else if (activeRole === 'hr')            router.replace('/hr/dashboard')
+    else if (activeRole === 'tech')          router.replace('/tech-team')
     else if (activeRole === 'operational_head') router.replace('/operations/dashboard')
-    else                                       router.replace('/admin/dashboard')
+    else                                     router.replace('/admin/dashboard')
   }
 
   async function handleForceLogin() {
     const trimEmail = email.trim().toLowerCase()
     const trimPass  = password.trim()
-    const activeRole = mode === 'admin' ? subRole : mode!
+    const activeRole = mode === 'admin' ? subRole : mode === 'teamlead' ? tlSubRole : mode!
 
     setForceLoading(true)
     setError('')
@@ -331,7 +335,7 @@ export default function LoginPage() {
                     {mode === 'tech'             && <Monitor   className="w-5 h-5 text-orange-500" />}
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold text-gray-900">{mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : MODE_LABELS[mode]} Login</h2>
+                    <h2 className="text-xl font-bold text-gray-900">{mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : mode === 'teamlead' ? (tlSubRole === 'manager' ? 'Manager' : 'Team Leader') : MODE_LABELS[mode]} Login</h2>
                     <p className="text-gray-400 text-xs">Enter your credentials</p>
                   </div>
                 </div>
@@ -361,6 +365,35 @@ export default function LoginPage() {
                       )}
                     >
                       Operational Head
+                    </button>
+                  </div>
+                )}
+
+                {mode === 'teamlead' && (
+                  <div className="flex bg-gray-100 dark:bg-gray-800 rounded-xl p-1 mb-6 gap-1 border border-gray-200/50">
+                    <button
+                      type="button"
+                      onClick={() => setTlSubRole('teamlead')}
+                      className={cn(
+                        "flex-1 py-2 text-xs font-bold rounded-lg transition-all",
+                        tlSubRole === 'teamlead'
+                          ? "bg-white dark:bg-gray-700 text-orange-600 dark:text-orange-400 shadow-sm"
+                          : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                      )}
+                    >
+                      Team Leader
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTlSubRole('manager')}
+                      className={cn(
+                        "flex-1 py-2 text-xs font-bold rounded-lg transition-all",
+                        tlSubRole === 'manager'
+                          ? "bg-white dark:bg-gray-700 text-orange-600 dark:text-orange-400 shadow-sm"
+                          : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                      )}
+                    >
+                      Manager
                     </button>
                   </div>
                 )}
@@ -418,7 +451,7 @@ export default function LoginPage() {
                     {loading ? (
                       <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Signing in…</>
                     ) : (
-                      `Sign in as ${mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : MODE_LABELS[mode]}`
+                      `Sign in as ${mode === 'admin' ? (subRole === 'operational_head' ? 'Operational Head' : 'Admin') : mode === 'teamlead' ? (tlSubRole === 'manager' ? 'Manager' : 'Team Leader') : MODE_LABELS[mode]}`
                     )}
                   </button>
                 </form>
