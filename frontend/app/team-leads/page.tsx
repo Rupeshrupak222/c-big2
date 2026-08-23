@@ -651,6 +651,9 @@ type TeamLeader = {
   designation: string
   specialization: string
   teamName: string
+  teamId: string
+  managerId: string | null
+  managerName: string | null
   status: TeamLeaderStatus
   joinedAt: Date
 }
@@ -1076,6 +1079,13 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [targetAmount, setTargetAmount] = useState('')
   const [targets, setTargets] = useState<Record<string, number>>({}) // userId -> amount
 
+  // Assign Manager state
+  const [assignManagerOpen, setAssignManagerOpen] = useState(false)
+  const [assignManagerLeader, setAssignManagerLeader] = useState<TeamLeader | null>(null)
+  const [managers, setManagers] = useState<{ id: string; name: string; email: string; mobile: string }[]>([])
+  const [managersLoading, setManagersLoading] = useState(false)
+  const [assigningManager, setAssigningManager] = useState(false)
+
   // Always show list view when this page mounts or sidebar link is clicked
   // This handles: sidebar click on "Team Leaders" while already viewing a member
   useEffect(() => {
@@ -1130,6 +1140,45 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
     }
   }
 
+  async function loadManagers() {
+    setManagersLoading(true)
+    try {
+      const res = await authFetch('/admin/managers')
+      const data = await res.json()
+      if (data.success) setManagers(data.managers || [])
+    } catch (e) {
+      console.error('Failed to load managers:', e)
+    } finally {
+      setManagersLoading(false)
+    }
+  }
+
+  async function handleAssignManager(managerId: string) {
+    if (!assignManagerLeader) return
+    setAssigningManager(true)
+    try {
+      const res = await authFetch(`/admin/teams/${assignManagerLeader.teamId}/assign-manager`, {
+        method: 'PUT',
+        body: JSON.stringify({ managerId }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to assign manager')
+      const assignedManager = managers.find(m => m.id === managerId)
+      setLeaders(prev => prev.map(l =>
+        l.id === assignManagerLeader.id
+          ? { ...l, managerId, managerName: assignedManager?.name || null }
+          : l
+      ))
+      setAssignManagerOpen(false)
+      setAssignManagerLeader(null)
+      addToast({ title: 'Manager Assigned', description: `${assignedManager?.name || 'Manager'} assigned to ${assignManagerLeader.name}`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to assign', type: 'error' })
+    } finally {
+      setAssigningManager(false)
+    }
+  }
+
   async function loadLeaders() {
     try {
       setLoading(true)
@@ -1149,6 +1198,9 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         designation: leader.designation || '',
         specialization: leader.specialization || '',
         teamName: leader.teamName || '',
+        teamId: leader.teamId || '',
+        managerId: leader.managerId || null,
+        managerName: leader.managerName || null,
         status: leader.isActive ? 'Active' : 'Inactive',
         joinedAt: leader.joiningDate ? new Date(leader.joiningDate) : new Date(leader.createdAt),
       })))
@@ -1399,6 +1451,14 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                         <Target className="w-3 h-3" /> {targets[leader.id] ? `Target: ${formatCurrency(targets[leader.id])}` : 'Set Target'}
                       </button>
                     )}
+                    {canEdit && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setAssignManagerLeader(leader); setAssignManagerOpen(true); if (managers.length === 0) loadManagers() }}
+                        className="w-full text-xs font-semibold text-orange-600 border border-orange-200 rounded-lg py-1.5 hover:bg-orange-50 transition-colors flex items-center justify-center gap-1"
+                      >
+                        <Users className="w-3 h-3" /> {leader.managerName ? `Manager: ${leader.managerName}` : 'Assign Manager'}
+                      </button>
+                    )}
                   </div>
 
                   {/* Delete button (stop propagation) */}
@@ -1449,6 +1509,64 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           <div className="flex gap-3 pt-2">
             <Button className="flex-1 bg-red-500 text-white hover:bg-red-600" onClick={handleDeleteLeader}>Yes, Delete</Button>
             <Button variant="outline" className="flex-1" onClick={() => setDeleteOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Assign Manager Modal */}
+      <Modal open={assignManagerOpen} onClose={() => { setAssignManagerOpen(false); setAssignManagerLeader(null) }} title="Assign Manager">
+        <div className="space-y-4">
+          {assignManagerLeader && (
+            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white bg-orange-500">
+                {assignManagerLeader.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-900">{assignManagerLeader.name}</p>
+                <p className="text-xs text-gray-500">{assignManagerLeader.teamName} · Team Leader</p>
+              </div>
+            </div>
+          )}
+          {managersLoading ? (
+            <div className="flex items-center justify-center py-6">
+              <AdyapanLoader message="Loading managers" size="sm" />
+            </div>
+          ) : managers.length === 0 ? (
+            <div className="text-center py-6 text-gray-400">
+              <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="text-sm">No managers found.</p>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Select a Manager</p>
+              {managers.map(manager => (
+                <button
+                  key={manager.id}
+                  onClick={() => handleAssignManager(manager.id)}
+                  disabled={assigningManager}
+                  className={cn(
+                    'w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left',
+                    assignManagerLeader?.managerId === manager.id
+                      ? 'border-orange-300 bg-orange-50'
+                      : 'border-gray-200 hover:border-orange-300 hover:bg-orange-50'
+                  )}
+                >
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
+                    {manager.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-900 truncate">{manager.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{manager.email}</p>
+                  </div>
+                  {assignManagerLeader?.managerId === manager.id && (
+                    <span className="text-[10px] font-semibold text-orange-600 bg-orange-100 px-2 py-0.5 rounded-full flex-shrink-0">Current</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1" onClick={() => { setAssignManagerOpen(false); setAssignManagerLeader(null) }}>Cancel</Button>
           </div>
         </div>
       </Modal>

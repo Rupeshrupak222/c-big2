@@ -128,6 +128,28 @@ async function listTeamLeaders(prisma) {
     orderBy: { name: 'asc' },
   })
 
+  // Fetch manager names for teams that have managerId
+  const managerIds = teams.map(t => t.managerId).filter(Boolean)
+  let managerMap = {}
+  if (managerIds.length > 0) {
+    try {
+      const managers = await prisma.user.findMany({
+        where: { id: { in: managerIds } },
+        select: { id: true, name: true },
+      })
+      managerMap = Object.fromEntries(managers.map(m => [m.id, m.name]))
+    } catch (e) {
+      // Fallback: try raw query in case Prisma types don't include manager relation
+      try {
+        const managers = await prisma.$queryRawUnsafe(
+          `SELECT id, name FROM "User" WHERE id = ANY($1::text[])`,
+          managerIds
+        )
+        managerMap = Object.fromEntries(managers.map(m => [m.id, m.name]))
+      } catch (e2) { /* ignore */ }
+    }
+  }
+
   return {
     success: true,
     teamLeaders: teams.map(team => {
@@ -144,6 +166,8 @@ async function listTeamLeaders(prisma) {
       isActive: leader.isActive,
       teamId: team.id,
       teamName: team.name,
+      managerId: team.managerId || null,
+      managerName: team.managerId ? (managerMap[team.managerId] || null) : null,
       memberCount: team._count?.users ?? 0,
       createdAt: leader.createdAt,
       updatedAt: leader.updatedAt,
