@@ -188,7 +188,7 @@ export default function ManagerDashboardPage() {
                 className="px-2 py-2 text-xs text-gray-500 hover:text-orange-600 transition-colors"
                 title="Clear filter"
               >
-                Γ£ò
+                ✕
               </button>
             )}
           </div>
@@ -309,4 +309,3 @@ export default function ManagerDashboardPage() {
     </div>
   )
 }
-# rebuild
