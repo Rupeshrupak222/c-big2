@@ -261,6 +261,10 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
       const effectiveRole =
         verified.role === 'teamlead' && storedRole === 'tech_lead'
           ? 'tech_lead'
+          : verified.role === 'manager' && storedRole === 'teamlead'
+          ? 'teamlead'
+          : verified.role === 'teamlead' && storedRole === 'manager'
+          ? 'manager'
           : verified.role
 
       setAuthRole(effectiveRole)
