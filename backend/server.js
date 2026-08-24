@@ -719,6 +719,7 @@ async function routeRequest(req, res) {
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
   else if (req.method === 'POST' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
+  else if (req.method === 'GET' && /^\/api\/admin\/managers\/[^/]+\/teams$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
@@ -3409,6 +3410,48 @@ async function routeRequest(req, res) {
     return
   }
 
+  // GET /api/admin/managers/:id/teams — returns teams and team leaders under a specific manager
+  const managerTeamsMatch = path.match(/^\/api\/admin\/managers\/([^/]+)\/teams$/)
+  if (req.method === 'GET' && managerTeamsMatch) {
+    const managerId = managerTeamsMatch[1]
+    try {
+      const teams = await prisma.team.findMany({
+        where: { managerId },
+        include: {
+          teamLeader: { select: { id: true, name: true, email: true, mobile: true, designation: true, isActive: true } },
+          members: { select: { id: true, name: true, email: true, mobile: true, designation: true, role: true, isActive: true } },
+        },
+      })
+      const result = teams.map(t => ({
+        id: t.id,
+        name: t.name,
+        teamLeader: t.teamLeader ? {
+          id: t.teamLeader.id,
+          name: t.teamLeader.name,
+          email: t.teamLeader.email,
+          mobile: t.teamLeader.mobile,
+          designation: t.teamLeader.designation,
+          isActive: t.teamLeader.isActive,
+        } : null,
+        members: (t.members || []).map(m => ({
+          id: m.id,
+          name: m.name,
+          email: m.email,
+          mobile: m.mobile,
+          designation: m.designation,
+          role: m.role,
+          isActive: m.isActive,
+        })),
+        memberCount: (t.members || []).length,
+      }))
+      sendJson(res, 200, { success: true, teams: result })
+    } catch (e) {
+      console.error('[GET /api/admin/managers/:id/teams]', e.message)
+      sendJson(res, 500, { success: false, message: e.message || 'Failed to fetch manager teams' })
+    }
+    return
+  }
+
   // DELETE /api/admin/managers/:id — deactivate or remove a manager
   const deleteManagerMatch = path.match(/^\/api\/admin\/managers\/([^/]+)$/)
   if (req.method === 'DELETE' && deleteManagerMatch) {
@@ -4796,7 +4839,16 @@ async function routeRequest(req, res) {
       place: e.student.place || '',
       collegeName: e.student.collegeName || '',
       assignedMember: e.salesperson.name,
-      paymentStatus: e.paymentStatus === 'PAID' ? 'paid' : e.paymentStatus === 'PENDING' ? 'pending' : 'partial',
+      paymentStatus: (() => {
+        const paid = Number(e.paidAmount)
+        const total = Number(e.totalCourseFee)
+        const discount = Number(e.discount || 0)
+        const effective = Math.max(total - discount, 0)
+        if ((paid + discount) >= total && total > 0) return 'paid'
+        if (e.paymentStatus === 'PAID') return 'paid'
+        if (e.paymentStatus === 'PARTIAL' || (paid > 0 && paid < effective)) return 'partial'
+        return 'pending'
+      })(),
       enrolledAt: e.enrollmentDate,
       amount: Number(e.totalCourseFee),
       paidAmount: Number(e.paidAmount),

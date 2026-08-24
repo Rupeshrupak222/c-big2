@@ -90,9 +90,12 @@ export function TLStudents({
           paymentStatus: (() => {
             const total = s.amount ?? s.totalCourseFee ?? 0
             const paid = s.paidAmount ?? 0
-            if (paid >= total && total > 0) return 'paid'
-            if (s.paymentStatus === 'PAID') return 'paid'
-            if (s.paymentStatus === 'PARTIAL') return 'partial'
+            const discount = s.discount ?? 0
+            const effectiveTotal = Math.max(total - discount, 0)
+            if (paid >= effectiveTotal && effectiveTotal > 0) return 'paid'
+            if (s.paymentStatus === 'PAID' || s.paymentStatus === 'paid') return 'paid'
+            if (s.paymentStatus === 'PARTIAL' || s.paymentStatus === 'partial') return 'partial'
+            if (paid > 0 && paid < effectiveTotal) return 'partial'
             return 'pending'
           })() as 'paid' | 'pending' | 'partial',
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',

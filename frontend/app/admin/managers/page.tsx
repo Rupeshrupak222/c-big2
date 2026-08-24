@@ -89,6 +89,9 @@ export default function AdminManagersPage() {
   const [addOpen, setAddOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedManager, setSelectedManager] = useState<Manager | null>(null)
+  const [viewManager, setViewManager] = useState<Manager | null>(null)
+  const [managerTeams, setManagerTeams] = useState<any[]>([])
+  const [teamsLoading, setTeamsLoading] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -96,6 +99,27 @@ export default function AdminManagersPage() {
   useEffect(() => {
     loadManagers()
   }, [])
+
+  useEffect(() => {
+    if (viewManager) {
+      loadManagerTeams(viewManager.id)
+    }
+  }, [viewManager])
+
+  async function loadManagerTeams(managerId: string) {
+    setTeamsLoading(true)
+    try {
+      const res = await authFetch(`/admin/managers/${managerId}/teams`)
+      const json = await res.json()
+      if (json.success && json.teams) {
+        setManagerTeams(json.teams)
+      }
+    } catch (err) {
+      console.error('Failed to load teams', err)
+    } finally {
+      setTeamsLoading(false)
+    }
+  }
 
   async function loadManagers() {
     setLoading(true)
@@ -287,11 +311,17 @@ export default function AdminManagersPage() {
                     )}
                   </div>
 
-                  {/* Status badge */}
+                  {/* Status badge + View Teams */}
                   <div className="mt-4 flex items-center justify-between">
                     <Badge variant={manager.isActive ? 'success' : 'secondary'} className="text-[10px]">
                       {manager.isActive ? 'Active' : 'Inactive'}
                     </Badge>
+                    <button
+                      onClick={() => setViewManager(manager)}
+                      className="text-xs font-medium text-orange-500 hover:text-orange-600 flex items-center gap-1"
+                    >
+                      View Teams <Users className="w-3 h-3" />
+                    </button>
                   </div>
 
                   {/* Delete button */}
@@ -356,6 +386,62 @@ export default function AdminManagersPage() {
               Cancel
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      {/* View Teams Modal */}
+      <Modal open={!!viewManager} onClose={() => { setViewManager(null); setManagerTeams([]) }} title={`${viewManager?.name}'s Teams`}>
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+          {teamsLoading && (
+            <div className="flex items-center justify-center py-8">
+              <div className="h-6 w-6 animate-spin rounded-full border-3 border-orange-500 border-t-transparent" />
+            </div>
+          )}
+          {!teamsLoading && managerTeams.length === 0 && (
+            <div className="text-center py-8 text-gray-400">
+              <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="text-sm">No teams assigned to this manager</p>
+            </div>
+          )}
+          {!teamsLoading && managerTeams.map((team: any) => (
+            <div key={team.id} className="border border-gray-200 dark:border-gray-700 rounded-xl p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="text-sm font-bold text-gray-900 dark:text-white">{team.name}</h4>
+                <span className="text-xs text-gray-400">{team.memberCount} members</span>
+              </div>
+              {team.teamLeader && (
+                <div className="bg-orange-50 dark:bg-orange-900/20 rounded-lg p-3 mb-3">
+                  <p className="text-[10px] font-semibold text-orange-600 uppercase tracking-wide mb-1">Team Leader</p>
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold">
+                      {team.teamLeader.name?.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white">{team.teamLeader.name}</p>
+                      <p className="text-xs text-gray-500">{team.teamLeader.email}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {team.members && team.members.length > 0 && (
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide mb-2">Members</p>
+                  <div className="space-y-2">
+                    {team.members.map((m: any) => (
+                      <div key={m.id} className="flex items-center gap-2 text-xs text-gray-600">
+                        <div className={cn("w-6 h-6 rounded-md flex items-center justify-center text-white text-[10px] font-bold", m.isActive ? "bg-emerald-500" : "bg-gray-400")}>
+                          {m.name?.charAt(0).toUpperCase()}
+                        </div>
+                        <span className="font-medium text-gray-900 dark:text-white">{m.name}</span>
+                        <span className="text-gray-400">·</span>
+                        <span className="text-gray-400">{m.designation || m.role}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       </Modal>
     </div>

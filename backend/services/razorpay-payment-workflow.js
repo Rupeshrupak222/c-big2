@@ -620,8 +620,9 @@ async function recordManualPayment(prisma, input) {
     const teamId = enrollment.salesperson?.teamId || enrollment.teamId || null
     const newPaidAmount = toNumber(enrollment.paidAmount) + amountPaid
     const totalCourseFee = toNumber(enrollment.totalCourseFee)
-    const newPendingAmount = Math.max(totalCourseFee - newPaidAmount, 0)
-    const paymentStatus = calculateEnrollmentPaymentStatus({ paidAmount: newPaidAmount, totalCourseFee })
+    const discountAmount = toNumber(enrollment.discount || 0)
+    const newPendingAmount = Math.max(totalCourseFee - newPaidAmount - discountAmount, 0)
+    const paymentStatus = newPendingAmount === 0 ? 'PAID' : newPaidAmount > 0 ? 'PARTIAL' : 'PENDING'
 
     await tx.enrollment.update({
       where: { id: enrollment.id },
