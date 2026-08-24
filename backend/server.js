@@ -3419,7 +3419,7 @@ async function routeRequest(req, res) {
         where: { managerId },
         include: {
           teamLeader: { select: { id: true, name: true, email: true, mobile: true, designation: true, isActive: true } },
-          members: { select: { id: true, name: true, email: true, mobile: true, designation: true, role: true, isActive: true } },
+          users: { select: { id: true, name: true, email: true, mobile: true, designation: true, role: true, isActive: true } },
         },
       })
       const result = teams.map(t => ({
@@ -3433,7 +3433,7 @@ async function routeRequest(req, res) {
           designation: t.teamLeader.designation,
           isActive: t.teamLeader.isActive,
         } : null,
-        members: (t.members || []).map(m => ({
+        members: (t.users || []).filter(m => m.id !== t.teamLeader?.id).map(m => ({
           id: m.id,
           name: m.name,
           email: m.email,
@@ -3442,7 +3442,7 @@ async function routeRequest(req, res) {
           role: m.role,
           isActive: m.isActive,
         })),
-        memberCount: (t.members || []).length,
+        memberCount: (t.users || []).filter(m => m.id !== t.teamLeader?.id).length,
       }))
       sendJson(res, 200, { success: true, teams: result })
     } catch (e) {
