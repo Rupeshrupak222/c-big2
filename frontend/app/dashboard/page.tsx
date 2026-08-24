@@ -10,6 +10,7 @@ export default function DashboardRedirect() {
 
   useEffect(() => {
     if (role === 'teamlead') router.replace('/team-leads')
+    else if (role === 'manager') router.replace('/manager/dashboard')
     else if (role === 'teammember') router.replace('/employee-dashboard')
     else if (role === 'tech' || role === 'tech_lead') router.replace('/tech-team')
     else if (role === 'hr') router.replace('/hr/dashboard')
