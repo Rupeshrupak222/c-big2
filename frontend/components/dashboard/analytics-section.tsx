@@ -77,10 +77,11 @@ function AreaChart({
   const minV    = 0
   const maxV    = Math.max(...allVals) * 1.12 || 1
 
-  function px(i: number) { return PAD.left + (i / (data.length - 1)) * IW }
+  function px(i: number) { return PAD.left + (data.length > 1 ? (i / (data.length - 1)) * IW : IW / 2) }
   function py(v: number) { return PAD.top + IH - ((v - minV) / (maxV - minV)) * IH }
 
   function curvePath(vals: number[]) {
+    if (vals.length === 0) return ''
     return vals.reduce((acc, v, i) => {
       const x = px(i); const y = py(v)
       if (i === 0) return `M${x},${y}`
@@ -91,7 +92,7 @@ function AreaChart({
   }
 
   const line1  = curvePath(values)
-  const area1  = `${line1} L${px(data.length - 1)},${PAD.top + IH} L${PAD.left},${PAD.top + IH} Z`
+  const area1  = line1 ? `${line1} L${px(data.length - 1)},${PAD.top + IH} L${PAD.left},${PAD.top + IH} Z` : ''
   const line2  = data[0]?.y2 !== undefined ? curvePath(values2) : ''
   const area2  = line2 ? `${line2} L${px(data.length - 1)},${PAD.top + IH} L${PAD.left},${PAD.top + IH} Z` : ''
 
