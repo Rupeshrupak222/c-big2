@@ -401,6 +401,7 @@ export default function AdminManagersPage() {
             <div className="text-center py-8 text-gray-400">
               <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
               <p className="text-sm">No teams assigned to this manager</p>
+              <p className="text-xs text-gray-400 mt-2">Go to Team Leaders → click a team leader card → use "Assign Manager" button to assign teams</p>
             </div>
           )}
           {!teamsLoading && managerTeams.map((team: any) => (
