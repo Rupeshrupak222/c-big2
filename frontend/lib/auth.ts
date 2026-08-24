@@ -435,6 +435,7 @@ export async function signInWithPassword(email: string, password: string, role: 
     !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
     !(normalized === 'teamlead' && role === 'tech') &&
+    !(normalized === 'teamlead' && role === 'manager') &&
     !(normalized === 'manager' && role === 'teamlead') &&
     !(normalized === 'manager' && role === 'manager')
   ) {
@@ -451,6 +452,7 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead'
     : (normalized === 'manager' && role === 'teamlead') ? 'teamlead'
+    : (normalized === 'teamlead' && role === 'manager') ? 'manager'
     : verified.role
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }

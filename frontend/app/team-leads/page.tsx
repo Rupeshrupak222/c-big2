@@ -685,12 +685,13 @@ function Spark({ data, color }: { data: { m: string; v: number }[]; color: strin
   const W = 180
   const H = 44
   const vals = data.map(d => d.v)
+  if (vals.length === 0) return <svg viewBox={`0 0 ${W} ${H}`} className="h-11 w-full" />
   const min = Math.min(...vals)
   const max = Math.max(...vals)
   const r = max - min || 1
-  const pts = vals.map((v, i) => ({ x: (i / (vals.length - 1)) * W, y: H - ((v - min) / r) * H * 0.8 - H * 0.1 }))
+  const pts = vals.map((v, i) => ({ x: vals.length > 1 ? (i / (vals.length - 1)) * W : W / 2, y: H - ((v - min) / r) * H * 0.8 - H * 0.1 }))
   const path = pts.reduce((a, p, i) => i === 0 ? `M${p.x},${p.y}` : `${a} C${(pts[i - 1].x + p.x) / 2},${pts[i - 1].y} ${(pts[i - 1].x + p.x) / 2},${p.y} ${p.x},${p.y}`, '')
-  const area = `${path} L${W},${H} L0,${H} Z`
+  const area = path ? `${path} L${W},${H} L0,${H} Z` : ''
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-11 w-full">
