@@ -458,6 +458,24 @@ export async function signInWithPassword(email: string, password: string, role: 
     : (normalized === 'manager' && role === 'teamlead') ? 'teamlead'
     : (normalized === 'teamlead' && role === 'manager') ? 'manager'
     : verified.role
+
+  // If a team leader is trying to login as manager, verify they actually manage teams
+  if (normalized === 'teamlead' && role === 'manager') {
+    try {
+      const checkRes = await fetch(apiUrl('/manager/dashboard'), {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      })
+      if (!checkRes.ok) {
+        localStorage.removeItem('crm_access_token')
+        throw new Error('Your account is not assigned as a manager to any team. Contact admin to assign manager access.')
+      }
+    } catch (err: any) {
+      if (err.message?.includes('not assigned')) throw err
+      // Network error — allow through, backend will block if needed
+    }
+  }
+
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
 }
