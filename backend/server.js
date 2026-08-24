@@ -751,6 +751,15 @@ async function routeRequest(req, res) {
     try {
       actor = await requireAuthenticatedActor(prisma, req, allowedRoles)
       if (['HR', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role)) hrActor = actor
+
+      // Team leaders can only access manager routes if they actually manage teams
+      if (actor.role === 'TEAM_LEADER' && path.startsWith('/api/manager')) {
+        const managedTeams = await prisma.team.findFirst({ where: { managerId: actor.id } })
+        if (!managedTeams) {
+          sendJson(res, 403, { success: false, message: 'You are not assigned as a manager to any team' })
+          return
+        }
+      }
     } catch (err) {
       sendError(res, err)
       return
