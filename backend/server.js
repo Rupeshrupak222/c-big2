@@ -8,6 +8,10 @@ const fs = require('fs')
 const http = require('http')
 const { URL } = require('url')
 const { prisma } = require('./db/prisma')
+
+// Demo/test account emails — hidden from all employee/team lists
+const DEMO_EMAILS = ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com']
+
 const {
   createOrderWithEnrollment,
   createTeamLeaderRegistrationPaymentLink,
@@ -3352,7 +3356,11 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/admin/team-leaders') {
-    sendJson(res, 200, await listTeamLeaders(prisma))
+    const result = await listTeamLeaders(prisma)
+    if (result.teamLeaders) {
+      result.teamLeaders = result.teamLeaders.filter(tl => !DEMO_EMAILS.includes(tl.email))
+    }
+    sendJson(res, 200, result)
     return
   }
 
@@ -3363,7 +3371,9 @@ async function routeRequest(req, res) {
         `SELECT DISTINCT u.id, u.name, u.email, u.mobile, u."employeeId", u.designation, u."joiningDate", u."isActive", u."createdAt"
          FROM "User" u
          WHERE (u.role = 'MANAGER' OR u.id IN (SELECT DISTINCT "managerId" FROM "Team" WHERE "managerId" IS NOT NULL))
-         ORDER BY u.name ASC`
+         AND u.email NOT IN (${DEMO_EMAILS.map((_, i) => `$${i + 1}`).join(',')})
+         ORDER BY u.name ASC`,
+        ...DEMO_EMAILS
       )
       sendJson(res, 200, { success: true, managers })
     } catch (e) {
@@ -3620,7 +3630,11 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/admin/employees') {
-    sendJson(res, 200, await listEmployees(prisma))
+    const result = await listEmployees(prisma)
+    if (result.users) {
+      result.users = result.users.filter(u => !DEMO_EMAILS.includes(u.email))
+    }
+    sendJson(res, 200, result)
     return
   }
 
@@ -4662,6 +4676,9 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
     const result = await listTeamMembersForLeader(prisma, actor.id)
+    if (result.teamMembers) {
+      result.teamMembers = result.teamMembers.filter(m => !DEMO_EMAILS.includes(m.email))
+    }
     sendJson(res, result.statusCode || 200, result)
     return
   }
