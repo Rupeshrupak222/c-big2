@@ -2738,6 +2738,7 @@ async function routeRequest(req, res) {
   // Employee Analytics — list all employees for dropdown
   if (req.method === 'GET' && path === '/api/admin/employee-analytics/list') {
     const result = await getEmployeeList(prisma)
+    if (result.employees) result.employees = result.employees.filter(e => !DEMO_EMAILS.includes(e.email))
     sendJson(res, 200, result)
     return
   }
@@ -3955,7 +3956,11 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/hr/employees') {
-    sendJson(res, 200, await getHrEmployees(prisma))
+    const result = await getHrEmployees(prisma)
+    if (result.employees) {
+      result.employees = result.employees.filter(e => !DEMO_EMAILS.includes(e.email))
+    }
+    sendJson(res, 200, result)
     return
   }
 
@@ -4145,6 +4150,7 @@ async function routeRequest(req, res) {
   // HR Employee Analytics — list all employees for dropdown
   if (req.method === 'GET' && path === '/api/hr/employee-analytics/list') {
     const result = await getEmployeeList(prisma)
+    if (result.employees) result.employees = result.employees.filter(e => !DEMO_EMAILS.includes(e.email))
     sendJson(res, 200, result)
     return
   }

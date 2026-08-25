@@ -78,10 +78,14 @@ function enumValue(value, allowed, field, fallback) {
   return normalized
 }
 
+// Demo/test account emails — hidden from all views
+const DEMO_EMAILS = ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com']
+
 function employeeWhere() {
   // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
   // not staff members, and should not appear in HR/employee views.
-  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] } }
+  // Also exclude demo/test accounts.
+  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
 }
 
 function employeeShape(user) {
