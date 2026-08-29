@@ -999,7 +999,9 @@ async function routeRequest(req, res) {
       const tl = await prisma.user.findFirst({
         where: {
           id: tlId,
-          role: 'TEAM_LEADER',
+          // A team leader who is also a manager still owns Get Started
+          // submissions keyed to their id, so accept both roles here.
+          role: { in: ['TEAM_LEADER', 'MANAGER'] },
           isActive: true,
         },
         select: { id: true, name: true },
