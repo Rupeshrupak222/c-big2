@@ -323,7 +323,33 @@ async function getTeamLeaderPayments(prisma, teamLeaderId) {
     orderBy: { createdAt: 'desc' },
     take: 200,
   })
-  return { success: true, payments: payments.map(formatPayment) }
+
+  // Build the summary from enrollments (source of truth for fees/paid/pending),
+  // so it matches the dashboard's Team Revenue / Pending Payments cards.
+  const enrollments = await prisma.enrollment.findMany({
+    where: { teamId: team.id, isDraft: false },
+    select: { totalCourseFee: true, discount: true, paidAmount: true },
+  })
+
+  let collected = 0
+  let pending = 0
+  for (const e of enrollments) {
+    const fee = toNumber(e.totalCourseFee)
+    const discount = toNumber(e.discount)
+    const paid = toNumber(e.paidAmount)
+    collected += paid
+    pending += Math.max(0, fee - discount - paid)
+  }
+
+  return {
+    success: true,
+    payments: payments.map(formatPayment),
+    summary: {
+      collected,
+      pending,
+      total: collected + pending,
+    },
+  }
 }
 
 async function getTeamLeaderPerformance(prisma, teamLeaderId) {

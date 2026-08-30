@@ -120,6 +120,7 @@ export function TLPayments() {
   const [creatingLink, setCreatingLink] = useState(false)
   const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
   const [paymentsList, setPaymentsList] = useState<{ id: string; student: string; course: string; amount: number; status: string; date: string | Date; member?: string }[]>([])
+  const [paymentSummary, setPaymentSummary] = useState<{ collected: number; pending: number; total: number }>({ collected: 0, pending: 0, total: 0 })
   const { toasts, addToast, removeToast } = useToast()
 
   const selectedCourse = useMemo(
@@ -163,10 +164,11 @@ export function TLPayments() {
             student: p.studentName || 'Unknown',
             course: p.courseName || 'Unknown',
             amount: Number(p.amountPaid || 0),
-            status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : (p.paymentStatus || '').toLowerCase() === 'partial' ? 'partial' : 'pending',
+            status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'pending',
             date: p.paidAt || p.createdAt || '',
             member: p.salespersonName || '',
           })))
+          if (paymentsData.summary) setPaymentSummary(paymentsData.summary)
         }
       } catch { /* silent — will retry on next interval */ }
     }, 30000)
@@ -225,12 +227,13 @@ export function TLPayments() {
       const paymentsRes = await authFetch('/team-leader/payments')
       const paymentsData = await paymentsRes.json()
       if (paymentsRes.ok && paymentsData.success && paymentsData.payments) {
+        if (paymentsData.summary) setPaymentSummary(paymentsData.summary)
         setPaymentsList(paymentsData.payments.map((p: any) => ({
           id: p.id,
           student: p.studentName || 'Unknown',
           course: p.courseName || 'Unknown',
           amount: Number(p.amountPaid || 0),
-          status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : (p.paymentStatus || '').toLowerCase() === 'partial' ? 'partial' : 'pending',
+          status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'pending',
           date: p.paidAt || p.createdAt || '',
           member: p.salespersonName || '',
         })))
@@ -350,8 +353,9 @@ export function TLPayments() {
     return mf && ms
   })
 
-  const collected = paymentsList.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0)
-  const pending = paymentsList.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0)
+  // Use enrollment-based summary from backend (matches dashboard Team Revenue / Pending)
+  const collected = paymentSummary.collected
+  const pending = paymentSummary.pending
   const formatPaymentDate = (date: string | Date) =>
     date instanceof Date ? date.toLocaleDateString() : new Date(date).toLocaleDateString()
 
@@ -537,7 +541,7 @@ export function TLPayments() {
           <Input placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
         </div>
         <div className="flex gap-2">
-          {['all','paid','pending','partial'].map(s => (
+          {['all','paid','pending'].map(s => (
             <Badge key={s} variant={filter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setFilter(s)}>{s}</Badge>
           ))}
         </div>
@@ -556,7 +560,7 @@ export function TLPayments() {
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
                     <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>
-                    <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : p.status === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>{p.status}</Badge></td>
+                    <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-yellow-50 text-yellow-700'}`}>{p.status}</Badge></td>
                     <td className="py-3 px-4 text-xs text-gray-400">{formatPaymentDate(p.date)}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.member || '-'}</td>
                   </tr>
