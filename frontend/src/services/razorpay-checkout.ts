@@ -68,18 +68,42 @@ function loadRazorpayScript(): Promise<void> {
   return razorpayScriptPromise
 }
 
+let cachedKeyId: string | null = null
+
 /**
- * Get Razorpay Key ID from environment or API
+ * Get Razorpay Key ID from environment or backend API fallback
  */
-function getRazorpayKeyId(): string {
-  return process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || ''
+async function getRazorpayKeyId(): Promise<string> {
+  if (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
+    return process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID
+  }
+
+  if (cachedKeyId) {
+    return cachedKeyId
+  }
+
+  try {
+    const { apiUrl } = await import('@/lib/api-base')
+    const res = await fetch(apiUrl('/razorpay/config'))
+    if (res.ok) {
+      const data = await res.json()
+      if (data?.keyId) {
+        cachedKeyId = data.keyId
+        return cachedKeyId
+      }
+    }
+  } catch (err) {
+    console.warn('[Razorpay] Could not fetch Razorpay key from backend:', err)
+  }
+
+  return ''
 }
 
 /**
  * Open Razorpay Checkout and return payment response
  */
 export async function openRazorpayCheckout(options: RazorpayCheckoutOptions): Promise<RazorpayResponse> {
-  const keyId = getRazorpayKeyId()
+  const keyId = await getRazorpayKeyId()
   if (!keyId) {
     throw new Error('Razorpay Key ID is not configured. Set NEXT_PUBLIC_RAZORPAY_KEY_ID.')
   }
