@@ -87,7 +87,7 @@ async function getRazorpayKeyId(): Promise<string> {
     const res = await fetch(apiUrl('/razorpay/config'))
     if (res.ok) {
       const data = await res.json()
-      if (data?.keyId) {
+      if (data?.keyId && typeof data.keyId === 'string') {
         cachedKeyId = data.keyId
         return cachedKeyId
       }
