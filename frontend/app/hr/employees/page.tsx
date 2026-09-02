@@ -348,8 +348,8 @@ function EmployeesPageInner() {
                     </div>
                   </div>
                 </HRTd>
-                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : 'Inside Sales Specialist')}</p></HRTd>
-                <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : 'No manager')}</p></HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.role === 'TECH' ? 'Tech Member' : 'Inside Sales Specialist')}</p></HRTd>
+                <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : employee.role === 'TECH' ? 'Tech Team' : 'No manager')}</p></HRTd>
                 <HRTd>{formatDate(employee.joiningDate)}</HRTd>
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
                 <HRTd><HRStatus value={employee.isActive ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
@@ -388,7 +388,7 @@ function EmployeesPageInner() {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
-                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
+                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
               <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
@@ -417,7 +417,7 @@ function EmployeesPageInner() {
               <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
                 <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
                 <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
-                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.designation || 'Inside Sales Specialist'} />
+                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : viewing.designation || 'Inside Sales Specialist'} />
               </Section>
 
               {/* Personal */}
@@ -513,11 +513,10 @@ function EmployeesPageInner() {
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => {
+              <HRField label="Role"><select value={form.role} onChange={event => {
                 update('role', event.target.value)
                 if (event.target.value === 'TECH') {
                   update('department', 'Tech')
-                  update('teamId', '')
                 }
               }} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
@@ -526,7 +525,7 @@ function EmployeesPageInner() {
               {form.role === 'TEAM_LEADER' && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
               ) : form.role === 'TECH' ? (
-                <HRField label="Team"><input value="Tech Team" disabled className={hrInputClass} /></HRField>
+                <HRField label="Team"><select value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Tech Team (No assignment)</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>
               ) : (
                 <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>
               )}

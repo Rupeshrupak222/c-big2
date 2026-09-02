@@ -313,6 +313,7 @@ async function updateEmployee(prisma, id, input) {
       joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : existing.joiningDate,
       teamId: input.teamId !== undefined ? (input.teamId || null) : existing.teamId,
       isActive: input.isActive !== false,
+      ...(input.role && input.role !== existing.role && EMPLOYEE_ROLES.includes(input.role) ? { role: input.role } : {}),
       EmployeeProfile: {
         upsert: {
           create: { id: crypto.randomUUID(), ...profileData, updatedAt: new Date() },
