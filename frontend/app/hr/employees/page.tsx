@@ -513,12 +513,20 @@ function EmployeesPageInner() {
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => update('role', event.target.value)} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
+              <HRField label="Role"><select disabled={Boolean(editing)} value={form.role} onChange={event => {
+                update('role', event.target.value)
+                if (event.target.value === 'TECH') {
+                  update('department', 'Tech')
+                  update('teamId', '')
+                }
+              }} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
               {form.role === 'TEAM_LEADER' && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
+              ) : form.role === 'TECH' ? (
+                <HRField label="Team"><input value="Tech Team" disabled className={hrInputClass} /></HRField>
               ) : (
                 <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>
               )}
