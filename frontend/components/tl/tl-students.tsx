@@ -72,11 +72,7 @@ export function TLStudents({
   async function fetchStudents() {
     setLoading(true)
     try {
-      const isTlOrSales = fetchEndpoint === '/team-leader/students' || fetchEndpoint === '/sales/my-students'
-      const endpoint = isTlOrSales
-        ? `${fetchEndpoint}${showMiddleDrop ? '?middleDrop=true' : showRefund ? '?refund=true' : ''}`
-        : fetchEndpoint
-      const res = await authFetch(endpoint)
+      const res = await authFetch(fetchEndpoint)
       const data = await res.json()
       if (data.success) {
         // Normalize: /team-leader/students returns {name, email, phone, ...}
@@ -93,6 +89,8 @@ export function TLStudents({
           place:         s.place ?? '',
           collegeName:   s.collegeName ?? '',
           assignedMember: s.assignedMember ?? s.salespersonName ?? '',
+          middleDrop:    s.middleDrop ?? false,
+          refund:        s.refund ?? false,
           paymentStatus: (() => {
             const total = s.amount ?? s.totalCourseFee ?? 0
             const paid = s.paidAmount ?? 0
@@ -113,7 +111,7 @@ export function TLStudents({
     finally { setLoading(false) }
   }
 
-  useEffect(() => { fetchStudents() }, [showMiddleDrop, showRefund])
+  useEffect(() => { fetchStudents() }, [])
 
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -121,6 +119,9 @@ export function TLStudents({
       s.email.toLowerCase().includes(search.toLowerCase()) ||
       s.phone.includes(search) ||
       s.collegeName.toLowerCase().includes(search.toLowerCase())
+    // Middle Drop / Refund filters
+    if (showMiddleDrop) return ms && (s as any).middleDrop === true
+    if (showRefund) return ms && (s as any).refund === true
     const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
     const mm = !monthFilter || (s.enrolledAt && new Date(s.enrolledAt).toISOString().slice(0, 7) === monthFilter)
     return ms && mf && mm
