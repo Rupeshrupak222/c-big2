@@ -428,10 +428,12 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
   return { success: true, leads }
 }
 
-async function getSalesStudents(prisma, salespersonId, { middleDrop = false } = {}) {
+async function getSalesStudents(prisma, salespersonId, { middleDrop = false, refund = false } = {}) {
   const where = middleDrop
     ? { salespersonId, isDraft: false, courseMode: 'middle_drop' }
-    : { salespersonId, isDraft: false, NOT: { courseMode: 'middle_drop' } }
+    : refund
+    ? { salespersonId, isDraft: false, courseMode: 'refund' }
+    : { salespersonId, isDraft: false, NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }
   const enrollments = await prisma.enrollment.findMany({
     where,
     include: { student: true, course: true, team: true, salesperson: true },
@@ -620,6 +622,7 @@ function formatEnrollment(enrollment) {
     discount: toNumber(enrollment.discount),
     paymentStatus: enrollment.paymentStatus,
     middleDrop: enrollment.courseMode === 'middle_drop',
+    refund: enrollment.courseMode === 'refund',
     courseStartDate: enrollment.courseStartDate,
     courseEndDate: enrollment.courseEndDate,
     courseDurationDays: enrollment.courseDurationDays,

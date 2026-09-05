@@ -131,7 +131,7 @@ export default function OperationsDashboard() {
 
   // Edit enrollment state (for operations team)
   const [editMode, setEditMode] = useState(false)
-  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended', extendedDate: '', extendedAmount: '' })
+  const [editForm, setEditForm] = useState({ studentName: '', studentEmail: '', studentMobile: '', courseName: '', totalCourseFee: '', paidAmount: '', discount: '', reason: 'none' as 'none' | 'middle_drop' | 'discount' | 'extended' | 'refund', extendedDate: '', extendedAmount: '', refundAmount: '', middleDropPending: '' })
   const [savingEdit, setSavingEdit] = useState(false)
 
   // Date Rescheduling state (Option 1)
@@ -235,6 +235,7 @@ export default function OperationsDashboard() {
           if (sf === 'JA_PENDING') return item.channel === 'Job Assistance' && item.paidAmount > 0 && item.paidAmount < item.totalCourseFee / 2 && item.pendingAmount > 0
           if (sf === 'EXTENDED') return (item as any).extendedDate === true
           if (sf === 'MIDDLE_DROP') return (item as any).middleDrop === true
+          if (sf === 'REFUND') return (item as any).refund === true
           return item.status === sf
         })
       }
@@ -1116,6 +1117,7 @@ export default function OperationsDashboard() {
                     { value: 'JA_PENDING', label: 'JA Pending (Less than half)' },
                     { value: 'EXTENDED', label: 'Extended Date' },
                     { value: 'MIDDLE_DROP', label: 'Middle Drop' },
+                    { value: 'REFUND', label: 'Refund' },
                   ].map(opt => (
                     <label key={opt.value} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-orange-50 cursor-pointer text-xs font-medium text-gray-700">
                       <input
@@ -1545,7 +1547,7 @@ export default function OperationsDashboard() {
                         totalCourseFee: String(viewEnrollment.totalCourseFee),
                         paidAmount: String(viewEnrollment.paidAmount),
                         discount: String(viewEnrollment.discount || 0),
-                        reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : 'none',
+                        reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : (viewEnrollment as any).refund ? 'refund' : 'none',
                         extendedDate: viewEnrollment.installmentDueDate || '',
                         extendedAmount: (viewEnrollment as any).extendedAmount ? String((viewEnrollment as any).extendedAmount) : '',
                       })
@@ -1614,6 +1616,7 @@ export default function OperationsDashboard() {
                       <option value="discount">Discount</option>
                       <option value="middle_drop">Middle Drop</option>
                       <option value="extended">Extended Date</option>
+                      <option value="refund">Refund</option>
                     </select>
                   </div>
                   {editForm.reason === 'extended' && (
@@ -1625,6 +1628,24 @@ export default function OperationsDashboard() {
                       <div>
                         <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount for Extended Date (₹)</label>
                         <Input type="number" value={editForm.extendedAmount} onChange={e => setEditForm({ ...editForm, extendedAmount: e.target.value })} placeholder="e.g. 5000" className="h-8 rounded-lg bg-white" />
+                      </div>
+                    </>
+                  )}
+                  {editForm.reason === 'middle_drop' && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Pending Amount (₹) <span className="text-orange-500">Editable</span></label>
+                      <Input type="number" value={editForm.middleDropPending} onChange={e => setEditForm({ ...editForm, middleDropPending: e.target.value })} placeholder="Enter pending amount" className="h-8 rounded-lg bg-white border-orange-300 focus:ring-orange-400" />
+                    </div>
+                  )}
+                  {editForm.reason === 'refund' && (
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Paid Amount (₹)</label>
+                        <Input type="number" value={editForm.paidAmount} onChange={e => setEditForm({ ...editForm, paidAmount: e.target.value })} placeholder="Amount paid by student" className="h-8 rounded-lg bg-white" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Refund Amount (₹)</label>
+                        <Input type="number" value={editForm.refundAmount} onChange={e => setEditForm({ ...editForm, refundAmount: e.target.value })} placeholder="Amount to refund" className="h-8 rounded-lg bg-white border-red-300 focus:ring-red-400" />
                       </div>
                     </>
                   )}
@@ -1680,6 +1701,8 @@ export default function OperationsDashboard() {
                             reason: editForm.reason,
                             extendedDate: editForm.extendedDate || null,
                             extendedAmount: Number(editForm.extendedAmount) || null,
+                            refundAmount: editForm.reason === 'refund' ? (Number(editForm.refundAmount) || 0) : null,
+                            middleDropPending: editForm.reason === 'middle_drop' && editForm.middleDropPending !== '' ? Number(editForm.middleDropPending) : null,
                           }),
                         })
                         const result = await res.json()

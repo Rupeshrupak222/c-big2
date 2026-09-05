@@ -1671,6 +1671,7 @@ async function routeRequest(req, res) {
           discount: Number(e.discount || 0),
           middleDrop: e.courseMode === 'middle_drop',
           extendedDate: e.courseMode === 'extended',
+          refund: e.courseMode === 'refund',
           extendedAmount: Number(e.extendedAmount || 0),
           courseDuration: e.courseDurationDays || null,
           invoiceSentAt: invoiceSentMap[e.id] ? new Date(invoiceSentMap[e.id]).toISOString() : null,
@@ -2056,10 +2057,31 @@ async function routeRequest(req, res) {
         }
       }
 
-      // Handle reason: middle_drop or extended date
+      // Handle reason: middle_drop, refund, or extended date
       if (reason === 'middle_drop') {
         enrollmentUpdates.courseMode = 'middle_drop'
         enrollmentUpdates.extendedAmount = 0
+        // If middleDropPending is provided, override the pending amount
+        if (body.middleDropPending !== null && body.middleDropPending !== undefined) {
+          const mdPending = Number(body.middleDropPending)
+          if (!isNaN(mdPending) && mdPending >= 0) {
+            enrollmentUpdates.pendingAmount = mdPending
+            // Recalculate paymentStatus based on custom pending
+            const total = Number(enrollment.totalCourseFee)
+            const paid = Number(body.paidAmount !== undefined ? body.paidAmount : enrollment.paidAmount)
+            enrollmentUpdates.paymentStatus = mdPending === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
+          }
+        }
+      } else if (reason === 'refund') {
+        enrollmentUpdates.courseMode = 'refund'
+        const refundAmount = Number(body.refundAmount) || 0
+        const newPaid = Math.max(Number(body.paidAmount || enrollment.paidAmount) - refundAmount, 0)
+        enrollmentUpdates.paidAmount = newPaid
+        enrollmentUpdates.pendingAmount = 0
+        enrollmentUpdates.paymentStatus = 'PAID' // Refunded — considered settled
+        if (refundAmount > 0) {
+          enrollmentUpdates.discount = (Number(enrollment.discount || 0)) + refundAmount
+        }
       } else if (reason === 'extended' && extendedDate) {
         enrollmentUpdates.courseMode = 'extended'
         enrollmentUpdates.accessValidTill = new Date(extendedDate)
@@ -4853,9 +4875,10 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/team-leader/students') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
     const showMiddleDrop = url.searchParams.get('middleDrop') === 'true'
+    const showRefund = url.searchParams.get('refund') === 'true'
     const where = team
-      ? { teamId: team.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : { NOT: { courseMode: 'middle_drop' } }) }
-      : { salespersonId: actor.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : { NOT: { courseMode: 'middle_drop' } }) }
+      ? { teamId: team.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : { NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }) }
+      : { salespersonId: actor.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : { NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }) }
     const enrollments = await prisma.enrollment.findMany({
       where,
       include: {
@@ -5137,7 +5160,8 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/sales/my-students') {
     const middleDrop = url.searchParams.get('middleDrop') === 'true'
-    sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop }))
+    const refund = url.searchParams.get('refund') === 'true'
+    sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop, refund }))
     return
   }
 
