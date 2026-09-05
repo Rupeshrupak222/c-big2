@@ -41,6 +41,7 @@ export function TLStudents({
   const [statusFilter, setStatusFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('')
   const [showMiddleDrop, setShowMiddleDrop] = useState(false)
+  const [showRefund, setShowRefund] = useState(false)
   const [students, setStudents] = useState<StudentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
@@ -73,7 +74,7 @@ export function TLStudents({
     try {
       const isTlOrSales = fetchEndpoint === '/team-leader/students' || fetchEndpoint === '/sales/my-students'
       const endpoint = isTlOrSales
-        ? `${fetchEndpoint}${showMiddleDrop ? '?middleDrop=true' : ''}`
+        ? `${fetchEndpoint}${showMiddleDrop ? '?middleDrop=true' : showRefund ? '?refund=true' : ''}`
         : fetchEndpoint
       const res = await authFetch(endpoint)
       const data = await res.json()
@@ -112,7 +113,7 @@ export function TLStudents({
     finally { setLoading(false) }
   }
 
-  useEffect(() => { fetchStudents() }, [showMiddleDrop])
+  useEffect(() => { fetchStudents() }, [showMiddleDrop, showRefund])
 
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -228,14 +229,21 @@ export function TLStudents({
         </div>
         <div className="flex gap-2">
           {['all','paid','pending'].map(s => (
-            <Badge key={s} variant={!showMiddleDrop && statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => { setStatusFilter(s); setShowMiddleDrop(false) }}>{s}</Badge>
+            <Badge key={s} variant={!showMiddleDrop && !showRefund && statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => { setStatusFilter(s); setShowMiddleDrop(false); setShowRefund(false) }}>{s}</Badge>
           ))}
           <Badge
             variant={showMiddleDrop ? 'default' : 'outline'}
             className={`cursor-pointer ${showMiddleDrop ? 'bg-red-500 text-white border-red-500' : 'text-red-500 border-red-300'}`}
-            onClick={() => { setShowMiddleDrop(v => !v); setStatusFilter('all') }}
+            onClick={() => { setShowMiddleDrop(v => !v); setShowRefund(false); setStatusFilter('all') }}
           >
             Middle Drop
+          </Badge>
+          <Badge
+            variant={showRefund ? 'default' : 'outline'}
+            className={`cursor-pointer ${showRefund ? 'bg-purple-500 text-white border-purple-500' : 'text-purple-500 border-purple-300'}`}
+            onClick={() => { setShowRefund(v => !v); setShowMiddleDrop(false); setStatusFilter('all') }}
+          >
+            Refund
           </Badge>
         </div>
       </div>
