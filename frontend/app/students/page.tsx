@@ -279,7 +279,7 @@ export default function StudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {(showMiddleDrop ? middleDropEnrollments.map((e: any, i: number) => (
+                {showMiddleDrop ? middleDropEnrollments.map((e: any, i: number) => (
                   <motion.tr key={e.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="hover:bg-red-50/30 transition-colors">
                     <td className="py-4 px-6">
                       <div className="flex items-center space-x-3">
@@ -359,7 +359,7 @@ export default function StudentsPage() {
                       </DropdownMenu>
                     </td>
                   </motion.tr>
-                )))}
+                ))}
               </tbody>
             </table>
           </div>
