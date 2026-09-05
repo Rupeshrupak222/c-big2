@@ -190,23 +190,23 @@ export function TLStudents({
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{filtered.length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{filtered.filter(s => !(s as any).middleDrop && !(s as any).refund).length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center"><Users className="w-5 h-5 text-green-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid' && !(s as any).middleDrop).length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center"><Users className="w-5 h-5 text-yellow-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{filtered.filter(s => s.paymentStatus === 'pending').length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{filtered.filter(s => s.paymentStatus === 'pending' && !(s as any).middleDrop).length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.filter(s => !(s as any).middleDrop).reduce((s, st) => s + st.paidAmount, 0))}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.filter(s => !(s as any).middleDrop).reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
         </div>
       </div>
 
@@ -284,12 +284,14 @@ export function TLStudents({
                       <td className="py-3 px-3 text-xs text-gray-600">{s.assignedMember}</td>
                       <td className="py-3 px-3">
                         <Badge className={`text-[10px] border-0 ${s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
-                          {s.paymentStatus}
+                          {(s as any).middleDrop ? 'middle drop' : s.paymentStatus}
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
                       <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
-                      <td className="py-3 px-3 text-sm font-semibold text-red-500">{formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}</td>
+                      <td className="py-3 px-3 text-sm font-semibold text-red-500">
+                        {(s as any).middleDrop ? <span className="text-gray-400 text-xs">—</span> : formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
