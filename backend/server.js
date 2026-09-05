@@ -4619,7 +4619,8 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/dashboard') {
-    const result = await getTeamLeaderDashboard(prisma, actor.id)
+    const month = url.searchParams.get('month') || null
+    const result = await getTeamLeaderDashboard(prisma, actor.id, month)
     sendJson(res, result.statusCode || 200, result)
     return
   }

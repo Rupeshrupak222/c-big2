@@ -224,8 +224,8 @@ async function getAdminEnrollments(prisma) {
   return { success: true, enrollments: enrollments.map(formatEnrollment) }
 }
 
-async function getTeamLeaderDashboard(prisma, teamLeaderId) {
-  const cacheKey = `tl_dashboard_${teamLeaderId}`
+async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
+  const cacheKey = month ? `tl_dashboard_${teamLeaderId}_${month}` : `tl_dashboard_${teamLeaderId}`
   const cached = getCached(cacheKey)
   if (cached) return cached
 
@@ -239,9 +239,18 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
   const currentMonth = now.getMonth() + 1
   const currentYear = now.getFullYear()
 
+  // Build enrollment date filter if month provided (format: YYYY-MM)
+  let enrollmentDateFilter = {}
+  if (month) {
+    const [yr, mo] = month.split('-').map(Number)
+    const start = new Date(yr, mo - 1, 1)
+    const end = new Date(yr, mo, 0, 23, 59, 59)
+    enrollmentDateFilter = { enrollmentDate: { gte: start, lte: end } }
+  }
+
   const [enrollments, payments, sales, leaderTarget] = await Promise.all([
     prisma.enrollment.findMany({
-      where: { teamId: team.id, isDraft: false },
+      where: { teamId: team.id, isDraft: false, ...enrollmentDateFilter },
       include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
     }),
@@ -252,7 +261,7 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
       take: 20,
     }),
     prisma.sale.findMany({
-      where: { teamId: team.id },
+      where: { teamId: team.id, ...enrollmentDateFilter },
       include: { course: true, salesperson: true, team: true },
     }),
     prisma.revenueTarget.findUnique({
