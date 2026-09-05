@@ -128,6 +128,8 @@ export default function StudentsPage() {
   // Refund computed stats
   const rfTotalPaid = refundEnrollments.reduce((s, e) => s + Number(e.paidAmount || 0), 0)
   const rfTotalFee = refundEnrollments.reduce((s, e) => s + Number(e.totalCourseFee || 0), 0)
+
+  function handleAdd() {
     if (!form.name || !form.email) { addToast({ title: 'Missing fields', description: 'Name and email are required.', type: 'error' }); return }
     const newStudent: Student = {
       id: `STU${Date.now()}`, name: form.name, email: form.email, phone: form.phone,
