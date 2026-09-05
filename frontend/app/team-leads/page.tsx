@@ -1788,6 +1788,7 @@ function TeamLeadDashboard() {
   const [pingMemberName, setPingMemberName] = useState('')
   const [pingCourse, setPingCourse] = useState('')
   const [pinging, setPinging] = useState(false)
+  const [dashboardMonth, setDashboardMonth] = useState('')
   const [dashboardSummary, setDashboardSummary] = useState({
     teamRevenue: 0,
     teamPendingPayments: 0,
@@ -1803,16 +1804,16 @@ function TeamLeadDashboard() {
   const targetPct = revenueTarget > 0 ? Math.round((revenue.total / revenueTarget) * 100) : 0
 
   useEffect(() => {
-    loadLeaderDashboard()
+    loadLeaderDashboard(dashboardMonth)
     loadMembers()
-  }, [])
+  }, [dashboardMonth])
 
-  async function loadLeaderDashboard() {
+  async function loadLeaderDashboard(month?: string) {
     const userId = getAuthUserId()
     if (!userId) return
 
     try {
-      const response = await authFetch('/team-leader/dashboard')
+      const response = await authFetch(`/team-leader/dashboard${month ? `?month=${month}` : ''}`)
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load team dashboard.')
 
@@ -1975,6 +1976,18 @@ function TeamLeadDashboard() {
           <p className="mt-0.5 text-sm text-gray-500">Welcome back, {profile.name || TL_PROFILE.name}! Here's your team performance.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2">
+            <span className="text-xs font-bold text-gray-500">Month:</span>
+            <input
+              type="month"
+              value={dashboardMonth}
+              onChange={e => setDashboardMonth(e.target.value)}
+              className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent"
+            />
+            {dashboardMonth && (
+              <button onClick={() => setDashboardMonth('')} className="text-gray-400 hover:text-gray-600 font-bold text-sm">×</button>
+            )}
+          </div>
           <Button
             className="bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm"
             onClick={() => { setPingMemberId(''); setPingMemberName(''); setPingCourse(''); setPingOpen(true) }}
