@@ -100,7 +100,7 @@ export function TLStudents({
             if (s.paymentStatus === 'PAID' || s.paymentStatus === 'paid') return 'paid'
             return 'pending'
           })() as 'paid' | 'pending' | 'partial',
-          enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
+          enrolledAt:    s.enrolledAt ?? s.enrollmentDate ?? s.createdAt ?? '',
           amount:        s.amount ?? s.totalCourseFee ?? 0,
           paidAmount:    s.paidAmount ?? 0,
           discount:      s.discount ?? 0,
