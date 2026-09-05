@@ -1550,6 +1550,8 @@ export default function OperationsDashboard() {
                         reason: (viewEnrollment as any).extendedDate ? 'extended' : (viewEnrollment as any).middleDrop ? 'middle_drop' : (viewEnrollment as any).refund ? 'refund' : 'none',
                         extendedDate: viewEnrollment.installmentDueDate || '',
                         extendedAmount: (viewEnrollment as any).extendedAmount ? String((viewEnrollment as any).extendedAmount) : '',
+                        refundAmount: '',
+                        middleDropPending: '',
                       })
                       setEditMode(true)
                     }}
