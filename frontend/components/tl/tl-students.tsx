@@ -99,8 +99,6 @@ export function TLStudents({
             const effectiveTotal = Math.max(total - discount, 0)
             if (paid >= effectiveTotal && effectiveTotal > 0) return 'paid'
             if (s.paymentStatus === 'PAID' || s.paymentStatus === 'paid') return 'paid'
-            if (s.paymentStatus === 'PARTIAL' || s.paymentStatus === 'partial') return 'partial'
-            if (paid > 0 && paid < effectiveTotal) return 'partial'
             return 'pending'
           })() as 'paid' | 'pending' | 'partial',
           enrolledAt:    s.enrolledAt ?? s.createdAt ?? '',
@@ -230,7 +228,7 @@ export function TLStudents({
         </div>
         <div className="flex gap-2">
           {['all','paid','pending'].map(s => (
-            <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
+            <Badge key={s} variant={!showMiddleDrop && statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => { setStatusFilter(s); setShowMiddleDrop(false) }}>{s}</Badge>
           ))}
           <Badge
             variant={showMiddleDrop ? 'default' : 'outline'}
