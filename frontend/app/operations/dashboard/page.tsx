@@ -332,7 +332,9 @@ export default function OperationsDashboard() {
   const metrics = useMemo(() => {
     const totalSalesCount = filteredData.length
     const totalCollected = filteredData.reduce((sum, item) => sum + item.paidAmount, 0)
-    const totalPending = filteredData.reduce((sum, item) => sum + item.pendingAmount, 0)
+    // Only count pending for non-middle-drop students (middle drop = lost, not collectible)
+    const totalPending = filteredData.reduce((sum, item) => (item as any).middleDrop ? sum : sum + item.pendingAmount, 0)
+    const totalLost = filteredData.reduce((sum, item) => (item as any).middleDrop ? sum + item.pendingAmount : sum, 0)
     const holdAccountsCount = filteredData.filter(item => item.status === 'HOLD').length
 
     // Active counts for shortcut filter counts
@@ -345,6 +347,7 @@ export default function OperationsDashboard() {
       totalSalesCount,
       totalCollected,
       totalPending,
+      totalLost,
       holdAccountsCount,
       count5th,
       count7th,
@@ -1184,12 +1187,14 @@ export default function OperationsDashboard() {
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
-            {statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
+            {statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'Lost Amount' : statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
           </p>
-          <p className="text-xl font-bold text-red-600 mt-1">
-            ₹{statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL')
+          <p className={`text-xl font-bold mt-1 ${statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'text-red-800' : 'text-red-600'}`}>
+            ₹{statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL')
+              ? filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
+              : statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL')
               ? filteredData.reduce((s, item) => s + ((item as any).extendedAmount || item.pendingAmount), 0).toLocaleString('en-IN')
-              : filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
+              : filteredData.filter(item => !(item as any).middleDrop).reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
             }
           </p>
         </div>
@@ -1217,7 +1222,7 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">COURSE DETAILS</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
-                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">YET TO PAY</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">{statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'LOST AMOUNT' : 'YET TO PAY'}</th>
                 {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
                   <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">1ST INST</th>
                 )}
