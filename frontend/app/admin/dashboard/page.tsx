@@ -211,6 +211,33 @@ export default function AdminDashboardPage() {
   const [overdueStudents, setOverdueStudents] = React.useState<any[]>([])
   const [overdueLoading, setOverdueLoading] = React.useState(false)
 
+  const [middleDropStats, setMiddleDropStats] = React.useState({ count: 0, paid: 0, projected: 0 })
+  const [refundStats, setRefundStats] = React.useState({ count: 0, paid: 0 })
+
+  React.useEffect(() => {
+    async function fetchSpecialStats() {
+      try {
+        const { authFetch } = await import('@/lib/auth')
+        const res = await authFetch('/admin/enrollments')
+        const data = await res.json()
+        if (data.success && data.enrollments) {
+          const md = data.enrollments.filter((e: any) => e.middleDrop)
+          const rf = data.enrollments.filter((e: any) => e.refund)
+          setMiddleDropStats({
+            count: md.length,
+            paid: md.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0),
+            projected: md.reduce((s: number, e: any) => s + Number(e.totalCourseFee || 0), 0),
+          })
+          setRefundStats({
+            count: rf.length,
+            paid: rf.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0),
+          })
+        }
+      } catch { /* ignore */ }
+    }
+    fetchSpecialStats()
+  }, [])
+
   async function fetchOverdueStudents() {
     setOverdueLoading(true)
     try {
@@ -266,6 +293,66 @@ export default function AdminDashboardPage() {
           </motion.div>
         ))}
       </div>
+
+      {/* Middle Drop & Refund Cards */}
+      {(middleDropStats.count > 0 || refundStats.count > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {middleDropStats.count > 0 && (
+            <Link href="/students">
+              <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="bg-white dark:bg-gray-900 border-2 border-red-200 rounded-2xl p-4 hover:border-red-400 transition-all cursor-pointer">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-red-100 flex items-center justify-center">
+                      <span className="text-red-500 font-bold text-sm">✗</span>
+                    </div>
+                    <p className="text-sm font-bold text-red-700">Middle Drop</p>
+                  </div>
+                  <span className="text-xs font-bold bg-red-100 text-red-600 px-2 py-0.5 rounded-full">{middleDropStats.count} students</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-red-50 rounded-lg p-2 text-center">
+                    <p className="text-[10px] text-gray-500 font-semibold uppercase">Collected</p>
+                    <p className="text-xs font-bold text-emerald-600">{formatCurrency(middleDropStats.paid)}</p>
+                  </div>
+                  <div className="bg-red-50 rounded-lg p-2 text-center">
+                    <p className="text-[10px] text-gray-500 font-semibold uppercase">Projected</p>
+                    <p className="text-xs font-bold text-gray-700">{formatCurrency(middleDropStats.projected)}</p>
+                  </div>
+                  <div className="bg-red-50 rounded-lg p-2 text-center">
+                    <p className="text-[10px] text-gray-500 font-semibold uppercase">Lost</p>
+                    <p className="text-xs font-bold text-red-500">{formatCurrency(middleDropStats.projected - middleDropStats.paid)}</p>
+                  </div>
+                </div>
+              </motion.div>
+            </Link>
+          )}
+          {refundStats.count > 0 && (
+            <Link href="/students">
+              <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="bg-white dark:bg-gray-900 border-2 border-purple-200 rounded-2xl p-4 hover:border-purple-400 transition-all cursor-pointer">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-purple-100 flex items-center justify-center">
+                      <span className="text-purple-500 font-bold text-sm">↩</span>
+                    </div>
+                    <p className="text-sm font-bold text-purple-700">Refund</p>
+                  </div>
+                  <span className="text-xs font-bold bg-purple-100 text-purple-600 px-2 py-0.5 rounded-full">{refundStats.count} students</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-purple-50 rounded-lg p-2 text-center">
+                    <p className="text-[10px] text-gray-500 font-semibold uppercase">Refunded Amount</p>
+                    <p className="text-xs font-bold text-purple-600">{formatCurrency(refundStats.paid)}</p>
+                  </div>
+                  <div className="bg-purple-50 rounded-lg p-2 text-center">
+                    <p className="text-[10px] text-gray-500 font-semibold uppercase">Students</p>
+                    <p className="text-xs font-bold text-gray-700">{refundStats.count}</p>
+                  </div>
+                </div>
+              </motion.div>
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Team performance */}
       {!loading && (dashboard?.teamWiseRevenue?.length ?? 0) > 0 && (

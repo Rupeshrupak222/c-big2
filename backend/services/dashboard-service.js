@@ -433,7 +433,7 @@ async function getSalesStudents(prisma, salespersonId, { middleDrop = false, ref
     ? { salespersonId, isDraft: false, courseMode: 'middle_drop' }
     : refund
     ? { salespersonId, isDraft: false, courseMode: 'refund' }
-    : { salespersonId, isDraft: false, NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }
+    : { salespersonId, isDraft: false }
   const enrollments = await prisma.enrollment.findMany({
     where,
     include: { student: true, course: true, team: true, salesperson: true },

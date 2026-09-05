@@ -4877,8 +4877,8 @@ async function routeRequest(req, res) {
     const showMiddleDrop = url.searchParams.get('middleDrop') === 'true'
     const showRefund = url.searchParams.get('refund') === 'true'
     const where = team
-      ? { teamId: team.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : { NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }) }
-      : { salespersonId: actor.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : { NOT: { courseMode: { in: ['middle_drop', 'refund'] } } }) }
+      ? { teamId: team.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : {}) }
+      : { salespersonId: actor.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : showRefund ? { courseMode: 'refund' } : {}) }
     const enrollments = await prisma.enrollment.findMany({
       where,
       include: {

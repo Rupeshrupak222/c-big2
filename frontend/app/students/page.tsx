@@ -60,8 +60,9 @@ export default function StudentsPage() {
           const refundStudents: any[] = []
           for (const e of data.enrollments) {
             const sid = e.studentId
-            if (e.middleDrop) { middleDropStudents.push(e); continue }
-            if (e.refund) { refundStudents.push(e); continue }
+            if (e.middleDrop) middleDropStudents.push(e)
+            if (e.refund) refundStudents.push(e)
+            // All students (including middle drop and refund) go into the main list
             if (!studentMap.has(sid)) {
               studentMap.set(sid, {
                 id: sid,
