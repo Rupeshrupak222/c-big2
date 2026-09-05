@@ -281,6 +281,7 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId) {
     summary: {
       teamRevenue,
       teamPendingPayments: enrollments.reduce((sum, e) => {
+        if (e.courseMode === 'middle_drop') return sum // middle drop is lost, not pending
         const fee = toNumber(e.totalCourseFee)
         const discount = toNumber(e.discount)
         const paid = toNumber(e.paidAmount)
@@ -334,6 +335,7 @@ async function getTeamLeaderPayments(prisma, teamLeaderId) {
   let collected = 0
   let pending = 0
   for (const e of enrollments) {
+    if (e.courseMode === 'middle_drop') continue // exclude middle drop from pending
     const fee = toNumber(e.totalCourseFee)
     const discount = toNumber(e.discount)
     const paid = toNumber(e.paidAmount)
