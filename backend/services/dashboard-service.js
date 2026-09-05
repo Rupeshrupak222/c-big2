@@ -275,6 +275,10 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
   ])
 
   const teamRevenue = sumDecimal(enrollments, 'paidAmount')
+  const middleDropProjected = enrollments
+    .filter(e => e.courseMode === 'middle_drop')
+    .reduce((sum, e) => sum + toNumber(e.totalCourseFee) - toNumber(e.discount), 0)
+
   const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 
   const result = {
@@ -301,6 +305,7 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
         const paid = toNumber(e.paidAmount)
         return sum + Math.max(0, fee - discount - paid)
       }, 0),
+      middleDropProjected,
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
       teamSales: enrollments.length,

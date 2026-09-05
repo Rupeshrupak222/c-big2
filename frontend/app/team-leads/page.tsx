@@ -1795,6 +1795,7 @@ function TeamLeadDashboard() {
     teamStudents: 0,
     teamEnrollments: 0,
     teamSales: 0,
+    middleDropProjected: 0,
   })
   const [revenueTarget, setRevenueTarget] = useState(0)
   const revenue = { total: dashboardSummary.teamRevenue, growth: 0, chartData: [] as { m: string; v: number }[] }
@@ -1825,6 +1826,7 @@ function TeamLeadDashboard() {
           teamStudents: Number(data.summary.teamStudents || 0),
           teamEnrollments: Number(data.summary.teamEnrollments || 0),
           teamSales: Number(data.summary.teamSales || 0),
+          middleDropProjected: Number(data.summary.middleDropProjected || 0),
         })
       }
 
