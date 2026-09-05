@@ -36,6 +36,8 @@ export default function StudentsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [students, setStudents] = useState<Student[]>([])
+  const [middleDropEnrollments, setMiddleDropEnrollments] = useState<any[]>([])
+  const [showMiddleDrop, setShowMiddleDrop] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [viewOpen, setViewOpen] = useState(false)
@@ -52,8 +54,13 @@ export default function StudentsPage() {
         if (data.success && data.enrollments) {
           // Map enrollments to student-like objects with team leader info
           const studentMap = new Map<string, Student>()
+          const middleDropStudents: any[] = []
           for (const e of data.enrollments) {
             const sid = e.studentId
+            if (e.middleDrop) {
+              middleDropStudents.push(e)
+              continue
+            }
             if (!studentMap.has(sid)) {
               studentMap.set(sid, {
                 id: sid,
@@ -80,6 +87,7 @@ export default function StudentsPage() {
             s.pendingAmount += Number(e.pendingAmount || 0)
           }
           setStudents(Array.from(studentMap.values()))
+          setMiddleDropEnrollments(middleDropStudents)
         }
       } catch (err) { console.error('Failed to load students:', err) }
     }
@@ -111,7 +119,9 @@ export default function StudentsPage() {
     { title: 'Pending Payments', value: formatCurrency(students.reduce((s, st) => s + st.pendingAmount, 0)), change: '0%', icon: Calendar, color: 'from-orange-500 to-red-600' },
   ]
 
-  function handleAdd() {
+  // Middle Drop computed stats
+  const mdTotalPaid = middleDropEnrollments.reduce((s, e) => s + Number(e.paidAmount || 0), 0)
+  const mdProjected = middleDropEnrollments.reduce((s, e) => s + Number(e.totalCourseFee || 0), 0)
     if (!form.name || !form.email) { addToast({ title: 'Missing fields', description: 'Name and email are required.', type: 'error' }); return }
     const newStudent: Student = {
       id: `STU${Date.now()}`, name: form.name, email: form.email, phone: form.phone,
@@ -187,6 +197,49 @@ export default function StudentsPage() {
         ))}
       </div>
 
+      {/* Middle Drop Card */}
+      {middleDropEnrollments.length > 0 && (
+        <Card
+          className={`border-2 cursor-pointer transition-all ${showMiddleDrop ? 'border-red-400 bg-red-50' : 'border-red-200 bg-white hover:border-red-300'}`}
+          onClick={() => setShowMiddleDrop(v => !v)}
+        >
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-red-100 flex items-center justify-center">
+                  <X className="w-4 h-4 text-red-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-red-700">Middle Drop Students</p>
+                  <p className="text-xs text-red-500">{middleDropEnrollments.length} students dropped mid-course</p>
+                </div>
+              </div>
+              <Badge className={`text-xs ${showMiddleDrop ? 'bg-red-500 text-white' : 'bg-red-100 text-red-700'}`}>
+                {showMiddleDrop ? 'Viewing' : 'Click to view'}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white rounded-lg p-2 border border-red-100">
+                <p className="text-[10px] text-gray-500 uppercase font-semibold">Total Collected</p>
+                <p className="text-sm font-bold text-emerald-600">{formatCurrency(mdTotalPaid)}</p>
+              </div>
+              <div className="bg-white rounded-lg p-2 border border-red-100">
+                <p className="text-[10px] text-gray-500 uppercase font-semibold">Projected Revenue</p>
+                <p className="text-sm font-bold text-gray-700">{formatCurrency(mdProjected)}</p>
+              </div>
+              <div className="bg-white rounded-lg p-2 border border-red-100">
+                <p className="text-[10px] text-gray-500 uppercase font-semibold">POC Count</p>
+                <p className="text-sm font-bold text-gray-700">{new Set(middleDropEnrollments.map((e: any) => e.salespersonName).filter(Boolean)).size}</p>
+              </div>
+              <div className="bg-white rounded-lg p-2 border border-red-100">
+                <p className="text-[10px] text-gray-500 uppercase font-semibold">Teams Affected</p>
+                <p className="text-sm font-bold text-gray-700">{new Set(middleDropEnrollments.map((e: any) => e.teamName).filter(Boolean)).size}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardHeader className="border-b border-gray-200">
           <div className="flex items-center justify-between">
@@ -201,8 +254,17 @@ export default function StudentsPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               {['all', 'active', 'inactive', 'pending'].map(s => (
-                <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
+                <Badge key={s} variant={!showMiddleDrop && statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => { setStatusFilter(s); setShowMiddleDrop(false) }}>{s}</Badge>
               ))}
+              {middleDropEnrollments.length > 0 && (
+                <Badge
+                  variant={showMiddleDrop ? 'default' : 'outline'}
+                  className={`cursor-pointer ${showMiddleDrop ? 'bg-red-500 text-white border-red-500' : 'text-red-500 border-red-300'}`}
+                  onClick={() => setShowMiddleDrop(v => !v)}
+                >
+                  Middle Drop ({middleDropEnrollments.length})
+                </Badge>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -217,7 +279,40 @@ export default function StudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {paginatedStudents.map((student, i) => (
+                {(showMiddleDrop ? middleDropEnrollments.map((e: any, i: number) => (
+                  <motion.tr key={e.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="hover:bg-red-50/30 transition-colors">
+                    <td className="py-4 px-6">
+                      <div className="flex items-center space-x-3">
+                        <div className="h-10 w-10 rounded-full bg-red-100 flex items-center justify-center text-red-700 font-bold text-sm">{getInitials(e.studentName || '')}</div>
+                        <div>
+                          <p className="font-semibold text-gray-900">{e.studentName}</p>
+                          <Badge className="bg-red-100 text-red-700 text-[10px] border-0 mt-0.5">Middle Drop</Badge>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="space-y-1">
+                        <div className="flex items-center space-x-2 text-sm"><Mail className="h-3 w-3 text-gray-400" /><span className="text-gray-600">{e.studentEmail}</span></div>
+                        <div className="flex items-center space-x-2 text-sm"><Phone className="h-3 w-3 text-gray-400" /><span className="text-gray-600">{e.studentMobile}</span></div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6">
+                      <p className="text-sm font-medium text-gray-900">{e.courseName}</p>
+                    </td>
+                    <td className="py-4 px-6">
+                      <p className="text-sm font-medium text-gray-900">{e.teamLeaderName || '—'}</p>
+                      {e.salespersonName && <p className="text-xs text-gray-500">POC: {e.salespersonName}</p>}
+                      {e.teamName && <p className="text-xs text-gray-400">Team: {e.teamName}</p>}
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="space-y-1">
+                        <div className="flex justify-between"><span className="text-sm text-gray-600">Paid:</span><span className="font-semibold text-green-600">{formatCurrency(Number(e.paidAmount || 0))}</span></div>
+                        <div className="flex justify-between"><span className="text-sm text-gray-600">Projected:</span><span className="font-semibold text-gray-500">{formatCurrency(Number(e.totalCourseFee || 0))}</span></div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-6 text-right"><span className="text-xs text-gray-400">—</span></td>
+                  </motion.tr>
+                )) : paginatedStudents.map((student, i) => (
                   <motion.tr key={student.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-6">
                       <div className="flex items-center space-x-3">
@@ -264,12 +359,13 @@ export default function StudentsPage() {
                       </DropdownMenu>
                     </td>
                   </motion.tr>
-                ))}
+                )))}
               </tbody>
             </table>
           </div>
-          {filtered.length === 0 && <div className="text-center py-12"><Users className="mx-auto h-12 w-12 text-gray-400" /><p className="text-gray-500 mt-4">No students found</p></div>}
-          {filtered.length > STUDENTS_PER_PAGE && (
+          {!showMiddleDrop && filtered.length === 0 && <div className="text-center py-12"><Users className="mx-auto h-12 w-12 text-gray-400" /><p className="text-gray-500 mt-4">No students found</p></div>}
+          {showMiddleDrop && middleDropEnrollments.length === 0 && <div className="text-center py-12"><X className="mx-auto h-12 w-12 text-gray-400" /><p className="text-gray-500 mt-4">No middle drop students</p></div>}
+          {!showMiddleDrop && filtered.length > STUDENTS_PER_PAGE && (
             <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
               <span>Showing {(studentsPage - 1) * STUDENTS_PER_PAGE + 1} to {Math.min(studentsPage * STUDENTS_PER_PAGE, filtered.length)} of {filtered.length}</span>
               <div className="flex gap-1">
