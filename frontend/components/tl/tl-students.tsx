@@ -119,11 +119,11 @@ export function TLStudents({
       s.email.toLowerCase().includes(search.toLowerCase()) ||
       s.phone.includes(search) ||
       s.collegeName.toLowerCase().includes(search.toLowerCase())
-    // Middle Drop / Refund filters
-    if (showMiddleDrop) return ms && (s as any).middleDrop === true
-    if (showRefund) return ms && (s as any).refund === true
-    const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
     const mm = !monthFilter || (s.enrolledAt && new Date(s.enrolledAt).toISOString().slice(0, 7) === monthFilter)
+    // Middle Drop / Refund filters
+    if (showMiddleDrop) return ms && mm && (s as any).middleDrop === true
+    if (showRefund) return ms && mm && (s as any).refund === true
+    const mf = statusFilter === 'all' || s.paymentStatus === statusFilter
     return ms && mf && mm
   })
 
