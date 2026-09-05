@@ -4852,8 +4852,12 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/team-leader/students') {
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+    const showMiddleDrop = url.searchParams.get('middleDrop') === 'true'
+    const where = team
+      ? { teamId: team.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : { NOT: { courseMode: 'middle_drop' } }) }
+      : { salespersonId: actor.id, isDraft: false, ...(showMiddleDrop ? { courseMode: 'middle_drop' } : { NOT: { courseMode: 'middle_drop' } }) }
     const enrollments = await prisma.enrollment.findMany({
-      where: team ? { teamId: team.id, isDraft: false } : { salespersonId: actor.id, isDraft: false },
+      where,
       include: {
         student: true,
         course: true,
@@ -4873,6 +4877,7 @@ async function routeRequest(req, res) {
       place: e.student.place || '',
       collegeName: e.student.collegeName || '',
       assignedMember: e.salesperson.name,
+      middleDrop: e.courseMode === 'middle_drop',
       paymentStatus: (() => {
         const paid = Number(e.paidAmount)
         const total = Number(e.totalCourseFee)
@@ -5131,7 +5136,8 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/sales/my-students') {
-    sendJson(res, 200, await getSalesStudents(prisma, actor.id))
+    const middleDrop = url.searchParams.get('middleDrop') === 'true'
+    sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop }))
     return
   }
 

@@ -40,6 +40,7 @@ export function TLStudents({
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('')
+  const [showMiddleDrop, setShowMiddleDrop] = useState(false)
   const [students, setStudents] = useState<StudentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
@@ -70,7 +71,11 @@ export function TLStudents({
   async function fetchStudents() {
     setLoading(true)
     try {
-      const res = await authFetch(fetchEndpoint)
+      const isTlOrSales = fetchEndpoint === '/team-leader/students' || fetchEndpoint === '/sales/my-students'
+      const endpoint = isTlOrSales
+        ? `${fetchEndpoint}${showMiddleDrop ? '?middleDrop=true' : ''}`
+        : fetchEndpoint
+      const res = await authFetch(endpoint)
       const data = await res.json()
       if (data.success) {
         // Normalize: /team-leader/students returns {name, email, phone, ...}
@@ -109,7 +114,7 @@ export function TLStudents({
     finally { setLoading(false) }
   }
 
-  useEffect(() => { fetchStudents() }, [])
+  useEffect(() => { fetchStudents() }, [showMiddleDrop])
 
   const filtered = students.filter(s => {
     const ms = s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -224,9 +229,16 @@ export function TLStudents({
           )}
         </div>
         <div className="flex gap-2">
-          {['all','paid','pending','partial'].map(s => (
+          {['all','paid','pending'].map(s => (
             <Badge key={s} variant={statusFilter === s ? 'default' : 'outline'} className="cursor-pointer capitalize" onClick={() => setStatusFilter(s)}>{s}</Badge>
           ))}
+          <Badge
+            variant={showMiddleDrop ? 'default' : 'outline'}
+            className={`cursor-pointer ${showMiddleDrop ? 'bg-red-500 text-white border-red-500' : 'text-red-500 border-red-300'}`}
+            onClick={() => { setShowMiddleDrop(v => !v); setStatusFilter('all') }}
+          >
+            Middle Drop
+          </Badge>
         </div>
       </div>
 
