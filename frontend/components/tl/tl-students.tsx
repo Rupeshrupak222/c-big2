@@ -190,23 +190,23 @@ export function TLStudents({
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center"><GraduationCap className="w-5 h-5 text-blue-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{filtered.filter(s => !(s as any).middleDrop && !(s as any).refund).length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Students</p><p className="text-xl font-bold text-gray-900">{showMiddleDrop || showRefund ? filtered.length : filtered.length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center"><Users className="w-5 h-5 text-green-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid' && !(s as any).middleDrop).length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Paid</p><p className="text-xl font-bold text-green-700">{filtered.filter(s => s.paymentStatus === 'paid').length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-yellow-100 flex items-center justify-center"><Users className="w-5 h-5 text-yellow-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Pending</p><p className="text-xl font-bold text-yellow-700">{filtered.filter(s => s.paymentStatus === 'pending' && !(s as any).middleDrop).length}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">{showMiddleDrop ? 'Lost' : 'Pending'}</p><p className="text-xl font-bold text-yellow-700">{showMiddleDrop ? filtered.length : filtered.filter(s => s.paymentStatus === 'pending' && !(s as any).middleDrop).length}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center"><Users className="w-5 h-5 text-purple-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.filter(s => !(s as any).middleDrop).reduce((s, st) => s + st.paidAmount, 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Total Revenue</p><p className="text-lg font-bold text-gray-900">{formatCurrency(filtered.reduce((s, st) => s + st.paidAmount, 0))}</p></div>
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center"><Users className="w-5 h-5 text-emerald-600" /></div>
-          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(filtered.filter(s => !(s as any).middleDrop).reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
+          <div><p className="text-[11px] text-gray-500 font-medium uppercase">Projected Revenue</p><p className="text-lg font-bold text-emerald-700">{formatCurrency(showMiddleDrop ? filtered.reduce((s, st) => s + (st.amount - st.discount), 0) : filtered.filter(s => !(s as any).middleDrop).reduce((s, st) => s + (st.amount - st.discount), 0))}</p></div>
         </div>
       </div>
 
