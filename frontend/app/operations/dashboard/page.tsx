@@ -214,6 +214,14 @@ export default function OperationsDashboard() {
   // Filtered dataset combining search, selectors, and shortcut filters
   const filteredData = useMemo(() => {
     return data.filter(item => {
+      // Middle drop students only show when MIDDLE_DROP filter is explicitly selected
+      const isMiddleDrop = (item as any).middleDrop === true
+      if (isMiddleDrop && !statusFilters.includes('MIDDLE_DROP')) return false
+
+      // Refund students only show when REFUND filter is explicitly selected
+      const isRefund = (item as any).refund === true
+      if (isRefund && !statusFilters.includes('REFUND')) return false
+
       const matchesSearch =
         item.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.studentEmail.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1732,7 +1740,8 @@ export default function OperationsDashboard() {
                             pendingAmount: newPending,
                             discount: newDiscount,
                             status: newPending === 0 ? 'PAID' : viewEnrollment.status,
-                          })
+                            middleDrop: editForm.reason === 'middle_drop',
+                          } as any)
                           void fetchDashboardData()
                         } else {
                           addToast({ title: 'Failed', description: result.message || 'Could not update enrollment.', type: 'error' })
