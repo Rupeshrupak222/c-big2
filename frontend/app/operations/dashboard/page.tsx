@@ -186,6 +186,12 @@ export default function OperationsDashboard() {
       const result = await res.json()
       if (result.success && result.data) {
         setData(result.data)
+        // Keep viewEnrollment in sync with fresh data so re-edits always see latest state
+        setViewEnrollment(prev => {
+          if (!prev) return prev
+          const fresh = result.data.find((e: any) => e.id === prev.id)
+          return fresh ? { ...prev, ...fresh } : prev
+        })
       } else {
         addToast({ title: 'Fetch Failed', description: result.message || 'Could not load data.', type: 'error' })
       }
@@ -1724,6 +1730,8 @@ export default function OperationsDashboard() {
                         if (result.success) {
                           addToast({ title: 'Updated', description: 'Enrollment details updated successfully. Changes reflected everywhere.', type: 'success' })
                           setEditMode(false)
+                          // Reset status filter to ALL so user can see the updated student
+                          setStatusFilters(['ALL'])
                           // Update local state
                           const newTotal = Number(editForm.totalCourseFee)
                           const newPaid = Number(editForm.paidAmount)
@@ -1741,6 +1749,8 @@ export default function OperationsDashboard() {
                             discount: newDiscount,
                             status: newPending === 0 ? 'PAID' : viewEnrollment.status,
                             middleDrop: editForm.reason === 'middle_drop',
+                            extendedDate: editForm.reason === 'extended',
+                            refund: editForm.reason === 'refund',
                           } as any)
                           void fetchDashboardData()
                         } else {

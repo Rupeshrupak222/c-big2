@@ -2002,7 +2002,10 @@ async function routeRequest(req, res) {
       const enrollmentUpdates = {}
       const discountVal = (discount !== undefined && discount !== null) ? Number(discount) || 0 : Number(enrollment.discount || 0)
 
-      if (totalCourseFee !== undefined && totalCourseFee !== null) {
+      // For middle_drop, skip automatic financial recalculation — pending is set explicitly below
+      const skipFinancialRecalc = reason === 'middle_drop'
+
+      if (!skipFinancialRecalc && totalCourseFee !== undefined && totalCourseFee !== null) {
         const newTotal = Number(totalCourseFee)
         if (newTotal > 0) {
           const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
@@ -2011,7 +2014,7 @@ async function routeRequest(req, res) {
           enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
           enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
         }
-      } else if (paidAmount !== undefined && paidAmount !== null) {
+      } else if (!skipFinancialRecalc && paidAmount !== undefined && paidAmount !== null) {
         const newPaid = Number(paidAmount)
         const total = Number(enrollment.totalCourseFee)
         enrollmentUpdates.paidAmount = newPaid
@@ -2019,7 +2022,7 @@ async function routeRequest(req, res) {
         enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
       }
 
-      if (discount !== undefined && discount !== null) {
+      if (!skipFinancialRecalc && discount !== undefined && discount !== null) {
         enrollmentUpdates.discount = discountVal
         // If only discount changed (no fee/paid changes), recalculate pending
         if (totalCourseFee === undefined && paidAmount === undefined) {
@@ -2057,8 +2060,18 @@ async function routeRequest(req, res) {
         }
       }
 
-      // Handle reason: middle_drop, refund, or extended date
-      if (reason === 'middle_drop') {
+      // Handle reason: middle_drop, refund, extended date, or none (reset)
+      if (reason === 'none') {
+        // Clear any special mode — revert to normal enrollment
+        enrollmentUpdates.courseMode = 'normal'
+        enrollmentUpdates.extendedAmount = 0
+        // Recalculate pending properly
+        const total = Number(totalCourseFee !== undefined ? totalCourseFee : enrollment.totalCourseFee)
+        const paid = Number(paidAmount !== undefined ? paidAmount : enrollment.paidAmount)
+        const disc = discountVal
+        enrollmentUpdates.pendingAmount = Math.max(total - paid - disc, 0)
+        enrollmentUpdates.paymentStatus = (paid + disc) >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
+      } else if (reason === 'middle_drop') {
         enrollmentUpdates.courseMode = 'middle_drop'
         enrollmentUpdates.extendedAmount = 0
         // If middleDropPending is provided, override the pending amount
