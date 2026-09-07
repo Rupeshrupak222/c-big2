@@ -2002,30 +2002,34 @@ async function routeRequest(req, res) {
       const enrollmentUpdates = {}
       const discountVal = (discount !== undefined && discount !== null) ? Number(discount) || 0 : Number(enrollment.discount || 0)
 
-      // For middle_drop, skip automatic financial recalculation — pending is set explicitly below
-      const skipFinancialRecalc = reason === 'middle_drop'
+      // For middle_drop, save fee/paid/discount but let the custom pending override the calculated pending below
+      const skipPendingCalc = reason === 'middle_drop'
 
-      if (!skipFinancialRecalc && totalCourseFee !== undefined && totalCourseFee !== null) {
+      if (totalCourseFee !== undefined && totalCourseFee !== null) {
         const newTotal = Number(totalCourseFee)
         if (newTotal > 0) {
           const currentPaid = paidAmount !== undefined ? Number(paidAmount) : Number(enrollment.paidAmount)
           enrollmentUpdates.totalCourseFee = newTotal
           enrollmentUpdates.paidAmount = currentPaid
-          enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
-          enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+          if (!skipPendingCalc) {
+            enrollmentUpdates.pendingAmount = Math.max(newTotal - currentPaid - discountVal, 0)
+            enrollmentUpdates.paymentStatus = (currentPaid + discountVal) >= newTotal ? 'PAID' : currentPaid > 0 ? 'PARTIAL' : 'PENDING'
+          }
         }
-      } else if (!skipFinancialRecalc && paidAmount !== undefined && paidAmount !== null) {
+      } else if (paidAmount !== undefined && paidAmount !== null) {
         const newPaid = Number(paidAmount)
         const total = Number(enrollment.totalCourseFee)
         enrollmentUpdates.paidAmount = newPaid
-        enrollmentUpdates.pendingAmount = Math.max(total - newPaid - discountVal, 0)
-        enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+        if (!skipPendingCalc) {
+          enrollmentUpdates.pendingAmount = Math.max(total - newPaid - discountVal, 0)
+          enrollmentUpdates.paymentStatus = (newPaid + discountVal) >= total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
+        }
       }
 
-      if (!skipFinancialRecalc && discount !== undefined && discount !== null) {
+      if (discount !== undefined && discount !== null) {
         enrollmentUpdates.discount = discountVal
         // If only discount changed (no fee/paid changes), recalculate pending
-        if (totalCourseFee === undefined && paidAmount === undefined) {
+        if (!skipPendingCalc && totalCourseFee === undefined && paidAmount === undefined) {
           const total = Number(enrollment.totalCourseFee)
           const paid = Number(enrollment.paidAmount)
           enrollmentUpdates.pendingAmount = Math.max(total - paid - discountVal, 0)
@@ -2074,16 +2078,20 @@ async function routeRequest(req, res) {
       } else if (reason === 'middle_drop') {
         enrollmentUpdates.courseMode = 'middle_drop'
         enrollmentUpdates.extendedAmount = 0
-        // If middleDropPending is provided, override the pending amount
-        if (body.middleDropPending !== null && body.middleDropPending !== undefined) {
+        const paid = Number(paidAmount !== undefined ? paidAmount : enrollment.paidAmount)
+        // If middleDropPending is provided, use it; otherwise calculate from (new) total - paid - discount
+        if (body.middleDropPending !== null && body.middleDropPending !== undefined && String(body.middleDropPending) !== '') {
           const mdPending = Number(body.middleDropPending)
           if (!isNaN(mdPending) && mdPending >= 0) {
             enrollmentUpdates.pendingAmount = mdPending
-            // Recalculate paymentStatus based on custom pending
-            const total = Number(enrollment.totalCourseFee)
-            const paid = Number(body.paidAmount !== undefined ? body.paidAmount : enrollment.paidAmount)
             enrollmentUpdates.paymentStatus = mdPending === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
           }
+        } else {
+          // No custom pending — calculate from the (possibly updated) total course fee
+          const total = Number(totalCourseFee !== undefined ? totalCourseFee : enrollment.totalCourseFee)
+          const newPending = Math.max(total - paid - discountVal, 0)
+          enrollmentUpdates.pendingAmount = newPending
+          enrollmentUpdates.paymentStatus = newPending === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
         }
       } else if (reason === 'refund') {
         enrollmentUpdates.courseMode = 'refund'
