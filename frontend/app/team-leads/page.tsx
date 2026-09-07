@@ -1802,6 +1802,7 @@ function TeamLeadDashboard() {
   const students = { total: dashboardSummary.teamStudents, growth: 0, chartData: [] as { m: string; v: number }[] }
   const sales = { total: dashboardSummary.teamSales, growth: 0, chartData: [] as { m: string; v: number }[] }
   const payments = { pending: dashboardSummary.teamPendingPayments, growth: 0, chartData: [] as { m: string; v: number }[] }
+  const projectedRevenue = dashboardSummary.teamRevenue + dashboardSummary.teamPendingPayments + dashboardSummary.middleDropProjected
   const targetPct = revenueTarget > 0 ? Math.round((revenue.total / revenueTarget) * 100) : 0
 
   useEffect(() => {
@@ -1892,7 +1893,7 @@ function TeamLeadDashboard() {
 
   const stats = [
     { title: 'Team Revenue', value: formatCurrency(revenue.total), change: revenue.growth, icon: DollarSign, color: '#f97316', light: 'bg-orange-50 text-orange-500', data: revenue.chartData },
-    { title: 'Team Students', value: students.total.toString(), change: students.growth, icon: Users, color: '#3b82f6', light: 'bg-blue-50 text-blue-500', data: students.chartData },
+    { title: 'Projected Revenue', value: formatCurrency(projectedRevenue), change: 0, icon: TrendingUp, color: '#3b82f6', light: 'bg-blue-50 text-blue-500', data: [] as { m: string; v: number }[] },
     { title: 'Team Sales', value: sales.total.toString(), change: sales.growth, icon: ShoppingCart, color: '#10b981', light: 'bg-emerald-50 text-emerald-500', data: sales.chartData },
     { title: 'Pending Payments', value: formatCurrency(payments.pending), change: payments.growth, icon: CreditCard, color: '#a855f7', light: 'bg-violet-50 text-violet-500', data: payments.chartData },
   ]
@@ -2018,7 +2019,7 @@ function TeamLeadDashboard() {
               className="border border-gray-100 bg-white shadow-sm transition-shadow hover:shadow-md cursor-pointer"
               onClick={() => {
                 if (stat.title === 'Team Revenue') window.location.href = '/payments'
-                else if (stat.title === 'Team Students') window.location.href = '/students'
+                else if (stat.title === 'Projected Revenue') window.location.href = '/students'
                 else if (stat.title === 'Team Sales') window.location.href = '/sales'
                 else if (stat.title === 'Pending Payments') window.location.href = '/payments'
               }}
