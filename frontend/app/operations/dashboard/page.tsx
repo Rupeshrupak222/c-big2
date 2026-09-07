@@ -220,9 +220,10 @@ export default function OperationsDashboard() {
   // Filtered dataset combining search, selectors, and shortcut filters
   const filteredData = useMemo(() => {
     return data.filter(item => {
-      // Middle drop students only show when MIDDLE_DROP filter is explicitly selected
+      // Middle drop students show in ALL view and when MIDDLE_DROP filter is selected,
+      // but hidden from other specific status filters
       const isMiddleDrop = (item as any).middleDrop === true
-      if (isMiddleDrop && !statusFilters.includes('MIDDLE_DROP')) return false
+      if (isMiddleDrop && !statusFilters.includes('ALL') && !statusFilters.includes('MIDDLE_DROP')) return false
 
       // Refund students only show when REFUND filter is explicitly selected
       const isRefund = (item as any).refund === true
