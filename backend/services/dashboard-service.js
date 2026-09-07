@@ -275,9 +275,10 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
   ])
 
   const teamRevenue = sumDecimal(enrollments, 'paidAmount')
+  // Middle drop "lost" amount = fee - discount - paid (paid is already in teamRevenue)
   const middleDropProjected = enrollments
     .filter(e => e.courseMode === 'middle_drop')
-    .reduce((sum, e) => sum + toNumber(e.totalCourseFee) - toNumber(e.discount), 0)
+    .reduce((sum, e) => sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount)), 0)
 
   const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 
