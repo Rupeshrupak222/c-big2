@@ -1796,13 +1796,14 @@ function TeamLeadDashboard() {
     teamEnrollments: 0,
     teamSales: 0,
     middleDropProjected: 0,
+    teamProjectedRevenue: 0,
   })
   const [revenueTarget, setRevenueTarget] = useState(0)
   const revenue = { total: dashboardSummary.teamRevenue, growth: 0, chartData: [] as { m: string; v: number }[] }
   const students = { total: dashboardSummary.teamStudents, growth: 0, chartData: [] as { m: string; v: number }[] }
   const sales = { total: dashboardSummary.teamSales, growth: 0, chartData: [] as { m: string; v: number }[] }
   const payments = { pending: dashboardSummary.teamPendingPayments, growth: 0, chartData: [] as { m: string; v: number }[] }
-  const projectedRevenue = dashboardSummary.teamRevenue + dashboardSummary.teamPendingPayments + dashboardSummary.middleDropProjected
+  const projectedRevenue = dashboardSummary.teamProjectedRevenue || (dashboardSummary.teamRevenue + dashboardSummary.teamPendingPayments + dashboardSummary.middleDropProjected)
   const targetPct = revenueTarget > 0 ? Math.round((revenue.total / revenueTarget) * 100) : 0
 
   useEffect(() => {
@@ -1828,6 +1829,7 @@ function TeamLeadDashboard() {
           teamEnrollments: Number(data.summary.teamEnrollments || 0),
           teamSales: Number(data.summary.teamSales || 0),
           middleDropProjected: Number(data.summary.middleDropProjected || 0),
+          teamProjectedRevenue: Number(data.summary.teamProjectedRevenue || 0),
         })
       }
 

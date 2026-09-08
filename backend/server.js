@@ -1672,6 +1672,7 @@ async function routeRequest(req, res) {
           middleDrop: e.courseMode === 'middle_drop',
           extendedDate: e.courseMode === 'extended',
           refund: e.courseMode === 'refund',
+          refundAmount: e.courseMode === 'refund' ? Number(e.extendedAmount || 0) : 0,
           extendedAmount: Number(e.extendedAmount || 0),
           courseDuration: e.courseDurationDays || null,
           invoiceSentAt: invoiceSentMap[e.id] ? new Date(invoiceSentMap[e.id]).toISOString() : null,
@@ -2095,14 +2096,15 @@ async function routeRequest(req, res) {
         }
       } else if (reason === 'refund') {
         enrollmentUpdates.courseMode = 'refund'
+        // paidAmount = what the student keeps (retained), refundAmount = what is returned (lost)
+        const keptAmount = Number(body.paidAmount !== undefined ? body.paidAmount : enrollment.paidAmount)
         const refundAmount = Number(body.refundAmount) || 0
-        const newPaid = Math.max(Number(body.paidAmount || enrollment.paidAmount) - refundAmount, 0)
-        enrollmentUpdates.paidAmount = newPaid
+        enrollmentUpdates.paidAmount = keptAmount
+        // Store refund amount in extendedAmount field to track the lost/returned amount
+        enrollmentUpdates.extendedAmount = refundAmount
+        // No pending — refund settles the account
         enrollmentUpdates.pendingAmount = 0
-        enrollmentUpdates.paymentStatus = 'PAID' // Refunded — considered settled
-        if (refundAmount > 0) {
-          enrollmentUpdates.discount = (Number(enrollment.discount || 0)) + refundAmount
-        }
+        enrollmentUpdates.paymentStatus = 'PAID'
       } else if (reason === 'extended' && extendedDate) {
         enrollmentUpdates.courseMode = 'extended'
         enrollmentUpdates.accessValidTill = new Date(extendedDate)

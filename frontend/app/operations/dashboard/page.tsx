@@ -225,9 +225,10 @@ export default function OperationsDashboard() {
       const isMiddleDrop = (item as any).middleDrop === true
       if (isMiddleDrop && !statusFilters.includes('ALL') && !statusFilters.includes('MIDDLE_DROP')) return false
 
-      // Refund students only show when REFUND filter is explicitly selected
+      // Refund students show in ALL view and when REFUND filter is selected,
+      // but hidden from other specific status filters
       const isRefund = (item as any).refund === true
-      if (isRefund && !statusFilters.includes('REFUND')) return false
+      if (isRefund && !statusFilters.includes('ALL') && !statusFilters.includes('REFUND')) return false
 
       const matchesSearch =
         item.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||

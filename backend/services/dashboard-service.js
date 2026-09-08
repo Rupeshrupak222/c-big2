@@ -280,6 +280,15 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
     .filter(e => e.courseMode === 'middle_drop')
     .reduce((sum, e) => sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount)), 0)
 
+  // Projected revenue = sum of (fee - discount) across all enrollments (matches students page)
+  // For refund students, the refunded amount (stored in extendedAmount) is lost/deducted
+  const teamProjectedRevenue = enrollments
+    .reduce((sum, e) => {
+      const base = Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount))
+      const refundLoss = e.courseMode === 'refund' ? toNumber(e.extendedAmount) : 0
+      return sum + Math.max(0, base - refundLoss)
+    }, 0)
+
   const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 
   const result = {
@@ -300,13 +309,15 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
     summary: {
       teamRevenue,
       teamPendingPayments: enrollments.reduce((sum, e) => {
-        if (e.courseMode === 'middle_drop') return sum // middle drop is lost, not pending
+        if (e.courseMode === 'middle_drop' || e.courseMode === 'refund') return sum // lost, not pending
         const fee = toNumber(e.totalCourseFee)
         const discount = toNumber(e.discount)
         const paid = toNumber(e.paidAmount)
         return sum + Math.max(0, fee - discount - paid)
       }, 0),
       middleDropProjected,
+      teamProjectedRevenue,
+      teamProjectedRevenue,
       teamStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       teamEnrollments: enrollments.length,
       teamSales: enrollments.length,
@@ -645,6 +656,7 @@ function formatEnrollment(enrollment) {
     paymentStatus: enrollment.paymentStatus,
     middleDrop: enrollment.courseMode === 'middle_drop',
     refund: enrollment.courseMode === 'refund',
+    refundAmount: enrollment.courseMode === 'refund' ? toNumber(enrollment.extendedAmount) : 0,
     courseStartDate: enrollment.courseStartDate,
     courseEndDate: enrollment.courseEndDate,
     courseDurationDays: enrollment.courseDurationDays,
