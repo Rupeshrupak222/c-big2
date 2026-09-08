@@ -284,8 +284,8 @@ export function TLStudents({
                       <td className="py-3 px-3 text-xs text-gray-600">{s.collegeName || '—'}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.assignedMember}</td>
                       <td className="py-3 px-3">
-                        <Badge className={`text-[10px] border-0 ${(s as any).refund ? 'bg-purple-50 text-purple-700' : (s as any).middleDrop ? 'bg-red-50 text-red-700' : s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
-                          {(s as any).refund ? 'amount refunded' : (s as any).middleDrop ? 'middle drop' : s.paymentStatus}
+                        <Badge className={`text-[10px] border-0 ${(s as any).refund ? 'bg-emerald-50 text-emerald-700' : (s as any).middleDrop ? 'bg-red-50 text-red-700' : s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
+                          {(s as any).refund ? 'refunded & paid' : (s as any).middleDrop ? 'middle drop' : s.paymentStatus}
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
