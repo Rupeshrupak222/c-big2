@@ -231,11 +231,18 @@ export default function AdminDashboardPage() {
           const rf = data.enrollments.filter((e: any) => e.refund && inMonth(e))
           const mdPaid = md.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0)
           const mdProjected = md.reduce((s: number, e: any) => s + Number(e.totalCourseFee || 0) - Number(e.discount || 0), 0)
+          // Lost amount = the pending amount operations set when marking middle drop,
+          // fallback to (fee - discount - paid) if no pending stored
+          const mdLost = md.reduce((s: number, e: any) => {
+            const storedPending = Number(e.pendingAmount || 0)
+            const calc = Math.max(0, Number(e.totalCourseFee || 0) - Number(e.discount || 0) - Number(e.paidAmount || 0))
+            return s + (storedPending > 0 ? storedPending : calc)
+          }, 0)
           setMiddleDropStats({
             count: md.length,
             paid: mdPaid,
             projected: mdProjected,
-            lost: md.reduce((s: number, e: any) => s + Math.max(0, Number(e.totalCourseFee || 0) - Number(e.discount || 0) - Number(e.paidAmount || 0)), 0),
+            lost: mdLost,
           })
           setRefundStats({
             count: rf.length,
