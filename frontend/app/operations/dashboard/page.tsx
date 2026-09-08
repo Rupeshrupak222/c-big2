@@ -1667,20 +1667,31 @@ export default function OperationsDashboard() {
                   {editForm.reason === 'refund' && (
                     <>
                       <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Paid Amount (₹)</label>
-                        <Input type="number" value={editForm.paidAmount} onChange={e => setEditForm({ ...editForm, paidAmount: e.target.value })} placeholder="Amount paid by student" className="h-8 rounded-lg bg-white" />
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Amount Retained/Paid (₹)</label>
+                        <Input type="number" value={editForm.paidAmount} onChange={e => setEditForm({ ...editForm, paidAmount: e.target.value })} placeholder="Amount kept by company" className="h-8 rounded-lg bg-white" />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Refund Amount (₹)</label>
-                        <Input type="number" value={editForm.refundAmount} onChange={e => setEditForm({ ...editForm, refundAmount: e.target.value })} placeholder="Amount to refund" className="h-8 rounded-lg bg-white border-red-300 focus:ring-red-400" />
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Refund Amount (₹) <span className="text-red-500">Lost</span></label>
+                        <Input type="number" value={editForm.refundAmount} onChange={e => setEditForm({ ...editForm, refundAmount: e.target.value })} placeholder="Amount refunded to student" className="h-8 rounded-lg bg-white border-red-300 focus:ring-red-400" />
                       </div>
                     </>
                   )}
                   <div className="flex flex-col justify-end">
-                    <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
-                    <span className="text-xs font-bold text-orange-600 h-8 flex items-center">
-                      ₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}
-                    </span>
+                    {editForm.reason === 'refund' ? (
+                      <>
+                        <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Total (Retained):</span>
+                        <span className="text-xs font-bold text-emerald-600 h-8 flex items-center">
+                          ₹{(Number(editForm.paidAmount) || 0).toLocaleString()} <span className="text-red-500 ml-2 text-[10px]">(₹{(Number(editForm.refundAmount) || 0).toLocaleString()} refunded)</span>
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[10px] text-gray-400 font-semibold block mb-1">New Pending:</span>
+                        <span className="text-xs font-bold text-orange-600 h-8 flex items-center">
+                          ₹{Math.max((Number(editForm.totalCourseFee) || 0) - (Number(editForm.paidAmount) || 0) - (Number(editForm.discount) || 0), 0).toLocaleString()}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
