@@ -4928,6 +4928,8 @@ async function routeRequest(req, res) {
       collegeName: e.student.collegeName || '',
       assignedMember: e.salesperson.name,
       middleDrop: e.courseMode === 'middle_drop',
+      refund: e.courseMode === 'refund',
+      refundAmount: e.courseMode === 'refund' ? Number(e.extendedAmount || 0) : 0,
       paymentStatus: (() => {
         const paid = Number(e.paidAmount)
         const total = Number(e.totalCourseFee)
