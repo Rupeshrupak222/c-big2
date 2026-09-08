@@ -1203,14 +1203,16 @@ export default function OperationsDashboard() {
         </div>
         <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
-            {statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'Lost Amount' : statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
+            {statusFilters.includes('REFUND') && !statusFilters.includes('ALL') ? 'Refunded Amount' : statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'Lost Amount' : statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL') ? 'Ext Amount (Yet to Pay)' : 'Yet to Pay'}
           </p>
-          <p className={`text-xl font-bold mt-1 ${statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'text-red-800' : 'text-red-600'}`}>
-            ₹{statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL')
+          <p className={`text-xl font-bold mt-1 ${(statusFilters.includes('MIDDLE_DROP') || statusFilters.includes('REFUND')) && !statusFilters.includes('ALL') ? 'text-red-800' : 'text-red-600'}`}>
+            ₹{statusFilters.includes('REFUND') && !statusFilters.includes('ALL')
+              ? filteredData.reduce((s, item) => s + ((item as any).refundAmount || 0), 0).toLocaleString('en-IN')
+              : statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL')
               ? filteredData.reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
               : statusFilters.includes('EXTENDED') && !statusFilters.includes('ALL')
               ? filteredData.reduce((s, item) => s + ((item as any).extendedAmount || item.pendingAmount), 0).toLocaleString('en-IN')
-              : filteredData.filter(item => !(item as any).middleDrop).reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
+              : filteredData.filter(item => !(item as any).middleDrop && !(item as any).refund).reduce((s, item) => s + item.pendingAmount, 0).toLocaleString('en-IN')
             }
           </p>
         </div>
@@ -1238,7 +1240,7 @@ export default function OperationsDashboard() {
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold">COURSE DETAILS</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right">TOTAL</th>
                 <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-emerald-700">PAID</th>
-                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">{statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'LOST AMOUNT' : 'YET TO PAY'}</th>
+                <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-orange-700">{statusFilters.includes('REFUND') && !statusFilters.includes('ALL') ? 'REFUNDED' : statusFilters.includes('MIDDLE_DROP') && !statusFilters.includes('ALL') ? 'LOST AMOUNT' : 'YET TO PAY'}</th>
                 {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
                   <th className="px-3 py-2.5 border-b border-gray-200 font-extrabold text-right text-purple-700">1ST INST</th>
                 )}
@@ -1314,8 +1316,10 @@ export default function OperationsDashboard() {
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-gray-900">{formatCurrency(item.totalCourseFee - (item.discount || 0))}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-semibold text-emerald-600 bg-emerald-50/10">{formatCurrency(item.paidAmount)}</td>
                       <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-orange-600 bg-orange-50/10">
-                        {formatCurrency(item.pendingAmount)}
-                        {item.discount > 0 && <span className="block text-[9px] font-medium text-yellow-600">disc: -{formatCurrency(item.discount)}</span>}
+                        {(item as any).refund
+                          ? <span className="text-red-700">{formatCurrency((item as any).refundAmount || 0)}<span className="block text-[9px] font-medium text-gray-400">refunded</span></span>
+                          : <>{formatCurrency(item.pendingAmount)}{item.discount > 0 && <span className="block text-[9px] font-medium text-yellow-600">disc: -{formatCurrency(item.discount)}</span>}</>
+                        }
                       </td>
                       {statusFilters.includes('REG_DONE') && !statusFilters.includes('ALL') && (
                         <td className="px-3 py-2 border-b border-gray-100 text-right font-bold text-purple-600 bg-purple-50/10">

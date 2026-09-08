@@ -91,6 +91,7 @@ export function TLStudents({
           assignedMember: s.assignedMember ?? s.salespersonName ?? '',
           middleDrop:    s.middleDrop ?? false,
           refund:        s.refund ?? false,
+          refundAmount:  s.refundAmount ?? 0,
           paymentStatus: (() => {
             const total = s.amount ?? s.totalCourseFee ?? 0
             const paid = s.paidAmount ?? 0
@@ -283,14 +284,16 @@ export function TLStudents({
                       <td className="py-3 px-3 text-xs text-gray-600">{s.collegeName || '—'}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.assignedMember}</td>
                       <td className="py-3 px-3">
-                        <Badge className={`text-[10px] border-0 ${s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
-                          {(s as any).middleDrop ? 'middle drop' : s.paymentStatus}
+                        <Badge className={`text-[10px] border-0 ${(s as any).refund ? 'bg-purple-50 text-purple-700' : (s as any).middleDrop ? 'bg-red-50 text-red-700' : s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
+                          {(s as any).refund ? 'amount refunded' : (s as any).middleDrop ? 'middle drop' : s.paymentStatus}
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
                       <td className="py-3 px-3 text-sm font-semibold text-emerald-600">{formatCurrency(s.paidAmount)}</td>
                       <td className="py-3 px-3 text-sm font-semibold text-red-500">
-                        {(s as any).middleDrop ? <span className="text-gray-400 text-xs">—</span> : formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}
+                        {(s as any).refund
+                          ? <span className="text-purple-600 text-xs">−{formatCurrency((s as any).refundAmount || 0)} <span className="text-gray-400">refunded</span></span>
+                          : (s as any).middleDrop ? <span className="text-gray-400 text-xs">—</span> : formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}
                       </td>
                     </tr>
                   ))}
