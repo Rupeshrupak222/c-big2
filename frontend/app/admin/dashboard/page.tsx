@@ -211,8 +211,8 @@ export default function AdminDashboardPage() {
   const [overdueStudents, setOverdueStudents] = React.useState<any[]>([])
   const [overdueLoading, setOverdueLoading] = React.useState(false)
 
-  const [middleDropStats, setMiddleDropStats] = React.useState({ count: 0, paid: 0, projected: 0 })
-  const [refundStats, setRefundStats] = React.useState({ count: 0, paid: 0 })
+  const [middleDropStats, setMiddleDropStats] = React.useState({ count: 0, paid: 0, projected: 0, lost: 0 })
+  const [refundStats, setRefundStats] = React.useState({ count: 0, paid: 0, refunded: 0 })
 
   React.useEffect(() => {
     async function fetchSpecialStats() {
@@ -221,22 +221,32 @@ export default function AdminDashboardPage() {
         const res = await authFetch('/admin/enrollments')
         const data = await res.json()
         if (data.success && data.enrollments) {
-          const md = data.enrollments.filter((e: any) => e.middleDrop)
-          const rf = data.enrollments.filter((e: any) => e.refund)
+          // Filter by selected month if set (teamMonth is YYYY-MM)
+          const inMonth = (e: any) => {
+            if (!teamMonth) return true
+            const d = e.enrollmentDate || e.createdAt
+            return d && String(d).slice(0, 7) === teamMonth
+          }
+          const md = data.enrollments.filter((e: any) => e.middleDrop && inMonth(e))
+          const rf = data.enrollments.filter((e: any) => e.refund && inMonth(e))
+          const mdPaid = md.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0)
+          const mdProjected = md.reduce((s: number, e: any) => s + Number(e.totalCourseFee || 0) - Number(e.discount || 0), 0)
           setMiddleDropStats({
             count: md.length,
-            paid: md.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0),
-            projected: md.reduce((s: number, e: any) => s + Number(e.totalCourseFee || 0), 0),
+            paid: mdPaid,
+            projected: mdProjected,
+            lost: md.reduce((s: number, e: any) => s + Math.max(0, Number(e.totalCourseFee || 0) - Number(e.discount || 0) - Number(e.paidAmount || 0)), 0),
           })
           setRefundStats({
             count: rf.length,
             paid: rf.reduce((s: number, e: any) => s + Number(e.paidAmount || 0), 0),
+            refunded: rf.reduce((s: number, e: any) => s + Number(e.refundAmount || 0), 0),
           })
         }
       } catch { /* ignore */ }
     }
     fetchSpecialStats()
-  }, [])
+  }, [teamMonth])
 
   async function fetchOverdueStudents() {
     setOverdueLoading(true)
@@ -320,7 +330,7 @@ export default function AdminDashboardPage() {
                   </div>
                   <div className="bg-red-50 rounded-lg p-2 text-center">
                     <p className="text-[10px] text-gray-500 font-semibold uppercase">Lost</p>
-                    <p className="text-xs font-bold text-red-500">{formatCurrency(middleDropStats.projected - middleDropStats.paid)}</p>
+                    <p className="text-xs font-bold text-red-500">{formatCurrency(middleDropStats.lost)}</p>
                   </div>
                 </div>
               </motion.div>
@@ -341,7 +351,7 @@ export default function AdminDashboardPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div className="bg-purple-50 rounded-lg p-2 text-center">
                     <p className="text-[10px] text-gray-500 font-semibold uppercase">Refunded Amount</p>
-                    <p className="text-xs font-bold text-purple-600">{formatCurrency(refundStats.paid)}</p>
+                    <p className="text-xs font-bold text-purple-600">{formatCurrency(refundStats.refunded)}</p>
                   </div>
                   <div className="bg-purple-50 rounded-lg p-2 text-center">
                     <p className="text-[10px] text-gray-500 font-semibold uppercase">Students</p>
