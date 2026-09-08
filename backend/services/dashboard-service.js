@@ -281,13 +281,9 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
     .reduce((sum, e) => sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount)), 0)
 
   // Projected revenue = sum of (fee - discount) across all enrollments (matches students page)
-  // For refund students, the refunded amount (stored in extendedAmount) is lost/deducted
+  // For refund students, the total fee is already reduced to the retained amount, so no extra deduction
   const teamProjectedRevenue = enrollments
-    .reduce((sum, e) => {
-      const base = Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount))
-      const refundLoss = e.courseMode === 'refund' ? toNumber(e.extendedAmount) : 0
-      return sum + Math.max(0, base - refundLoss)
-    }, 0)
+    .reduce((sum, e) => sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount)), 0)
 
   const targetAmount = leaderTarget ? Number(leaderTarget.amount) : 0
 

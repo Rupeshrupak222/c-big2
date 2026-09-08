@@ -2099,7 +2099,10 @@ async function routeRequest(req, res) {
         // paidAmount = what the student keeps (retained), refundAmount = what is returned (lost)
         const keptAmount = Number(body.paidAmount !== undefined ? body.paidAmount : enrollment.paidAmount)
         const refundAmount = Number(body.refundAmount) || 0
+        // Effective total course fee becomes the retained amount (kept), refund reduces the total
+        enrollmentUpdates.totalCourseFee = keptAmount
         enrollmentUpdates.paidAmount = keptAmount
+        enrollmentUpdates.discount = 0
         // Store refund amount in extendedAmount field to track the lost/returned amount
         enrollmentUpdates.extendedAmount = refundAmount
         // No pending — refund settles the account
