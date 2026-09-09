@@ -148,6 +148,16 @@ export function TLStudents({
       addToast({ title: 'Error', description: 'Name, Email, Phone, Course, Program, Duration and Total Fee are required.', type: 'error' })
       return
     }
+    // Validate email format
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addForm.email.trim())) {
+      addToast({ title: 'Invalid Email', description: 'Please enter a valid email address.', type: 'error' })
+      return
+    }
+    // Validate phone is exactly 10 digits
+    if (!/^\d{10}$/.test(addForm.phone.trim())) {
+      addToast({ title: 'Invalid Phone', description: 'Phone number must be exactly 10 digits.', type: 'error' })
+      return
+    }
     setAddSubmitting(true)
     try {
       // paidAmount defaults to full amount if not specified
@@ -381,15 +391,15 @@ export function TLStudents({
                 <button onClick={() => setAddOpen(false)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value})} placeholder="Student name" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email *</label><Input value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value})} placeholder="Email" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value})} placeholder="Phone number" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Name *</label><Input value={addForm.name} onChange={e => setAddForm({...addForm, name: e.target.value.replace(/[^a-zA-Z\s.]/g, '')})} placeholder="Student name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Email *</label><Input type="email" value={addForm.email} onChange={e => setAddForm({...addForm, email: e.target.value.replace(/\s/g, '')})} placeholder="Email" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Phone *</label><Input value={addForm.phone} onChange={e => setAddForm({...addForm, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})} placeholder="10 digit phone number" inputMode="numeric" maxLength={10} /></div>
                 <div className="sm:col-span-2"><label className="text-xs font-medium text-gray-600 mb-1 block">Course *</label>
                   {courseOtherMode ? (
                     <div className="flex gap-1.5">
                       <Input
                         value={addForm.courseName}
-                        onChange={e => setAddForm({...addForm, courseName: e.target.value})}
+                        onChange={e => setAddForm({...addForm, courseName: e.target.value.replace(/[^a-zA-Z\s&/.-]/g, '')})}
                         placeholder="Type course name"
                         className="flex-1"
                       />
@@ -422,9 +432,7 @@ export function TLStudents({
                   )}
                 </div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Duration (days) *</label><Input value={addForm.duration} onChange={e => setAddForm({...addForm, duration: e.target.value.replace(/\D/g, '')})} placeholder="e.g. 90" inputMode="numeric" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program *</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value})} placeholder="Program enrolled in" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Place</label><Input value={addForm.place} onChange={e => setAddForm({...addForm, place: e.target.value})} placeholder="City / Place" /></div>
-                <div><label className="text-xs font-medium text-gray-600 mb-1 block">College Name</label><Input value={addForm.collegeName} onChange={e => setAddForm({...addForm, collegeName: e.target.value})} placeholder="College name" /></div>
+                <div><label className="text-xs font-medium text-gray-600 mb-1 block">Program *</label><Input value={addForm.program} onChange={e => setAddForm({...addForm, program: e.target.value.replace(/[^a-zA-Z\s&/.-]/g, '')})} placeholder="Program enrolled in" /></div>
                 <div><label className="text-xs font-medium text-gray-600 mb-1 block">Enrollment Date</label>
                   <Input
                     type="date"
