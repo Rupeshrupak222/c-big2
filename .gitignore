@@ -65,9 +65,31 @@ aws-credentials*
 backend/scripts/
 
 # Admin / password setup / test scripts at backend root
+# (these contain plaintext credentials / PII — keep local only, never commit)
 backend/create-test-employee.js
 backend/test-db.js
 backend/test-user.js
+backend/add-emp.js
+backend/add-emp2.js
+backend/add-emp3.js
+backend/add-tl.js
+backend/add_cols.js
+backend/add_isActive.js
+backend/create-demo-accounts.js
+backend/create-ishan.js
+backend/create-onboarding.js
+backend/fix-ishan.js
+backend/fix-josh.js
+backend/del-daiwaik.js
+backend/del-daiwaik-firestore.js
+backend/delete-inactive.js
+backend/move-aravind.js
+backend/move-members.js
+backend/check-inactive.js
+backend/check-sailesh.js
+backend/clean-sales-data.js
+backend/cleanup-test-sale.js
+backend/seed-oh.js
 
 # Root-level one-off scripts
 scripts/create-test-bulk.js

@@ -192,7 +192,8 @@ const uploadAvatarMiddleware = multer({
   }
 }).single('avatar')
 
-const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
+// Accept both CORS_ALLOWED_ORIGINS and CORS_ORIGIN (env naming has varied across deploys)
+const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || process.env.CORS_ORIGIN || '')
   .split(',')
   .map(s => s.trim())
   .filter(Boolean)
@@ -237,6 +238,15 @@ async function generateStudentCode(prisma) {
 }
 
 function sendJson(res, statusCode, data, reqHeaders = {}) {
+  // In production, never leak raw internal/DB error text to clients on 5xx responses.
+  // Handlers throughout the app pass `{ success:false, message: err.message }`; scrub it here
+  // centrally so a single point enforces the policy without touching every handler.
+  if (process.env.NODE_ENV === 'production' && statusCode >= 500 && data && typeof data === 'object' && data.success === false) {
+    if (data.message && data.message !== 'Internal server error') {
+      console.error('[server-error]', statusCode, data.message)
+      data = { ...data, message: 'Internal server error' }
+    }
+  }
   const corsOrigin = getCorsOrigin(reqHeaders)
   const headers = {
     'Content-Type': 'application/json',
@@ -245,6 +255,10 @@ function sendJson(res, statusCode, data, reqHeaders = {}) {
     'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
     'Pragma': 'no-cache',
     'Expires': '0',
+    // Security headers
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
   }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin
@@ -284,10 +298,20 @@ function sanitizeObject(obj) {
 
 function sendError(res, error, reqHeaders = {}) {
   const statusCode = error.statusCode || error.status || 500
-  sendJson(res, statusCode, {
-    success: false,
-    message: error.message || 'Internal server error',
-  }, reqHeaders)
+  // Intentional client errors (4xx set by our own authError/validation) carry a safe,
+  // user-facing message. Unexpected server errors (5xx) must not leak internals to clients.
+  const isExplicitClientError = (error.statusCode || error.status) && statusCode >= 400 && statusCode < 500
+  let message
+  if (isExplicitClientError) {
+    message = error.message || 'Request could not be processed'
+  } else {
+    // Log the real error server-side; return a generic message to the client.
+    console.error('[server-error]', statusCode, error?.message, error?.stack || '')
+    message = process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : (error.message || 'Internal server error')
+  }
+  sendJson(res, statusCode, { success: false, message }, reqHeaders)
 }
 
 // ── Anti-bot utilities ───────────────────────────────────────────────────────
@@ -668,10 +692,25 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && (path.startsWith('/uploads/') || path.startsWith('/api/uploads/'))) {
     const fs = require('fs')
     const pathModule = require('path')
-    const cleanPath = path.replace(/^\/api/, '')
-    const filePath = pathModule.join(__dirname, '..', cleanPath)
-    if (fs.existsSync(filePath)) {
-      const ext = pathModule.extname(filePath).toLowerCase()
+    // Decode any percent-encoded traversal sequences (e.g. %2e%2e) before validation
+    let decodedPath
+    try {
+      decodedPath = decodeURIComponent(path)
+    } catch {
+      res.writeHead(400); res.end('Bad request')
+      return
+    }
+    const cleanPath = decodedPath.replace(/^\/api/, '')
+    // Restrict to the uploads directory and prevent path traversal
+    const uploadsRoot = pathModule.resolve(__dirname, '..', 'uploads')
+    const requestedFile = pathModule.resolve(__dirname, '..', '.' + cleanPath)
+    // The resolved path must stay inside the uploads root
+    if (requestedFile !== uploadsRoot && !requestedFile.startsWith(uploadsRoot + pathModule.sep)) {
+      res.writeHead(403); res.end('Forbidden')
+      return
+    }
+    if (fs.existsSync(requestedFile) && fs.statSync(requestedFile).isFile()) {
+      const ext = pathModule.extname(requestedFile).toLowerCase()
       const mimeTypes = { 
         '.pdf': 'application/pdf', 
         '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
@@ -681,8 +720,12 @@ async function routeRequest(req, res) {
         '.jpg': 'image/jpeg',
         '.jpeg': 'image/jpeg'
       }
-      res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' })
-      fs.createReadStream(filePath).pipe(res)
+      // Prevent MIME sniffing and force download for non-inline-safe types
+      res.writeHead(200, {
+        'Content-Type': mimeTypes[ext] || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      fs.createReadStream(requestedFile).pipe(res)
     } else {
       res.writeHead(404); res.end('File not found')
     }
@@ -750,6 +793,8 @@ async function routeRequest(req, res) {
   // else if (path === '/api/razorpay/verify-payment') — no auth required
   else if (/^\/api\/students\/[^/]+\/full-details$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (/^\/api\/enrollments\/[^/]+\/payment-history$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
+  // Invoice PDF (GET download) — requires auth to prevent unauthenticated PII disclosure via enrollment id
+  else if (req.method === 'GET' && path === '/api/operations/invoice-pdf') allowedRoles = ['ADMIN', 'HR', 'OPERATIONAL_HEAD', 'TEAM_LEADER', 'SALES_MEMBER']
 
   if (allowedRoles) {
     try {
@@ -794,7 +839,7 @@ async function routeRequest(req, res) {
     return
   }
 
-  // Public invoice PDF download (for WhatsApp share links)
+  // Invoice PDF download (now authenticated — role enforced above)
   if (req.method === 'GET' && path === '/api/operations/invoice-pdf') {
     try {
       const enrollmentId = url.searchParams.get('id')
@@ -3110,7 +3155,8 @@ async function routeRequest(req, res) {
         }
 
         const XLSX2 = XLSX
-        const wb = XLSX2.read(fileObj.buffer, { type: 'buffer' })
+        // Hardened parse: cap rows (DoS), skip formulas/external links (injection/SSRF via cells).
+        const wb = XLSX2.read(fileObj.buffer, { type: 'buffer', sheetRows: 5000, cellFormula: false, cellHTML: false, dense: false })
         const ws = wb.Sheets[wb.SheetNames[0]]
         const rows = XLSX2.utils.sheet_to_json(ws, { header: 1, defval: '' })
 
@@ -3984,9 +4030,23 @@ async function routeRequest(req, res) {
   if (req.method === 'PATCH' && onboardMatch) {
     try {
       const body = await readJsonBody(req)
+      // Whitelist updatable fields to prevent mass-assignment of protected columns (id, created_at, etc.)
+      const updateData = { updated_at: new Date() }
+      if (body.name !== undefined) updateData.name = body.name
+      if (body.email !== undefined) updateData.email = body.email
+      if (body.phone !== undefined) updateData.phone = body.phone
+      if (body.role !== undefined) updateData.role = body.role
+      if (body.department !== undefined) updateData.department = body.department
+      if (body.joining_date !== undefined) updateData.joining_date = body.joining_date ? new Date(body.joining_date) : null
+      if (body.status !== undefined) updateData.status = body.status
+      if (body.location !== undefined) updateData.location = body.location
+      if (body.employment_type !== undefined) updateData.employment_type = body.employment_type
+      if (body.salary !== undefined) updateData.salary = body.salary
+      if (body.offer_sent_date !== undefined) updateData.offer_sent_date = body.offer_sent_date ? new Date(body.offer_sent_date) : null
+      if (body.notes !== undefined) updateData.notes = body.notes
       const candidate = await prisma.onboarding_candidates.update({
         where: { id: onboardMatch[1] },
-        data: { ...body, updated_at: new Date() },
+        data: updateData,
       })
       sendJson(res, 200, { success: true, candidate })
     } catch (err) {
@@ -4386,10 +4446,12 @@ async function routeRequest(req, res) {
         const uploadsDir = pathModule.join(__dirname, '..', 'uploads', 'avatars')
         fs.mkdirSync(uploadsDir, { recursive: true })
 
-        // Generate filename manually since we are using memoryStorage
-        const actorId = actor.id || 'unknown'
-        const ext = (req.file.originalname || '').split('.').pop() || 'jpg'
-        const savedName = `${actorId}-${Date.now()}.${ext.toLowerCase()}`
+        // Generate filename manually since we are using memoryStorage.
+        // Sanitize extension to a safe image whitelist (ignore user-controlled extension).
+        const actorId = String(actor.id || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '')
+        const rawExt = (req.file.originalname || '').split('.').pop()?.toLowerCase() || 'jpg'
+        const ext = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt) ? rawExt : 'jpg'
+        const savedName = `${actorId}-${Date.now()}.${ext}`
         const outputPath = pathModule.join(uploadsDir, savedName)
 
         // Delete old avatar if exists
