@@ -93,32 +93,26 @@ async function getAuthenticatedActor(prisma, req) {
   if (tokenRole === 'TECH' || tokenRole === 'TECH_LEAD') {
     try {
       const dbUser = await prisma.user.findUnique({ where: { email } })
-      if (dbUser && !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
+      // Fail closed: the account MUST exist and be active in the database.
+      // We never trust token claims alone to grant access.
+      if (!dbUser) throw authError('This account is inactive or unavailable', 403)
+      if (!dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
       return {
-        id: dbUser?.id || decoded.id,
-        name: dbUser?.name || decoded.name || email.split('@')[0],
+        id: dbUser.id,
+        name: dbUser.name || decoded.name || email.split('@')[0],
         email,
         role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
         isActive: true,
-        teamId: dbUser?.teamId || null,
-        employeeId: dbUser?.employeeId || null,
-        designation: dbUser?.designation || null,
-        activeSessionId: dbUser?.activeSessionId || null,
+        teamId: dbUser.teamId || null,
+        employeeId: dbUser.employeeId || null,
+        designation: dbUser.designation || null,
+        activeSessionId: dbUser.activeSessionId || null,
       }
     } catch (err) {
       if (err.statusCode) throw err
-      console.error('[auth-service] DB lookup failed for tech user, using token only:', err.message)
-      return {
-        id: decoded.id,
-        name: decoded.name || email.split('@')[0],
-        email,
-        role: tokenRole === 'TECH_LEAD' ? 'TECH_LEAD' : 'TECH',
-        isActive: true,
-        teamId: null,
-        employeeId: null,
-        designation: null,
-        activeSessionId: null,
-      }
+      // DB genuinely unreachable — fail closed with 503, do NOT grant access on token alone.
+      console.error('[auth-service] DB error during tech auth:', err.message)
+      throw authError('Database connection error. Please try again in a moment.', 503)
     }
   }
 

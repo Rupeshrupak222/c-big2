@@ -238,6 +238,15 @@ async function generateStudentCode(prisma) {
 }
 
 function sendJson(res, statusCode, data, reqHeaders = {}) {
+  // In production, never leak raw internal/DB error text to clients on 5xx responses.
+  // Handlers throughout the app pass `{ success:false, message: err.message }`; scrub it here
+  // centrally so a single point enforces the policy without touching every handler.
+  if (process.env.NODE_ENV === 'production' && statusCode >= 500 && data && typeof data === 'object' && data.success === false) {
+    if (data.message && data.message !== 'Internal server error') {
+      console.error('[server-error]', statusCode, data.message)
+      data = { ...data, message: 'Internal server error' }
+    }
+  }
   const corsOrigin = getCorsOrigin(reqHeaders)
   const headers = {
     'Content-Type': 'application/json',
@@ -289,10 +298,20 @@ function sanitizeObject(obj) {
 
 function sendError(res, error, reqHeaders = {}) {
   const statusCode = error.statusCode || error.status || 500
-  sendJson(res, statusCode, {
-    success: false,
-    message: error.message || 'Internal server error',
-  }, reqHeaders)
+  // Intentional client errors (4xx set by our own authError/validation) carry a safe,
+  // user-facing message. Unexpected server errors (5xx) must not leak internals to clients.
+  const isExplicitClientError = (error.statusCode || error.status) && statusCode >= 400 && statusCode < 500
+  let message
+  if (isExplicitClientError) {
+    message = error.message || 'Request could not be processed'
+  } else {
+    // Log the real error server-side; return a generic message to the client.
+    console.error('[server-error]', statusCode, error?.message, error?.stack || '')
+    message = process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : (error.message || 'Internal server error')
+  }
+  sendJson(res, statusCode, { success: false, message }, reqHeaders)
 }
 
 // ── Anti-bot utilities ───────────────────────────────────────────────────────
@@ -3123,7 +3142,8 @@ async function routeRequest(req, res) {
         }
 
         const XLSX2 = XLSX
-        const wb = XLSX2.read(fileObj.buffer, { type: 'buffer' })
+        // Hardened parse: cap rows (DoS), skip formulas/external links (injection/SSRF via cells).
+        const wb = XLSX2.read(fileObj.buffer, { type: 'buffer', sheetRows: 5000, cellFormula: false, cellHTML: false, dense: false })
         const ws = wb.Sheets[wb.SheetNames[0]]
         const rows = XLSX2.utils.sheet_to_json(ws, { header: 1, defval: '' })
 
