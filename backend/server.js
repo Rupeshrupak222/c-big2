@@ -1392,19 +1392,33 @@ async function routeRequest(req, res) {
         return
       }
       const notes = order.notes || {}
+      // Amount is authoritative from the order itself (locked at creation, in paise).
       const fromNotes = notes.amount ? Number(notes.amount) : NaN
       const amount = Number.isFinite(fromNotes) && fromNotes > 0
         ? fromNotes
         : (Number(order.amount) > 0 ? Number(order.amount) / 100 : null)
-      sendJson(res, 200, {
-        success: true,
-        amount,
-        currency: order.currency || 'INR',
-        // Prefill for the checkout form — sourced from the order, not the URL.
-        name: notes.studentName || '',
-        email: notes.studentEmail || '',
-        phone: notes.studentPhone || '',
-      })
+
+      // Prefill: prefer our own DB (student on the enrollment) over order notes.
+      let name = '', email = '', phone = ''
+      const enrollmentId = notes.enrollmentId ? String(notes.enrollmentId) : ''
+      if (enrollmentId) {
+        try {
+          const enr = await prisma.enrollment.findUnique({
+            where: { id: enrollmentId },
+            select: { student: { select: { name: true, email: true, mobile: true } } },
+          })
+          if (enr?.student) {
+            name = enr.student.name || ''
+            email = enr.student.email || ''
+            phone = enr.student.mobile || ''
+          }
+        } catch { /* fall back to notes below */ }
+      }
+      if (!name) name = notes.studentName || ''
+      if (!email) email = notes.studentEmail || ''
+      if (!phone) phone = notes.studentPhone || ''
+
+      sendJson(res, 200, { success: true, amount, currency: order.currency || 'INR', name, email, phone })
     } catch (err) {
       sendJson(res, 502, { success: false, message: 'Unable to fetch order details' })
     }
