@@ -14,13 +14,13 @@ function RegisterPaymentContent() {
   const router = useRouter()
   const orderId = searchParams.get('order') || ''
   const enrollmentId = searchParams.get('enrollment') || ''
-  const studentName = searchParams.get('name') || ''
-  const studentEmail = searchParams.get('email') || ''
-  const studentPhone = searchParams.get('phone') || ''
 
-  // The amount is NEVER trusted from the URL (it can be tampered, e.g. &amount=500).
-  // We fetch the authoritative amount for the order from the backend and display that.
+  // Nothing is trusted from the URL. Amount and prefill come from the backend,
+  // which reads them from the Razorpay order created server-side.
   const [amount, setAmount] = useState(0)
+  const [studentName, setStudentName] = useState('')
+  const [studentEmail, setStudentEmail] = useState('')
+  const [studentPhone, setStudentPhone] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
@@ -32,8 +32,11 @@ function RegisterPaymentContent() {
       try {
         const res = await fetch(apiUrl(`/razorpay/order-info?order=${encodeURIComponent(orderId)}`))
         const data = await res.json()
-        if (!cancelled && res.ok && typeof data.amount === 'number' && data.amount > 0) {
-          setAmount(data.amount)
+        if (!cancelled && res.ok) {
+          if (typeof data.amount === 'number' && data.amount > 0) setAmount(data.amount)
+          if (data.name) setStudentName(data.name)
+          if (data.email) setStudentEmail(data.email)
+          if (data.phone) setStudentPhone(data.phone)
         }
       } catch {
         /* leave amount at 0; the charge is still bound to the order server-side */

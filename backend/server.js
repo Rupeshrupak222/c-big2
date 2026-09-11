@@ -1391,11 +1391,20 @@ async function routeRequest(req, res) {
         sendJson(res, 200, { success: true, amount: null })
         return
       }
-      const fromNotes = order.notes && order.notes.amount ? Number(order.notes.amount) : NaN
+      const notes = order.notes || {}
+      const fromNotes = notes.amount ? Number(notes.amount) : NaN
       const amount = Number.isFinite(fromNotes) && fromNotes > 0
         ? fromNotes
         : (Number(order.amount) > 0 ? Number(order.amount) / 100 : null)
-      sendJson(res, 200, { success: true, amount, currency: order.currency || 'INR' })
+      sendJson(res, 200, {
+        success: true,
+        amount,
+        currency: order.currency || 'INR',
+        // Prefill for the checkout form — sourced from the order, not the URL.
+        name: notes.studentName || '',
+        email: notes.studentEmail || '',
+        phone: notes.studentPhone || '',
+      })
     } catch (err) {
       sendJson(res, 502, { success: false, message: 'Unable to fetch order details' })
     }

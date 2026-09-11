@@ -305,15 +305,12 @@ async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, inp
     'http://localhost:3000'
   ).replace(/\/+$/, '')
 
-  // Include student prefill data in URL so the public /pay/register page can show details
-  // without needing an authenticated API call
+  // Only the order id is placed in the URL. The amount and student prefill are
+  // fetched server-side via /api/razorpay/order-info so nothing sensitive or
+  // tamperable (amount, name, email, phone) is exposed in the shareable link.
   const params = new URLSearchParams({
     order: order.razorpayOrderId,
     enrollment: order.enrollmentId,
-    amount: String(order.amount),
-    name: student.name || '',
-    email: student.email || '',
-    phone: student.mobile || '',
   })
   const paymentLink = `${baseUrl}/pay/register?${params.toString()}`
 
