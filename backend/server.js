@@ -1371,6 +1371,37 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Public: return the authoritative amount for an order so the pay page displays
+  // the real (untamperable) amount instead of trusting the URL query param.
+  if (req.method === 'GET' && path === '/api/razorpay/order-info') {
+    if (checkRateLimit(req, 30)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests. Please slow down.' })
+      return
+    }
+    const orderId = String(url.searchParams.get('order') || '').trim()
+    if (!orderId) {
+      sendJson(res, 400, { success: false, message: 'order is required' })
+      return
+    }
+    try {
+      const { fetchOrderDetails } = require('./services/razorpay-service')
+      const order = await fetchOrderDetails(orderId)
+      if (!order) {
+        // Local dev stub (no Razorpay credentials configured)
+        sendJson(res, 200, { success: true, amount: null })
+        return
+      }
+      const fromNotes = order.notes && order.notes.amount ? Number(order.notes.amount) : NaN
+      const amount = Number.isFinite(fromNotes) && fromNotes > 0
+        ? fromNotes
+        : (Number(order.amount) > 0 ? Number(order.amount) / 100 : null)
+      sendJson(res, 200, { success: true, amount, currency: order.currency || 'INR' })
+    } catch (err) {
+      sendJson(res, 502, { success: false, message: 'Unable to fetch order details' })
+    }
+    return
+  }
+
   // ── MANAGER PORTAL ROUTES ─────────────────────────────────────────────────
   if (req.method === 'GET' && path === '/api/manager/dashboard') {
     const { getManagerDashboard } = require('./services/manager-service')
