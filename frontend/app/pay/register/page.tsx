@@ -14,14 +14,33 @@ function RegisterPaymentContent() {
   const router = useRouter()
   const orderId = searchParams.get('order') || ''
   const enrollmentId = searchParams.get('enrollment') || ''
-  const amount = Number(searchParams.get('amount') || '0')
   const studentName = searchParams.get('name') || ''
   const studentEmail = searchParams.get('email') || ''
   const studentPhone = searchParams.get('phone') || ''
 
+  // The amount is NEVER trusted from the URL (it can be tampered, e.g. &amount=500).
+  // We fetch the authoritative amount for the order from the backend and display that.
+  const [amount, setAmount] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+
+  React.useEffect(() => {
+    if (!orderId) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(apiUrl(`/razorpay/order-info?order=${encodeURIComponent(orderId)}`))
+        const data = await res.json()
+        if (!cancelled && res.ok && typeof data.amount === 'number' && data.amount > 0) {
+          setAmount(data.amount)
+        }
+      } catch {
+        /* leave amount at 0; the charge is still bound to the order server-side */
+      }
+    })()
+    return () => { cancelled = true }
+  }, [orderId])
 
   async function handlePayNow() {
     setError('')
@@ -34,8 +53,7 @@ function RegisterPaymentContent() {
     setLoading(true)
     try {
       const response = await openRazorpayCheckout({
-        orderId,
-        amount: amount || 2000,
+        orderId, // amount is bound to the order server-side; not passed from the client
         description: 'Registration Fee - Adyapan',
         prefill: {
           name: studentName,
@@ -45,7 +63,8 @@ function RegisterPaymentContent() {
         notes: { enrollmentId },
       })
 
-      // Verify payment on backend
+      // Verify payment on backend. The recorded amount is derived from the Razorpay
+      // order on the server — we do NOT send a client amount.
       const verifyRes = await fetch(apiUrl('/razorpay/verify-payment'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -54,7 +73,6 @@ function RegisterPaymentContent() {
           razorpay_payment_id: response.razorpay_payment_id,
           razorpay_signature: response.razorpay_signature,
           enrollmentId,
-          amountPaid: amount,
         }),
       })
 

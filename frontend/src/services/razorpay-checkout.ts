@@ -8,7 +8,7 @@
 
 type RazorpayCheckoutOptions = {
   orderId: string
-  amount: number // in INR (not paise)
+  amount?: number // in INR (not paise). Optional/ignored — the amount is bound to the order server-side.
   currency?: string
   name?: string
   description?: string
@@ -119,9 +119,11 @@ export async function openRazorpayCheckout(options: RazorpayCheckoutOptions): Pr
   }
 
   return new Promise((resolve, reject) => {
+    // SECURITY: do NOT send a client-controlled `amount`. With an order-based
+    // integration Razorpay charges the amount locked into the order (order_id).
+    // Passing amount here let a tampered URL change the charged/displayed value.
     const razorpayOptions = {
       key: keyId,
-      amount: Math.round(options.amount * 100), // Convert to paise
       currency: options.currency || 'INR',
       name: options.name || 'Adyapan Edutech',
       description: options.description || 'Course Fee Payment',

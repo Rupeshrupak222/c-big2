@@ -33,10 +33,9 @@ function RazorpayPaymentContent() {
 
     setLoading(true)
     try {
-      // Open Razorpay checkout
+      // Open Razorpay checkout — amount is bound to the order server-side
       const response = await openRazorpayCheckout({
         orderId,
-        amount: amount || 2000,
         description: `Registration - ${courseName}`,
         prefill: {
           name: studentName,
@@ -46,7 +45,7 @@ function RazorpayPaymentContent() {
         notes: { enrollmentId },
       })
 
-      // Verify payment on backend
+      // Verify payment on backend (recorded amount derived from the order server-side)
       const verifyRes = await fetch(apiUrl('/razorpay/verify-payment'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -55,7 +54,6 @@ function RazorpayPaymentContent() {
           razorpay_payment_id: response.razorpay_payment_id,
           razorpay_signature: response.razorpay_signature,
           enrollmentId,
-          amountPaid: amount,
         }),
       })
 

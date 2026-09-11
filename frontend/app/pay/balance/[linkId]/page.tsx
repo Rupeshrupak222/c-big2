@@ -78,15 +78,14 @@ function BalancePaymentContent() {
     setError('')
     try {
       const response = await openRazorpayCheckout({
-        orderId,
-        amount: linkData?.amount || 0,
+        orderId, // amount is bound to the order server-side
         description: `Balance Payment - ${linkData?.courseName || 'Course Fee'}`,
         prefill: {
           name: linkData?.studentName || '',
         },
       })
 
-      // Verify payment
+      // Verify payment (recorded amount derived from the order server-side)
       const verifyRes = await fetch(apiUrl('/razorpay/verify-payment'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -95,7 +94,6 @@ function BalancePaymentContent() {
           razorpay_payment_id: response.razorpay_payment_id,
           razorpay_signature: response.razorpay_signature,
           enrollmentId: linkData?.linkId, // will be resolved by backend via order notes
-          amountPaid: linkData?.amount,
         }),
       })
 

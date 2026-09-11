@@ -13,6 +13,7 @@ const {
   createRazorpayOrder,
   verifyPaymentSignature,
   verifyWebhookSignature,
+  fetchOrderDetails,
 } = require('./razorpay-service')
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -338,15 +339,46 @@ async function verifyAndRecordPayment(prisma, input) {
     throw serviceError('Payment signature verification failed. Payment may be tampered.', 400)
   }
 
+  // SECURITY: never trust the amount sent by the client (it comes from a URL query
+  // param and can be tampered with, e.g. &amount=500). Derive the real amount from
+  // the Razorpay order that was created server-side at link-generation time.
+  const trustedAmount = await resolveTrustedOrderAmount(razorpay_order_id, input)
+
   // Record the successful payment
   return recordSuccessfulPayment(prisma, {
     enrollmentId,
     razorpayOrderId: razorpay_order_id,
     razorpayPaymentId: razorpay_payment_id,
     razorpaySignature: razorpay_signature,
-    amountPaid: input.amountPaid || input.amount,
+    amountPaid: trustedAmount,
     paymentMode: 'RAZORPAY',
   })
+}
+
+/**
+ * Resolve the authoritative payment amount from the Razorpay order (server-side),
+ * ignoring any client-supplied amount. Falls back safely for the local dev stub.
+ */
+async function resolveTrustedOrderAmount(razorpayOrderId, input) {
+  try {
+    const order = await fetchOrderDetails(razorpayOrderId)
+    if (order) {
+      // Prefer the amount we recorded in notes at creation; else use order.amount (paise).
+      const fromNotes = order.notes && order.notes.amount ? Number(order.notes.amount) : NaN
+      if (Number.isFinite(fromNotes) && fromNotes > 0) return fromNotes
+      if (Number.isFinite(Number(order.amount)) && Number(order.amount) > 0) {
+        return Number(order.amount) / 100 // paise -> INR
+      }
+    }
+  } catch (err) {
+    console.error('[razorpay] Failed to fetch order for amount verification:', err.message)
+  }
+  // Local dev stub (no Razorpay credentials): fall back to provided amount.
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    return Number(input.amountPaid || input.amount) || 0
+  }
+  // Production with no resolvable order amount — fail closed rather than record a tampered value.
+  throw serviceError('Unable to verify payment amount from Razorpay. Payment not recorded.', 502)
 }
 
 // ── Record Successful Payment ─────────────────────────────────────────────────
