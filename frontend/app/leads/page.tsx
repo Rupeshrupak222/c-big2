@@ -55,17 +55,19 @@ export default function LeadsPage() {
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
 
-  // Team Sharan members get admin-level lead access (upload + distribute to TLs)
+  // Lead-admin teams get upload + distribute access (works for TL and team-member roles).
+  // Team Sharan plus the lead-gen teams (Azad, Anurag, Arijit, Hemant).
+  const LEAD_ADMIN_TEAMS = ['sharan', 'azad', 'anurag', 'arijit', 'hemant']
   const [isLeadAdmin, setIsLeadAdmin] = useState(false)
   useEffect(() => {
-    // Check if user belongs to Team Sharan (works for both teamlead and teammember roles)
     import('@/lib/profile-store').then(({ getProfile }) => {
       const profile = getProfile()
       const teamName = (profile.company || '').toLowerCase()
-      if (teamName.includes('sharan')) {
+      if (LEAD_ADMIN_TEAMS.some(t => teamName.includes(t))) {
         setIsLeadAdmin(true)
       }
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTeamLead, isTeamMember])
 
   // Current user's own ID — needed for team leader to detect "held by me" leads
