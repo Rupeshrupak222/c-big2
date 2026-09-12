@@ -100,6 +100,16 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [empSearch, setEmpSearch] = useState('')
+
+  const filteredEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase()
+    if (!q) return employees
+    return employees.filter(emp =>
+      emp.name.toLowerCase().includes(q) ||
+      (emp.employeeId ? emp.employeeId.toLowerCase().includes(q) : false)
+    )
+  }, [employees, empSearch])
 
   const grouped = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -129,7 +139,7 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
     setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   }
   function openCreate(userId = '') {
-    setEditing(null); setForm({ ...emptyDocForm, userId }); setFormError(''); setOpen(true)
+    setEditing(null); setForm({ ...emptyDocForm, userId }); setFormError(''); setEmpSearch(''); setOpen(true)
   }
   function openEdit(row: EmployeeDocument) {
     setEditing(row)
@@ -245,13 +255,25 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Document' : 'Add Employee Document'} size="md">
         <form onSubmit={save} className="space-y-4">
           <HRField label="Employee">
+            {!editing && (
+              <input
+                type="text"
+                value={empSearch}
+                onChange={e => setEmpSearch(e.target.value)}
+                placeholder="Search by name or ID..."
+                className={`${hrInputClass} mb-2`}
+              />
+            )}
             <select required disabled={Boolean(editing)} value={form.userId}
               onChange={e => setForm(c => ({ ...c, userId: e.target.value }))} className={hrInputClass}>
               <option value="">Select employee</option>
-              {employees.map(emp => (
+              {filteredEmployees.map(emp => (
                 <option key={emp.id} value={emp.id}>{emp.name}{emp.employeeId ? ` (${emp.employeeId})` : ''}</option>
               ))}
             </select>
+            {!editing && empSearch && filteredEmployees.length === 0 && (
+              <p className="mt-1 text-xs text-gray-400">No employees match “{empSearch}”.</p>
+            )}
           </HRField>
           <HRField label="Document name">
             <input required value={form.name} onChange={e => setForm(c => ({ ...c, name: e.target.value }))} className={hrInputClass} />
