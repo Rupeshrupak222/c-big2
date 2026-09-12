@@ -509,7 +509,7 @@ function EmployeesPageInner() {
             <h3 className="mb-3 text-sm font-bold text-gray-900">Account & Employment</h3>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <HRField label="Full name"><input required value={form.name} onChange={event => update('name', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Email"><input required type="email" disabled={Boolean(editing)} value={form.email} onChange={event => update('email', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Email"><input required type="email" value={form.email} onChange={event => update('email', event.target.value)} className={hrInputClass} /></HRField>
               {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
@@ -551,7 +551,7 @@ function EmployeesPageInner() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <HRField label="Date of birth"><input type="date" value={form.dateOfBirth} onChange={event => update('dateOfBirth', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Gender"><input value={form.gender} onChange={event => update('gender', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Emergency contact"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Emergency contact name"><input value={form.emergencyContactName} onChange={event => update('emergencyContactName', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Emergency phone"><input value={form.emergencyContactPhone} onChange={event => update('emergencyContactPhone', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Current Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.currentAddress} onChange={event => update('currentAddress', event.target.value)} placeholder="Current residential address" className={hrTextareaClass} /></HRField>
               <HRField label="Permanent Address" className="sm:col-span-2 lg:col-span-3"><textarea value={form.permanentAddress} onChange={event => update('permanentAddress', event.target.value)} placeholder="Permanent residential address" className={hrTextareaClass} /></HRField>

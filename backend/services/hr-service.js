@@ -302,9 +302,20 @@ async function updateEmployee(prisma, id, input) {
     notes: optional(input.notes),
   }
 
+  // Allow HR to change the login email. It's the login identifier, so normalise it
+  // and reject if another user already owns it.
+  let emailUpdate = {}
+  if (input.email && String(input.email).trim().toLowerCase() !== existing.email) {
+    const newEmail = String(input.email).trim().toLowerCase()
+    const clash = await prisma.user.findUnique({ where: { email: newEmail } })
+    if (clash && clash.id !== id) badRequest('Another account already uses this email')
+    emailUpdate = { email: newEmail }
+  }
+
   const user = await prisma.user.update({
     where: { id },
     data: {
+      ...emailUpdate,
       name: required(input.name || existing.name, 'name'),
       mobile: required(input.mobile || existing.mobile, 'mobile').replace(/\D/g, ''),
       employeeId: optional(input.employeeId),
