@@ -121,8 +121,8 @@ async function getAdminDashboard(prisma, month = null) {
   const teamWiseRevenue = teams
     .filter(team => {
       const name = (team.name || '').toLowerCase()
-      // Exclude non-sales teams
-      return !['hr', 'tech team', 'team mounika'].includes(name)
+      // Exclude non-sales teams and the demo team (demo login still works — just hidden from lists)
+      return !['hr', 'tech team', 'team mounika', 'demo team'].includes(name)
     })
     .map(team => {
     const te = teamEnrollMap.get(team.id)
@@ -924,7 +924,7 @@ async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
 }
 
 async function getEmployeeList(prisma) {
-  const HIDDEN_TEAMS = ['Tech Team', 'HR', 'Team Mounika']
+  const HIDDEN_TEAMS = ['Tech Team', 'HR', 'Team Mounika', 'Demo Team']
   const employees = await prisma.user.findMany({
     where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER'] } },
     select: { id: true, name: true, email: true, role: true, employeeId: true, designation: true, avatarUrl: true, teamId: true },
