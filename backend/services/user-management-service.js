@@ -152,7 +152,10 @@ async function listTeamLeaders(prisma) {
 
   return {
     success: true,
-    teamLeaders: teams.map(team => {
+    teamLeaders: teams
+      // Hide teams whose leader is inactive (their data/history is retained in the DB).
+      .filter(team => team.teamLeader && team.teamLeader.isActive)
+      .map(team => {
       const leader = team.teamLeader
       return {
       id: leader.id,
@@ -377,7 +380,8 @@ async function deleteTeamMember(prisma, teamLeaderId, memberId) {
 
 async function listEmployees(prisma) {
   const users = await prisma.user.findMany({
-    where: { role: { in: ['TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
+    // Only active members appear in admin lists; inactive users' data is retained.
+    where: { isActive: true, role: { in: ['TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
     include: {
       team: {
         include: {
@@ -505,7 +509,8 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     where: { teamLeaderId: leaderId },
     include: {
       users: {
-        where: { role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
+        // Active members only; inactive members are hidden from team views but data is kept.
+        where: { isActive: true, role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
         include: {
           sales: true,
           enrollmentsSold: true,
