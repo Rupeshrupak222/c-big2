@@ -118,11 +118,25 @@ async function getAdminDashboard(prisma, month = null) {
   const memberNameMap = new Map(members.map(m => [m.id, m.name]))
   const memberTeamMap = new Map(members.map(m => [m.id, m.teamId]))
 
+  // Teams hidden from the admin dashboard grid. Exact names for system/non-sales teams,
+  // plus lead-gen teams (Anurag, Sharan, Arijit, Hemant, Azad) and Rupesh's tech team.
+  const HIDDEN_TEAM_NAMES = new Set([
+    'hr',
+    'tech team',
+    'team mounika',
+    'demo team',
+    'team anurag',
+    'team sharan',
+    'team arijit',
+    'team hemant',
+    'team azad',
+    'team rupesh',
+    'tech team', // legacy name for Team Rupesh (in case it was not renamed everywhere)
+  ])
   const teamWiseRevenue = teams
     .filter(team => {
-      const name = (team.name || '').toLowerCase()
-      // Exclude non-sales teams and the demo team (demo login still works — just hidden from lists)
-      return !['hr', 'tech team', 'team mounika', 'demo team'].includes(name)
+      const name = (team.name || '').trim().toLowerCase()
+      return !HIDDEN_TEAM_NAMES.has(name)
     })
     .map(team => {
     const te = teamEnrollMap.get(team.id)
