@@ -359,32 +359,65 @@ async function sendCertificateEmail(toEmail, studentName, courseName, certificat
   return { success: true, message: 'Email sent successfully' }
 }
 
-async function sendTargetEmail(toEmail, name, role, amount) {
+// Lead-generation teams receive the campus-ambassador engagement email instead of
+// the standard sales-revenue target email.
+const LEAD_GEN_TEAM_KEYWORDS = ['azad', 'anurag', 'arijit', 'hemant']
+
+function isLeadGenTeam(teamName) {
+  const n = String(teamName || '').toLowerCase()
+  return LEAD_GEN_TEAM_KEYWORDS.some((k) => n.includes(k))
+}
+
+async function sendTargetEmail(toEmail, name, role, amount, teamName) {
   const formattedAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
   const appUrl = 'https://adyapancrm.in'
   const logoUrl = `${appUrl}/logoooo.jpeg`
   const bannerUrl = `${appUrl}/mailbanner.jpeg`
   const safeName = escapeHtml(name)
 
-  let subject = `Monthly Sales Target Assigned – ${formattedAmount}`
+  const leadGen = isLeadGenTeam(teamName)
 
-  const bodyContent = `
-    <p>Dear <strong>${safeName}</strong>,</p>
-    <p>I hope you are doing well.</p>
-    <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
-    <p><strong>Target Summary:-</strong></p>
-    <p>Revenue Target: <strong>${formattedAmount}</strong></p>
-    <p><strong>Daily Expectations:-</strong></p>
-    <ul style="margin:0;padding-left:20px;">
-      <li>Make 360 min ( 5hr+ ) of calls daily.</li>
-      <li>Complete all scheduled follow-ups.</li>
-      <li>Get 2 Sales daily.</li>
-      <li>Update every interaction in the CRM.</li>
-    </ul>
-    <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
-    <p>Wishing you all the best for a successful month.</p>
-    <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
-  `
+  let subject
+  let bodyContent
+
+  if (leadGen) {
+    // ── Lead-gen / campus ambassador engagement email ──
+    subject = 'Monthly Lead Gen Target'
+    bodyContent = `
+      <p>Dear <strong>${safeName}</strong>,</p>
+      <p>Your monthly Lead Generation Target includes the following expectations:</p>
+      <ul style="margin:0;padding-left:20px;">
+        <li>Onboard 5–10 Campus Ambassadors.</li>
+        <li>Create 2 WhatsApp groups daily.</li>
+        <li>Each group should have at least 100 participants.</li>
+        <li>Generate a minimum of 50 form responses daily.</li>
+        <li>Maintain consistent outreach and follow-ups.</li>
+        <li>Update all lead generation activities in the CRM.</li>
+      </ul>
+      <p>Performance will be reviewed based on lead generation, form responses, group activity, and Campus Ambassador engagement.</p>
+      <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT. LTD</p>
+    `
+  } else {
+    // ── Standard sales revenue target email ──
+    subject = `Monthly Sales Target Assigned – ${formattedAmount}`
+    bodyContent = `
+      <p>Dear <strong>${safeName}</strong>,</p>
+      <p>I hope you are doing well.</p>
+      <p>Your individual sales target for this month has been assigned. Please focus on maintaining consistent daily activity and achieving your monthly goals.</p>
+      <p><strong>Target Summary:-</strong></p>
+      <p>Revenue Target: <strong>${formattedAmount}</strong></p>
+      <p><strong>Daily Expectations:-</strong></p>
+      <ul style="margin:0;padding-left:20px;">
+        <li>Make 360 min ( 5hr+ ) of calls daily.</li>
+        <li>Complete all scheduled follow-ups.</li>
+        <li>Get 2 Sales daily.</li>
+        <li>Update every interaction in the CRM.</li>
+      </ul>
+      <p>Your performance will be reviewed regularly through the CRM dashboard. Consistent effort and timely follow-ups are key to achieving your targets and earning incentives.</p>
+      <p>Wishing you all the best for a successful month.</p>
+      <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
+    `
+  }
 
   const html = `
     <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;font-size:15px;line-height:1.7;">
