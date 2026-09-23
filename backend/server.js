@@ -1563,10 +1563,21 @@ async function routeRequest(req, res) {
       } else {
         target = await prisma.revenueTarget.create({ data: { userId, amount, month, year } })
       }
-      // Send email notification
+      // Resolve the user's team name (member's team, or the team they lead).
+      let teamName = ''
+      try {
+        const teamRow = (await prisma.$queryRawUnsafe(
+          `SELECT name FROM "Team" WHERE id = $1 OR "teamLeaderId" = $2 LIMIT 1`,
+          user.teamId || '',
+          user.id,
+        ))[0]
+        teamName = teamRow?.name || ''
+      } catch { /* non-fatal */ }
+
+      // Send email notification (lead-gen teams get the campus-ambassador template)
       try {
         const { sendTargetEmail } = require('./services/email-service')
-        if (sendTargetEmail) await sendTargetEmail(user.email, user.name, user.role, amount)
+        if (sendTargetEmail) await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
       } catch (emailErr) {
         console.warn('[manager/revenue-targets] Email send failed:', emailErr.message)
       }
@@ -4710,11 +4721,20 @@ async function routeRequest(req, res) {
       return
     }
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true, email: true } })
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true, name: true, role: true, email: true,
+        team: { select: { name: true } },
+        leadingTeam: { select: { name: true } },
+      },
+    })
     if (!user) {
       sendJson(res, 404, { success: false, message: 'User not found' })
       return
     }
+    // A team leader's team is `leadingTeam`; a member's team is `team`.
+    const teamName = user.leadingTeam?.name || user.team?.name || ''
 
     const target = await prisma.revenueTarget.upsert({
       where: { userId_month_year: { userId, month, year } },
@@ -4722,10 +4742,10 @@ async function routeRequest(req, res) {
       create: { userId, amount, month, year },
     })
 
-    // Send target assignment email
+    // Send target assignment email (lead-gen teams get the campus-ambassador template)
     try {
       const { sendTargetEmail } = require('./services/email-service')
-      await sendTargetEmail(user.email, user.name, user.role, amount)
+      await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
     } catch (emailErr) {
       console.warn('[revenue-targets] Email send failed:', emailErr.message)
     }
