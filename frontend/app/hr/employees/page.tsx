@@ -525,7 +525,7 @@ function EmployeesPageInner() {
               {form.role === 'TEAM_LEADER' && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
               ) : form.role === 'TECH' ? (
-                <HRField label="Team"><select value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Team Rupesh</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
+                <HRField label="Team"><select value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
               ) : (
                 <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
               )}
