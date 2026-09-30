@@ -4167,6 +4167,76 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Monthly attendance report PDF for a single employee (Admin/HR).
+  // GET /api/hr/attendance/monthly-pdf?userId=...&month=1-12&year=YYYY
+  if (req.method === 'GET' && path === '/api/hr/attendance/monthly-pdf') {
+    try {
+      const userId = String(url.searchParams.get('userId') || '').trim()
+      const month = parseInt(url.searchParams.get('month') || '0', 10)
+      const year = parseInt(url.searchParams.get('year') || '0', 10)
+      if (!userId || month < 1 || month > 12 || !year) {
+        sendJson(res, 400, { success: false, message: 'userId, month (1-12) and year are required' })
+        return
+      }
+
+      const employee = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true, employeeId: true, role: true, designation: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+      })
+      if (!employee) {
+        sendJson(res, 404, { success: false, message: 'Employee not found' })
+        return
+      }
+
+      // Month window [start, nextMonthStart)
+      const start = new Date(Date.UTC(year, month - 1, 1))
+      const end = new Date(Date.UTC(year, month, 1))
+      const rows = await prisma.attendanceRecord.findMany({
+        where: { userId, date: { gte: start, lt: end } },
+        orderBy: { date: 'asc' },
+        select: { date: true, status: true, checkIn: true, checkOut: true, workMinutes: true },
+      })
+
+      const summary = {}
+      for (const r of rows) summary[r.status] = (summary[r.status] || 0) + 1
+
+      const roleLabelMap = {
+        SALES_MEMBER: 'Sales Member', TEAM_LEADER: 'Team Leader', TECH: 'Tech Member',
+        TECH_LEAD: 'Tech Lead', HR: 'HR', OPERATIONAL_HEAD: 'Operational Head',
+        MANAGER: 'Manager', ADMIN: 'Admin',
+      }
+      const { generateAttendancePDF } = require('./services/attendance-pdf-service')
+      const pdfBuffer = await generateAttendancePDF({
+        employeeName: employee.name,
+        employeeCode: employee.employeeId || '',
+        role: employee.designation || roleLabelMap[employee.role] || employee.role || '',
+        department: employee.EmployeeProfile?.department || employee.specialization || '',
+        month,
+        year,
+        records: rows.map(r => ({
+          date: r.date,
+          status: r.status,
+          checkIn: r.checkIn,
+          checkOut: r.checkOut,
+          workMinutes: r.workMinutes || 0,
+        })),
+        summary,
+      })
+
+      const safeName = String(employee.name || 'employee').replace(/[^a-zA-Z0-9]+/g, '_')
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="attendance_${safeName}_${month}_${year}.pdf"`,
+        'Content-Length': pdfBuffer.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate attendance PDF' })
+    }
+    return
+  }
+
   // Manual leads sync from Firebase → Supabase (admin/HR only)
   if (req.method === 'POST' && path === '/api/admin/sync-firebase-leads') {
     const result = await syncFirebaseLeads(prisma)

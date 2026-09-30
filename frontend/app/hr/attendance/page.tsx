@@ -18,9 +18,11 @@ import {
   hrTextareaClass,
 } from '@/components/hr/hr-ui'
 import { hrApi, jsonBody } from '@/lib/hr-api'
+import { authFetch } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/client'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Attendance, Employee } from '@/types/hr'
+import { Download, Search } from 'lucide-react'
 
 type AttendancePayload = { success: boolean; attendance: Attendance[] }
 type EmployeesPayload = { success: boolean; employees: Employee[] }
@@ -73,6 +75,48 @@ export default function AttendancePage() {
   const [formError, setFormError] = useState('')
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null)
   const [firebaseSummary, setFirebaseSummary] = useState<AttendanceSyncPayload['summary']>()
+
+  // ── Monthly report download ──
+  const now = new Date()
+  const [reportSearch, setReportSearch] = useState('')
+  const [reportMonth, setReportMonth] = useState(now.getMonth() + 1) // 1-12
+  const [reportYear, setReportYear] = useState(now.getFullYear())
+  const [selectedEmpId, setSelectedEmpId] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [reportError, setReportError] = useState('')
+
+  async function downloadMonthlyReport() {
+    if (!selectedEmpId) {
+      setReportError('Please select an employee from the search results first.')
+      return
+    }
+    setReportError('')
+    setDownloading(true)
+    try {
+      const res = await authFetch(
+        `/hr/attendance/monthly-pdf?userId=${encodeURIComponent(selectedEmpId)}&month=${reportMonth}&year=${reportYear}`,
+      )
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.message || 'Failed to generate report')
+      }
+      const blob = await res.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      const emp = employeesData.data.employees.find(e => e.id === selectedEmpId)
+      const safe = (emp?.name || 'employee').replace(/[^a-zA-Z0-9]+/g, '_')
+      a.download = `attendance_${safe}_${reportMonth}_${reportYear}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Failed to download report')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   const syncAndReload = useCallback(async () => {
     try {
@@ -259,6 +303,67 @@ export default function AttendancePage() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* ── Monthly attendance report: search a person, pick month, download PDF ── */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <div className="mb-3 flex items-center gap-2">
+          <Download className="h-4 w-4 text-orange-600" />
+          <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Monthly Attendance Report</h3>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[1fr_130px_110px_150px]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              value={reportSearch}
+              onChange={e => { setReportSearch(e.target.value); setSelectedEmpId('') }}
+              placeholder="Search employee by name or ID..."
+              className={`${hrInputClass} pl-9`}
+            />
+            {reportSearch.trim() && !selectedEmpId && (
+              <div className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                {activeEmployees
+                  .filter(emp => {
+                    const q = reportSearch.trim().toLowerCase()
+                    return emp.name.toLowerCase().includes(q) || (emp.employeeId || '').toLowerCase().includes(q)
+                  })
+                  .slice(0, 20)
+                  .map(emp => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => { setSelectedEmpId(emp.id); setReportSearch(`${emp.name}${emp.employeeId ? ` (${emp.employeeId})` : ''}`); setReportError('') }}
+                      className="block w-full px-3 py-2 text-left text-sm hover:bg-orange-50 dark:hover:bg-gray-700"
+                    >
+                      {emp.name} {emp.employeeId ? <span className="text-gray-400">({emp.employeeId})</span> : null}
+                    </button>
+                  ))}
+                {activeEmployees.filter(emp => {
+                  const q = reportSearch.trim().toLowerCase()
+                  return emp.name.toLowerCase().includes(q) || (emp.employeeId || '').toLowerCase().includes(q)
+                }).length === 0 && (
+                  <p className="px-3 py-2 text-sm text-gray-400">No employees match.</p>
+                )}
+              </div>
+            )}
+          </div>
+          <select value={reportMonth} onChange={e => setReportMonth(Number(e.target.value))} className={hrInputClass}>
+            {['January','February','March','April','May','June','July','August','September','October','November','December'].map((m, i) => (
+              <option key={m} value={i + 1}>{m}</option>
+            ))}
+          </select>
+          <select value={reportYear} onChange={e => setReportYear(Number(e.target.value))} className={hrInputClass}>
+            {[reportYear, now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2]
+              .filter((v, i, arr) => arr.indexOf(v) === i)
+              .sort((a, b) => b - a)
+              .map(yr => <option key={yr} value={yr}>{yr}</option>)}
+          </select>
+          <Button onClick={() => void downloadMonthlyReport()} disabled={downloading || !selectedEmpId} className="bg-orange-500 text-white hover:bg-orange-600">
+            <Download className="mr-1 h-4 w-4" />
+            {downloading ? 'Generating…' : 'Download PDF'}
+          </Button>
+        </div>
+        {reportError && <p className="mt-2 text-sm text-red-600">{reportError}</p>}
       </div>
 
       <HRDataState loading={(loading || employeesData.loading) && data.attendance.length === 0} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
