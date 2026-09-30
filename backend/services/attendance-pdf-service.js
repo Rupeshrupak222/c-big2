@@ -148,9 +148,9 @@ async function generateAttendancePDF(data) {
     ['Absent', summary.ABSENT || 0],
     ['Late', summary.LATE || 0],
     ['Half Day', summary.HALF_DAY || 0],
-    ['Leave', summary.LEAVE || 0],
+    ['Week Off', summary.WEEK_OFF || 0],
   ]
-  const chipStatusKey = { Present: 'PRESENT', Absent: 'ABSENT', Late: 'LATE', 'Half Day': 'HALF_DAY', Leave: 'LEAVE' }
+  const chipStatusKey = { Present: 'PRESENT', Absent: 'ABSENT', Late: 'LATE', 'Half Day': 'HALF_DAY', 'Week Off': 'WEEK_OFF' }
   let chipX = 45
   const chipW = 100
   for (const [label, val] of chips) {

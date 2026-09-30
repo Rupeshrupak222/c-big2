@@ -4197,8 +4197,36 @@ async function routeRequest(req, res) {
         select: { date: true, status: true, checkIn: true, checkOut: true, workMinutes: true },
       })
 
+      // Build a complete day-by-day view of the month up to today.
+      // Days with a marked record use it; otherwise Monday (weekly off) = WEEK_OFF,
+      // any other unmarked day = ABSENT. (No separate Leave category.)
+      const recordByDay = new Map()
+      for (const r of rows) {
+        const key = new Date(r.date).toISOString().slice(0, 10)
+        recordByDay.set(key, r)
+      }
+
+      const todayMs = Date.now()
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+      const fullRecords = []
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayDate = new Date(Date.UTC(year, month - 1, day))
+        if (dayDate.getTime() > todayMs) break // don't show future days
+        const key = dayDate.toISOString().slice(0, 10)
+        const rec = recordByDay.get(key)
+        if (rec) {
+          // Attendance was marked — use the actual record (even on a Monday).
+          fullRecords.push({ date: rec.date, status: rec.status, checkIn: rec.checkIn, checkOut: rec.checkOut, workMinutes: rec.workMinutes || 0 })
+        } else if (dayDate.getUTCDay() === 1) {
+          // Monday is the weekly off — only when no attendance was marked.
+          fullRecords.push({ date: dayDate, status: 'WEEK_OFF', checkIn: null, checkOut: null, workMinutes: 0 })
+        } else {
+          fullRecords.push({ date: dayDate, status: 'ABSENT', checkIn: null, checkOut: null, workMinutes: 0 })
+        }
+      }
+
       const summary = {}
-      for (const r of rows) summary[r.status] = (summary[r.status] || 0) + 1
+      for (const r of fullRecords) summary[r.status] = (summary[r.status] || 0) + 1
 
       const roleLabelMap = {
         SALES_MEMBER: 'Sales Member', TEAM_LEADER: 'Team Leader', TECH: 'Tech Member',
@@ -4213,13 +4241,7 @@ async function routeRequest(req, res) {
         department: employee.EmployeeProfile?.department || employee.specialization || '',
         month,
         year,
-        records: rows.map(r => ({
-          date: r.date,
-          status: r.status,
-          checkIn: r.checkIn,
-          checkOut: r.checkOut,
-          workMinutes: r.workMinutes || 0,
-        })),
+        records: fullRecords,
         summary,
       })
 
