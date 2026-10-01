@@ -4869,12 +4869,12 @@ async function routeRequest(req, res) {
       const { sendSalesTenDayTargetEmail, sendSalesFifteenDayTargetEmail } = require('./services/email-service')
       const sendFn = days === 15 ? sendSalesFifteenDayTargetEmail : sendSalesTenDayTargetEmail
 
-      // Fetch target users: TEAM_LEADER and SALES_MEMBER only
-      const whereClause = {
-        role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] },
-        isActive: true,
-        ...(userIds && userIds.length > 0 ? { id: { in: userIds } } : {}),
-      }
+      // Fetch target users
+      // When specific userIds are provided, fetch only those users (no role filter needed)
+      // When no userIds, fetch all active TEAM_LEADER and SALES_MEMBER
+      const whereClause = userIds && userIds.length > 0
+        ? { id: { in: userIds }, isActive: true }
+        : { role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] }, isActive: true }
       const users = await prisma.user.findMany({
         where: whereClause,
         select: { id: true, name: true, email: true, role: true, teamId: true },
