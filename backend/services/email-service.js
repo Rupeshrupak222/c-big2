@@ -526,8 +526,83 @@ async function sendPaymentReminderEmail(toEmail, studentName, amount, courseName
   }
 }
 
+// ── 10-Day Sales Target Email (Sales team only — lead-gen teams are excluded) ──
+async function sendSalesTenDayTargetEmail(toEmail, name, teamName) {
+  // Skip entirely for lead-gen teams
+  if (isLeadGenTeam(teamName)) {
+    console.log(`[email-service] Skipping 10-day target email for lead-gen team member: ${toEmail}`)
+    return { success: true, skipped: true }
+  }
+
+  const appUrl = 'https://adyapancrm.in'
+  const logoUrl = `${appUrl}/logoooo.jpeg`
+  const bannerUrl = `${appUrl}/mailbanner.jpeg`
+  const safeName = escapeHtml(name)
+
+  const subject = 'Your 10-Day Sales Target – Stay Focused & Consistent'
+
+  const bodyContent = `
+    <p>Dear <strong>${safeName}</strong>,</p>
+    <p>I hope you are doing well.</p>
+    <p>Your individual sales target for the <strong>next 10 days</strong> has been assigned. Please focus on maintaining consistent daily activity, completing all follow-ups, and achieving the assigned sales goals.</p>
+    <p><strong>Daily Expectations:-</strong></p>
+    <ul style="margin:0;padding-left:20px;">
+      <li>Make <strong>360 minutes (5+ hours)</strong> of calls daily.</li>
+      <li>Complete all scheduled follow-ups on time.</li>
+      <li>Achieve <strong>2 sales daily</strong>.</li>
+      <li>Update every interaction and follow-up in the CRM.</li>
+      <li>Maintain consistent activity throughout the 10-day period.</li>
+    </ul>
+    <p style="margin-top:12px;">Your performance will be reviewed regularly through the CRM dashboard. Consistent effort, timely follow-ups, and achievement of the assigned targets will be considered for performance evaluation and incentives.</p>
+    <p>Wishing you all the best for a successful 10-day target period.</p>
+    <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
+  `
+
+  const html = `
+    <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333;font-size:15px;line-height:1.7;">
+      <div style="text-align:center;padding:16px 0;border-bottom:1px solid #eee;">
+        <img src="${logoUrl}" alt="Adyapan" style="width:32px;height:32px;border-radius:50%;vertical-align:middle;" />
+        <strong style="font-size:20px;margin-left:8px;vertical-align:middle;color:#222;">Adyapan</strong>
+      </div>
+      <div style="padding:24px 20px;font-size:15px;">
+        ${bodyContent}
+      </div>
+      <div style="text-align:center;padding:0;">
+        <img src="${bannerUrl}" alt="Adyapan" style="width:100%;max-width:600px;display:block;" />
+      </div>
+      <div style="text-align:center;padding:16px 0;background:#f97316;">
+        <a href="https://www.linkedin.com/company/adyapan-edutech-pvt-ltd/posts/?feedView=all" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">LinkedIn</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.instagram.com/adyapan_?igsh=MWw1NGwwNTIwZXU2eQ%3D%3D" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">Instagram</a>
+        <span style="color:rgba(255,255,255,0.5);">|</span>
+        <a href="https://www.youtube.com/@adyapan21" style="color:#fff;text-decoration:none;margin:0 12px;font-size:14px;font-weight:bold;">YouTube</a>
+      </div>
+    </div>
+  `
+
+  if (isMockMode) {
+    console.log(`[email-service] MOCK: 10-day target email to ${toEmail} | ${subject}`)
+    return { success: true, mock: true }
+  }
+
+  try {
+    await transporter.sendMail({
+      from: `"Adyapan" <${smtpUser}>`,
+      to: toEmail,
+      subject,
+      html,
+    })
+    console.log(`[email-service] 10-day target email sent to ${toEmail}`)
+    return { success: true }
+  } catch (err) {
+    console.error(`[email-service] Failed to send 10-day target email to ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
 module.exports = {
   sendCertificateEmail,
   sendTargetEmail,
+  sendSalesTenDayTargetEmail,
   sendPaymentReminderEmail,
 }
