@@ -4863,7 +4863,8 @@ async function routeRequest(req, res) {
   // POST /api/admin/ten-day-target-email — Send 10-day or 15-day sales target email to sales team only (excludes lead-gen)
   if (req.method === 'POST' && path === '/api/admin/ten-day-target-email') {
     try {
-      const { userIds, days: daysParam } = body
+      const emailBody = await readJsonBody(req)
+      const { userIds, days: daysParam } = emailBody
       const days = Number(daysParam) === 15 ? 15 : 10 // default 10
       const { sendSalesTenDayTargetEmail, sendSalesFifteenDayTargetEmail } = require('./services/email-service')
       const sendFn = days === 15 ? sendSalesFifteenDayTargetEmail : sendSalesTenDayTargetEmail
