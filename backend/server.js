@@ -4854,6 +4854,50 @@ async function routeRequest(req, res) {
     return
   }
 
+  // POST /api/admin/ten-day-target-email — Send 10-day sales target email to sales team only (excludes lead-gen)
+  if (req.method === 'POST' && path === '/api/admin/ten-day-target-email') {
+    try {
+      const { userIds } = body // optional: specific user IDs; if omitted, sends to all active sales members & TLs
+      const { sendSalesTenDayTargetEmail } = require('./services/email-service')
+
+      // Fetch target users: TEAM_LEADER and SALES_MEMBER only
+      const whereClause = {
+        role: { in: ['TEAM_LEADER', 'SALES_MEMBER'] },
+        isActive: true,
+        ...(userIds && userIds.length > 0 ? { id: { in: userIds } } : {}),
+      }
+      const users = await prisma.user.findMany({
+        where: whereClause,
+        select: { id: true, name: true, email: true, role: true, teamId: true },
+        orderBy: { name: 'asc' },
+      })
+
+      // Resolve team names (needed to skip lead-gen teams)
+      const teams = await prisma.team.findMany({ select: { id: true, name: true, teamLeaderId: true } })
+      const teamMap = Object.fromEntries(teams.map(t => [t.id, t.name]))
+      const teamLeaderMap = Object.fromEntries(teams.map(t => [t.teamLeaderId, t.name]))
+
+      const results = []
+      for (const user of users) {
+        const teamName = user.role === 'TEAM_LEADER'
+          ? (teamLeaderMap[user.id] || '')
+          : (user.teamId ? (teamMap[user.teamId] || '') : '')
+        const result = await sendSalesTenDayTargetEmail(user.email, user.name, teamName)
+        results.push({ userId: user.id, name: user.name, email: user.email, teamName, ...result })
+      }
+
+      const sent = results.filter(r => r.success && !r.skipped).length
+      const skipped = results.filter(r => r.skipped).length
+      const failed = results.filter(r => !r.success).length
+      console.log(`[admin/ten-day-target-email] Sent: ${sent}, Skipped (lead-gen): ${skipped}, Failed: ${failed}`)
+      sendJson(res, 200, { success: true, sent, skipped, failed, results })
+    } catch (err) {
+      console.error('[admin/ten-day-target-email] Error:', err.message)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to send 10-day target emails' })
+    }
+    return
+  }
+
   // GET /api/admin/target-users — Get all team leaders and members for target assignment
   if (req.method === 'GET' && path === '/api/admin/target-users') {
     const users = await prisma.user.findMany({
