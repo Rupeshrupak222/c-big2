@@ -95,6 +95,7 @@ export default function RevenueTargetsPage() {
           amount,
           month: selectedMonth,
           year: selectedYear,
+          targetType,
         }),
       })
       const data = await res.json()

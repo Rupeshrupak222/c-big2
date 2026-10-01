@@ -1128,7 +1128,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
       const year = new Date().getFullYear()
       const res = await authFetch('/admin/revenue-targets', {
         method: 'POST',
-        body: JSON.stringify({ userId: targetUser.id, amount, month, year }),
+        body: JSON.stringify({ userId: targetUser.id, amount, month, year, targetType }),
       })
       const data = await res.json()
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save target')

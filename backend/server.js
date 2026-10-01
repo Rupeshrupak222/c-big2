@@ -1574,12 +1574,15 @@ async function routeRequest(req, res) {
         teamName = teamRow?.name || ''
       } catch { /* non-fatal */ }
 
-      // Send email notification (lead-gen teams get the campus-ambassador template)
-      try {
-        const { sendTargetEmail } = require('./services/email-service')
-        if (sendTargetEmail) await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
-      } catch (emailErr) {
-        console.warn('[manager/revenue-targets] Email send failed:', emailErr.message)
+      // Send email notification — only for monthly targets (lead-gen teams get campus-ambassador template)
+      const targetType = String(body.targetType || 'monthly')
+      if (targetType === 'monthly') {
+        try {
+          const { sendTargetEmail } = require('./services/email-service')
+          if (sendTargetEmail) await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
+        } catch (emailErr) {
+          console.warn('[manager/revenue-targets] Email send failed:', emailErr.message)
+        }
       }
       sendJson(res, 200, { success: true, target })
     } catch (err) {
@@ -4834,12 +4837,15 @@ async function routeRequest(req, res) {
       create: { userId, amount, month, year },
     })
 
-    // Send target assignment email (lead-gen teams get the campus-ambassador template)
-    try {
-      const { sendTargetEmail } = require('./services/email-service')
-      await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
-    } catch (emailErr) {
-      console.warn('[revenue-targets] Email send failed:', emailErr.message)
+    // Send email only for monthly targets — 10/15-day emails are sent separately via /api/admin/ten-day-target-email
+    const targetType = String(body.targetType || 'monthly')
+    if (targetType === 'monthly') {
+      try {
+        const { sendTargetEmail } = require('./services/email-service')
+        await sendTargetEmail(user.email, user.name, user.role, amount, teamName)
+      } catch (emailErr) {
+        console.warn('[revenue-targets] Email send failed:', emailErr.message)
+      }
     }
 
     sendJson(res, 200, { success: true, target: { ...target, amount: Number(target.amount) }, user })
