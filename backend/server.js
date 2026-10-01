@@ -4854,11 +4854,13 @@ async function routeRequest(req, res) {
     return
   }
 
-  // POST /api/admin/ten-day-target-email — Send 10-day sales target email to sales team only (excludes lead-gen)
+  // POST /api/admin/ten-day-target-email — Send 10-day or 15-day sales target email to sales team only (excludes lead-gen)
   if (req.method === 'POST' && path === '/api/admin/ten-day-target-email') {
     try {
-      const { userIds } = body // optional: specific user IDs; if omitted, sends to all active sales members & TLs
-      const { sendSalesTenDayTargetEmail } = require('./services/email-service')
+      const { userIds, days: daysParam } = body
+      const days = Number(daysParam) === 15 ? 15 : 10 // default 10
+      const { sendSalesTenDayTargetEmail, sendSalesFifteenDayTargetEmail } = require('./services/email-service')
+      const sendFn = days === 15 ? sendSalesFifteenDayTargetEmail : sendSalesTenDayTargetEmail
 
       // Fetch target users: TEAM_LEADER and SALES_MEMBER only
       const whereClause = {
@@ -4882,14 +4884,14 @@ async function routeRequest(req, res) {
         const teamName = user.role === 'TEAM_LEADER'
           ? (teamLeaderMap[user.id] || '')
           : (user.teamId ? (teamMap[user.teamId] || '') : '')
-        const result = await sendSalesTenDayTargetEmail(user.email, user.name, teamName)
+        const result = await sendFn(user.email, user.name, teamName)
         results.push({ userId: user.id, name: user.name, email: user.email, teamName, ...result })
       }
 
       const sent = results.filter(r => r.success && !r.skipped).length
       const skipped = results.filter(r => r.skipped).length
       const failed = results.filter(r => !r.success).length
-      console.log(`[admin/ten-day-target-email] Sent: ${sent}, Skipped (lead-gen): ${skipped}, Failed: ${failed}`)
+      console.log(`[admin/ten-day-target-email] days=${days} Sent: ${sent}, Skipped (lead-gen): ${skipped}, Failed: ${failed}`)
       sendJson(res, 200, { success: true, sent, skipped, failed, results })
     } catch (err) {
       console.error('[admin/ten-day-target-email] Error:', err.message)
