@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
-import { Target, Users, Search, Plus, Pencil, Trash2, Crown, UserCheck } from 'lucide-react'
+import { Target, Users, Search, Plus, Pencil, Trash2, Crown, UserCheck, Send, Loader2 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 
@@ -48,6 +48,11 @@ export default function RevenueTargetsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editUser, setEditUser] = useState<TargetUser | null>(null)
   const [targetAmount, setTargetAmount] = useState('')
+
+  // 10-day target email state
+  const [tenDayModalOpen, setTenDayModalOpen] = useState(false)
+  const [tenDaySending, setTenDaySending] = useState(false)
+  const [tenDayResult, setTenDayResult] = useState<{ sent: number; skipped: number; failed: number } | null>(null)
 
   useEffect(() => {
     loadData()
@@ -114,6 +119,22 @@ export default function RevenueTargetsPage() {
     }
   }
 
+  async function handleSendTenDayEmail() {
+    setTenDaySending(true)
+    setTenDayResult(null)
+    try {
+      const res = await authFetch('/admin/ten-day-target-email', { method: 'POST', body: JSON.stringify({}) })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to send emails')
+      setTenDayResult({ sent: data.sent, skipped: data.skipped, failed: data.failed })
+      addToast({ title: '10-Day Target Email Sent', description: `Sent to ${data.sent} sales members. ${data.skipped} lead-gen skipped.`, type: 'success' })
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to send emails', type: 'error' })
+    } finally {
+      setTenDaySending(false)
+    }
+  }
+
   function openSetTarget(user: TargetUser) {
     const existing = targets.find(t => t.userId === user.id)
     setEditUser(user)
@@ -149,6 +170,13 @@ export default function RevenueTargetsPage() {
           <p className="text-sm text-gray-500 mt-0.5">Set monthly revenue targets for team leaders and team members</p>
         </div>
         <div className="flex items-center gap-3">
+          <Button
+            onClick={() => { setTenDayModalOpen(true); setTenDayResult(null) }}
+            className="bg-orange-500 hover:bg-orange-600 text-white flex items-center gap-2"
+          >
+            <Send className="w-4 h-4" />
+            Send 10-Day Target Email
+          </Button>
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
@@ -257,6 +285,56 @@ export default function RevenueTargetsPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* 10-Day Target Email Confirmation Modal */}
+      {tenDayModalOpen && (
+        <Modal open={tenDayModalOpen} onClose={() => { if (!tenDaySending) { setTenDayModalOpen(false); setTenDayResult(null) } }} title="Send 10-Day Target Email">
+          <div className="p-6 space-y-5">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Send 10-Day Sales Target Email</h2>
+              <p className="text-sm text-gray-500 mt-1">
+                This will send the 10-day target email to all active <strong>Team Leaders</strong> and <strong>Sales Members</strong>. Lead-gen team members will be automatically skipped.
+              </p>
+            </div>
+
+            <div className="p-4 bg-orange-50 border border-orange-100 rounded-xl text-sm text-orange-800 space-y-1">
+              <p className="font-semibold">Email includes:</p>
+              <ul className="list-disc pl-4 space-y-0.5 text-orange-700">
+                <li>360 minutes (5+ hours) of calls daily</li>
+                <li>Complete all scheduled follow-ups on time</li>
+                <li>Achieve 2 sales daily</li>
+                <li>Update every interaction in the CRM</li>
+              </ul>
+            </div>
+
+            {tenDayResult && (
+              <div className="p-4 bg-green-50 border border-green-100 rounded-xl text-sm text-green-800 space-y-1">
+                <p className="font-semibold">✓ Emails sent successfully</p>
+                <p>Sent: <strong>{tenDayResult.sent}</strong> &nbsp;|&nbsp; Skipped (lead-gen): <strong>{tenDayResult.skipped}</strong> &nbsp;|&nbsp; Failed: <strong>{tenDayResult.failed}</strong></p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={() => { setTenDayModalOpen(false); setTenDayResult(null) }} disabled={tenDaySending}>
+                Cancel
+              </Button>
+              <Button
+                className="bg-orange-500 hover:bg-orange-600 text-white"
+                onClick={handleSendTenDayEmail}
+                disabled={tenDaySending || !!tenDayResult}
+              >
+                {tenDaySending ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Sending…</>
+                ) : tenDayResult ? (
+                  'Done'
+                ) : (
+                  <><Send className="w-4 h-4 mr-2" /> Send to All Sales Team</>
+                )}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* Set Target Modal */}
