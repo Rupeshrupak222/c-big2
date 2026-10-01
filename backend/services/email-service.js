@@ -549,22 +549,22 @@ async function _sendNDayTargetEmail(toEmail, name, teamName, days) {
   const bannerUrl = `${appUrl}/mailbanner.jpeg`
   const safeName = escapeHtml(name)
 
-  const subject = `Your ${days}-Day Sales Target – Stay Focused & Consistent`
+  const subject = `For next ${days}-days Sales Target for this month`
 
   const bodyContent = `
     <p>Dear <strong>${safeName}</strong>,</p>
     <p>I hope you are doing well.</p>
-    <p>Your individual sales target for the <strong>next ${days} days</strong> has been assigned. Please focus on maintaining consistent daily activity, completing all follow-ups, and achieving the assigned sales goals.</p>
-    <p><strong>Daily Expectations:-</strong></p>
+    <p>Your individual sales target for the next <strong>${days} days</strong> has been assigned. Please focus on maintaining consistent daily activity, completing all follow-ups, and achieving the assigned sales goals.</p>
+    <p><strong>Daily Expectations:</strong></p>
     <ul style="margin:0;padding-left:20px;">
       <li>Make <strong>360 minutes (5+ hours)</strong> of calls daily.</li>
       <li>Complete all scheduled follow-ups on time.</li>
       <li>Achieve <strong>2 sales daily</strong>.</li>
       <li>Update every interaction and follow-up in the CRM.</li>
-      <li>Maintain consistent activity throughout the ${days}-day period.</li>
+      <li>Maintain consistent activity throughout the <strong>${days}-day period</strong>.</li>
     </ul>
     <p style="margin-top:12px;">Your performance will be reviewed regularly through the CRM dashboard. Consistent effort, timely follow-ups, and achievement of the assigned targets will be considered for performance evaluation and incentives.</p>
-    <p>Wishing you all the best for a successful ${days}-day target period.</p>
+    <p>Wishing you all the best for a successful <strong>${days}-day target period</strong>.</p>
     <p style="margin-top:20px;">Best Regards,<br>SR's ADYAPAN EDUTECH PVT LTD</p>
   `
 
@@ -591,7 +591,7 @@ async function _sendNDayTargetEmail(toEmail, name, teamName, days) {
   `
 
   if (isMockMode) {
-    console.log(`[email-service] MOCK: 10-day target email to ${toEmail} | ${subject}`)
+    console.log(`[email-service] MOCK: ${days}-day target email to ${toEmail} | ${subject}`)
     return { success: true, mock: true }
   }
 
