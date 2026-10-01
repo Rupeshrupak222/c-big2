@@ -1076,8 +1076,9 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
 
   // Revenue Target state
   const [targetModalOpen, setTargetModalOpen] = useState(false)
-  const [targetUser, setTargetUser] = useState<{ id: string; name: string; role: string } | null>(null)
+  const [targetUser, setTargetUser] = useState<{ id: string; name: string; role: string; teamName?: string } | null>(null)
   const [targetAmount, setTargetAmount] = useState('')
+  const [targetType, setTargetType] = useState<'monthly' | '10days' | '15days'>('monthly')
   const [targets, setTargets] = useState<Record<string, number>>({}) // userId -> amount
 
   // Assign Manager state
@@ -1135,7 +1136,19 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
       setTargetModalOpen(false)
       setTargetUser(null)
       setTargetAmount('')
-      addToast({ title: 'Target Saved', description: `₹${amount.toLocaleString('en-IN')} target set for ${targetUser.name}`, type: 'success' })
+      setTargetType('monthly')
+
+      // Send N-day email if selected
+      if (targetType === '10days' || targetType === '15days') {
+        const days = targetType === '15days' ? 15 : 10
+        authFetch('/admin/ten-day-target-email', {
+          method: 'POST',
+          body: JSON.stringify({ userIds: [targetUser.id], days }),
+        }).catch(() => {})
+        addToast({ title: 'Target Saved', description: `${days}-day target set for ${targetUser.name}. Email sending…`, type: 'success' })
+      } else {
+        addToast({ title: 'Target Saved', description: `₹${amount.toLocaleString('en-IN')} target set for ${targetUser.name}`, type: 'success' })
+      }
     } catch (err) {
       addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to save', type: 'error' })
     }
@@ -1291,12 +1304,12 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           onBack={() => setViewTeamLeader(null)}
           canEdit={canEdit}
           targets={targets}
-          onSetTarget={(user) => { setTargetUser(user); setTargetAmount(targets[user.id] ? String(targets[user.id]) : ''); setTargetModalOpen(true) }}
+          onSetTarget={(user) => { setTargetUser(user); setTargetAmount(targets[user.id] ? String(targets[user.id]) : ''); setTargetType('monthly'); setTargetModalOpen(true) }}
         />
         <ToastContainer toasts={toasts} onClose={removeToast} />
 
         {/* Set Revenue Target Modal */}
-        <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+        <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null); setTargetType('monthly') }} title="Set Revenue Target">
           <div className="space-y-4">
             {targetUser && (
               <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
@@ -1310,7 +1323,21 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
               </div>
             )}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Target Type</label>
+              <div className="flex gap-2">
+                {([{ value: 'monthly', label: 'Monthly' }, { value: '10days', label: '10 Days' }, { value: '15days', label: '15 Days' }] as const).map(opt => (
+                  <button key={opt.value} type="button" onClick={() => setTargetType(opt.value)}
+                    className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium border transition-colors ${targetType === opt.value ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300 hover:text-orange-600'}`}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {targetType !== 'monthly' && (
+                <p className="text-xs text-orange-600 mt-1.5">A {targetType === '10days' ? '10' : '15'}-day target email will be sent after saving.</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Target Amount (₹)</label>
               <Input
                 type="number"
                 placeholder="e.g. 500000"
@@ -1331,7 +1358,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
               >
                 Save Target
               </Button>
-              <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+              <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null); setTargetType('monthly') }}>Cancel</Button>
             </div>
           </div>
         </Modal>
@@ -1446,7 +1473,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     </button>
                     {canEdit && !['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) && (
                       <button
-                        onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetModalOpen(true) }}
+                        onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetType('monthly'); setTargetModalOpen(true) }}
                         className="w-full text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
                       >
                         <Target className="w-3 h-3" /> {targets[leader.id] ? `Target: ${formatCurrency(targets[leader.id])}` : 'Set Target'}
@@ -1600,7 +1627,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
       )}
 
       {/* Set Revenue Target Modal */}
-      <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null) }} title="Set Revenue Target">
+      <Modal open={targetModalOpen} onClose={() => { setTargetModalOpen(false); setTargetUser(null); setTargetType('monthly') }} title="Set Revenue Target">
         <div className="space-y-4">
           {targetUser && (
             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
@@ -1614,7 +1641,21 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
             </div>
           )}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Target (₹)</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Target Type</label>
+            <div className="flex gap-2">
+              {([{ value: 'monthly', label: 'Monthly' }, { value: '10days', label: '10 Days' }, { value: '15days', label: '15 Days' }] as const).map(opt => (
+                <button key={opt.value} type="button" onClick={() => setTargetType(opt.value)}
+                  className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium border transition-colors ${targetType === opt.value ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300 hover:text-orange-600'}`}>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {targetType !== 'monthly' && (
+              <p className="text-xs text-orange-600 mt-1.5">A {targetType === '10days' ? '10' : '15'}-day target email will be sent after saving.</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Target Amount (₹)</label>
             <Input
               type="number"
               placeholder="e.g. 500000"
@@ -1635,7 +1676,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
             >
               Save Target
             </Button>
-            <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null) }}>Cancel</Button>
+            <Button variant="outline" className="flex-1" onClick={() => { setTargetModalOpen(false); setTargetUser(null); setTargetType('monthly') }}>Cancel</Button>
           </div>
         </div>
       </Modal>
