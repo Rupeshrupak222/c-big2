@@ -48,6 +48,7 @@ export default function RevenueTargetsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editUser, setEditUser] = useState<TargetUser | null>(null)
   const [targetAmount, setTargetAmount] = useState('')
+  const [targetType, setTargetType] = useState<'monthly' | '10days' | '15days'>('monthly')
 
   // 10-day target email state
   const [tenDayModalOpen, setTenDayModalOpen] = useState(false)
@@ -99,10 +100,22 @@ export default function RevenueTargetsPage() {
       const data = await res.json()
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save target')
 
-      addToast({ title: 'Target Saved', description: `Revenue target set for ${editUser.name}`, type: 'success' })
+      // Send the right email based on target type
+      if (targetType === '10days' || targetType === '15days') {
+        const days = targetType === '15days' ? 15 : 10
+        authFetch('/admin/ten-day-target-email', {
+          method: 'POST',
+          body: JSON.stringify({ userIds: [editUser.id], days }),
+        }).catch(() => {/* non-blocking */})
+        addToast({ title: 'Target Saved', description: `${days}-Day target set for ${editUser.name}. Email sending…`, type: 'success' })
+      } else {
+        addToast({ title: 'Target Saved', description: `Monthly revenue target set for ${editUser.name}`, type: 'success' })
+      }
+
       setModalOpen(false)
       setEditUser(null)
       setTargetAmount('')
+      setTargetType('monthly')
       loadData()
     } catch (err) {
       addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to save', type: 'error' })
@@ -139,6 +152,7 @@ export default function RevenueTargetsPage() {
     const existing = targets.find(t => t.userId === user.id)
     setEditUser(user)
     setTargetAmount(existing ? String(existing.amount) : '')
+    setTargetType('monthly')
     setModalOpen(true)
   }
 
@@ -359,6 +373,34 @@ export default function RevenueTargetsPage() {
               </div>
             </div>
             <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Target Type</label>
+              <div className="flex gap-2">
+                {([
+                  { value: 'monthly', label: 'Monthly' },
+                  { value: '10days', label: '10 Days' },
+                  { value: '15days', label: '15 Days' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTargetType(opt.value)}
+                    className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium border transition-colors ${
+                      targetType === opt.value
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300 hover:text-orange-600'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {targetType !== 'monthly' && (
+                <p className="text-xs text-orange-600 mt-1.5">
+                  A {targetType === '10days' ? '10' : '15'}-day target email will be sent to this person after saving.
+                </p>
+              )}
+            </div>
+            <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Target Amount (₹)</label>
               <Input
                 type="number"
@@ -371,7 +413,7 @@ export default function RevenueTargetsPage() {
               <p className="text-xs text-gray-400 mt-1.5">
                 {targetAmount && Number(targetAmount) > 0
                   ? `Target: ${formatCurrency(Number(targetAmount))}`
-                  : 'Enter the monthly revenue target'}
+                  : `Enter the ${targetType === 'monthly' ? 'monthly' : targetType === '10days' ? '10-day' : '15-day'} revenue target`}
               </p>
             </div>
             <div className="flex justify-end gap-3 pt-2">
