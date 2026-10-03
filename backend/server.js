@@ -4139,6 +4139,61 @@ async function routeRequest(req, res) {
     return
   }
 
+  // Employee list PDF — respects month, status, and search filters from the HR page.
+  // GET /api/hr/employees/list-pdf?month=YYYY-MM&status=ACTIVE|INACTIVE|ALL&search=...&title=...
+  if (req.method === 'GET' && path === '/api/hr/employees/list-pdf') {
+    try {
+      const result = await getHrEmployees(prisma)
+      let employees = (result.employees || []).filter(e => !DEMO_EMAILS.includes(e.email))
+
+      const monthParam = url.searchParams.get('month') || ''          // YYYY-MM
+      const statusParam = (url.searchParams.get('status') || 'ALL').toUpperCase()
+      const searchParam = (url.searchParams.get('search') || '').toLowerCase().trim()
+
+      // Apply month filter (joined in that month)
+      if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) {
+        const [yr, mo] = monthParam.split('-').map(Number)
+        const monthStart = new Date(yr, mo - 1, 1)
+        const monthEnd = new Date(yr, mo, 1)
+        employees = employees.filter(e => {
+          const jd = e.joiningDate ? new Date(e.joiningDate) : (e.createdAt ? new Date(e.createdAt) : null)
+          return jd && jd >= monthStart && jd < monthEnd
+        })
+      }
+
+      // Apply status filter
+      if (statusParam === 'ACTIVE') employees = employees.filter(e => e.isActive)
+      else if (statusParam === 'INACTIVE') employees = employees.filter(e => !e.isActive)
+
+      // Apply search filter
+      if (searchParam) {
+        employees = employees.filter(e =>
+          [e.name, e.email, e.employeeId || '', e.department, e.designation || '', e.teamName]
+            .some(v => v.toLowerCase().includes(searchParam))
+        )
+      }
+
+      // Exclude system roles (admin etc.)
+      employees = employees.filter(e => e.role !== 'ADMIN' && e.role !== 'SUPER_ADMIN')
+      employees.sort((a, b) => a.name.localeCompare(b.name))
+
+      const rawTitle = url.searchParams.get('title') || 'Employee Report'
+      const { generateEmployeeListPDF } = require('./services/employee-list-pdf-service')
+      const pdfBuffer = await generateEmployeeListPDF({ title: rawTitle, employees })
+
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="employees_${monthParam || 'all'}_${new Date().toISOString().slice(0, 10)}.pdf"`,
+        'Content-Length': pdfBuffer.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate employee list PDF' })
+    }
+    return
+  }
+
   if (req.method === 'POST' && path === '/api/hr/employees') {
     sendJson(res, 201, await createEmployee(prisma, await readJsonBody(req)))
     return
