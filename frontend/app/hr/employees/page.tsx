@@ -166,8 +166,11 @@ function EmployeesPageInner() {
     setOpen(true)
   }
 
+  const [pdfDownloading, setPdfDownloading] = useState(false)
+
   // ── PDF Download: sends current filter params to the backend which generates the PDF ──
   async function downloadFilteredPDF() {
+    setPdfDownloading(true)
     try {
       const params = new URLSearchParams()
       if (newThisMonthFilter) params.set('month', selectedMonth)
@@ -198,6 +201,8 @@ function EmployeesPageInner() {
       URL.revokeObjectURL(url)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Download failed')
+    } finally {
+      setPdfDownloading(false)
     }
   }
 
@@ -291,11 +296,23 @@ function EmployeesPageInner() {
         <Button
           variant="outline"
           onClick={() => void downloadFilteredPDF()}
-          disabled={filtered.length === 0}
-          className="flex items-center gap-2 text-sm"
+          disabled={filtered.length === 0 || pdfDownloading}
+          className="flex items-center gap-2 text-sm bg-orange-500 text-white hover:bg-orange-600 border-orange-500"
         >
-          <Download className="h-4 w-4" />
-          Download PDF {filtered.length > 0 && <span className="text-gray-400">({filtered.length})</span>}
+          {pdfDownloading ? (
+            <>
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z" />
+              </svg>
+              Generating PDF...
+            </>
+          ) : (
+            <>
+              <Download className="h-4 w-4" />
+              Download PDF {filtered.length > 0 && <span className="opacity-70">({filtered.length})</span>}
+            </>
+          )}
         </Button>
       </div>
 
