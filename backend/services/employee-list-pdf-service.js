@@ -76,6 +76,20 @@ async function generateEmployeeListPDF({ title, employees }) {
   const HEADER_TOP = 110  // y below the branding section
   const FOOTER_H = 24
 
+  // Draw watermark on a page (called after header so it sits behind content)
+  async function drawWatermark(pg) {
+    if (!logoImg) return
+    const wmW = 320
+    const wmH = (logoImg.height / logoImg.width) * wmW
+    pg.drawImage(logoImg, {
+      x: (PW - wmW) / 2,
+      y: (PH - wmH) / 2,
+      width: wmW,
+      height: wmH,
+      opacity: 0.05,
+    })
+  }
+
   let page = null
   let currentY = 0
   let pageNum = 0
@@ -115,6 +129,9 @@ async function generateEmployeeListPDF({ title, employees }) {
     }
 
     currentY = y - ROW_H + 4 // first data row baseline
+
+    // Watermark behind the table rows
+    await drawWatermark(page)
 
     // Footer
     const footerY = MARGIN / 2
