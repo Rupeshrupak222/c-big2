@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Building2, Calendar, CreditCard, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
+import { Building2, Calendar, CreditCard, Download, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -21,6 +21,7 @@ import {
   initials,
 } from '@/components/hr/hr-ui'
 import { hrApi, jsonBody } from '@/lib/hr-api'
+import { authFetch } from '@/lib/auth'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Employee, EmployeeDocument, TeamOption } from '@/types/hr'
 
@@ -165,6 +166,41 @@ function EmployeesPageInner() {
     setOpen(true)
   }
 
+  // ── PDF Download: sends current filter params to the backend which generates the PDF ──
+  async function downloadFilteredPDF() {
+    try {
+      const params = new URLSearchParams()
+      if (newThisMonthFilter) params.set('month', selectedMonth)
+      if (status !== 'ALL') params.set('status', status)
+      if (query.trim()) params.set('search', query.trim())
+      const monthLabel = newThisMonthFilter
+        ? new Date(selectedMonth + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+        : 'All'
+      params.set('title', newThisMonthFilter
+        ? `Employee Report – Employees Joined ${monthLabel}`
+        : 'Employee Report – All Employees'
+      )
+
+      const res = await authFetch(`/hr/employees/list-pdf?${params.toString()}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        alert(body.message || 'Failed to generate PDF')
+        return
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `employees_${selectedMonth || 'all'}_${new Date().toISOString().slice(0, 10)}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Download failed')
+    }
+  }
+
   function openEdit(employee: Employee) {
     setEditing(employee)
     // Parse combined address into current/permanent if it contains the separator
@@ -249,6 +285,19 @@ function EmployeesPageInner() {
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <HRPageHeader title="Employees" description="Live employee accounts, HR profiles, team assignments and compensation details." actionLabel="Add Employee" onAction={openCreate} onRefresh={reload} />
+
+      {/* Download button — exports the currently filtered employee list as PDF */}
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          onClick={() => void downloadFilteredPDF()}
+          disabled={filtered.length === 0}
+          className="flex items-center gap-2 text-sm"
+        >
+          <Download className="h-4 w-4" />
+          Download PDF {filtered.length > 0 && <span className="text-gray-400">({filtered.length})</span>}
+        </Button>
+      </div>
 
       <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-[1fr_180px] dark:border-gray-800 dark:bg-gray-900">
         <div className="relative">
