@@ -314,6 +314,40 @@ function sendError(res, error, reqHeaders = {}) {
   sendJson(res, statusCode, { success: false, message }, reqHeaders)
 }
 
+// ── Payment security audit logging ───────────────────────────────────────────
+/**
+ * Structured, PII-safe audit log for payment-related security events.
+ * NEVER logs: gateway secrets, API keys, tokens, card data, or raw student PII.
+ * Only safe metadata (ids, server-calculated amounts, reason codes) is recorded.
+ */
+function logPaymentSecurityEvent(eventType, metadata = {}) {
+  try {
+    const safe = {
+      event: eventType,
+      ts: new Date().toISOString(),
+      actorId: metadata.actorId || null,
+      actorRole: metadata.actorRole || null,
+      studentId: metadata.studentId || null,
+      enrollmentId: metadata.enrollmentId || null,
+      transactionId: metadata.transactionId || metadata.razorpayOrderId || null,
+      paymentType: metadata.paymentType || metadata.feeType || null,
+      serverAmount: metadata.serverAmount ?? metadata.amount ?? null,
+      serverOutstanding: metadata.serverOutstanding ?? null,
+      endpoint: metadata.endpoint || null,
+      reason: metadata.reason || null,
+      success: metadata.success ?? null,
+    }
+    // Tampering attempts logged at error level so they surface in monitoring.
+    if (eventType === 'PAYMENT_PARAMETER_TAMPERING_ATTEMPT') {
+      console.error('[SECURITY]', JSON.stringify(safe))
+    } else {
+      console.log('[payment-audit]', JSON.stringify(safe))
+    }
+  } catch {
+    /* logging must never break the request path */
+  }
+}
+
 // ── Anti-bot utilities ───────────────────────────────────────────────────────
 
 /**
@@ -1177,12 +1211,32 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/team-leader/registration-payment-link') {
     try {
       const body = await readJsonBody(req)
-      console.log('[TL reg-link] actor:', JSON.stringify({ id: actor?.id, role: actor?.role, email: actor?.email }))
-      console.log('[TL reg-link] body keys:', Object.keys(body || {}))
+      // SECURITY: registrationFee / price / amount from the client are intentionally
+      // ignored by createTeamLeaderRegistrationPaymentLink — the fee is derived from
+      // the course price in the DB. We detect and audit any attempt to tamper with it.
+      if (body && (body.registrationFee != null || body.amount != null)) {
+        logPaymentSecurityEvent('PAYMENT_PARAMETER_TAMPERING_ATTEMPT', {
+          actorId: actor?.id,
+          actorRole: actor?.role,
+          endpoint: path,
+          reason: 'client_supplied_registration_amount_ignored',
+        })
+      }
       const result = await createTeamLeaderRegistrationPaymentLink(prisma, actor.id, body)
+      logPaymentSecurityEvent('REGISTRATION_LINK_CREATED', {
+        actorId: actor?.id,
+        actorRole: actor?.role,
+        studentId: result?.studentId,
+        enrollmentId: result?.enrollmentId,
+        transactionId: result?.razorpayOrderId,
+        serverAmount: result?.amount,
+        paymentType: 'REGISTRATION',
+        endpoint: path,
+        success: true,
+      })
       sendJson(res, 201, result)
     } catch (err) {
-      console.error('[TL registration-payment-link] Error:', err.message, err.stack?.split('\n')[1])
+      console.error('[TL registration-payment-link] Error:', err.message)
       sendError(res, err)
     }
     return
@@ -1190,12 +1244,24 @@ async function routeRequest(req, res) {
 
   // ── Team Leader: Pending Payment Link Management ─────────────────────────────
   if (req.method === 'POST' && path === '/api/team-leader/pending-payment-link') {
-    const body = await readJsonBody(req)
-    await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
-    body.paymentBaseUrl = body.paymentBaseUrl || undefined
-    body.callerRole = actor.role // Pass TL role for installment restrictions
-    const result = await createPendingPaymentLink(prisma, body)
-    sendJson(res, 201, result)
+    try {
+      const body = await readJsonBody(req)
+      // SECURITY: enforce enrollment ownership before generating any payment link.
+      await requireEnrollmentAccess(actor, String(body.enrollmentId || ''))
+      // SECURITY: the TL amount is computed entirely server-side (installment rules).
+      // Any client-supplied amount is ignored because callerRole === 'TEAM_LEADER'
+      // forces the server-calculated installment path in createPendingPaymentLink.
+      const result = await createPendingPaymentLink(prisma, {
+        enrollmentId: String(body.enrollmentId || ''),
+        paymentBaseUrl: body.paymentBaseUrl || undefined,
+        sentVia: body.sentVia || null,
+        callerRole: actor.role, // Pass TL role for installment restrictions
+        actorId: actor.id,
+      })
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
@@ -1247,11 +1313,39 @@ async function routeRequest(req, res) {
 
   // Create Razorpay order (registration/balance/installment)
   if (req.method === 'POST' && path === '/api/razorpay/create-order') {
-    const body = await readJsonBody(req)
-    const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
-    body.salespersonId = salespersonId
-    const result = await createOrderWithEnrollment(prisma, body)
-    sendJson(res, 201, result)
+    try {
+      const body = await readJsonBody(req)
+      // SECURITY: a SALES_MEMBER may only create orders for themselves — never
+      // allow them to spoof a different salespersonId.
+      const salespersonId = actor.role === 'SALES_MEMBER' ? actor.id : String(body.salespersonId || '')
+      body.salespersonId = salespersonId
+      // SECURITY: registration amount is always server-derived; for non-registration
+      // fee types the amount is capped to the server-side pendingAmount inside
+      // createOrderWithEnrollment. Audit any client-supplied registrationFee.
+      if (body.registrationFee != null) {
+        logPaymentSecurityEvent('PAYMENT_PARAMETER_TAMPERING_ATTEMPT', {
+          actorId: actor?.id,
+          actorRole: actor?.role,
+          endpoint: path,
+          reason: 'client_supplied_registrationFee_ignored',
+        })
+      }
+      const result = await createOrderWithEnrollment(prisma, body)
+      logPaymentSecurityEvent('PAYMENT_ORDER_CREATED', {
+        actorId: actor?.id,
+        actorRole: actor?.role,
+        studentId: result?.studentId,
+        enrollmentId: result?.enrollmentId,
+        transactionId: result?.razorpayOrderId,
+        serverAmount: result?.amount,
+        paymentType: result?.feeType,
+        endpoint: path,
+        success: true,
+      })
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendError(res, err)
+    }
     return
   }
 
@@ -2806,11 +2900,54 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/operations/payments/collect') {
     try {
       const body = await readJsonBody(req)
-      const discountAmount = Number(body.discount) || 0
+      const enrollmentId = String(body.enrollmentId || '')
+      if (!enrollmentId) { sendJson(res, 400, { success: false, message: 'enrollmentId is required' }); return }
+
+      // SECURITY: Validate discount server-side against the authoritative outstanding
+      // balance. A discount can never exceed what is actually still owed, otherwise
+      // an operator could zero-out or go negative on a student's balance.
+      let discountAmount = Number(body.discount) || 0
+      if (!Number.isFinite(discountAmount) || discountAmount < 0) discountAmount = 0
+
+      const enrollmentForValidation = await prisma.enrollment.findUnique({ where: { id: enrollmentId } })
+      if (!enrollmentForValidation) { sendJson(res, 404, { success: false, message: 'Enrollment not found' }); return }
+
+      const totalFee = Number(enrollmentForValidation.totalCourseFee)
+      const alreadyPaid = Number(enrollmentForValidation.paidAmount)
+      const existingDiscount = Number(enrollmentForValidation.discount || 0)
+      const outstanding = Math.max(totalFee - alreadyPaid - existingDiscount, 0)
+
+      const requestedPayment = Number(body.amountPaid)
+
+      // Discount must not exceed the current outstanding balance
+      if (discountAmount > outstanding) {
+        logPaymentSecurityEvent('PAYMENT_PARAMETER_TAMPERING_ATTEMPT', {
+          actorId: actor?.id,
+          enrollmentId,
+          endpoint: path,
+          reason: 'discount_exceeds_outstanding',
+          serverOutstanding: outstanding,
+        })
+        sendJson(res, 422, { success: false, message: `Discount (₹${discountAmount}) exceeds the outstanding balance (₹${outstanding}).` })
+        return
+      }
+
+      // Payment + discount combined must not exceed outstanding balance
+      if (Number.isFinite(requestedPayment) && (requestedPayment + discountAmount) > outstanding) {
+        logPaymentSecurityEvent('PAYMENT_PARAMETER_TAMPERING_ATTEMPT', {
+          actorId: actor?.id,
+          enrollmentId,
+          endpoint: path,
+          reason: 'payment_plus_discount_exceeds_outstanding',
+          serverOutstanding: outstanding,
+        })
+        sendJson(res, 422, { success: false, message: `Payment plus discount exceeds the outstanding balance (₹${outstanding}).` })
+        return
+      }
 
       const result = await recordManualPayment(prisma, {
-        enrollmentId: body.enrollmentId,
-        amountPaid: Number(body.amountPaid),
+        enrollmentId,
+        amountPaid: requestedPayment,
         paymentMode: body.paymentMode,
         paidAt: body.paidAt,
         notes: body.notes,
@@ -2818,17 +2955,18 @@ async function routeRequest(req, res) {
       })
 
       // Clear extended tag after payment is collected (student exits extended date once they pay)
-      const enrollmentAfterPay = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId }, select: { courseMode: true } })
+      const enrollmentAfterPay = await prisma.enrollment.findUnique({ where: { id: enrollmentId }, select: { courseMode: true } })
       if (enrollmentAfterPay && enrollmentAfterPay.courseMode === 'extended') {
         await prisma.enrollment.update({
-          where: { id: body.enrollmentId },
+          where: { id: enrollmentId },
           data: { courseMode: 'offline' },
         })
       }
 
-      // If discount was provided, update enrollment discount and adjust pending
+      // If discount was provided, update enrollment discount and adjust pending.
+      // discountAmount is already validated above to never exceed outstanding.
       if (discountAmount > 0) {
-        const enrollment = await prisma.enrollment.findUnique({ where: { id: body.enrollmentId } })
+        const enrollment = await prisma.enrollment.findUnique({ where: { id: enrollmentId } })
         if (enrollment) {
           const currentDiscount = Number(enrollment.discount || 0)
           const newDiscount = currentDiscount + discountAmount
@@ -2836,7 +2974,7 @@ async function routeRequest(req, res) {
           const newPaid = Number(enrollment.paidAmount)
           const newPending = Math.max(newTotal - newPaid - newDiscount, 0)
           await prisma.enrollment.update({
-            where: { id: body.enrollmentId },
+            where: { id: enrollmentId },
             data: {
               discount: newDiscount,
               pendingAmount: newPending,
@@ -2845,6 +2983,15 @@ async function routeRequest(req, res) {
           })
         }
       }
+
+      logPaymentSecurityEvent('MANUAL_PAYMENT_RECORDED', {
+        actorId: actor?.id,
+        enrollmentId,
+        endpoint: path,
+        amount: requestedPayment,
+        discount: discountAmount,
+        success: true,
+      })
 
       sendJson(res, 200, result)
     } catch (err) {

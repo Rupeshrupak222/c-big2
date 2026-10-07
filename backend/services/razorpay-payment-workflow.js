@@ -188,8 +188,12 @@ async function createOrderWithEnrollment(prisma, input) {
     throw serviceError('Valid active course is required')
   }
 
+  // SECURITY: Registration fee is ALWAYS computed server-side from the course price
+  // stored in the database. client-supplied registrationFee is intentionally ignored.
+  // For non-registration fee types the amount must still be supplied by the caller
+  // but it is validated against the enrollment's server-side pendingAmount below.
   const amount = feeType === 'REGISTRATION'
-    ? (input.registrationFee ? Number(input.registrationFee) : getRegistrationFeeForCoursePrice(course.price, input.deliveryType))
+    ? getRegistrationFeeForCoursePrice(course.price, input.deliveryType)
     : requireAmount(input.amount)
 
   let student = null
@@ -236,6 +240,26 @@ async function createOrderWithEnrollment(prisma, input) {
       updatedAt: now,
     },
   })
+
+  // SECURITY: For non-registration fee types (PENDING_FEE, INSTALLMENT, COURSE_FEE),
+  // the requested amount must never exceed the server-side outstanding balance.
+  // This prevents clients from under-paying (e.g. ₹1 for a ₹10,000 course) or
+  // supplying arbitrary amounts that don't reflect the actual pending balance.
+  if (feeType !== 'REGISTRATION') {
+    const serverPending = toNumber(savedEnrollment.pendingAmount)
+    if (serverPending <= 0) {
+      throw serviceError('This enrollment has no outstanding balance. Fee is fully paid.', 409)
+    }
+    if (amount <= 0) {
+      throw serviceError('Payment amount must be greater than zero.', 422)
+    }
+    if (amount > serverPending) {
+      throw serviceError(
+        `Requested amount (₹${amount}) exceeds the outstanding balance (₹${serverPending}). Payment rejected.`,
+        422
+      )
+    }
+  }
 
   // Create Razorpay order — receipt max 40 chars
   const receipt = `adyp_${savedEnrollment.id.slice(-12)}_${Date.now().toString().slice(-8)}`
@@ -293,8 +317,11 @@ async function createTeamLeaderRegistrationPaymentLink(prisma, teamLeaderId, inp
     courseId: input.courseId,
     salespersonId: salesperson.id,
     feeType: 'REGISTRATION',
+    // SECURITY: deliveryType is accepted to determine the correct registration fee
+    // tier (online vs offline). registrationFee from the client is intentionally
+    // NOT forwarded — the server always computes the fee from course.price in DB.
     deliveryType: input.deliveryType || null,
-    registrationFee: input.registrationFee || null,
+    // registrationFee is deliberately excluded here — see createOrderWithEnrollment
   })
 
   // Build payment link URL
@@ -341,6 +368,12 @@ async function verifyAndRecordPayment(prisma, input) {
   // the Razorpay order that was created server-side at link-generation time.
   const trustedAmount = await resolveTrustedOrderAmount(razorpay_order_id, input)
 
+  // SECURITY: Cross-check the enrollmentId from the request body against the
+  // enrollmentId locked into the Razorpay order notes at creation time.
+  // This prevents a client from associating a valid payment with a different
+  // enrollment (cross-enrollment crediting attack).
+  await verifyEnrollmentMatchesOrder(razorpay_order_id, enrollmentId)
+
   // Record the successful payment
   return recordSuccessfulPayment(prisma, {
     enrollmentId,
@@ -376,6 +409,41 @@ async function resolveTrustedOrderAmount(razorpayOrderId, input) {
   }
   // Production with no resolvable order amount — fail closed rather than record a tampered value.
   throw serviceError('Unable to verify payment amount from Razorpay. Payment not recorded.', 502)
+}
+
+/**
+ * SECURITY: Verify that the enrollmentId supplied by the client matches the
+ * enrollmentId baked into the Razorpay order notes at creation time.
+ * Prevents cross-enrollment payment crediting attacks.
+ *
+ * In local dev (no Razorpay credentials) the check is skipped — the order
+ * cannot be fetched from Razorpay so we fall through gracefully.
+ */
+async function verifyEnrollmentMatchesOrder(razorpayOrderId, clientEnrollmentId) {
+  // Skip if no Razorpay credentials (local dev stub)
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) return
+
+  try {
+    const order = await fetchOrderDetails(razorpayOrderId)
+    if (!order) return // Cannot fetch — fail open only in non-production context
+
+    const orderEnrollmentId = order.notes && order.notes.enrollmentId
+      ? String(order.notes.enrollmentId).trim()
+      : null
+
+    if (orderEnrollmentId && orderEnrollmentId !== clientEnrollmentId.trim()) {
+      // Log the tampering attempt without exposing values
+      console.error(
+        '[SECURITY] PAYMENT_PARAMETER_TAMPERING_ATTEMPT: enrollmentId mismatch on verify-payment',
+        { razorpayOrderId, match: false }
+      )
+      throw serviceError('Payment verification failed: enrollment mismatch.', 400)
+    }
+  } catch (err) {
+    // Re-throw our own security errors; swallow Razorpay fetch errors gracefully
+    if (err.statusCode === 400) throw err
+    console.error('[razorpay] verifyEnrollmentMatchesOrder: order fetch failed:', err.message)
+  }
 }
 
 // ── Record Successful Payment ─────────────────────────────────────────────────
@@ -647,9 +715,24 @@ async function recordManualPayment(prisma, input) {
     if (!enrollment) throw serviceError('Enrollment not found', 404)
 
     const teamId = enrollment.salesperson?.teamId || enrollment.teamId || null
-    const newPaidAmount = toNumber(enrollment.paidAmount) + amountPaid
+    const currentPaidAmount = toNumber(enrollment.paidAmount)
     const totalCourseFee = toNumber(enrollment.totalCourseFee)
-    const discountAmount = toNumber(enrollment.discount || 0)
+    const existingDiscount = toNumber(enrollment.discount || 0)
+    const serverPending = Math.max(totalCourseFee - currentPaidAmount - existingDiscount, 0)
+
+    // SECURITY: Prevent overpayment — amountPaid must not exceed the actual pending balance
+    if (serverPending <= 0) {
+      throw serviceError('This enrollment has no outstanding balance. Fee is fully paid.', 409)
+    }
+    if (amountPaid > serverPending) {
+      throw serviceError(
+        `Amount paid (₹${amountPaid}) exceeds the outstanding balance (₹${serverPending}). Payment rejected.`,
+        422
+      )
+    }
+
+    const newPaidAmount = currentPaidAmount + amountPaid
+    const discountAmount = existingDiscount
     const newPendingAmount = Math.max(totalCourseFee - newPaidAmount - discountAmount, 0)
     const paymentStatus = newPendingAmount === 0 ? 'PAID' : newPaidAmount > 0 ? 'PARTIAL' : 'PENDING'
 

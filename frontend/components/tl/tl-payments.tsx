@@ -287,16 +287,16 @@ export function TLPayments() {
            addToast({ title: 'Invalid Price', description: 'Please enter a valid price amount.', type: 'error' })
       return
     }
-         // Reg fee is based on the actual course price from DB, not the manually entered enrollment price
-         const coursePrice = priceNum || (selectedCourse ? Number(selectedCourse.price) : 0)
-         const regFee = deliveryType === 'offline' ? 8000 : registrationFeeFor(coursePrice)
-
     setCreatingLink(true)
     setGeneratedLink('')
     try {
       const returnUrl = window.location.protocol === 'https:'
         ? `${window.location.origin}/pay/register/success`
         : undefined
+      // SECURITY: We send only student identifiers + the course/delivery selection.
+      // The registration fee is ALWAYS computed server-side from the course price in
+      // the database — the client never sends an authoritative amount. deliveryType is
+      // sent only so the server can pick the correct fee tier (online vs offline).
       const response = await authFetch('/team-leader/registration-payment-link', {
         method: 'POST',
         body: JSON.stringify({
@@ -307,16 +307,15 @@ export function TLPayments() {
           salespersonId: finalSalespersonId,
           paymentBaseUrl: window.location.origin,
           returnUrl,
-         price: priceNum,
-         deliveryType,
-         duration: parseInt(duration, 10),
-         registrationFee: regFee,
+          deliveryType,
+          duration: parseInt(duration, 10),
         }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.message || 'Unable to create payment link')
 
       setGeneratedLink(data.paymentLink)
+      // Display the server-authoritative amount returned by the backend.
       setGeneratedAmount(Number(data.amount || data.order?.order_amount || 0))
       addToast({ title: 'Payment Link Ready', description: 'Registration link created successfully.', type: 'success' })
     } catch (error) {
