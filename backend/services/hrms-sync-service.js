@@ -608,26 +608,78 @@ async function createHrmsSyncEmployee(prisma, req) {
 
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
-  const input = JSON.parse(Buffer.concat(chunks).toString())
+  const raw = Buffer.concat(chunks).toString().trim()
 
-  // Validate required fields
-  if (!input.name || !input.email || !input.mobile || !input.password) {
-    const err = new Error('name, email, mobile, and password are required')
+  // Parse body defensively so a malformed/empty payload returns a clear 400
+  // instead of crashing with an unhandled JSON.parse error.
+  let input
+  try {
+    input = raw ? JSON.parse(raw) : {}
+  } catch (e) {
+    const err = new Error('Request body must be valid JSON (Content-Type: application/json)')
+    err.statusCode = 400
+    throw err
+  }
+
+  // Validate required fields — report exactly which ones are missing so HRMS
+  // can diagnose immediately (also accept common aliases HRMS may send).
+  input.name = input.name || input.fullName
+  input.email = input.email || input.emailId || input.companyEmail
+  input.mobile = input.mobile || input.phone || input.mobileNumber
+  const missing = ['name', 'email', 'mobile', 'password'].filter(f => !input[f] || !String(input[f]).trim())
+  if (missing.length > 0) {
+    const err = new Error(`Missing required field(s): ${missing.join(', ')}`)
     err.statusCode = 400
     throw err
   }
 
   const crypto = require('crypto')
 
-  const role = (input.role || 'SALES_MEMBER').toUpperCase()
+  // Map HRMS roles to CRM roles. HRMS commonly sends a generic "EMPLOYEE";
+  // treat that (and a few aliases) as SALES_MEMBER by default.
+  const ROLE_ALIASES = {
+    EMPLOYEE: 'SALES_MEMBER',
+    STAFF: 'SALES_MEMBER',
+    SALES: 'SALES_MEMBER',
+    SALES_EXECUTIVE: 'SALES_MEMBER',
+    INTERN: 'SALES_MEMBER',
+    MANAGER: 'TEAM_LEADER',
+    TL: 'TEAM_LEADER',
+    DEVELOPER: 'TECH',
+    ENGINEER: 'TECH',
+    SOFTWARE_ENGINEER: 'TECH',
+    OPERATIONS: 'OPERATIONAL_HEAD',
+  }
+  const rawRole = String(input.role || 'SALES_MEMBER').toUpperCase().replace(/[\s-]+/g, '_')
+  const role = ROLE_ALIASES[rawRole] || rawRole
   const validRoles = ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
   if (!validRoles.includes(role)) {
-    const err = new Error(`role must be one of: ${validRoles.join(', ')}`)
+    const err = new Error(`role must be one of: ${validRoles.join(', ')} (or a known alias like EMPLOYEE). Received: "${input.role}"`)
     err.statusCode = 400
     throw err
   }
 
-  const employmentType = (input.employmentType || 'FULL_TIME').toUpperCase()
+  // Prevent a raw Prisma unique-constraint crash — return a clean 409 instead.
+  const normEmail = String(input.email).trim().toLowerCase()
+  const normMobile = String(input.mobile).replace(/\D/g, '')
+  const dupe = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { email: normEmail },
+        { mobile: normMobile },
+        ...(input.employeeId ? [{ employeeId: String(input.employeeId).trim() }] : []),
+      ],
+    },
+    select: { id: true, email: true, mobile: true, employeeId: true },
+  })
+  if (dupe) {
+    const field = dupe.email === normEmail ? 'email' : dupe.mobile === normMobile ? 'mobile' : 'employeeId'
+    const err = new Error(`An employee with this ${field} already exists in the CRM`)
+    err.statusCode = 409
+    throw err
+  }
+
+  const employmentType = String(input.employmentType || 'FULL_TIME').toUpperCase().replace(/[\s-]+/g, '_')
 
   // Create user
   const user = await prisma.user.create({
