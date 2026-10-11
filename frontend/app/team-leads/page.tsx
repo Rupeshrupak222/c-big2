@@ -935,7 +935,12 @@ function TeamMembersView({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{leader.name}'s Team</h1>
-          <p className="mt-1 text-sm text-gray-500">{leader.teamName} · {members.length} members</p>
+          <p className="mt-1 text-sm text-gray-500">
+            {leader.teamName} · {members.filter(m => m.status === 'active').length} active member{members.filter(m => m.status === 'active').length === 1 ? '' : 's'}
+            {members.filter(m => m.status !== 'active').length > 0 && (
+              <span className="text-gray-400"> · {members.filter(m => m.status !== 'active').length} past</span>
+            )}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <ExportCallReportButton leaderId={leader.id} teamName={leader.teamName} />
@@ -975,16 +980,23 @@ function TeamMembersView({
             return (
               <div
                 key={member.id}
-                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 transition-all duration-200 hover:shadow-md hover:border-orange-200"
+                className={cn(
+                  "rounded-2xl border p-5 transition-all duration-200 hover:shadow-md",
+                  member.status === 'active'
+                    ? "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 hover:border-orange-200"
+                    : "bg-red-50/30 dark:bg-red-950/10 border-red-200 dark:border-red-900/40"
+                )}
               >
                 {/* Avatar & Status */}
                 <div className="flex items-start justify-between mb-4">
-                  <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", isNonSales ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
+                  <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", member.status !== 'active' ? "bg-gradient-to-br from-gray-400 to-gray-500 shadow-gray-500/20" : isNonSales ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
                     {initials}
                   </div>
-                  <Badge variant={member.status === 'active' ? 'success' : 'secondary'} className="text-[10px]">
-                    {member.status}
-                  </Badge>
+                  {member.status === 'active' ? (
+                    <Badge variant="success" className="text-[10px]">active</Badge>
+                  ) : (
+                    <Badge className="border border-red-300 bg-red-100 text-[10px] font-bold uppercase text-red-600 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">Inactive</Badge>
+                  )}
                 </div>
 
                 {/* Name & Role */}

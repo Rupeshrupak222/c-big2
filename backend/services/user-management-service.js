@@ -516,14 +516,15 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
     where: { teamLeaderId: leaderId },
     include: {
       users: {
-        // Active members only; inactive members are hidden from team views but data is kept.
-        where: { isActive: true, role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
+        // Include inactive/resigned members too so the team's full history is visible.
+        // The frontend marks inactive members with a stamp; data is always retained.
+        where: { role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
         include: {
           sales: true,
           enrollmentsSold: true,
           Lead: true,
         },
-        orderBy: { name: 'asc' },
+        orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       },
     },
   })
