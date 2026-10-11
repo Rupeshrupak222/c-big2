@@ -84,6 +84,58 @@ export default function AttendancePage() {
   const [selectedEmpId, setSelectedEmpId] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [reportError, setReportError] = useState('')
+  const [downloadingDaywise, setDownloadingDaywise] = useState(false)
+  const [downloadingMonthly, setDownloadingMonthly] = useState(false)
+
+  // Shared helper: fetch a binary endpoint and trigger a browser download.
+  async function downloadBinary(endpoint: string, filename: string) {
+    const res = await authFetch(endpoint)
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      throw new Error(body.message || 'Failed to generate report')
+    }
+    const blob = await res.blob()
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.URL.revokeObjectURL(url)
+  }
+
+  // All employees — single selected day (Attendance date picker above) as Excel.
+  async function downloadAllDaywiseExcel() {
+    setReportError('')
+    setDownloadingDaywise(true)
+    try {
+      await downloadBinary(
+        `/hr/attendance/all-daywise-excel?date=${encodeURIComponent(date)}`,
+        `attendance_all_${date}.xlsx`,
+      )
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Failed to download day-wise report')
+    } finally {
+      setDownloadingDaywise(false)
+    }
+  }
+
+  // All employees — full selected month (month/year dropdowns) as Excel.
+  async function downloadAllMonthlyExcel() {
+    setReportError('')
+    setDownloadingMonthly(true)
+    try {
+      await downloadBinary(
+        `/hr/attendance/all-monthly-excel?month=${reportMonth}&year=${reportYear}`,
+        `attendance_all_${reportYear}_${String(reportMonth).padStart(2, '0')}.xlsx`,
+      )
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Failed to download monthly report')
+    } finally {
+      setDownloadingMonthly(false)
+    }
+  }
 
   async function downloadMonthlyReport() {
     if (!selectedEmpId) {
@@ -364,6 +416,34 @@ export default function AttendancePage() {
           </Button>
         </div>
         {reportError && <p className="mt-2 text-sm text-red-600">{reportError}</p>}
+
+        {/* ── All-employees Excel exports (day-wise + full month) ── */}
+        <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">All Employees — Excel Export</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              onClick={() => void downloadAllDaywiseExcel()}
+              disabled={downloadingDaywise}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              <Download className="mr-1 h-4 w-4" />
+              {downloadingDaywise ? 'Generating…' : `Day-wise (${date})`}
+            </Button>
+            <Button
+              onClick={() => void downloadAllMonthlyExcel()}
+              disabled={downloadingMonthly}
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
+            >
+              <Download className="mr-1 h-4 w-4" />
+              {downloadingMonthly
+                ? 'Generating…'
+                : `Monthly (${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][reportMonth - 1]} ${reportYear})`}
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-gray-400">
+            Day-wise uses the Attendance date above. Monthly uses the month/year selected on the left. Both include every employee with present / absent / half-day / leave status.
+          </p>
+        </div>
       </div>
 
       <HRDataState loading={(loading || employeesData.loading) && data.attendance.length === 0} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>

@@ -12,6 +12,9 @@ const { prisma } = require('./db/prisma')
 // Demo/test account emails — hidden from all employee/team lists
 const DEMO_EMAILS = ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com']
 
+// Roles treated as employees for attendance reports (mirrors EMPLOYEE_ROLES in hr-service.js)
+const EMPLOYEE_ROLES_FOR_ATTENDANCE = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
+
 const {
   createOrderWithEnrollment,
   createTeamLeaderRegistrationPaymentLink,
@@ -4460,6 +4463,145 @@ async function routeRequest(req, res) {
       res.end(pdfBuffer)
     } catch (err) {
       sendJson(res, 500, { success: false, message: err.message || 'Failed to generate attendance PDF' })
+    }
+    return
+  }
+
+  // All-employees DAY-WISE attendance Excel (Admin/HR).
+  // GET /api/hr/attendance/all-daywise-excel?date=YYYY-MM-DD
+  if (req.method === 'GET' && path === '/api/hr/attendance/all-daywise-excel') {
+    try {
+      const dateStr = String(url.searchParams.get('date') || '').trim()
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        sendJson(res, 400, { success: false, message: 'date (YYYY-MM-DD) is required' })
+        return
+      }
+
+      // UTC day window [start, nextDayStart)
+      const start = new Date(`${dateStr}T00:00:00.000Z`)
+      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000)
+
+      const [employees, records] = await Promise.all([
+        prisma.user.findMany({
+          where: { role: { in: EMPLOYEE_ROLES_FOR_ATTENDANCE }, isActive: true },
+          select: { id: true, name: true, employeeId: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.attendanceRecord.findMany({
+          where: { date: { gte: start, lt: end } },
+          select: { userId: true, status: true, checkIn: true, checkOut: true, workMinutes: true, notes: true },
+        }),
+      ])
+
+      const recByUser = new Map(records.map(r => [r.userId, r]))
+      // Any active employee with no record for the day = ABSENT (matches dashboard logic).
+      const rows = employees.map(emp => {
+        const rec = recByUser.get(emp.id)
+        return {
+          employeeName: emp.name,
+          employeeCode: emp.employeeId || '',
+          department: emp.EmployeeProfile?.department || emp.specialization || 'General',
+          status: rec ? rec.status : 'ABSENT',
+          checkIn: rec?.checkIn || null,
+          checkOut: rec?.checkOut || null,
+          workMinutes: rec?.workMinutes || 0,
+          notes: rec?.notes || '',
+        }
+      })
+
+      const dateLabel = start.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      const { generateDaywiseAllExcel } = require('./services/attendance-excel-service')
+      const buf = generateDaywiseAllExcel({ dateLabel, rows })
+
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="attendance_all_${dateStr}.xlsx"`,
+        'Content-Length': buf.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(buf)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate day-wise attendance Excel' })
+    }
+    return
+  }
+
+  // All-employees MONTHLY attendance Excel (Admin/HR).
+  // GET /api/hr/attendance/all-monthly-excel?month=1-12&year=YYYY
+  if (req.method === 'GET' && path === '/api/hr/attendance/all-monthly-excel') {
+    try {
+      const month = parseInt(url.searchParams.get('month') || '0', 10)
+      const year = parseInt(url.searchParams.get('year') || '0', 10)
+      if (month < 1 || month > 12 || !year) {
+        sendJson(res, 400, { success: false, message: 'month (1-12) and year are required' })
+        return
+      }
+
+      // Month window [start, nextMonthStart)
+      const start = new Date(Date.UTC(year, month - 1, 1))
+      const end = new Date(Date.UTC(year, month, 1))
+
+      const [employees, records] = await Promise.all([
+        prisma.user.findMany({
+          where: { role: { in: EMPLOYEE_ROLES_FOR_ATTENDANCE }, isActive: true },
+          select: { id: true, name: true, employeeId: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.attendanceRecord.findMany({
+          where: { date: { gte: start, lt: end } },
+          select: { userId: true, date: true, status: true },
+        }),
+      ])
+
+      // Index marked records by userId -> day-of-month.
+      const markedByUser = new Map()
+      for (const r of records) {
+        const day = new Date(r.date).getUTCDate()
+        if (!markedByUser.has(r.userId)) markedByUser.set(r.userId, new Map())
+        markedByUser.get(r.userId).set(day, r.status)
+      }
+
+      const todayMs = Date.now()
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+
+      // For each employee, build day-by-day statuses up to today, filling unmarked
+      // days: Monday (weekly off) = WEEK_OFF, other past days = ABSENT. Mirrors the
+      // single-employee monthly PDF logic so both reports agree.
+      const employeesOut = employees.map(emp => {
+        const marks = markedByUser.get(emp.id) || new Map()
+        const dayStatuses = {}
+        const totals = {}
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dayDate = new Date(Date.UTC(year, month - 1, day))
+          if (dayDate.getTime() > todayMs) break // skip future days
+          let status
+          if (marks.has(day)) status = marks.get(day)
+          else if (dayDate.getUTCDay() === 1) status = 'WEEK_OFF'
+          else status = 'ABSENT'
+          dayStatuses[day] = status
+          totals[status] = (totals[status] || 0) + 1
+        }
+        return {
+          employeeName: emp.name,
+          employeeCode: emp.employeeId || '',
+          department: emp.EmployeeProfile?.department || emp.specialization || 'General',
+          dayStatuses,
+          totals,
+        }
+      })
+
+      const { generateMonthlyAllExcel } = require('./services/attendance-excel-service')
+      const buf = generateMonthlyAllExcel({ month, year, daysInMonth, employees: employeesOut })
+
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="attendance_all_${year}_${String(month).padStart(2, '0')}.xlsx"`,
+        'Content-Length': buf.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(buf)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate monthly attendance Excel' })
     }
     return
   }
