@@ -652,6 +652,8 @@ type TeamLeader = {
   specialization: string
   teamName: string
   teamId: string
+  memberCount: number
+  activeMemberCount: number
   managerId: string | null
   managerName: string | null
   status: TeamLeaderStatus
@@ -1213,6 +1215,8 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         specialization: leader.specialization || '',
         teamName: leader.teamName || '',
         teamId: leader.teamId || '',
+        memberCount: Number(leader.memberCount || 0),
+        activeMemberCount: Number(leader.activeMemberCount ?? leader.memberCount ?? 0),
         managerId: leader.managerId || null,
         managerName: leader.managerName || null,
         status: leader.isActive ? 'Active' : 'Inactive',
@@ -1417,16 +1421,33 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                 <div
                   key={leader.id}
                   onClick={() => setViewTeamLeader({ id: leader.id, name: leader.name, teamName: leader.teamName })}
-                  className="group relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:shadow-lg hover:shadow-orange-500/10 hover:border-orange-300 hover:-translate-y-1"
+                  className={cn(
+                    "group relative bg-white dark:bg-gray-900 border rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:shadow-lg hover:-translate-y-1",
+                    leader.status === 'Active'
+                      ? 'border-gray-200 dark:border-gray-800 hover:shadow-orange-500/10 hover:border-orange-300'
+                      : 'border-red-200 bg-red-50/30 dark:border-red-900/40 dark:bg-red-950/10 hover:shadow-red-500/10'
+                  )}
                 >
                   {/* Status dot */}
                   <span className={cn(
                     "absolute top-4 right-4 w-2.5 h-2.5 rounded-full",
-                    leader.status === 'Active' ? 'bg-emerald-400' : 'bg-gray-300'
+                    leader.status === 'Active' ? 'bg-emerald-400' : 'bg-red-400'
                   )} />
 
+                  {/* Inactive / Resigned stamp */}
+                  {leader.status !== 'Active' && (
+                    <span className="absolute top-3.5 left-1/2 -translate-x-1/2 rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+                      Inactive · Resigned
+                    </span>
+                  )}
+
                   {/* Avatar */}
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-lg font-bold mb-4 shadow-md shadow-orange-500/20">
+                  <div className={cn(
+                    "w-14 h-14 rounded-2xl flex items-center justify-center text-white text-lg font-bold mb-4 shadow-md",
+                    leader.status === 'Active'
+                      ? 'bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20'
+                      : 'bg-gradient-to-br from-gray-400 to-gray-500 shadow-gray-500/20'
+                  )}>
                     {initials}
                   </div>
 
@@ -1435,6 +1456,12 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     {leader.name}
                   </h3>
                   <p className="text-sm text-gray-500 mt-0.5">{leader.designation || leader.teamName || 'No team assigned'}</p>
+                  <p className="mt-1 flex items-center gap-1 text-xs text-gray-400">
+                    <Users className="h-3 w-3" /> {leader.teamName || 'No team'} · {leader.activeMemberCount} active member{leader.activeMemberCount === 1 ? '' : 's'}
+                    {leader.memberCount > leader.activeMemberCount && (
+                      <span className="text-gray-300">· {leader.memberCount - leader.activeMemberCount} past</span>
+                    )}
+                  </p>
 
                   {/* Meta */}
                   <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
@@ -1471,7 +1498,8 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     >
                       <Phone className="w-3 h-3" /> View Calls History
                     </button>
-                    {canEdit && !['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) && (
+                    {/* Edit actions are hidden for inactive leaders — their record is read-only history. */}
+                    {canEdit && leader.status === 'Active' && !['nandini@adyapan.com','mounika@adyapan.com'].includes(leader.email?.toLowerCase()) && (
                       <button
                         onClick={(e) => { e.stopPropagation(); setTargetUser({ id: leader.id, name: leader.name, role: 'TEAM_LEADER' }); setTargetAmount(targets[leader.id] ? String(targets[leader.id]) : ''); setTargetType('monthly'); setTargetModalOpen(true) }}
                         className="w-full text-xs font-semibold text-purple-600 border border-purple-200 rounded-lg py-1.5 hover:bg-purple-50 transition-colors flex items-center justify-center gap-1"
@@ -1479,7 +1507,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                         <Target className="w-3 h-3" /> {targets[leader.id] ? `Target: ${formatCurrency(targets[leader.id])}` : 'Set Target'}
                       </button>
                     )}
-                    {canEdit && (
+                    {canEdit && leader.status === 'Active' && (
                       <button
                         onClick={(e) => { e.stopPropagation(); setAssignManagerLeader(leader); setAssignManagerOpen(true); if (managers.length === 0) loadManagers() }}
                         className="w-full text-xs font-semibold text-orange-600 border border-orange-200 rounded-lg py-1.5 hover:bg-orange-50 transition-colors flex items-center justify-center gap-1"
@@ -1487,10 +1515,15 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                         <Users className="w-3 h-3" /> {leader.managerName ? `Manager: ${leader.managerName}` : 'Assign Manager'}
                       </button>
                     )}
+                    {canEdit && leader.status !== 'Active' && leader.managerName && (
+                      <p className="w-full rounded-lg border border-gray-200 py-1.5 text-center text-xs font-medium text-gray-400">
+                        Manager: {leader.managerName}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Delete button (stop propagation) */}
-                  {canEdit && (
+                  {/* Delete button — only for active leaders. Inactive leaders are kept for history. */}
+                  {canEdit && leader.status === 'Active' && (
                   <button
                     onClick={(e) => { e.stopPropagation(); setSelectedLeader(leader); setDeleteOpen(true) }}
                     className="absolute top-4 left-4 p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all"

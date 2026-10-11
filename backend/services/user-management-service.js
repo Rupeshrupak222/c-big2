@@ -123,7 +123,10 @@ async function listTeamLeaders(prisma) {
   const teams = await prisma.team.findMany({
     include: {
       teamLeader: true,
+      // Total members (any status) and active-only members, so the UI can show
+      // the real active size while still indicating past/inactive members.
       _count: { select: { users: true } },
+      users: { where: { isActive: true }, select: { id: true } },
     },
     orderBy: { name: 'asc' },
   })
@@ -153,8 +156,10 @@ async function listTeamLeaders(prisma) {
   return {
     success: true,
     teamLeaders: teams
-      // Hide teams whose leader is inactive (their data/history is retained in the DB).
-      .filter(team => team.teamLeader && team.teamLeader.isActive)
+      // Keep inactive/resigned leaders in the list (shown read-only with an
+      // "Inactive" stamp on the frontend) so their team + member count stays
+      // visible for historical reference. Only skip teams with no leader at all.
+      .filter(team => team.teamLeader)
       .map(team => {
       const leader = team.teamLeader
       return {
@@ -172,6 +177,7 @@ async function listTeamLeaders(prisma) {
       managerId: team.managerId || null,
       managerName: team.managerId ? (managerMap[team.managerId] || null) : null,
       memberCount: team._count?.users ?? 0,
+      activeMemberCount: team.users?.length ?? 0,
       createdAt: leader.createdAt,
       updatedAt: leader.updatedAt,
       }
@@ -370,7 +376,8 @@ async function deleteTeamMember(prisma, teamLeaderId, memberId) {
 
   const hasHistory = await prisma.enrollment.count({ where: { salespersonId: userId } })
   if (hasHistory > 0) {
-    await prisma.user.update({ where: { id: userId }, data: { isActive: false, teamId: null } })
+    // Soft delete: keep teamId so we retain which team they belonged to (history).
+    await prisma.user.update({ where: { id: userId }, data: { isActive: false } })
     return { success: true, deletedId: userId, softDeleted: true }
   }
 
@@ -826,8 +833,9 @@ async function deleteTechTeamMember(prisma, techLeaderId, memberId) {
     throw error
   }
 
-  // Soft delete (deactivate) instead of hard delete to preserve data
-  await prisma.user.update({ where: { id: userId }, data: { isActive: false, teamId: null } })
+  // Soft delete (deactivate) instead of hard delete to preserve data.
+  // Keep teamId so we retain which team they belonged to (history).
+  await prisma.user.update({ where: { id: userId }, data: { isActive: false } })
   return { success: true, deletedId: userId, softDeleted: true }
 }
 
