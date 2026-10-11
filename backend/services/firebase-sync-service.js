@@ -245,6 +245,27 @@ async function readFirebaseAttendanceRoster() {
   return [...new Set([...userUids, ...hrUids])]
 }
 
+/**
+ * Build a uid -> email map from the Firebase users + hrs roster profiles.
+ * Used as a matching fallback when an attendance record has no email of its own.
+ * Read-only; never writes to Firebase.
+ */
+async function readFirebaseRosterEmails() {
+  initializeFirebase()
+  const db = getFirestore()
+  const [usersSnapshot, hrsSnapshot] = await Promise.all([
+    db.collection('users').get(),
+    db.collection('hrs').get(),
+  ])
+  const map = new Map()
+  for (const doc of [...usersSnapshot.docs, ...hrsSnapshot.docs]) {
+    const data = doc.data() || {}
+    const email = cleanString(data.email)
+    if (email) map.set(doc.id, email)
+  }
+  return map
+}
+
 function summarizeFirebaseAttendance(rosterUids, attendance) {
   const statusByUid = new Map(
     attendance.map(row => [cleanString(row.uid), mapAttendanceStatus(row.status, row.isLate)]),
@@ -283,6 +304,9 @@ async function syncFirebaseAttendance(prisma, options = {}) {
   const userByFirebaseUid = new Map(users.filter(u => u.firebaseUid).map(user => [user.firebaseUid, user]))
   const userByEmail = new Map(users.map(user => [user.email.toLowerCase(), user]))
   const rosterUids = await readFirebaseAttendanceRoster()
+  // uid -> email from the Firebase roster profile, so we can still match a record
+  // whose own attendance row doesn't carry an email field.
+  const rosterEmailByUid = await readFirebaseRosterEmails().catch(() => new Map())
   const attendance = await readFirebaseAttendance(dateKey, rosterUids)
   const result = {
     success: true,
@@ -290,27 +314,41 @@ async function syncFirebaseAttendance(prisma, options = {}) {
     read: attendance.length,
     upserted: 0,
     skipped: 0,
+    unmatched: [], // records we could not link to a CRM user (for HR visibility)
     summary: summarizeFirebaseAttendance(rosterUids, attendance),
   }
 
   for (const row of attendance) {
     const uid = cleanString(row.uid)
     let user = userByFirebaseUid.get(uid)
-    // Fallback: match by email from Firebase record
-    if (!user && row.email) {
-      user = userByEmail.get(cleanString(row.email).toLowerCase())
-      // Auto-link firebaseUid if found by email
-      if (user && uid && !user.firebaseUid) {
-        try {
-          await prisma.user.update({ where: { id: user.id }, data: { firebaseUid: uid } })
-          user.firebaseUid = uid
-          userByFirebaseUid.set(uid, user)
-        } catch { /* ignore duplicate UID conflicts */ }
+    // Fallback 1: match by email on the Firebase attendance record itself.
+    // Fallback 2: match by the email on the Firebase roster profile for this uid.
+    if (!user) {
+      const candidateEmail = cleanString(row.email).toLowerCase() || cleanString(rosterEmailByUid.get(uid)).toLowerCase()
+      if (candidateEmail) {
+        user = userByEmail.get(candidateEmail)
+        // Auto-link firebaseUid only on an exact email match (safe — same person).
+        if (user && uid && !user.firebaseUid) {
+          try {
+            await prisma.user.update({ where: { id: user.id }, data: { firebaseUid: uid } })
+            user.firebaseUid = uid
+            userByFirebaseUid.set(uid, user)
+          } catch { /* ignore duplicate UID conflicts */ }
+        }
       }
     }
     const date = parseCalendarDate(row.date || row.dateId || dateKey)
     if (!user || !date) {
       result.skipped += 1
+      // Surface WHO was dropped so HR can fix the account link, instead of the
+      // record silently vanishing. We never guess/auto-create — just report.
+      if (!user) {
+        result.unmatched.push({
+          uid,
+          email: cleanString(row.email) || cleanString(rosterEmailByUid.get(uid)) || null,
+          status: cleanString(row.status) || null,
+        })
+      }
       continue
     }
 
@@ -350,6 +388,16 @@ async function syncFirebaseAttendance(prisma, options = {}) {
       },
     })
     result.upserted += 1
+  }
+
+  // Report any Firebase attendance records that could not be linked to a CRM user.
+  // These are the people who appear in Firebase but are missing on the website —
+  // usually an email mismatch or an unlinked account. Logged so HR can fix the link.
+  if (result.unmatched.length > 0) {
+    console.warn(
+      `[attendance-sync] ${result.date}: ${result.unmatched.length} Firebase record(s) not linked to any CRM user:`,
+      result.unmatched.map(u => `${u.email || '(no email)'} [${u.status || '?'}] uid=${u.uid}`).join(' | ')
+    )
   }
 
   lastAttendanceSync = { ...result, syncedAt: new Date().toISOString() }

@@ -22,7 +22,7 @@ import { authFetch } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/client'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Attendance, Employee } from '@/types/hr'
-import { Download, Search } from 'lucide-react'
+import { Download, Search, Users, X } from 'lucide-react'
 
 type AttendancePayload = { success: boolean; attendance: Attendance[] }
 type EmployeesPayload = { success: boolean; employees: Employee[] }
@@ -265,7 +265,9 @@ export default function AttendancePage() {
   }, [data.attendance, activeEmployees])
 
   const displayedTotals = {
-    present: (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0),
+    // Present matches the Firebase mobile view: anyone who punched in counts as
+    // present, including late arrivals and work-from-home.
+    present: (totals.PRESENT || 0) + (totals.WORK_FROM_HOME || 0) + (totals.LATE || 0),
     late: totals.LATE || 0,
     halfDay: totals.HALF_DAY || 0,
     absent: (totals.ABSENT || 0) + (totals.LEAVE || 0) + notMarkedCount,
@@ -273,19 +275,35 @@ export default function AttendancePage() {
   }
 
   const [statusFilter, setStatusFilter] = useState<string | null>(null)
+  // Universal attendance table search — filters the table below by name / employee ID.
+  const [tableSearch, setTableSearch] = useState('')
 
-  // Filter the attendance list by selected status
+  // Filter the attendance list by selected status, then by the universal search text.
   const filteredAttendanceList = useMemo(() => {
-    if (!statusFilter) return fullAttendanceList
-    if (statusFilter === 'PRESENT') return fullAttendanceList.filter(r => r.status === 'PRESENT' || r.status === 'WORK_FROM_HOME')
-    if (statusFilter === 'ABSENT_LEAVE') return fullAttendanceList.filter(r => r.status === 'ABSENT' || r.status === 'LEAVE' || r.status === 'NOT_MARKED')
-    return fullAttendanceList.filter(r => r.status === statusFilter)
-  }, [fullAttendanceList, statusFilter])
+    let list = fullAttendanceList
+    if (statusFilter === 'PRESENT') {
+      // Present filter mirrors the Present card: includes PRESENT, WFH and LATE.
+      list = list.filter(r => r.status === 'PRESENT' || r.status === 'WORK_FROM_HOME' || r.status === 'LATE')
+    } else if (statusFilter === 'ABSENT_LEAVE') {
+      list = list.filter(r => r.status === 'ABSENT' || r.status === 'LEAVE' || r.status === 'NOT_MARKED')
+    } else if (statusFilter) {
+      list = list.filter(r => r.status === statusFilter)
+    }
+    const q = tableSearch.trim().toLowerCase()
+    if (q) {
+      list = list.filter(r =>
+        (r.employeeName || '').toLowerCase().includes(q) ||
+        (r.employeeCode || '').toLowerCase().includes(q) ||
+        (r.department || '').toLowerCase().includes(q)
+      )
+    }
+    return list
+  }, [fullAttendanceList, statusFilter, tableSearch])
 
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 25
 
-  useEffect(() => { setPage(1) }, [date, statusFilter])
+  useEffect(() => { setPage(1) }, [date, statusFilter, tableSearch])
 
   const paginatedAttendanceList = filteredAttendanceList.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
@@ -358,11 +376,12 @@ export default function AttendancePage() {
       </div>
 
       {/* ── Monthly attendance report: search a person, pick month, download PDF ── */}
-      <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-        <div className="mb-3 flex items-center gap-2">
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <div className="mb-1 flex items-center gap-2">
           <Download className="h-4 w-4 text-orange-600" />
-          <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Monthly Attendance Report</h3>
+          <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Monthly Attendance Report (single employee PDF)</h3>
         </div>
+        <p className="mb-3 text-xs text-gray-400">Pick one employee and a month to download their personal attendance PDF.</p>
         <div className="grid gap-3 sm:grid-cols-[1fr_130px_110px_150px]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
@@ -446,11 +465,55 @@ export default function AttendancePage() {
         </div>
       </div>
 
-      <HRDataState loading={(loading || employeesData.loading) && data.attendance.length === 0} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
-        {statusFilter && (
-          <div className="flex items-center gap-2 mb-3">
-            <p className="text-sm text-gray-500">Filtered by: <span className="font-semibold text-orange-600">{statusFilter.replace('_', ' ')}</span> — <span className="font-bold text-gray-900">{filteredAttendanceList.length} records</span></p>
-            <button type="button" onClick={() => setStatusFilter(null)} className="text-xs text-gray-400 hover:text-red-500 underline">Clear filter</button>
+      {/* ── Universal attendance search: live-filter the table below ── */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <div className="mb-3 flex items-center gap-2">
+          <Users className="h-4 w-4 text-orange-600" />
+          <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">Search Attendance</h3>
+          <span className="text-xs text-gray-400">— find any employee in the list below</span>
+        </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            value={tableSearch}
+            onChange={e => setTableSearch(e.target.value)}
+            placeholder="Search by employee name, ID or department…"
+            className={`${hrInputClass} pl-9 ${tableSearch ? 'pr-9' : ''}`}
+          />
+          {tableSearch && (
+            <button
+              type="button"
+              onClick={() => setTableSearch('')}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        {tableSearch.trim() && (
+          <p className="mt-2 text-xs text-gray-500">
+            Showing <span className="font-bold text-gray-900 dark:text-gray-100">{filteredAttendanceList.length}</span>{' '}
+            result{filteredAttendanceList.length === 1 ? '' : 's'} for “<span className="font-semibold text-orange-600">{tableSearch.trim()}</span>”
+            {statusFilter ? <> within <span className="font-semibold text-orange-600">{statusFilter.replace('_', ' ')}</span></> : null}
+          </p>
+        )}
+      </div>
+
+      <HRDataState loading={(loading || employeesData.loading) && data.attendance.length === 0} error={error || employeesData.error} empty={filteredAttendanceList.length === 0} emptyLabel={tableSearch.trim() ? `No employees match “${tableSearch.trim()}”.` : statusFilter ? `No employees with "${statusFilter.replace('_', ' ').toLowerCase()}" status for ${formatDate(`${date}T00:00:00Z`)}.` : `No employees found for ${formatDate(`${date}T00:00:00Z`)}.`} onRetry={reload}>
+        {(statusFilter || tableSearch.trim()) && (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="text-sm text-gray-500">
+              {statusFilter && <>Filtered by: <span className="font-semibold text-orange-600">{statusFilter.replace('_', ' ')}</span> — </>}
+              <span className="font-bold text-gray-900 dark:text-gray-100">{filteredAttendanceList.length} records</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => { setStatusFilter(null); setTableSearch('') }}
+              className="text-xs text-gray-400 underline hover:text-red-500"
+            >
+              Clear filter
+            </button>
           </div>
         )}
         <HRTable>
