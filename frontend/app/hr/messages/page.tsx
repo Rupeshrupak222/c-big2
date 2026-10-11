@@ -51,6 +51,13 @@ export default function HRMessagesPage() {
   const [replyText, setReplyText] = useState('')
   const [replySending, setReplySending] = useState(false)
   const [dateFilter, setDateFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 10
+
+  // Reports after the date filter is applied — the base list for pagination.
+  const filteredReports = messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter))
+  const paginatedReports = filteredReports.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  useEffect(() => { setPage(1) }, [dateFilter, messages.length])
 
   async function handleReply(reportId: string) {
     if (!replyText.trim()) return
@@ -254,11 +261,11 @@ export default function HRMessagesPage() {
           </div>
         </div>
         {loading && <div className="flex justify-center py-8"><AdyapanLoader message="Loading reports" size="sm" /></div>}
-        {!loading && messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter)).length === 0 && (
+        {!loading && filteredReports.length === 0 && (
           <p className="text-sm text-gray-400 text-center py-8">No reports sent yet. Send your first daily report above.</p>
         )}
         <div className="space-y-4">
-          {messages.filter(m => !dateFilter || m.createdAt.startsWith(dateFilter)).map(msg => (
+          {paginatedReports.map(msg => (
             <Card key={msg.id} className="border-gray-200">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between mb-3">
@@ -332,6 +339,16 @@ export default function HRMessagesPage() {
             </Card>
           ))}
         </div>
+        {filteredReports.length > PAGE_SIZE && (
+          <div className="mt-4 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, filteredReports.length)} of {filteredReports.length}</span>
+            <div className="flex gap-1">
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 font-medium text-gray-700">{page} / {Math.ceil(filteredReports.length / PAGE_SIZE)}</span>
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50" disabled={page >= Math.ceil(filteredReports.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -157,11 +157,12 @@ export default function HRDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px]">
                   <thead className="bg-gray-50 dark:bg-gray-800/70">
-                    <tr>{['Employee', 'Department', 'Designation', 'Joined', 'Status'].map(label => <th key={label} className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">{label}</th>)}</tr>
+                    <tr>{['#', 'Employee', 'Department', 'Designation', 'Joined', 'Status'].map(label => <th key={label} className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">{label}</th>)}</tr>
                   </thead>
                   <tbody>
-                    {data.recentEmployees.map(employee => (
+                    {data.recentEmployees.map((employee, index) => (
                       <tr key={employee.id} className="border-t border-gray-50 dark:border-gray-800">
+                        <td className="px-4 py-3 text-sm font-semibold tabular-nums text-gray-400">{index + 1}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <Avatar className="h-8 w-8"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">{initials(employee.name)}</AvatarFallback></Avatar>

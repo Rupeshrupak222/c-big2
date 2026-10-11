@@ -177,12 +177,13 @@ function EmployeeDocsTab({ employees }: { employees: Employee[] }) {
       <HRDataState loading={loading} error={error} empty={grouped.length === 0}
         emptyLabel={safeDocuments.length ? 'No documents match your search.' : 'No employee documents yet.'} onRetry={reload}>
         <div className="space-y-3">
-          {paginatedGrouped.map(({ userId, employeeName, employeeCode, docs }) => {
+          {paginatedGrouped.map(({ userId, employeeName, employeeCode, docs }, index) => {
             const isOpen = expanded.has(userId)
             return (
               <div key={userId} className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
                 <button type="button" onClick={() => toggleExpand(userId)}
                   className="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-gray-50/70 dark:hover:bg-gray-800/50">
+                  <span className="w-6 shrink-0 text-sm font-semibold tabular-nums text-gray-400">{(page - 1) * PAGE_SIZE + index + 1}</span>
                   <Avatar className="h-10 w-10 shrink-0">
                     <AvatarFallback className="bg-orange-50 text-sm font-bold text-orange-700">{initials(employeeName)}</AvatarFallback>
                   </Avatar>
@@ -524,14 +525,15 @@ function EmployeeUploadsTab() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 dark:bg-gray-800/60">
-                {['Employee', 'Document', 'Type', 'Uploaded', 'Status', 'File', ''].map(h => (
+                {['#', 'Employee', 'Document', 'Type', 'Uploaded', 'Status', 'File', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-400">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {paginatedFiltered.map(upload => (
+              {paginatedFiltered.map((upload, index) => (
                 <tr key={upload.id} className="border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40">
+                  <td className="px-4 py-3 text-sm font-semibold tabular-nums text-gray-400">{(page - 1) * PAGE_SIZE + index + 1}</td>
                   <td className="px-4 py-3">
                     <p className="font-medium text-gray-900 dark:text-gray-100">{upload.employeeName}</p>
                     <p className="text-xs text-gray-400">{upload.employeeId}</p>

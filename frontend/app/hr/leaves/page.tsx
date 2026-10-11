@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Check, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -37,6 +37,11 @@ export default function LeavesPage() {
   const [deleting, setDeleting] = useState(false)
 
   const rows = useMemo(() => filter === 'ALL' ? data.leaves : data.leaves.filter(leave => leave.status === filter), [data.leaves, filter])
+
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 25
+  useEffect(() => { setPage(1) }, [filter])
+  const paginatedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id))
 
@@ -128,12 +133,13 @@ export default function LeavesPage() {
         <HRTable>
           <thead><tr>
             <HRTh><input type="checkbox" checked={allSelected} onChange={toggleAll} className="w-4 h-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500 cursor-pointer" /></HRTh>
-            <HRTh>Employee</HRTh><HRTh>Leave type</HRTh><HRTh>Dates</HRTh><HRTh>Days</HRTh><HRTh>Reason</HRTh><HRTh>Status</HRTh><HRTh>Reviewed by</HRTh><HRTh>Actions</HRTh>
+            <HRTh>#</HRTh><HRTh>Employee</HRTh><HRTh>Leave type</HRTh><HRTh>Dates</HRTh><HRTh>Days</HRTh><HRTh>Reason</HRTh><HRTh>Status</HRTh><HRTh>Reviewed by</HRTh><HRTh>Actions</HRTh>
           </tr></thead>
           <tbody>
-            {rows.map(leave => (
+            {paginatedRows.map((leave, index) => (
               <tr key={leave.id} className={`border-t border-gray-100 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:bg-gray-800/40 ${selected.has(leave.id) ? 'bg-orange-50/50 dark:bg-orange-900/10' : ''}`}>
                 <HRTd><input type="checkbox" checked={selected.has(leave.id)} onChange={() => toggleSelect(leave.id)} className="w-4 h-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500 cursor-pointer" /></HRTd>
+                <HRTd><span className="text-sm font-semibold tabular-nums text-gray-400">{(page - 1) * PAGE_SIZE + index + 1}</span></HRTd>
                 <HRTd><p className="font-semibold text-gray-900 dark:text-gray-100">{leave.employeeName}</p><p className="text-xs text-gray-400">{leave.employeeCode || '-'}</p></HRTd>
                 <HRTd>{leave.leaveType}</HRTd>
                 <HRTd>{formatDate(leave.startDate)}<br /><span className="text-xs text-gray-400">to {formatDate(leave.endDate)}</span></HRTd>
@@ -154,6 +160,16 @@ export default function LeavesPage() {
             ))}
           </tbody>
         </HRTable>
+        {rows.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3 text-xs text-gray-500">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, rows.length)} of {rows.length}</span>
+            <div className="flex gap-1">
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 font-medium text-gray-700">{page} / {Math.ceil(rows.length / PAGE_SIZE)}</span>
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50" disabled={page >= Math.ceil(rows.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Add Leave Request" size="md">

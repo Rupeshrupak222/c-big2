@@ -367,9 +367,9 @@ function EmployeesPageInner() {
 
       <HRDataState loading={loading} error={error} empty={filtered.length === 0} emptyLabel={data.employees.length ? 'No employees match the current filters.' : 'No employees exist in the live database.'}>
         <HRTable>
-          <thead><tr><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
+          <thead><tr><HRTh>#</HRTh><HRTh>Employee</HRTh><HRTh>Department</HRTh><HRTh>Team / Manager</HRTh><HRTh>Joined</HRTh><HRTh>Base Salary</HRTh><HRTh>Status</HRTh><HRTh>Actions</HRTh></tr></thead>
           <tbody>
-            {paginatedFiltered.map(employee => (
+            {paginatedFiltered.map((employee, index) => (
               <tr
                 key={employee.id}
                 className="cursor-pointer border-t border-gray-100 hover:bg-orange-50/40 dark:border-gray-800 dark:hover:bg-orange-950/10"
@@ -405,6 +405,7 @@ function EmployeesPageInner() {
                   }).finally(() => setViewingDocsLoading(false))
                 }}
               >
+                <HRTd><span className="text-sm font-semibold tabular-nums text-gray-400">{(page - 1) * PAGE_SIZE + index + 1}</span></HRTd>
                 <HRTd>
                   <div className="flex items-center gap-3">
                     <Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">{initials(employee.name)}</AvatarFallback></Avatar>

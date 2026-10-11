@@ -321,7 +321,7 @@ export default function OnboardingPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map(c => {
+          {filtered.map((c, index) => {
             const scfg = STATUS_CFG[c.status] || STATUS_CFG.PENDING
             const SI   = scfg.icon
             const isExp = expandedId === c.id
@@ -331,6 +331,7 @@ export default function OnboardingPage() {
             return (
               <div key={c.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-sm overflow-hidden hover:shadow-md transition-shadow">
                 <div className="flex items-center gap-3 p-4">
+                  <span className="w-6 shrink-0 text-center text-sm font-semibold tabular-nums text-gray-400">{index + 1}</span>
                   <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center flex-shrink-0 shadow-sm">
                     <span className="text-white font-bold text-sm">{c.name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase()}</span>
                   </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Bell, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -28,6 +28,11 @@ export default function AnnouncementsPage() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 10
+  useEffect(() => { setPage(1) }, [data.announcements.length])
+  const paginatedAnnouncements = data.announcements.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   function openCreate() {
     setEditing(null)
@@ -79,7 +84,7 @@ export default function AnnouncementsPage() {
 
       <HRDataState loading={loading} error={error} empty={data.announcements.length === 0} emptyLabel="No announcements exist in the live database." onRetry={reload}>
         <div className="grid gap-4 lg:grid-cols-2">
-          {data.announcements.map(row => (
+          {paginatedAnnouncements.map(row => (
             <Card key={row.id} className="border-gray-200 bg-white shadow-sm hover:translate-y-0 dark:border-gray-800 dark:bg-gray-900">
               <CardHeader className="flex-row items-start gap-3 pb-3">
                 <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ${row.priority === 'URGENT' || row.priority === 'HIGH' ? 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300' : 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300'}`}><Bell className="h-5 w-5" /></div>
@@ -116,6 +121,16 @@ export default function AnnouncementsPage() {
             </Card>
           ))}
         </div>
+        {data.announcements.length > PAGE_SIZE && (
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-gray-200 bg-white px-4 py-3 text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-900">
+            <span>Showing {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, data.announcements.length)} of {data.announcements.length}</span>
+            <div className="flex gap-1">
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50 dark:border-gray-700" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Prev</button>
+              <span className="px-3 py-1.5 font-medium text-gray-700 dark:text-gray-200">{page} / {Math.ceil(data.announcements.length / PAGE_SIZE)}</span>
+              <button className="rounded-md border border-gray-200 px-3 py-1.5 disabled:opacity-50 dark:border-gray-700" disabled={page >= Math.ceil(data.announcements.length / PAGE_SIZE)} onClick={() => setPage(p => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </HRDataState>
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Announcement' : 'New Announcement'} size="lg">

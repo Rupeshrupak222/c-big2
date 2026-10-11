@@ -176,10 +176,11 @@ export default function RecruitmentPage() {
                     ) : (
                       <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
                         <table className="w-full min-w-[760px]">
-                          <thead className="bg-gray-50 dark:bg-gray-800"><tr>{['Candidate', 'Contact', 'Experience', 'Applied', 'Stage', 'Resume', 'Action'].map(label => <th key={label} className="px-3 py-2 text-left text-xs font-semibold uppercase text-gray-500">{label}</th>)}</tr></thead>
+                          <thead className="bg-gray-50 dark:bg-gray-800"><tr>{['#', 'Candidate', 'Contact', 'Experience', 'Applied', 'Stage', 'Resume', 'Action'].map(label => <th key={label} className="px-3 py-2 text-left text-xs font-semibold uppercase text-gray-500">{label}</th>)}</tr></thead>
                           <tbody>
-                            {opening.applications.map(application => (
+                            {opening.applications.map((application, index) => (
                               <tr key={application.id} className="border-t border-gray-100 dark:border-gray-700">
+                                <td className="px-3 py-3 text-sm font-semibold tabular-nums text-gray-400">{index + 1}</td>
                                 <td className="px-3 py-3 text-sm"><p className="font-semibold text-gray-900 dark:text-gray-100">{application.candidateName}</p><p className="text-xs text-gray-400">{application.currentCompany || 'Company not provided'}</p></td>
                                 <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300">{application.email}<br /><span className="text-xs text-gray-400">{application.mobile}</span></td>
                                 <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300">{application.experienceYears === null ? '-' : `${application.experienceYears} years`}</td>
