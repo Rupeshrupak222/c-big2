@@ -167,6 +167,33 @@ function EmployeesPageInner() {
   }
 
   const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [profilePdfLoading, setProfilePdfLoading] = useState(false)
+
+  // ── Full employee profile PDF (modern, branded, with documents) ──
+  async function downloadProfilePDF(employee: Employee) {
+    setProfilePdfLoading(true)
+    try {
+      const res = await authFetch(`/hr/employees/${employee.id}/profile-pdf`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.message || 'Failed to generate profile PDF')
+      }
+      const blob = await res.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      const safe = (employee.name || 'employee').replace(/[^a-zA-Z0-9]+/g, '_')
+      a.download = `employee_${safe}_${employee.employeeId || employee.id.slice(-6)}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to download profile PDF')
+    } finally {
+      setProfilePdfLoading(false)
+    }
+  }
 
   // ── PDF Download: sends current filter params to the backend which generates the PDF ──
   async function downloadFilteredPDF() {
@@ -458,9 +485,19 @@ function EmployeesPageInner() {
                 <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
-                <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
-              </Button>
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  size="sm"
+                  className="bg-orange-500 text-white hover:bg-orange-600"
+                  disabled={profilePdfLoading}
+                  onClick={() => viewing && void downloadProfilePDF(viewing)}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" /> {profilePdfLoading ? 'Generating…' : 'Download PDF'}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => { setViewing(null); openEdit(viewing) }}>
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+                </Button>
+              </div>
             </div>
 
             {/* Sections */}

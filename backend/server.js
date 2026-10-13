@@ -4366,6 +4366,87 @@ async function routeRequest(req, res) {
     sendJson(res, 200, await getAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
     return
   }
+
+  // Full employee profile PDF (modern, branded) — Admin/HR.
+  // GET /api/hr/employees/:id/profile-pdf
+  const empProfilePdfMatch = path.match(/^\/api\/hr\/employees\/([^/]+)\/profile-pdf$/)
+  if (req.method === 'GET' && empProfilePdfMatch) {
+    try {
+      const userId = empProfilePdfMatch[1]
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        include: {
+          EmployeeProfile: true,
+          EmployeeDocument: { orderBy: { createdAt: 'asc' } },
+          leadingTeam: true,
+          team: { include: { teamLeader: true } },
+        },
+      })
+      if (!user) { sendJson(res, 404, { success: false, message: 'Employee not found' }); return }
+
+      const p = user.EmployeeProfile || {}
+      // Training fields may live outside the generated Prisma client — read via raw SQL.
+      let training = {}
+      try {
+        const rows = await prisma.$queryRawUnsafe(
+          `SELECT "onboardingDate","ojtStartDate","ojtEndDate","trainingStartDate","trainingEndDate","probationPeriod" FROM "EmployeeProfile" WHERE "userId" = $1`,
+          userId
+        )
+        if (rows && rows[0]) training = rows[0]
+      } catch { /* training fields optional */ }
+
+      const emp = {
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        employeeId: user.employeeId,
+        designation: user.designation,
+        specialization: user.specialization,
+        role: user.role,
+        isActive: user.isActive,
+        joiningDate: user.joiningDate,
+        teamName: user.leadingTeam?.name || user.team?.name || '',
+        reportingManager: user.role === 'TEAM_LEADER' ? '' : (user.team?.teamLeader?.name || ''),
+        department: p.department || user.specialization || user.designation || 'General',
+        dateOfBirth: p.dateOfBirth || null,
+        gender: p.gender || '',
+        address: p.address || '',
+        emergencyContactName: p.emergencyContactName || '',
+        emergencyContactPhone: p.emergencyContactPhone || '',
+        employmentType: p.employmentType || 'FULL_TIME',
+        baseSalary: Number(p.baseSalary || 0),
+        bankName: p.bankName || '',
+        bankAccountNumber: p.bankAccountNumber || '',
+        bankIfsc: p.bankIfsc || '',
+        panNumber: p.panNumber || '',
+        uanNumber: p.uanNumber || '',
+        notes: p.notes || '',
+        onboardingDate: training.onboardingDate || p.onboardingDate || null,
+        ojtStartDate: training.ojtStartDate || null,
+        ojtEndDate: training.ojtEndDate || null,
+        trainingStartDate: training.trainingStartDate || null,
+        trainingEndDate: training.trainingEndDate || null,
+        probationPeriod: training.probationPeriod || '',
+        documents: (user.EmployeeDocument || []).map(d => ({
+          name: d.name, documentType: d.documentType, fileUrl: d.fileUrl, issuedAt: d.issuedAt,
+        })),
+      }
+
+      const { generateEmployeeProfilePDF } = require('./services/employee-profile-pdf-service')
+      const pdfBuffer = await generateEmployeeProfilePDF(emp)
+      const safeName = String(user.name || 'employee').replace(/[^a-zA-Z0-9]+/g, '_')
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="employee_${safeName}_${user.employeeId || userId.slice(-6)}.pdf"`,
+        'Content-Length': pdfBuffer.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(pdfBuffer)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to generate employee profile PDF' })
+    }
+    return
+  }
   if (req.method === 'POST' && path === '/api/hr/attendance/sync-firebase') {
     sendJson(res, 200, await syncFirebaseAttendance(prisma, Object.fromEntries(url.searchParams.entries())))
     return
