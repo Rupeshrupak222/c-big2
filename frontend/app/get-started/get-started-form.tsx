@@ -17,9 +17,30 @@ type Domain = { id: string; name: string; sessionType: string }
 export type GetStartedFormProps = {
   referredByTlId?: string
   referredByTlName?: string
+  verificationWarning?: string
 }
 
-export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedFormProps = {}) {
+export function GetStartedForm({ referredByTlId, referredByTlName, verificationWarning }: GetStartedFormProps = {}) {
+  const [effectiveTlId, setEffectiveTlId] = useState<string | undefined>(referredByTlId)
+  const [effectiveTlName, setEffectiveTlName] = useState<string | undefined>(referredByTlName)
+
+  useEffect(() => {
+    if (referredByTlId) {
+      setEffectiveTlId(referredByTlId)
+      if (referredByTlName) setEffectiveTlName(referredByTlName)
+      return
+    }
+    try {
+      if (typeof window !== 'undefined') {
+        const storedId = localStorage.getItem('adyapan_get_started_tl_id') || sessionStorage.getItem('adyapan_get_started_tl_id')
+        const storedName = localStorage.getItem('adyapan_get_started_tl_name') || sessionStorage.getItem('adyapan_get_started_tl_name')
+        if (storedId) {
+          setEffectiveTlId(storedId)
+          if (storedName) setEffectiveTlName(storedName)
+        }
+      }
+    } catch {}
+  }, [referredByTlId, referredByTlName])
   const [step, setStep] = useState(0)
   const [domains, setDomains] = useState<Domain[]>([])
   const [domainsLoading, setDomainsLoading] = useState(true)
@@ -147,8 +168,8 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
         if (value) fd.append(key, value)
       })
       if (paymentFile) fd.append('paymentScreenshot', paymentFile)
-      if (referredByTlId) fd.append('referredByTlId', referredByTlId)
-      if (referredByTlName) fd.append('referredByTlName', referredByTlName)
+      if (effectiveTlId) fd.append('referredByTlId', effectiveTlId)
+      if (effectiveTlName) fd.append('referredByTlName', effectiveTlName)
 
       const res = await fetch('/api/public/get-started', { method: 'POST', body: fd })
       const json = await res.json()
@@ -205,12 +226,21 @@ export function GetStartedForm({ referredByTlId, referredByTlName }: GetStartedF
           <div>
             <h1 className="text-lg font-bold text-gray-900 leading-tight">Get Started with ADYAPAN</h1>
             <p className="text-xs text-gray-500">Complete your registration to begin your course</p>
-            {referredByTlName && (
-              <p className="text-xs text-orange-600 font-medium mt-0.5">Referred by: {referredByTlName}</p>
+            {effectiveTlName && (
+              <p className="text-xs text-orange-600 font-medium mt-0.5">Referred by: {effectiveTlName}</p>
             )}
           </div>
         </div>
       </div>
+
+      {verificationWarning && (
+        <div className="max-w-2xl mx-auto w-full px-4 pt-3">
+          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+            <span>Registration will be attributed to your team tracking code.</span>
+          </div>
+        </div>
+      )}
 
       {/* Step Indicator */}
       <div className="max-w-2xl mx-auto w-full px-4 pt-6 pb-2">

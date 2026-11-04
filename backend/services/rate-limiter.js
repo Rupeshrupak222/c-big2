@@ -8,9 +8,9 @@
  */
 
 const RATE_LIMIT_WINDOW_MS = 60 * 1000 // 1 minute
-const RATE_LIMIT_MAX_PUBLIC = 60
+const RATE_LIMIT_MAX_PUBLIC = 120
 const RATE_LIMIT_MAX_API = 1000
-const FORM_RATE_LIMIT_MAX = 5
+const FORM_RATE_LIMIT_MAX = 30
 const FORM_RATE_LIMIT_WINDOW_MS = 60 * 1000
 
 // ── Redis client (lazy initialization) ───────────────────────────────────────

@@ -364,7 +364,7 @@ function isGibberishName(name) {
 
   // Allow common Indian/international names — only flag clearly random strings
   // Check 1: Too many consecutive consonants (> 5 in a row = likely gibberish)
-  const consonantRun = trimmed.match(/[^aeiouAEIOUàáâãäåèéêëìíîïòóôõöùúûü\s\-'.]{6,}/g)
+  const consonantRun = trimmed.match(/[^aeiouAEIOUàáâãäåèéêëìíîïòóôõöùúûü0-9\s\-'.]{6,}/g)
   if (consonantRun && consonantRun.length > 0) return true
 
   // Check 2: Very low vowel ratio (real names typically have 30%+ vowels)
@@ -372,13 +372,14 @@ function isGibberishName(name) {
   if (letters.length >= 6) {
     const vowels = (letters.match(/[aeiouAEIOU]/g) || []).length
     const vowelRatio = vowels / letters.length
-    if (vowelRatio < 0.15) return true
+    if (vowelRatio < 0.12) return true
   }
 
   // Check 3: Contains too many uppercase letters mid-word (random generators do this)
   const words = trimmed.split(/\s+/)
   let mixedCaseWords = 0
   for (const word of words) {
+    if (word === word.toUpperCase() || word === word.toLowerCase()) continue
     if (word.length > 3) {
       const midUppers = (word.slice(1).match(/[A-Z]/g) || []).length
       if (midUppers > word.length * 0.4) mixedCaseWords++
@@ -1032,7 +1033,7 @@ async function routeRequest(req, res) {
   // Email is partially masked to prevent full enumeration while still allowing login form hints
   if (req.method === 'GET' && path === '/api/public/users-by-role') {
     // Rate-limit this endpoint to prevent email enumeration abuse
-    if (checkRateLimit(req)) {
+    if (checkRateLimit(req, 200)) {
       sendJson(res, 429, { success: false, message: 'Too many requests, please try again later' }, req.headers)
       return
     }
@@ -1072,13 +1073,13 @@ async function routeRequest(req, res) {
   // ── Public: Verify Team Leader for Get Started tracking link ─────────────
   const tlVerifyMatch = path.match(/^\/api\/public\/get-started-tl\/([^/]+)$/)
   if (req.method === 'GET' && tlVerifyMatch) {
-    if (checkRateLimit(req)) {
+    if (checkRateLimit(req, 200)) {
       sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
       return
     }
     try {
       const tlId = tlVerifyMatch[1]
-      const tl = await prisma.user.findFirst({
+      let tl = await prisma.user.findFirst({
         where: {
           id: tlId,
           // A team leader who is also a manager still owns Get Started
@@ -1088,6 +1089,24 @@ async function routeRequest(req, res) {
         },
         select: { id: true, name: true },
       })
+      if (!tl) {
+        // Fallback: check if tlId belongs to a SALES_MEMBER, and resolve their Team Leader
+        const salesUser = await prisma.user.findFirst({
+          where: { id: tlId, isActive: true },
+          select: { id: true, name: true, role: true, teamId: true },
+        })
+        if (salesUser && salesUser.role === 'SALES_MEMBER') {
+          const team = salesUser.teamId
+            ? await prisma.team.findUnique({ where: { id: salesUser.teamId } })
+            : await prisma.team.findFirst({ where: { users: { some: { id: salesUser.id } } } })
+          if (team && team.teamLeaderId) {
+            tl = await prisma.user.findFirst({
+              where: { id: team.teamLeaderId, isActive: true },
+              select: { id: true, name: true },
+            })
+          }
+        }
+      }
       if (!tl) {
         sendJson(res, 404, { success: false, message: 'Team leader not found or link is invalid.' }, req.headers)
         return
@@ -1101,7 +1120,7 @@ async function routeRequest(req, res) {
 
   // ── Public: Fetch available domains for Get Started form ───────────────────
   if (req.method === 'GET' && path === '/api/public/get-started-domains') {
-    if (checkRateLimit(req)) {
+    if (checkRateLimit(req, 200)) {
       sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
       return
     }
@@ -1146,10 +1165,62 @@ async function routeRequest(req, res) {
         return
       }
 
-      // Anti-bot: reject gibberish names
+      // Anti-bot: reject clearly random bot strings (e.g. "bcdfghjklmn", "xK9jLpQw")
       if (isGibberishName(fields.name)) {
-        sendJson(res, 200, { success: true, message: 'Submission received' }, req.headers)
+        console.warn(`[get-started] Rejected gibberish name: "${fields.name}"`)
+        sendJson(res, 400, { success: false, message: 'Please enter a valid full name.' }, req.headers)
         return
+      }
+
+      // Resolve referral attribution:
+      let referredByTlId = fields.referredByTlId ? String(fields.referredByTlId).trim() : null
+      let referredByTlName = fields.referredByTlName ? sanitizeInput(String(fields.referredByTlName).trim()) : null
+
+      // If referredByTlId is missing, auto-attribute by matching executiveName
+      if (!referredByTlId && fields.executiveName) {
+        try {
+          const execClean = String(fields.executiveName).trim()
+          // 1. Direct match with Team Leader or Manager
+          const matchedTl = await prisma.user.findFirst({
+            where: {
+              name: { equals: execClean, mode: 'insensitive' },
+              role: { in: ['TEAM_LEADER', 'MANAGER'] },
+              isActive: true,
+            },
+            select: { id: true, name: true },
+          })
+          if (matchedTl) {
+            referredByTlId = matchedTl.id
+            referredByTlName = matchedTl.name
+          } else {
+            // 2. Match with Sales Member -> resolve their Team Leader
+            const matchedSales = await prisma.user.findFirst({
+              where: {
+                name: { contains: execClean, mode: 'insensitive' },
+                role: 'SALES_MEMBER',
+                isActive: true,
+              },
+              select: { id: true, name: true, teamId: true },
+            })
+            if (matchedSales) {
+              const team = matchedSales.teamId
+                ? await prisma.team.findUnique({ where: { id: matchedSales.teamId } })
+                : await prisma.team.findFirst({ where: { users: { some: { id: matchedSales.id } } } })
+              if (team && team.teamLeaderId) {
+                const tlUser = await prisma.user.findFirst({
+                  where: { id: team.teamLeaderId, isActive: true },
+                  select: { id: true, name: true },
+                })
+                if (tlUser) {
+                  referredByTlId = tlUser.id
+                  referredByTlName = tlUser.name
+                }
+              }
+            }
+          }
+        } catch (e) {
+          console.warn('[get-started] Executive auto-attribution error:', e.message)
+        }
       }
 
       // Save payment screenshot if uploaded
@@ -1188,8 +1259,8 @@ async function routeRequest(req, res) {
           executiveName: sanitizeInput(String(fields.executiveName).trim()),
           referFriends: sanitizeInput(String(fields.referFriends).trim()),
           pendingPaymentDate: sanitizeInput(String(fields.pendingPaymentDate).trim()),
-          referredByTlId: fields.referredByTlId ? String(fields.referredByTlId).trim() : null,
-          referredByTlName: fields.referredByTlName ? sanitizeInput(String(fields.referredByTlName).trim()) : null,
+          referredByTlId,
+          referredByTlName,
           status: 'PENDING',
         },
       })
@@ -5365,17 +5436,40 @@ async function routeRequest(req, res) {
       const status = url.searchParams.get('status') || null
       const search = url.searchParams.get('search') || null
 
-      const where = { referredByTlId: actor.id }
+      // Find TL's team and team member names for attribution fallback
+      const team = await prisma.team.findFirst({
+        where: { teamLeaderId: actor.id },
+        include: { users: { select: { name: true } } },
+      })
+      const teamNames = (team?.users?.map(u => u.name).filter(Boolean) || [])
+      if (actor.name && !teamNames.includes(actor.name)) {
+        teamNames.push(actor.name)
+      }
+
+      const attributionConditions = [{ referredByTlId: actor.id }]
+      if (teamNames.length > 0) {
+        attributionConditions.push({
+          referredByTlId: null,
+          OR: teamNames.map(mName => ({
+            executiveName: { contains: mName, mode: 'insensitive' }
+          }))
+        })
+      }
+
+      const andConditions = [{ OR: attributionConditions }]
       if (status && ['PENDING', 'ONBOARDED'].includes(status.toUpperCase())) {
-        where.status = status.toUpperCase()
+        andConditions.push({ status: status.toUpperCase() })
       }
       if (search) {
-        where.OR = [
-          { name: { contains: search, mode: 'insensitive' } },
-          { email: { contains: search, mode: 'insensitive' } },
-          { contactNumber: { contains: search } },
-        ]
+        andConditions.push({
+          OR: [
+            { name: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+            { contactNumber: { contains: search } },
+          ]
+        })
       }
+      const where = { AND: andConditions }
 
       const [submissions, total] = await Promise.all([
         prisma.getStartedSubmission.findMany({
@@ -5417,16 +5511,20 @@ async function routeRequest(req, res) {
 
       // Ensure submission belongs to this TL
       const submission = await prisma.getStartedSubmission.findFirst({
-        where: { id: submissionId, referredByTlId: actor.id },
+        where: { id: submissionId },
       })
-      if (!submission) {
+      if (!submission || (submission.referredByTlId && submission.referredByTlId !== actor.id)) {
         sendJson(res, 404, { success: false, message: 'Submission not found' }, req.headers)
         return
       }
 
       await prisma.getStartedSubmission.update({
         where: { id: submissionId },
-        data: { status: newStatus },
+        data: {
+          status: newStatus,
+          referredByTlId: submission.referredByTlId || actor.id,
+          referredByTlName: submission.referredByTlName || actor.name,
+        },
       })
 
       sendJson(res, 200, { success: true, message: `Status updated to ${newStatus}` }, req.headers)
