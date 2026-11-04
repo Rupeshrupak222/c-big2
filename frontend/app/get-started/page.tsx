@@ -1,10 +1,10 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { GetStartedForm } from './get-started-form'
 
-export default function GetStartedPage() {
+function GetStartedPageContent() {
   const searchParams = useSearchParams()
   const [referredByTlId, setReferredByTlId] = useState<string | undefined>()
   const [referredByTlName, setReferredByTlName] = useState<string | undefined>()
@@ -33,11 +33,11 @@ export default function GetStartedPage() {
       }
 
       // 3. Check cookies as fallback
-      const cookieMatch = document.cookie.match(/(?:^|;\s*)adyapan_tl_ref=([^;]+)/)
+      const cookieMatch = document.cookie.match(/(?:^|;\\s*)adyapan_tl_ref=([^;]+)/)
       if (cookieMatch) {
         setReferredByTlId(cookieMatch[1])
       }
-      const cookieNameMatch = document.cookie.match(/(?:^|;\s*)adyapan_tl_name=([^;]+)/)
+      const cookieNameMatch = document.cookie.match(/(?:^|;\\s*)adyapan_tl_name=([^;]+)/)
       if (cookieNameMatch) {
         setReferredByTlName(decodeURIComponent(cookieNameMatch[1]))
       }
@@ -45,4 +45,12 @@ export default function GetStartedPage() {
   }, [searchParams])
 
   return <GetStartedForm referredByTlId={referredByTlId} referredByTlName={referredByTlName} />
+}
+
+export default function GetStartedPage() {
+  return (
+    <Suspense fallback={<div className="min-h-[100dvh]" />}>
+      <GetStartedPageContent />
+    </Suspense>
+  )
 }
