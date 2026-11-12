@@ -376,10 +376,15 @@ model Lead {
   updatedAt          DateTime   @updatedAt
   firebaseId         String?    @unique
   callDuration       Int?
+  // Google Forms integration — optional, only set for leads from Google Forms
+  googleFormId       String?
+  googleSubmissionId String?    @unique // Google Forms response ID — idempotency key
+  formSubmittedAt    DateTime?
   assignedTo         User?      @relation("LeadAssignee", fields: [assignedToId], references: [id])
   courseInterested   Course?    @relation(fields: [courseInterestedId], references: [id])
   team               Team?      @relation(fields: [teamId], references: [id])
   student            Student?
+  googleFormsLog     GoogleFormsLeadLog?
 
   @@index([assignedToId])
   @@index([teamId])
@@ -389,6 +394,7 @@ model Lead {
   @@index([firebaseId])
   @@index([mobile])
   @@index([updatedAt])
+  @@index([googleFormId])
 }
 
 model Student {
@@ -768,4 +774,28 @@ model Message {
   @@index([senderId])
   @@index([receiverId])
   @@index([createdAt])
+}
+
+// ── Google Forms Lead Integration Log ───────────────────────────────────────
+// Tracks every Google Forms webhook submission for audit, idempotency, and retry.
+// One row per webhook call — successful or failed.
+model GoogleFormsLeadLog {
+  id                  String   @id @default(cuid())
+  googleFormId        String   // Google Form ID that generated the lead
+  googleSubmissionId  String   // Google Forms response ID (idempotency key)
+  leadId              String?  @unique // Reference to created Lead (null if failed/duplicate)
+  processingStatus    String   // CREATED | DUPLICATE_SUBMISSION | DUPLICATE_PHONE | FAILED | RETRYING
+  httpStatus          Int?     // HTTP status code returned to caller
+  errorMessage        String?  // Error message (no secrets, no PII beyond name/email already in Lead)
+  retryCount          Int      @default(0)
+  createdAt           DateTime @default(now())
+  lastRetryAt         DateTime?
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@unique([googleFormId, googleSubmissionId])
+  @@index([googleFormId])
+  @@index([processingStatus])
+  @@index([createdAt])
+  @@index([leadId])
 }

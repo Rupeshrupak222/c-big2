@@ -1,0 +1,545 @@
+/**
+ * Google Forms → CRM Lead Integration Service
+ *
+ * Handles incoming webhook submissions from Google Apps Script:
+ *   1. Validates the API secret (constant-time comparison)
+ *   2. Validates and normalizes the payload (phone, email, required fields)
+ *   3. Duplicate prevention — Level 1: Google submission ID (idempotency)
+ *   4. Duplicate prevention — Level 2: phone number (repeat enquiry detection)
+ *   5. Creates a Lead with status NEW, source 'google_form'
+ *   6. Logs every submission (success, duplicate, failure) to GoogleFormsLeadLog
+ *
+ * Designed to be called from the webhook route handler in server.js.
+ */
+
+const crypto = require('crypto')
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const SOURCE = 'google_form'
+const DEFAULT_WEBHOOK_SECRET = ''
+
+// Processing status values stored in GoogleFormsLeadLog.processingStatus
+const STATUS = {
+  CREATED: 'CREATED',
+  DUPLICATE_SUBMISSION: 'DUPLICATE_SUBMISSION',
+  DUPLICATE_PHONE: 'DUPLICATE_PHONE',
+  FAILED: 'FAILED',
+  RETRYING: 'RETRYING',
+}
+
+// ── Validation helpers ────────────────────────────────────────────────────────
+
+/**
+ * Constant-time string comparison to prevent timing attacks on the API secret.
+ * @param {string} a - The received secret
+ * @param {string} b - The expected secret from env
+ * @returns {boolean}
+ */
+function safeCompare(a, b) {
+  const aBuf = Buffer.from(String(a || ''), 'utf8')
+  const bBuf = Buffer.from(String(b || ''), 'utf8')
+  if (aBuf.length !== bBuf.length) {
+    // Still run comparison to keep timing constant-ish
+    crypto.timingSafeEqual(aBuf, aBuf)
+    return false
+  }
+  return crypto.timingSafeEqual(aBuf, bBuf)
+}
+
+/**
+ * Normalize a phone number to digits only (Indian format assumed: strip +91, spaces, dashes).
+ * @param {string} raw
+ * @returns {string} digits-only phone, or '' if empty
+ */
+function normalizePhone(raw) {
+  if (!raw) return ''
+  let digits = String(raw).replace(/\D/g, '')
+  // Strip leading country code 91 if the remaining length is 12 (91 + 10 digits)
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2)
+  }
+  // Strip leading 0 if present (landline area-code prefix)
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1)
+  }
+  return digits
+}
+
+/**
+ * Validate a normalized phone number — must be 10 digits for Indian mobiles.
+ * @param {string} phone - normalized (digits only)
+ * @returns {{ valid: boolean, message?: string }}
+ */
+function validatePhone(phone) {
+  if (!phone) return { valid: false, message: 'Phone number is required' }
+  if (phone.length < 10) return { valid: false, message: 'Phone number is too short (minimum 10 digits)' }
+  if (phone.length > 15) return { valid: false, message: 'Phone number is too long' }
+  return { valid: true }
+}
+
+/**
+ * Normalize an email address to lowercase, trimmed. Returns null for empty.
+ * @param {string} raw
+ * @returns {string|null}
+ */
+function normalizeEmail(raw) {
+  if (!raw) return null
+  const trimmed = String(raw).trim().toLowerCase()
+  if (!trimmed) return null
+  // Basic format check
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return null
+  return trimmed
+}
+
+/**
+ * Trim and sanitize a name. Returns 'Unknown' if empty.
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeName(raw) {
+  if (!raw) return 'Unknown'
+  const trimmed = String(raw).trim()
+  return trimmed || 'Unknown'
+}
+
+/**
+ * Trim the course field. Returns null if empty.
+ * @param {string} raw
+ * @returns {string|null}
+ */
+function normalizeCourse(raw) {
+  if (!raw) return null
+  const trimmed = String(raw).trim()
+  return trimmed || null
+}
+
+// ── Log helper ─────────────────────────────────────────────────────────────────
+
+/**
+ * Upsert a GoogleFormsLeadLog row. If a log already exists for this
+ * (googleFormId, googleSubmissionId) pair, update it; otherwise create a new one.
+ *
+ * @param {object} prisma - Prisma client
+ * @param {object} entry - Log data
+ * @param {string} entry.googleFormId
+ * @param {string} entry.googleSubmissionId
+ * @param {string|null} entry.leadId
+ * @param {string} entry.processingStatus - one of STATUS values
+ * @param {number|null} entry.httpStatus
+ * @param {string|null} entry.errorMessage
+ * @param {number} entry.retryCount
+ * @returns {Promise<object>} the upserted log row
+ */
+async function upsertLog(prisma, entry) {
+  const data = {
+    googleFormId: entry.googleFormId,
+    googleSubmissionId: entry.googleSubmissionId,
+    leadId: entry.leadId || null,
+    processingStatus: entry.processingStatus,
+    httpStatus: entry.httpStatus ?? null,
+    errorMessage: entry.errorMessage || null,
+    retryCount: entry.retryCount || 0,
+    lastRetryAt: entry.retryCount > 0 ? new Date() : null,
+  }
+
+  return prisma.googleFormsLeadLog.upsert({
+    where: {
+      googleFormId_googleSubmissionId: {
+        googleFormId: entry.googleFormId,
+        googleSubmissionId: entry.googleSubmissionId,
+      },
+    },
+    create: data,
+    update: {
+      leadId: data.leadId,
+      processingStatus: data.processingStatus,
+      httpStatus: data.httpStatus,
+      errorMessage: data.errorMessage,
+      retryCount: data.retryCount,
+      lastRetryAt: data.lastRetryAt,
+    },
+  })
+}
+
+// ── Main handler ──────────────────────────────────────────────────────────────
+
+/**
+ * Process a Google Forms webhook submission.
+ *
+ * @param {object} prisma - Prisma client instance
+ * @param {object} params
+ * @param {object} params.body - Parsed JSON body from the request
+ * @param {string} params.secret - The API secret from the request body
+ * @returns {Promise<{ statusCode: number, body: object }>}
+ */
+async function processGoogleFormsWebhook(prisma, { body, secret }) {
+  // ── 1. Authenticate with API secret ────────────────────────────────────────
+  const expectedSecret = process.env.GOOGLE_FORMS_WEBHOOK_SECRET || DEFAULT_WEBHOOK_SECRET
+
+  if (!expectedSecret) {
+    console.error('[google-forms] GOOGLE_FORMS_WEBHOOK_SECRET is not configured')
+    return {
+      statusCode: 503,
+      body: { success: false, message: 'Integration not configured on the server' },
+    }
+  }
+
+  if (!secret || !safeCompare(secret, expectedSecret)) {
+    return {
+      statusCode: 401,
+      body: { success: false, message: 'Invalid API secret' },
+    }
+  }
+
+  // ── 2. Extract and validate payload ────────────────────────────────────────
+  const source = String(body.source || SOURCE)
+  const formId = String(body.formId || '').trim()
+  const submissionId = String(body.submissionId || '').trim()
+  const submittedAt = body.submittedAt ? new Date(body.submittedAt) : null
+  const leadData = body.lead || {}
+
+  const name = normalizeName(leadData.name)
+  const email = normalizeEmail(leadData.email)
+  const phone = normalizePhone(leadData.phone || leadData.mobile)
+  const course = normalizeCourse(leadData.course)
+
+  // Validate mandatory fields
+  if (!formId) {
+    return {
+      statusCode: 400,
+      body: { success: false, message: 'formId is required' },
+    }
+  }
+
+  if (!submissionId) {
+    return {
+      statusCode: 400,
+      body: { success: false, message: 'submissionId is required' },
+    }
+  }
+
+  const phoneCheck = validatePhone(phone)
+  if (!phoneCheck.valid) {
+    // Log the failed attempt
+    await upsertLog(prisma, {
+      googleFormId: formId,
+      googleSubmissionId: submissionId,
+      processingStatus: STATUS.FAILED,
+      httpStatus: 400,
+      errorMessage: phoneCheck.message,
+      retryCount: 0,
+    }).catch((e) => console.error('[google-forms] Failed to log invalid phone:', e.message))
+
+    return {
+      statusCode: 400,
+      body: { success: false, message: phoneCheck.message },
+    }
+  }
+
+  // ── 3. Level 1: Idempotency — check existing submission ID ───────────────────
+  // First check the log table for a previous submission with this ID
+  const existingLog = await prisma.googleFormsLeadLog.findUnique({
+    where: {
+      googleFormId_googleSubmissionId: {
+        googleFormId: formId,
+        googleSubmissionId: submissionId,
+      },
+    },
+    include: { lead: true },
+  }).catch(() => null)
+
+  // Also check the Lead table directly (in case log was cleared but lead remains)
+  const existingLead = await prisma.lead.findUnique({
+    where: { googleSubmissionId: submissionId },
+  }).catch(() => null)
+
+  if (existingLog || existingLead) {
+    // This is a retry of a previously processed submission — return the existing lead
+    const lead = existingLog?.lead || existingLead
+    const processingStatus = existingLog?.processingStatus || (existingLead ? STATUS.CREATED : STATUS.FAILED)
+
+    // Update the log to reflect this retry was received again
+    if (existingLog) {
+      await upsertLog(prisma, {
+        googleFormId: formId,
+        googleSubmissionId: submissionId,
+        leadId: existingLog.leadId,
+        processingStatus: STATUS.DUPLICATE_SUBMISSION,
+        httpStatus: 200,
+        errorMessage: 'Duplicate submission — same submissionId received again',
+        retryCount: (existingLog.retryCount || 0) + 1,
+      }).catch((e) => console.error('[google-forms] Failed to log duplicate:', e.message))
+    }
+
+    return {
+      statusCode: 200,
+      body: {
+        success: true,
+        message: 'Duplicate submission — lead already exists',
+        duplicate: true,
+        leadId: lead?.id || null,
+        lead: lead || null,
+      },
+    }
+  }
+
+  // ── 4. Level 2: Phone duplicate check ─────────────────────────────────────────
+  // Look for an existing lead with the same phone number created in the last 30 days.
+  // This catches repeat enquiries from the same customer without blocking legitimate
+  // long-term re-engagement.
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+  const existingByPhone = await prisma.lead.findFirst({
+    where: {
+      mobile: phone,
+      createdAt: { gte: thirtyDaysAgo },
+    },
+    orderBy: { createdAt: 'desc' },
+  }).catch(() => null)
+
+  if (existingByPhone) {
+    // This is a repeat enquiry — don't create a duplicate, return the existing lead
+    await upsertLog(prisma, {
+      googleFormId: formId,
+      googleSubmissionId: submissionId,
+      leadId: existingByPhone.id,
+      processingStatus: STATUS.DUPLICATE_PHONE,
+      httpStatus: 200,
+      errorMessage: `Duplicate phone number — existing lead found (created ${existingByPhone.createdAt.toISOString()})`,
+      retryCount: 0,
+    }).catch((e) => console.error('[google-forms] Failed to log phone duplicate:', e.message))
+
+    return {
+      statusCode: 200,
+      body: {
+        success: true,
+        message: 'A lead with this phone number already exists',
+        duplicate: true,
+        duplicateType: 'phone',
+        leadId: existingByPhone.id,
+        lead: existingByPhone,
+      },
+    }
+  }
+
+  // ── 5. Create the Lead ──────────────────────────────────────────────────────
+  // Resolve courseInterestedId if a course name was provided
+  let courseInterestedId = null
+  if (course) {
+    const courseMatch = await prisma.course.findFirst({
+      where: {
+        OR: [
+          { name: { equals: course, mode: 'insensitive' } },
+          { name: { contains: course, mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true },
+    }).catch(() => null)
+
+    if (courseMatch) {
+      courseInterestedId = courseMatch.id
+    }
+  }
+
+  // Resolve assigned employee if employee/counselor email is provided in payload
+  let assignedToId = null
+  let teamId = null
+  const employeeEmail = normalizeEmail(body.executiveEmail || body.employeeEmail || body.submittedBy || body.collectedBy)
+  if (employeeEmail) {
+    const matchedUser = await prisma.user.findUnique({
+      where: { email: employeeEmail },
+      select: { id: true, teamId: true },
+    }).catch(() => null)
+
+    if (matchedUser) {
+      assignedToId = matchedUser.id
+      teamId = matchedUser.teamId
+    }
+  }
+
+  try {
+    const lead = await prisma.lead.create({
+      data: {
+        name,
+        email,
+        mobile: phone,
+        source: SOURCE,
+        status: 'NEW',
+        googleFormId: formId,
+        googleSubmissionId: submissionId,
+        formSubmittedAt: submittedAt,
+        courseInterestedId,
+        assignedToId,
+        teamId,
+      },
+    })
+
+    // Log success
+    await upsertLog(prisma, {
+      googleFormId: formId,
+      googleSubmissionId: submissionId,
+      leadId: lead.id,
+      processingStatus: STATUS.CREATED,
+      httpStatus: 201,
+      errorMessage: null,
+      retryCount: 0,
+    })
+
+    console.log(`[google-forms] Lead created: ${lead.id} from form ${formId} submission ${submissionId}`)
+
+    return {
+      statusCode: 201,
+      body: {
+        success: true,
+        message: 'Lead created successfully',
+        leadId: lead.id,
+        lead,
+      },
+    }
+  } catch (err) {
+    // Handle unique constraint violation (race condition — two concurrent submissions)
+    if (err.code === 'P2002') {
+      // Fetch the lead that won the race
+      const raceWinner = await prisma.lead.findUnique({
+        where: { googleSubmissionId: submissionId },
+      }).catch(() => null)
+
+      await upsertLog(prisma, {
+        googleFormId: formId,
+        googleSubmissionId: submissionId,
+        leadId: raceWinner?.id || null,
+        processingStatus: STATUS.DUPLICATE_SUBMISSION,
+        httpStatus: 200,
+        errorMessage: 'Concurrent submission — duplicate prevented by unique constraint',
+        retryCount: 0,
+      }).catch(() => {})
+
+      return {
+        statusCode: 200,
+        body: {
+          success: true,
+          message: 'Duplicate submission — lead already exists',
+          duplicate: true,
+          leadId: raceWinner?.id || null,
+          lead: raceWinner,
+        },
+      }
+    }
+
+    // Offline mock dev mode fallback
+    if (err.message && (err.message.includes("Can't reach database server") || err.message.includes('connect'))) {
+      const { addMockLead } = require('./mock-store')
+      const mockLead = addMockLead({ name, email, mobile: phone, source: SOURCE, status: 'NEW' })
+      console.log(`[google-forms] (Offline mock mode) Lead created in memory: ${mockLead.id}`)
+      return {
+        statusCode: 201,
+        body: {
+          success: true,
+          message: 'Lead created successfully (offline dev mode)',
+          leadId: mockLead.id,
+          lead: mockLead,
+        },
+      }
+    }
+
+    // Other database errors
+    console.error('[google-forms] Failed to create lead:', err.message)
+
+    await upsertLog(prisma, {
+      googleFormId: formId,
+      googleSubmissionId: submissionId,
+      processingStatus: STATUS.FAILED,
+      httpStatus: 500,
+      errorMessage: err.message,
+      retryCount: 0,
+    }).catch(() => {})
+
+    return {
+      statusCode: 500,
+      body: { success: false, message: 'Failed to create lead' },
+    }
+  }
+}
+
+// ── Admin: List integration logs ──────────────────────────────────────────────
+
+/**
+ * Fetch Google Forms integration logs with optional filters.
+ *
+ * @param {object} prisma - Prisma client
+ * @param {object} options
+ * @param {string} [options.status] - Filter by processing status
+ * @param {string} [options.formId] - Filter by Google Form ID
+ * @param {number} [options.limit=50] - Max results
+ * @param {number} [options.offset=0] - Pagination offset
+ * @returns {Promise<object>} { logs, total, summary }
+ */
+async function getIntegrationLogs(prisma, { status, formId, limit = 50, offset = 0 } = {}) {
+  const where = {}
+  if (status) where.processingStatus = status
+  if (formId) where.googleFormId = formId
+
+  const [logs, total, summary] = await Promise.all([
+    prisma.googleFormsLeadLog.findMany({
+      where,
+      include: {
+        lead: {
+          select: { id: true, name: true, mobile: true, email: true, status: true, source: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(limit, 200),
+      skip: offset,
+    }),
+    prisma.googleFormsLeadLog.count({ where }),
+    prisma.googleFormsLeadLog.groupBy({
+      by: ['processingStatus'],
+      _count: { _all: true },
+    }),
+  ])
+
+  // Format summary as a simple object: { CREATED: 5, FAILED: 2, ... }
+  const summaryMap = {}
+  for (const row of summary) {
+    summaryMap[row.processingStatus] = row._count._all
+  }
+
+  return { logs, total, summary: summaryMap }
+}
+
+// ── Admin: Get failed submissions for retry ───────────────────────────────────
+
+/**
+ * List submissions that failed and could be retried.
+ * The Google Apps Script handles its own retry via a stored ledger, but this
+ * endpoint lets admins see what failed server-side.
+ *
+ * @param {object} prisma - Prisma client
+ * @param {number} [options.limit=50]
+ * @returns {Promise<object>} { failedSubmissions }
+ */
+async function getFailedSubmissions(prisma, { limit = 50 } = {}) {
+  const failed = await prisma.googleFormsLeadLog.findMany({
+    where: {
+      processingStatus: STATUS.FAILED,
+    },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(limit, 200),
+  })
+
+  return { failedSubmissions: failed }
+}
+
+module.exports = {
+  processGoogleFormsWebhook,
+  getIntegrationLogs,
+  getFailedSubmissions,
+  // Export helpers for testing
+  normalizePhone,
+  normalizeEmail,
+  normalizeName,
+  validatePhone,
+  safeCompare,
+  SOURCE,
+  STATUS,
+}

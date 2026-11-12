@@ -1,0 +1,560 @@
+/**
+ * ══════════════════════════════════════════════════════════════════════════════
+ * Google Forms → CRM Lead Capture Integration
+ * ══════════════════════════════════════════════════════════════════════════════
+ *
+ * This script runs inside a Google Form. When a form is submitted, it sends
+ * the lead data to your CRM webhook endpoint. Failed submissions are stored
+ * in a retry queue (a hidden Google Sheet) and retried with exponential backoff.
+ *
+ * SETUP: See SETUP_GUIDE.md in this folder.
+ *
+ * Required Script Properties (set via Project Settings → Script Properties):
+ *   - CRM_WEBHOOK_URL  : Your CRM webhook endpoint (e.g. https://api.example.com/api/webhooks/google-forms)
+ *   - CRM_API_KEY      : The shared secret (GOOGLE_FORMS_WEBHOOK_SECRET from your CRM .env)
+ *
+ * Optional Script Properties:
+ *   - FIELD_NAME        : Question title for the name field (default: auto-detect "name")
+ *   - FIELD_PHONE       : Question title for the phone field (default: auto-detect "phone/mobile")
+ *   - FIELD_EMAIL       : Question title for the email field (default: auto-detect "email")
+ *   - FIELD_COURSE      : Question title for the course field (default: auto-detect "course")
+ *
+ * Triggers to install:
+ *   1. onFormSubmit  →  Form Submit  (sends lead to CRM on each form submission)
+ *   2. retryFailed   →  Time-driven  (every 5 minutes, retries failed submissions)
+ * ══════════════════════════════════════════════════════════════════════════════
+ */
+
+// ── Configuration ──────────────────────────────────────────────────────────────
+
+// Maximum retry attempts before a submission is marked as permanently failed
+var MAX_RETRIES = 5;
+
+// Exponential backoff intervals (in minutes): 1, 5, 15, 60, 240
+var BACKOFF_MINUTES = [1, 5, 15, 60, 240];
+
+// Name of the hidden sheet that stores the retry queue
+var RETRY_SHEET_NAME = '_CRM_Retry_Queue';
+
+// ── Main: Form Submit Handler ──────────────────────────────────────────────────
+
+/**
+ * Triggered on every Google Form submission.
+ * Extracts the lead data and sends it to the CRM webhook.
+ *
+ * @param {object} e - Form submit event
+ *   e.response   — FormResponse object
+ *   e.source     — Form ID
+ *   e.authMode   — authorization mode
+ */
+function onFormSubmit(e) {
+  if (!e || !e.response) {
+    console.warn('[onFormSubmit] No response object in event — skipping');
+    return;
+  }
+
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
+
+  if (!webhookUrl || !apiKey) {
+    console.error('[onFormSubmit] CRM_WEBHOOK_URL or CRM_API_KEY not set in Script Properties');
+    queueForRetry(e.response); // Store for later retry once configured
+    return;
+  }
+
+  var payload = buildPayload(e.response, apiKey);
+  console.log('[onFormSubmit] Sending lead to CRM: ' + JSON.stringify(payload));
+
+  var result = sendToCrm(webhookUrl, payload);
+
+  if (result.success) {
+    console.log('[onFormSubmit] Success: ' + result.responseBody);
+
+    // If this was a queued retry, mark it as completed
+    if (e.retryRow) {
+      markRetryCompleted(e.retryRow);
+    }
+  } else {
+    console.error('[onFormSubmit] Failed: ' + result.error);
+    // Queue for retry (only if not already a retry itself)
+    if (!e.retryRow) {
+      queueForRetry(e.response);
+    } else {
+      // Already a retry — update the row with new attempt info
+      updateRetryRow(e.retryRow, result);
+    }
+  }
+}
+
+// ── Build the webhook payload ─────────────────────────────────────────────────
+
+/**
+ * Extract form responses and build the CRM webhook payload.
+ *
+ * @param {FormResponse} formResponse - Google Forms response object
+ * @param {string} apiKey - CRM API secret
+ * @returns {object} payload for the webhook POST
+ */
+function buildPayload(formResponse, apiKey) {
+  var responseId = formResponse.getId();
+  var timestamp = formResponse.getTimestamp().toISOString();
+  var formId = FormApp.getActiveForm().getId();
+  var itemResponses = formResponse.getItemResponses();
+
+  // Get field name overrides from Script Properties (if set)
+  var nameField = getScriptProperty('FIELD_NAME');
+  var phoneField = getScriptProperty('FIELD_PHONE');
+  var emailField = getScriptProperty('FIELD_EMAIL');
+  var courseField = getScriptProperty('FIELD_COURSE');
+
+  var lead = {
+    name: '',
+    email: '',
+    phone: '',
+    course: ''
+  };
+
+  // Map form answers to CRM fields
+  for (var i = 0; i < itemResponses.length; i++) {
+    var item = itemResponses[i];
+    var question = item.getItem().getTitle();
+    var answer = item.getResponse();
+
+    // Convert answer to string (checkbox/grid questions return arrays)
+    if (Array.isArray(answer)) {
+      answer = answer.join(', ');
+    }
+
+    // Match by explicit field name override first, then auto-detect by keyword
+    if (matchesField(question, nameField, ['name', 'full name', 'student name', 'candidate name'])) {
+      lead.name = String(answer).trim();
+    } else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'phone number', 'mobile number', 'contact number', 'whatsapp'])) {
+      lead.phone = String(answer).trim();
+    } else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
+      lead.email = String(answer).trim();
+    } else if (matchesField(question, courseField, ['course', 'domain', 'program', 'interested in', 'course interested', 'field'])) {
+      lead.course = String(answer).trim();
+    }
+  }
+
+  var submittedByEmail = '';
+  try {
+    submittedByEmail = Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || '';
+  } catch (userErr) {}
+
+  return {
+    apiKey: apiKey,
+    source: 'google_form',
+    formId: formId,
+    submissionId: responseId,
+    submittedAt: timestamp,
+    submittedBy: submittedByEmail,
+    lead: lead
+  };
+}
+
+/**
+ * Check if a question title matches a field — by explicit override or keyword.
+ */
+function matchesField(question, override, keywords) {
+  var q = question.toLowerCase().trim();
+  if (override && q === override.toLowerCase().trim()) return true;
+  for (var i = 0; i < keywords.length; i++) {
+    if (q.indexOf(keywords[i]) !== -1) return true;
+  }
+  return false;
+}
+
+// ── Send to CRM ────────────────────────────────────────────────────────────────
+
+/**
+ * POST the payload to the CRM webhook endpoint.
+ *
+ * @param {string} url - CRM webhook URL
+ * @param {object} payload - JSON payload
+ * @returns {{ success: boolean, responseBody?: string, error?: string, httpStatus?: number }}
+ */
+function sendToCrm(url, payload) {
+  try {
+    var options = {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true, // Don't throw on 4xx/5xx — we handle them ourselves
+      followRedirects: true,
+      timeout: 30000 // 30 second timeout
+    };
+
+    var response = UrlFetchApp.fetch(url, options);
+    var httpStatus = response.getResponseCode();
+    var responseBody = response.getContentText();
+
+    // 200 = duplicate (OK), 201 = created (OK)
+    if (httpStatus === 200 || httpStatus === 201) {
+      return { success: true, httpStatus: httpStatus, responseBody: responseBody };
+    }
+
+    // 4xx errors (except 429) are permanent — don't retry
+    if (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429) {
+      return {
+        success: false,
+        httpStatus: httpStatus,
+        error: 'Client error (' + httpStatus + '): ' + responseBody,
+        permanent: true
+      };
+    }
+
+    // 5xx and 429 are temporary — retry
+    return {
+      success: false,
+      httpStatus: httpStatus,
+      error: 'Server error (' + httpStatus + '): ' + responseBody,
+      permanent: false
+    };
+  } catch (err) {
+    // Network error, timeout, DNS failure — retry
+    return {
+      success: false,
+      error: 'Network error: ' + err.message,
+      permanent: false
+    };
+  }
+}
+
+// ── Retry Queue (Persistent Storage via Hidden Google Sheet) ───────────────────
+
+/**
+ * Get or create the hidden retry queue sheet.
+ * Uses the linked Google Sheet (the form's response spreadsheet) as persistent storage.
+ */
+function getRetrySheet() {
+  var form = FormApp.getActiveForm();
+  // Get the linked spreadsheet (Form responses must be linked to a Sheet)
+  // If not linked, create the sheet using the form's response destination
+  var sheetId = form.getDestinationId();
+
+  if (!sheetId) {
+    // Form not linked to a spreadsheet — try using the script's bound spreadsheet
+    // Fallback: create a standalone spreadsheet
+    console.warn('[RetryQueue] Form has no linked spreadsheet. Retries will be stored in script properties.');
+    return null;
+  }
+
+  var ss = SpreadsheetApp.openById(sheetId);
+  var sheet = ss.getSheetByName(RETRY_SHEET_NAME);
+
+  if (!sheet) {
+    // Create the retry queue sheet with headers
+    sheet = ss.insertSheet(RETRY_SHEET_NAME);
+    sheet.appendRow([
+      'submissionId',    // A: Google Forms response ID
+      'formId',          // B: Google Form ID
+      'payload',          // C: Full JSON payload (for retry)
+      'status',           // D: PENDING | RETRYING | COMPLETED | PERMANENTLY_FAILED
+      'attemptCount',    // E: Number of retry attempts
+      'lastAttempt',     // F: Timestamp of last attempt
+      'lastError',       // G: Error message from last attempt
+      'createdAt',       // H: When this row was added
+      'nextRetryAt'      // I: When to next retry (ISO timestamp)
+    ]);
+    sheet.hideSheet(); // Keep it hidden from users
+  }
+
+  return sheet;
+}
+
+/**
+ * Queue a form response for retry.
+ * Stores the payload data persistently in the hidden sheet.
+ *
+ * @param {FormResponse} formResponse - The Google Forms response object
+ */
+function queueForRetry(formResponse) {
+  var sheet = getRetrySheet();
+  if (!sheet) {
+    console.error('[RetryQueue] Cannot queue — no retry sheet available');
+    return;
+  }
+
+  var apiKey = getScriptProperty('CRM_API_KEY');
+  var payload = buildPayload(formResponse, apiKey);
+  var now = new Date().toISOString();
+
+  // Check if this submission is already queued (avoid duplicates in the queue)
+  var existingRow = findRowBySubmissionId(sheet, payload.submissionId);
+  if (existingRow) {
+    console.log('[RetryQueue] Submission ' + payload.submissionId + ' already queued at row ' + existingRow);
+    return;
+  }
+
+  sheet.appendRow([
+    payload.submissionId,   // A
+    payload.formId,          // B
+    JSON.stringify(payload), // C
+    'PENDING',               // D
+    0,                        // E
+    '',                       // F
+    '',                       // G
+    now,                     // H
+    now                      // I — retry immediately
+  ]);
+
+  console.log('[RetryQueue] Queued submission ' + payload.submissionId + ' for retry');
+}
+
+/**
+ * Update a retry row after a failed retry attempt.
+ */
+function updateRetryRow(rowNum, result) {
+  var sheet = getRetrySheet();
+  if (!sheet || !rowNum) return;
+
+  var payload = JSON.parse(sheet.getRange(rowNum, 3).getValue());
+  var attemptCount = Number(sheet.getRange(rowNum, 5).getValue()) + 1;
+  var now = new Date();
+
+  sheet.getRange(rowNum, 4).setValue(result.permanent ? 'PERMANENTLY_FAILED' : 'RETRYING');
+  sheet.getRange(rowNum, 5).setValue(attemptCount);
+  sheet.getRange(rowNum, 6).setValue(now.toISOString());
+  sheet.getRange(rowNum, 7).setValue(result.error || 'Unknown error');
+
+  if (result.permanent || attemptCount >= MAX_RETRIES) {
+    sheet.getRange(rowNum, 4).setValue('PERMANENTLY_FAILED');
+    sheet.getRange(rowNum, 9).setValue('');
+    console.error('[RetryQueue] Row ' + rowNum + ' permanently failed after ' + attemptCount + ' attempts: ' + result.error);
+  } else {
+    // Calculate next retry time using exponential backoff
+    var backoffIdx = Math.min(attemptCount - 1, BACKOFF_MINUTES.length - 1);
+    var nextRetry = new Date(now.getTime() + BACKOFF_MINUTES[backoffIdx] * 60 * 1000);
+    sheet.getRange(rowNum, 9).setValue(nextRetry.toISOString());
+    console.log('[RetryQueue] Row ' + rowNum + ' will retry in ' + BACKOFF_MINUTES[backoffIdx] + ' min (attempt ' + attemptCount + '/' + MAX_RETRIES + ')');
+  }
+}
+
+/**
+ * Mark a retry row as completed.
+ */
+function markRetryCompleted(rowNum) {
+  var sheet = getRetrySheet();
+  if (!sheet || !rowNum) return;
+
+  sheet.getRange(rowNum, 4).setValue('COMPLETED');
+  sheet.getRange(rowNum, 6).setValue(new Date().toISOString());
+  sheet.getRange(rowNum, 9).setValue('');
+
+  console.log('[RetryQueue] Row ' + rowNum + ' completed successfully');
+}
+
+/**
+ * Find a row by submission ID.
+ * @returns {number|null} Row number or null if not found
+ */
+function findRowBySubmissionId(sheet, submissionId) {
+  var data = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) { // Skip header row
+    if (String(data[i][0]) === String(submissionId)) {
+      return i + 1; // Sheet rows are 1-indexed
+    }
+  }
+  return null;
+}
+
+// ── Retry Trigger (Time-Driven, every 5 minutes) ────────────────────────────────
+
+/**
+ * Retry failed submissions that are due for another attempt.
+ * This function is called by a time-based trigger (set to every 5 minutes).
+ *
+ * It scans the retry queue for rows in PENDING or RETRYING status whose
+ * nextRetryAt time has passed, and re-sends them to the CRM.
+ */
+function retryFailed() {
+  var sheet = getRetrySheet();
+  if (!sheet) return;
+
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
+
+  if (!webhookUrl || !apiKey) {
+    console.warn('[retryFailed] CRM_WEBHOOK_URL or CRM_API_KEY not configured — skipping retry cycle');
+    return;
+  }
+
+  var data = sheet.getDataRange().getValues();
+  var now = new Date();
+  var retriedCount = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var rowNum = i + 1;
+    var status = String(data[i][3]); // Column D: status
+    var nextRetryStr = data[i][8];   // Column I: nextRetryAt
+
+    if (status !== 'PENDING' && status !== 'RETRYING') continue;
+    if (!nextRetryStr) continue;
+
+    var nextRetry = new Date(nextRetryStr);
+    if (nextRetry > now) continue; // Not due yet
+
+    // Parse the stored payload
+    var payloadJson = data[i][2]; // Column C: payload
+    var payload;
+    try {
+      payload = JSON.parse(payloadJson);
+    } catch (e) {
+      console.error('[retryFailed] Invalid payload at row ' + rowNum + ': ' + e.message);
+      sheet.getRange(rowNum, 4).setValue('PERMANENTLY_FAILED');
+      sheet.getRange(rowNum, 7).setValue('Invalid payload JSON');
+      continue;
+    }
+
+    // Refresh the API key in case it was rotated
+    payload.apiKey = apiKey;
+
+    console.log('[retryFailed] Retrying submission ' + payload.submissionId + ' at row ' + rowNum);
+    var result = sendToCrm(webhookUrl, payload);
+
+    if (result.success) {
+      markRetryCompleted(rowNum);
+      retriedCount++;
+    } else {
+      updateRetryRow(rowNum, result);
+      retriedCount++;
+    }
+
+    // Limit to 10 retries per trigger run to avoid timeout
+    if (retriedCount >= 10) break;
+  }
+
+  if (retriedCount > 0) {
+    console.log('[retryFailed] Processed ' + retriedCount + ' retries');
+  }
+}
+
+// ── Utility: View Failed Submissions (for admin debugging) ─────────────────────
+
+/**
+ * List all failed submissions in the retry queue.
+ * Run this manually from the Apps Script editor to see what failed.
+ */
+function listFailedSubmissions() {
+  var sheet = getRetrySheet();
+  if (!sheet) {
+    console.log('No retry sheet available');
+    return;
+  }
+
+  var data = sheet.getDataRange().getValues();
+  var failed = [];
+  var pending = [];
+
+  for (var i = 1; i < data.length; i++) {
+    var row = {
+      submissionId: data[i][0],
+      formId: data[i][1],
+      status: data[i][3],
+      attempts: data[i][4],
+      lastAttempt: data[i][5],
+      lastError: data[i][6],
+      createdAt: data[i][7],
+      nextRetryAt: data[i][8]
+    };
+
+    if (row.status === 'PERMANENTLY_FAILED') {
+      failed.push(row);
+    } else if (row.status === 'PENDING' || row.status === 'RETRYING') {
+      pending.push(row);
+    }
+  }
+
+  console.log('=== Retry Queue Summary ===');
+  console.log('Pending/Retrying: ' + pending.length);
+  console.log('Permanently Failed: ' + failed.length);
+  console.log('Completed: (not shown)');
+
+  if (pending.length > 0) {
+    console.log('\n--- Pending Retries ---');
+    pending.forEach(function (r) {
+      console.log('  ' + r.submissionId + ' | attempts: ' + r.attempts + ' | next: ' + r.nextRetryAt + ' | error: ' + r.lastError);
+    });
+  }
+
+  if (failed.length > 0) {
+    console.log('\n--- Permanently Failed ---');
+    failed.forEach(function (r) {
+      console.log('  ' + r.submissionId + ' | attempts: ' + r.attempts + ' | error: ' + r.lastError);
+    });
+  }
+}
+
+/**
+ * Manually retry all permanently failed submissions.
+ * Run from the Apps Script editor when you've fixed a server issue.
+ */
+function retryAllFailed() {
+  var sheet = getRetrySheet();
+  if (!sheet) return;
+
+  var data = sheet.getDataRange().getValues();
+  var resetCount = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var rowNum = i + 1;
+    var status = String(data[i][3]);
+
+    if (status === 'PERMANENTLY_FAILED') {
+      sheet.getRange(rowNum, 4).setValue('PENDING');
+      sheet.getRange(rowNum, 5).setValue(0);
+      sheet.getRange(rowNum, 9).setValue(new Date().toISOString());
+      resetCount++;
+    }
+  }
+
+  console.log('[retryAllFailed] Reset ' + resetCount + ' permanently failed submissions to PENDING');
+}
+
+// ── Utility: Script Properties helper ──────────────────────────────────────────
+
+/**
+ * Get a Script Property value.
+ * @param {string} key - Property name
+ * @returns {string|null}
+ */
+function getScriptProperty(key) {
+  var props = PropertiesService.getScriptProperties();
+  var value = props.getProperty(key);
+  return value || null;
+}
+
+/**
+ * Set a Script Property.
+ * @param {string} key - Property name
+ * @param {string} value - Property value
+ */
+function setScriptProperty(key, value) {
+  PropertiesService.getScriptProperties().setProperty(key, value);
+}
+
+// ── One-time setup helper ──────────────────────────────────────────────────────
+
+/**
+ * Run this once to configure the script.
+ * Sets the CRM webhook URL and API key in Script Properties.
+ *
+ * Usage: Edit the values below, then run this function from the editor.
+ */
+function setup() {
+  // ⚠️  EDIT THESE VALUES BEFORE RUNNING  ⚠️
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://your-backend.com/api/webhooks/google-forms');
+  setScriptProperty('CRM_API_KEY', 'YOUR_GOOGLE_FORMS_WEBHOOK_SECRET_HERE');
+
+  // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
+  // setScriptProperty('FIELD_NAME', 'Student Full Name');
+  // setScriptProperty('FIELD_PHONE', 'WhatsApp Number');
+  // setScriptProperty('FIELD_EMAIL', 'Email Address');
+  // setScriptProperty('FIELD_COURSE', 'Which course are you interested in?');
+
+  console.log('Setup complete! Script Properties configured.');
+  console.log('Now set up the triggers:');
+  console.log('  1. onFormSubmit → Form Submit trigger');
+  console.log('  2. retryFailed → Time-driven trigger (every 5 minutes)');
+}

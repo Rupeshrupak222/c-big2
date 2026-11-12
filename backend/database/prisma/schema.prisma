@@ -137,24 +137,29 @@ model Enrollment {
 }
 
 model Lead {
-  id                 String     @id @default(cuid())
-  firebaseId         String?    @unique
-  name               String
-  email              String?
-  mobile             String
-  source             String
-  status             LeadStatus @default(NEW)
-  callDuration       Int? // call duration in seconds (from mobile app)
-  assignedToId       String?
-  teamId             String?
-  courseInterestedId String?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  id                   String     @id @default(cuid())
+  firebaseId           String?    @unique
+  name                 String
+  email                String?
+  mobile               String
+  source               String
+  status               LeadStatus @default(NEW)
+  callDuration         Int? // call duration in seconds (from mobile app)
+  assignedToId         String?
+  teamId               String?
+  courseInterestedId   String?
+  // Google Forms integration — optional, only set for leads from Google Forms
+  googleFormId         String?
+  googleSubmissionId   String?    @unique // Google Forms response ID — idempotency key
+  formSubmittedAt      DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
 
   assignedTo       User?    @relation(fields: [assignedToId], references: [id])
   courseInterested Course?  @relation(fields: [courseInterestedId], references: [id])
   team             Team?    @relation(fields: [teamId], references: [id])
   Student          Student?
+  googleFormsLog    GoogleFormsLeadLog?
 
   @@index([assignedToId])
   @@index([courseInterestedId])
@@ -164,6 +169,7 @@ model Lead {
   @@index([mobile])
   @@index([status])
   @@index([teamId])
+  @@index([googleFormId])
 }
 
 model Sale {
@@ -907,4 +913,28 @@ model DisplayPing {
 
   @@index([displayId])
   @@index([createdAt])
+}
+
+// ── Google Forms Lead Integration Log ───────────────────────────────────────
+// Tracks every Google Forms webhook submission for audit, idempotency, and retry.
+// One row per webhook call — successful or failed.
+model GoogleFormsLeadLog {
+  id                  String   @id @default(cuid())
+  googleFormId        String   // Google Form ID that generated the lead
+  googleSubmissionId  String   // Google Forms response ID (idempotency key)
+  leadId              String?  @unique // Reference to created Lead (null if failed/duplicate)
+  processingStatus    String   // CREATED | DUPLICATE_SUBMISSION | DUPLICATE_PHONE | FAILED | RETRYING
+  httpStatus          Int?     // HTTP status code returned to caller
+  errorMessage        String?  // Error message (no secrets, no PII beyond name/email already in Lead)
+  retryCount          Int      @default(0)
+  createdAt           DateTime @default(now())
+  lastRetryAt         DateTime?
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@unique([googleFormId, googleSubmissionId])
+  @@index([googleFormId])
+  @@index([processingStatus])
+  @@index([createdAt])
+  @@index([leadId])
 }

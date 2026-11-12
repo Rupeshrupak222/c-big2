@@ -33,6 +33,18 @@ interface LeadData {
   createdAt: string
 }
 
+// Map internal source values to human-readable labels for the leads table
+function formatLeadSource(source: string): string {
+  const sourceLabels: Record<string, string> = {
+    google_form: 'Google Forms',
+    manual: 'Manual',
+    upload: 'Upload',
+    excel: 'Excel',
+    leaddialer: 'LeadDialer',
+  }
+  return sourceLabels[source] || source || '—'
+}
+
 interface TeamMember {
   id: string
   name: string
@@ -623,7 +635,7 @@ export default function LeadsPage() {
                           {lead.email && <div className="flex items-center gap-1 mt-0.5"><Mail className="h-3 w-3" />{lead.email}</div>}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{lead.source}</td>
+                      <td className="px-4 py-3 text-xs text-gray-500">{formatLeadSource(lead.source)}</td>
                       <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
                       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
                         {lead.assignedTo ? (
@@ -838,7 +850,7 @@ export default function LeadsPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-gray-400 uppercase">Source</p>
-                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{viewLead.source}</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{formatLeadSource(viewLead.source)}</p>
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-gray-400 uppercase">Course Interested</p>

@@ -35,10 +35,16 @@ const databaseUrl = (() => {
     url.searchParams.delete('pgbouncer')
   }
 
-  // Enforce SSL for production to prevent network sniffing of DB queries
-  if (process.env.NODE_ENV === 'production' || url.hostname.includes('supabase.com')) {
+  // Enforce SSL for production or cloud providers (Supabase, Neon)
+  if (process.env.NODE_ENV === 'production' || url.hostname.includes('supabase.com') || url.hostname.includes('neon.tech')) {
     if (!url.searchParams.has('sslmode')) {
       url.searchParams.set('sslmode', 'require')
+    }
+  }
+
+  if (url.hostname.includes('neon.tech')) {
+    if (!url.searchParams.has('connect_timeout')) {
+      url.searchParams.set('connect_timeout', '30')
     }
   }
 
