@@ -1,21 +1,20 @@
 # Active context
 
 **Current focus**:
-Automating real-time lead capture from Google Forms directly to Adyapan CRM with instant manager triage and team assignment.
+Completed real-time lead capture from Google Forms & Google Sheets directly to Adyapan CRM with instant manager triage and multi-employee attribution.
 
-**In progress**:
+**Completed**:
 - [x] Backend webhook endpoint `POST /api/webhooks/google-forms`
 - [x] Dual-level deduplication (Google response ID idempotency + 30-day phone duplicate check)
+- [x] Multi-employee auto-attribution (`submittedBy` matching `user.email` to set `assignedToId` and `teamId`)
 - [x] Audit & retry tracking model `GoogleFormsLeadLog`
-- [x] SQL migration schema in `backend/database/supabase/add-google-forms-lead-fields.sql`
-- [x] Synchronization of root and backend `schema.prisma`
-- [x] Production-ready Google Apps Script in `scripts/google-apps-script-crm-sync.js`
-- [x] Comprehensive unit test suite in `backend/tests/google-forms-integration.test.js` (8/8 passing)
-- [x] Integration documentation in `docs/GOOGLE_FORMS_INTEGRATION_GUIDE.md`
+- [x] SQL migration schema applied to live `crm_prod` database on EC2
+- [x] Production-ready Google Apps Script for Google Forms in `scripts/google-forms/Code.gs`
+- [x] One-click employee Google Sheets sync script in `scripts/google-sheets/GoogleSheetSync.js`
+- [x] Comprehensive test suites (30/30 unit tests passing + live end-to-end verified)
+- [x] Frontend leads panel verified showing Google Forms leads in Admin pool
+- [x] Git commit created: `1af897a`
 
-**Decisions (recent)**:
-- Incoming Google Forms leads are saved with `source: 'google_form'`, `status: 'NEW'`, and `assignedToId: null` so managers immediately see unassigned leads for allocation.
-- Authentication uses constant-time API key verification (`GOOGLE_FORMS_WEBHOOK_SECRET`) to protect against timing attacks.
-
-**Open questions**:
-- Production webhook URL domain to be configured in Google Forms script properties by the deployment team.
+**Next available actions**:
+- Live deployment to EC2 `api.adyapan.com` when ready
+- Testing employee sheet sync with real `@adyapan.com` accounts

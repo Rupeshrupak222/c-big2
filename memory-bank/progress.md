@@ -3,16 +3,19 @@
 **What works**
 - Express backend running on port 4000
 - Next.js frontend running on port 3000
-- Google Forms webhook ingestion endpoint (`POST /api/webhooks/google-forms`)
+- Production database connected (`crm_prod` on EC2 65.0.18.59:5432)
+- Database schema updated: `googleFormId`, `googleSubmissionId`, `formSubmittedAt` on `Lead`, and `GoogleFormsLeadLog` created
+- Google Forms & Sheets webhook ingestion endpoint (`POST /api/webhooks/google-forms`)
 - Phone normalization (Indian 10-digit format) and email sanitization
 - Two-level deduplication: Level 1 (submissionId idempotency) and Level 2 (30-day phone match)
-- Google Apps Script with exponential backoff and dual-mode trigger support (Google Form & Google Sheet)
-- Frontend `/leads` dashboard renders `google_form` leads with human-readable "Google Forms" badge and sorts unassigned leads first for team assignment
-- Unit tests for Google Forms ingestion (`backend/tests/google-forms-integration.test.js`) 8/8 passing
+- Automatic employee attribution: detects employee email from Google Sheets and automatically assigns lead to their user ID and team
+- Frontend `/leads` & `/admin/leads-panel` renders `google_form` leads with human-readable "Google Forms" badge and sorts unassigned leads first for team assignment
+- "Distribute Existing Leads" widget allows Admin to bulk assign unassigned leads to Team Leaders
+- Google Sheets 1-Click Sync Apps Script with custom menu `[ 🚀 Adyapan CRM ]` (`scripts/google-sheets/GoogleSheetSync.js`)
+- Google Forms auto-trigger Apps Script with exponential backoff (`scripts/google-forms/Code.gs`)
+- 30 automated integration unit tests in `backend/tests/google-forms-webhook.test.js` (30/30 passing)
+- Code committed to Git (`1af897a`)
 
-**Not started / backlog**
-- Deployment of Google Apps Script to live Google Forms / Sheets
-- Application of SQL migration `add-google-forms-lead-fields.sql` on live Supabase production DB
-
-**Known issues**
-- None in the Google Forms pipeline.
+**Next steps**
+- Deploy changes to EC2 production when ready (`git pull`, `pm2 restart`)
+- Share the employee Google Sheets setup guide with sales team members
