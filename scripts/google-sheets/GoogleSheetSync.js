@@ -103,6 +103,10 @@ function syncLeadsToCRM() {
     var phone = String(row[colMap.phone] || '').trim();
     var email = colMap.email !== -1 ? String(row[colMap.email] || '').trim() : '';
     var course = colMap.course !== -1 ? String(row[colMap.course] || '').trim() : '';
+    var counselor = colMap.counselor !== -1 ? String(row[colMap.counselor] || '').trim() : '';
+
+    // If a Counselor column is present, use that; otherwise fall back to logged-in user email
+    var rowCounselor = counselor || employeeEmail || '';
 
     // Skip completely empty rows
     if (!phone && !name && !email) continue;
@@ -119,7 +123,7 @@ function syncLeadsToCRM() {
       formId: sheetId,
       submissionId: sheetId + '_row_' + (r + 1),
       submittedAt: new Date().toISOString(),
-      submittedBy: employeeEmail,
+      submittedBy: rowCounselor,
       lead: {
         name: name || 'Unknown',
         phone: phone,
@@ -186,7 +190,7 @@ function postToCRM(payload) {
  * Automatically maps spreadsheet column headers to standard fields.
  */
 function detectColumnIndexes(headers) {
-  var map = { name: -1, phone: -1, email: -1, course: -1 };
+  var map = { name: -1, phone: -1, email: -1, course: -1, counselor: -1 };
 
   for (var i = 0; i < headers.length; i++) {
     var h = String(headers[i] || '').toLowerCase().trim();
@@ -199,6 +203,8 @@ function detectColumnIndexes(headers) {
       map.email = i;
     } else if (map.course === -1 && matchesKeyword(h, ['course', 'domain', 'program', 'interested course', 'session'])) {
       map.course = i;
+    } else if (map.counselor === -1 && matchesKeyword(h, ['counselor', 'executive', 'employee', 'assigned to', 'agent', 'counsellor', 'caller', 'rep', 'submitted by'])) {
+      map.counselor = i;
     }
   }
 
