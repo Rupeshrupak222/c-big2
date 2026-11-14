@@ -152,6 +152,20 @@ model Lead {
   googleFormId         String?
   googleSubmissionId   String?    @unique // Google Forms response ID — idempotency key
   formSubmittedAt      DateTime?
+
+  // FRD v1.0 Section 5.2 College & Student metadata fields
+  personalEmail        String?
+  whatsappNumber       String?
+  collegeName          String?
+  branchDepartment     String?
+  yearOfStudy          String?
+  interestedDomains    String?
+  preferredLanguages   String?
+  crName               String?
+  crNumber             String?
+  referralCode         String?
+  doNotContact         Boolean    @default(false)
+
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
 
@@ -170,6 +184,11 @@ model Lead {
   @@index([status])
   @@index([teamId])
   @@index([googleFormId])
+  @@index([collegeName])
+  @@index([branchDepartment])
+  @@index([yearOfStudy])
+  @@index([referralCode])
+  @@index([doNotContact])
 }
 
 model Sale {
