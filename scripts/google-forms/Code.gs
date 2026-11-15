@@ -29,7 +29,7 @@
  * Quick Test Function — Click 'Run' to test sending a lead directly to CRM
  */
 function testSendToCrm() {
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
   var testPayload = {
     apiKey: apiKey,
@@ -46,6 +46,34 @@ function testSendToCrm() {
   };
   var result = sendToCrm(webhookUrl, testPayload);
   Logger.log('CRM Response: ' + JSON.stringify(result));
+}
+
+/**
+ * Sync all existing responses from this form to CRM.
+ * Run this function from the Apps Script editor to backfill previous submissions (e.g. Test5, Poojitha Test).
+ */
+function syncAllExistingResponses() {
+  var form = FormApp.getActiveForm();
+  var responses = form.getResponses();
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
+  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+
+  Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
+  var synced = 0;
+  var failed = 0;
+
+  for (var i = 0; i < responses.length; i++) {
+    var payload = buildPayload(responses[i], apiKey);
+    var result = sendToCrm(webhookUrl, payload);
+    if (result.success) {
+      synced++;
+      Logger.log('Synced [' + (i + 1) + '/' + responses.length + ']: ' + (payload.lead.name || 'Student') + ' (' + payload.lead.email + ')');
+    } else {
+      failed++;
+      Logger.log('Failed [' + (i + 1) + '/' + responses.length + ']: ' + (payload.lead.name || 'Student') + ' - ' + (result.error || 'Unknown error'));
+    }
+  }
+  Logger.log('Sync Complete: ' + synced + ' synced, ' + failed + ' failed.');
 }
 
 // ── Configuration ──────────────────────────────────────────────────────────────
@@ -76,7 +104,7 @@ function onFormSubmit(e) {
     return;
   }
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
@@ -398,7 +426,7 @@ function retryFailed() {
   var sheet = getRetrySheet();
   if (!sheet) return;
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
