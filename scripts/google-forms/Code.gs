@@ -597,9 +597,9 @@ function setScriptProperty(key, value) {
  * Usage: Edit the values below, then run this function from the editor.
  */
 function setup() {
-  // ⚠️  EDIT THESE VALUES BEFORE RUNNING  ⚠️
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://your-backend.com/api/webhooks/google-forms');
-  setScriptProperty('CRM_API_KEY', 'YOUR_GOOGLE_FORMS_WEBHOOK_SECRET_HERE');
+  // Current live local development tunnel:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://wicked-monkeys-make.loca.lt/api/webhooks/google-forms');
+  setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
   // setScriptProperty('FIELD_NAME', 'Student Full Name');
