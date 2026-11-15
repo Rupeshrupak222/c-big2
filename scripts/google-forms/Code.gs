@@ -157,12 +157,17 @@ function buildPayload(formResponse, apiKey) {
   var phoneField = getScriptProperty('FIELD_PHONE');
   var emailField = getScriptProperty('FIELD_EMAIL');
   var courseField = getScriptProperty('FIELD_COURSE');
+  var collegeField = getScriptProperty('FIELD_COLLEGE');
 
   var lead = {
     name: '',
     email: '',
     phone: '',
-    course: ''
+    course: '',
+    collegeName: '',
+    branchDepartment: '',
+    yearOfStudy: '',
+    whatsappNumber: ''
   };
 
   // Map form answers to CRM fields
@@ -175,17 +180,72 @@ function buildPayload(formResponse, apiKey) {
     if (Array.isArray(answer)) {
       answer = answer.join(', ');
     }
+    var val = String(answer || '').trim();
+    var qLower = question.toLowerCase().trim();
 
-    // Match by explicit field name override first, then auto-detect by keyword
-    if (matchesField(question, nameField, ['name', 'full name', 'student name', 'candidate name'])) {
-      lead.name = String(answer).trim();
-    } else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'phone number', 'mobile number', 'contact number', 'whatsapp'])) {
-      lead.phone = String(answer).trim();
-    } else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
-      lead.email = String(answer).trim();
-    } else if (matchesField(question, courseField, ['course', 'domain', 'program', 'interested in', 'course interested', 'field'])) {
-      lead.course = String(answer).trim();
+    // 1. College detection MUST run first so "College Name" never overwrites Student Name
+    if (
+      matchesField(question, collegeField, [
+        'college name',
+        'name of college',
+        'name of your college',
+        'university name',
+        'name of university',
+        'college',
+        'university',
+        'institution',
+        'institute',
+        'campus'
+      ])
+    ) {
+      lead.collegeName = val;
     }
+    // 2. Student Name detection (must NOT match college/university/institute/company/father/mother/parent)
+    else if (
+      matchesField(question, nameField, [
+        'student name',
+        'candidate name',
+        'full name',
+        'your name',
+        'applicant name',
+        'name of the student',
+        'name of student',
+        'name of candidate'
+      ]) ||
+      (matchesField(question, nameField, ['name']) &&
+        !containsAny(qLower, ['college', 'university', 'institution', 'institute', 'campus', 'father', 'mother', 'parent', 'company', 'cr']))
+    ) {
+      lead.name = val;
+    }
+    // 3. Phone / Mobile / WhatsApp
+    else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'whatsapp', 'phone number', 'mobile number', 'contact number'])) {
+      lead.phone = val;
+    }
+    // 4. Email Address (supports personalEmail if both college email and personal email exist)
+    else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
+      if (!lead.email) {
+        lead.email = val;
+      } else {
+        lead.personalEmail = val;
+      }
+    }
+    // 5. Course / Domain
+    else if (matchesField(question, courseField, ['course', 'domain', 'program', 'interested in', 'course interested', 'field', 'stream'])) {
+      lead.course = val;
+    }
+    // 6. Branch / Department
+    else if (matchesField(question, null, ['branch', 'department', 'specialization'])) {
+      lead.branchDepartment = val;
+    }
+    // 7. Year of study
+    else if (matchesField(question, null, ['year', 'year of study', 'passout', 'passing year'])) {
+      lead.yearOfStudy = val;
+    }
+  }
+
+  // Fallback: If name was not found but student entered a name-like field, prevent empty name
+  if (!lead.name && lead.collegeName && !lead.phone) {
+    lead.name = lead.collegeName;
   }
 
   var submittedByEmail = '';
@@ -212,6 +272,17 @@ function matchesField(question, override, keywords) {
   if (override && q === override.toLowerCase().trim()) return true;
   for (var i = 0; i < keywords.length; i++) {
     if (q.indexOf(keywords[i]) !== -1) return true;
+  }
+  return false;
+}
+
+/**
+ * Check if a string contains any of the specified keywords.
+ */
+function containsAny(str, keywords) {
+  var s = String(str || '').toLowerCase();
+  for (var i = 0; i < keywords.length; i++) {
+    if (s.indexOf(keywords[i]) !== -1) return true;
   }
   return false;
 }

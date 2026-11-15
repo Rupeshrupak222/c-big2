@@ -287,6 +287,20 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     const lead = existingLog?.lead || existingLead
     const processingStatus = existingLog?.processingStatus || (existingLead ? STATUS.CREATED : STATUS.FAILED)
 
+    // Auto-update lead name & collegeName if the existing lead had an incorrect name (e.g. was set to college name)
+    if (lead && name && name !== 'Unknown') {
+      const updateData = {}
+      if (lead.name !== name) updateData.name = name
+      if (collegeName && lead.collegeName !== collegeName) updateData.collegeName = collegeName
+      if (Object.keys(updateData).length > 0) {
+        await prisma.lead.update({
+          where: { id: lead.id },
+          data: updateData,
+        }).catch((e) => console.error('[google-forms] Failed to update lead fields:', e.message))
+        Object.assign(lead, updateData)
+      }
+    }
+
     // Update the log to reflect this retry was received again
     if (existingLog) {
       await upsertLog(prisma, {
@@ -326,6 +340,20 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   }).catch(() => null)
 
   if (existingByPhone) {
+    // If existing lead had an incorrect name or missing college name, update it!
+    if (name && name !== 'Unknown') {
+      const updateData = {}
+      if (existingByPhone.name !== name) updateData.name = name
+      if (collegeName && existingByPhone.collegeName !== collegeName) updateData.collegeName = collegeName
+      if (Object.keys(updateData).length > 0) {
+        await prisma.lead.update({
+          where: { id: existingByPhone.id },
+          data: updateData,
+        }).catch(() => {})
+        Object.assign(existingByPhone, updateData)
+      }
+    }
+
     // This is a repeat enquiry — don't create a duplicate, return the existing lead
     await upsertLog(prisma, {
       googleFormId: formId,
