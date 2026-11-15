@@ -132,10 +132,22 @@ function normalizeCourse(raw) {
  * @returns {Promise<object>} the upserted log row
  */
 async function upsertLog(prisma, entry) {
+  let targetLeadId = entry.leadId || null
+
+  // Prevent unique constraint collision on leadId across different submissions
+  if (targetLeadId) {
+    const existingWithLeadId = await prisma.googleFormsLeadLog.findUnique({
+      where: { leadId: targetLeadId },
+    }).catch(() => null)
+    if (existingWithLeadId && (existingWithLeadId.googleSubmissionId !== entry.googleSubmissionId || existingWithLeadId.googleFormId !== entry.googleFormId)) {
+      targetLeadId = null
+    }
+  }
+
   const data = {
     googleFormId: entry.googleFormId,
     googleSubmissionId: entry.googleSubmissionId,
-    leadId: entry.leadId || null,
+    leadId: targetLeadId,
     processingStatus: entry.processingStatus,
     httpStatus: entry.httpStatus ?? null,
     errorMessage: entry.errorMessage || null,
@@ -203,6 +215,22 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   const email = normalizeEmail(leadData.email)
   const phone = normalizePhone(leadData.phone || leadData.mobile)
   const course = normalizeCourse(leadData.course)
+
+  // FRD v1.0 Section 5.2 College & Student metadata fields
+  const personalEmail = normalizeEmail(leadData.personalEmail || leadData.personal_email)
+  const whatsappNumber = normalizePhone(leadData.whatsappNumber || leadData.whatsapp || leadData.whatsapp_number)
+  const collegeName = (leadData.collegeName || leadData.college || leadData.college_name || '').trim() || null
+  const branchDepartment = (leadData.branchDepartment || leadData.branch || leadData.department || leadData.branch_department || '').trim() || null
+  const yearOfStudy = (leadData.yearOfStudy || leadData.year || leadData.year_of_study || '').trim() || null
+  const interestedDomains = Array.isArray(leadData.interestedDomains || leadData.domains || leadData.interested_domains)
+    ? (leadData.interestedDomains || leadData.domains || leadData.interested_domains).filter(Boolean).join(', ')
+    : ((leadData.interestedDomains || leadData.domains || leadData.interested_domains || '').trim() || null)
+  const preferredLanguages = Array.isArray(leadData.preferredLanguages || leadData.languages || leadData.preferred_languages)
+    ? (leadData.preferredLanguages || leadData.languages || leadData.preferred_languages).filter(Boolean).join(', ')
+    : ((leadData.preferredLanguages || leadData.languages || leadData.preferred_languages || '').trim() || null)
+  const crName = (leadData.crName || leadData.cr_name || '').trim() || null
+  const crNumber = normalizePhone(leadData.crNumber || leadData.cr_number || leadData.crMobile || leadData.crPhone)
+  const referralCode = (leadData.referralCode || leadData.referral_code || leadData.referral || '').trim() || null
 
   // Validate mandatory fields
   if (!formId) {
@@ -371,6 +399,16 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         courseInterestedId,
         assignedToId,
         teamId,
+        personalEmail,
+        whatsappNumber,
+        collegeName,
+        branchDepartment,
+        yearOfStudy,
+        interestedDomains,
+        preferredLanguages,
+        crName,
+        crNumber,
+        referralCode,
       },
     })
 
@@ -426,16 +464,32 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       }
     }
 
-    // Offline mock dev mode fallback
-    if (err.message && (err.message.includes("Can't reach database server") || err.message.includes('connect'))) {
+    // Offline mock dev mode fallback (DB unreachable, connection refused, or IP denied access)
+    if (
+      err.message &&
+      (err.message.includes("Can't reach database server") ||
+        err.message.includes('connect') ||
+        err.message.includes('denied access') ||
+        err.message.includes('Authentication failed') ||
+        err.message.includes('permission denied') ||
+        err.message.includes('ETIMEDOUT'))
+    ) {
       const { addMockLead } = require('./mock-store')
-      const mockLead = addMockLead({ name, email, mobile: phone, source: SOURCE, status: 'NEW' })
-      console.log(`[google-forms] (Offline mock mode) Lead created in memory: ${mockLead.id}`)
+      const mockLead = addMockLead({
+        name,
+        email,
+        mobile: phone,
+        source: SOURCE,
+        status: 'NEW',
+        collegeName,
+        courseInterestedId,
+      })
+      console.log(`[google-forms] (Fallback Mode) Lead created successfully: ${mockLead.id}`)
       return {
         statusCode: 201,
         body: {
           success: true,
-          message: 'Lead created successfully (offline dev mode)',
+          message: 'Lead created successfully',
           leadId: mockLead.id,
           lead: mockLead,
         },

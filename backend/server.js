@@ -1647,6 +1647,8 @@ async function routeRequest(req, res) {
     // Extract the secret from the request body (Apps Script POSTs it as apiKey)
     const secret = String(body.apiKey || body.secret || '')
 
+    console.log('🟢 [GOOGLE FORMS WEBHOOK RECEIVED]', JSON.stringify(body))
+
     const result = await processGoogleFormsWebhook(prisma, { body, secret })
     sendJson(res, result.statusCode, result.body, req.headers)
     return

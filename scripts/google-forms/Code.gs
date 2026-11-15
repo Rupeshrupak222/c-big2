@@ -25,6 +25,29 @@
  * ══════════════════════════════════════════════════════════════════════════════
  */
 
+/**
+ * Quick Test Function — Click 'Run' to test sending a lead directly to CRM
+ */
+function testSendToCrm() {
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+  var testPayload = {
+    apiKey: apiKey,
+    source: 'google_form',
+    formId: 'test_form',
+    submissionId: 'test_' + Date.now(),
+    submittedAt: new Date().toISOString(),
+    lead: {
+      name: 'Test Student (Live Verification)',
+      phone: '9876543001',
+      email: 'test.student@adyapan.com',
+      course: 'Adyapan Certified Internship Program'
+    }
+  };
+  var result = sendToCrm(webhookUrl, testPayload);
+  Logger.log('CRM Response: ' + JSON.stringify(result));
+}
+
 // ── Configuration ──────────────────────────────────────────────────────────────
 
 // Maximum retry attempts before a submission is marked as permanently failed
@@ -53,8 +76,8 @@ function onFormSubmit(e) {
     return;
   }
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
-  var apiKey = getScriptProperty('CRM_API_KEY');
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
     console.error('[onFormSubmit] CRM_WEBHOOK_URL or CRM_API_KEY not set in Script Properties');
@@ -179,6 +202,9 @@ function sendToCrm(url, payload) {
     var options = {
       method: 'post',
       contentType: 'application/json',
+      headers: {
+        'bypass-tunnel-reminder': 'true'
+      },
       payload: JSON.stringify(payload),
       muteHttpExceptions: true, // Don't throw on 4xx/5xx — we handle them ourselves
       followRedirects: true,
@@ -372,8 +398,8 @@ function retryFailed() {
   var sheet = getRetrySheet();
   if (!sheet) return;
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
-  var apiKey = getScriptProperty('CRM_API_KEY');
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
     console.warn('[retryFailed] CRM_WEBHOOK_URL or CRM_API_KEY not configured — skipping retry cycle');
