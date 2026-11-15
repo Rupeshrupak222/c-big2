@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-live.loca.lt/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -597,8 +597,8 @@ function setScriptProperty(key, value) {
  * Usage: Edit the values below, then run this function from the editor.
  */
 function setup() {
-  // Current live local development tunnel:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://wicked-monkeys-make.loca.lt/api/webhooks/google-forms');
+  // Current persistent live local development tunnel:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://adyapan-crm-live.loca.lt/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
