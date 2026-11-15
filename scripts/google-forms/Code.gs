@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://28ebb4097d22be.app.lhr.life/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://a92a16fb16bb91.app.lhr.life/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -669,7 +669,7 @@ function setScriptProperty(key, value) {
  */
 function setup() {
   // Live secure development tunnel:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://28ebb4097d22be.app.lhr.life/api/webhooks/google-forms');
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://a92a16fb16bb91.app.lhr.life/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
