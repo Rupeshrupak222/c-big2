@@ -386,30 +386,39 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   }
 
   try {
+    const leadCreateData = {
+      name,
+      email,
+      mobile: phone,
+      source: SOURCE,
+      status: 'NEW',
+      googleFormId: formId,
+      googleSubmissionId: submissionId,
+      formSubmittedAt: submittedAt,
+      personalEmail,
+      whatsappNumber,
+      collegeName,
+      branchDepartment,
+      yearOfStudy,
+      interestedDomains,
+      preferredLanguages,
+      crName,
+      crNumber,
+      referralCode,
+    }
+
+    if (courseInterestedId) {
+      leadCreateData.courseInterested = { connect: { id: courseInterestedId } }
+    }
+    if (assignedToId) {
+      leadCreateData.assignedTo = { connect: { id: assignedToId } }
+    }
+    if (teamId) {
+      leadCreateData.team = { connect: { id: teamId } }
+    }
+
     const lead = await prisma.lead.create({
-      data: {
-        name,
-        email,
-        mobile: phone,
-        source: SOURCE,
-        status: 'NEW',
-        googleFormId: formId,
-        googleSubmissionId: submissionId,
-        formSubmittedAt: submittedAt,
-        courseInterestedId,
-        assignedToId,
-        teamId,
-        personalEmail,
-        whatsappNumber,
-        collegeName,
-        branchDepartment,
-        yearOfStudy,
-        interestedDomains,
-        preferredLanguages,
-        crName,
-        crNumber,
-        referralCode,
-      },
+      data: leadCreateData,
     })
 
     // Log success
