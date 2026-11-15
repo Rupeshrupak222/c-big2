@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://89e20354847475.app.lhr.life/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -353,39 +353,48 @@ function sendToCrm(url, payload) {
  * Uses the linked Google Sheet (the form's response spreadsheet) as persistent storage.
  */
 function getRetrySheet() {
-  var form = FormApp.getActiveForm();
-  // Get the linked spreadsheet (Form responses must be linked to a Sheet)
-  // If not linked, create the sheet using the form's response destination
-  var sheetId = form.getDestinationId();
+  try {
+    var form = FormApp.getActiveForm();
+    if (!form) return null;
 
-  if (!sheetId) {
-    // Form not linked to a spreadsheet — try using the script's bound spreadsheet
-    // Fallback: create a standalone spreadsheet
-    console.warn('[RetryQueue] Form has no linked spreadsheet. Retries will be stored in script properties.');
+    var sheetId = null;
+    try {
+      sheetId = form.getDestinationId();
+    } catch (destErr) {
+      // Form currently has no linked response destination
+      sheetId = null;
+    }
+
+    if (!sheetId) {
+      console.warn('[RetryQueue] Form has no linked spreadsheet. Retries skipped until a response destination spreadsheet is linked.');
+      return null;
+    }
+
+    var ss = SpreadsheetApp.openById(sheetId);
+    var sheet = ss.getSheetByName(RETRY_SHEET_NAME);
+
+    if (!sheet) {
+      // Create the retry queue sheet with headers
+      sheet = ss.insertSheet(RETRY_SHEET_NAME);
+      sheet.appendRow([
+        'submissionId',    // A: Google Forms response ID
+        'formId',          // B: Google Form ID
+        'payload',          // C: Full JSON payload (for retry)
+        'status',           // D: PENDING | RETRYING | COMPLETED | PERMANENTLY_FAILED
+        'attemptCount',    // E: Number of retry attempts
+        'lastAttempt',     // F: Timestamp of last attempt
+        'lastError',       // G: Error message from last attempt
+        'createdAt',       // H: When this row was added
+        'nextRetryAt'      // I: When to next retry (ISO timestamp)
+      ]);
+      sheet.hideSheet(); // Keep it hidden from users
+    }
+
+    return sheet;
+  } catch (err) {
+    console.warn('[RetryQueue] Could not access retry sheet: ' + err.message);
     return null;
   }
-
-  var ss = SpreadsheetApp.openById(sheetId);
-  var sheet = ss.getSheetByName(RETRY_SHEET_NAME);
-
-  if (!sheet) {
-    // Create the retry queue sheet with headers
-    sheet = ss.insertSheet(RETRY_SHEET_NAME);
-    sheet.appendRow([
-      'submissionId',    // A: Google Forms response ID
-      'formId',          // B: Google Form ID
-      'payload',          // C: Full JSON payload (for retry)
-      'status',           // D: PENDING | RETRYING | COMPLETED | PERMANENTLY_FAILED
-      'attemptCount',    // E: Number of retry attempts
-      'lastAttempt',     // F: Timestamp of last attempt
-      'lastError',       // G: Error message from last attempt
-      'createdAt',       // H: When this row was added
-      'nextRetryAt'      // I: When to next retry (ISO timestamp)
-    ]);
-    sheet.hideSheet(); // Keep it hidden from users
-  }
-
-  return sheet;
 }
 
 /**
@@ -690,8 +699,8 @@ function installTriggers() {
  * Run this once to configure the script and activate automatic submissions.
  */
 function setup() {
-  // Live secure development tunnel with keepalive:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://89e20354847475.app.lhr.life/api/webhooks/google-forms');
+  // Live secure development tunnel with Cloudflare:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Automatically activate the live submit trigger
