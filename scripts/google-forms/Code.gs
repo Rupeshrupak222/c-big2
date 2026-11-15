@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://a92a16fb16bb91.app.lhr.life/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://89e20354847475.app.lhr.life/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -667,19 +667,35 @@ function setScriptProperty(key, value) {
  *
  * Usage: Edit the values below, then run this function from the editor.
  */
+/**
+ * Automatically installs the form submission trigger so responses send automatically.
+ */
+function installTriggers() {
+  var form = FormApp.getActiveForm();
+  var triggers = ScriptApp.getUserTriggers(form);
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'onFormSubmit') {
+      console.log('✅ Form submit trigger is already active.');
+      return;
+    }
+  }
+  ScriptApp.newTrigger('onFormSubmit')
+    .forForm(form)
+    .onFormSubmit()
+    .create();
+  console.log('✅ Form submit trigger created! Every new submission will now automatically send to CRM.');
+}
+
+/**
+ * Run this once to configure the script and activate automatic submissions.
+ */
 function setup() {
-  // Live secure development tunnel:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://a92a16fb16bb91.app.lhr.life/api/webhooks/google-forms');
+  // Live secure development tunnel with keepalive:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://89e20354847475.app.lhr.life/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
-  // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
-  // setScriptProperty('FIELD_NAME', 'Student Full Name');
-  // setScriptProperty('FIELD_PHONE', 'WhatsApp Number');
-  // setScriptProperty('FIELD_EMAIL', 'Email Address');
-  // setScriptProperty('FIELD_COURSE', 'Which course are you interested in?');
+  // Automatically activate the live submit trigger
+  installTriggers();
 
-  console.log('Setup complete! Script Properties configured.');
-  console.log('Now set up the triggers:');
-  console.log('  1. onFormSubmit → Form Submit trigger');
-  console.log('  2. retryFailed → Time-driven trigger (every 5 minutes)');
+  console.log('Setup complete! Live trigger active.');
 }
