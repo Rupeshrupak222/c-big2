@@ -6449,6 +6449,7 @@ async function routeRequest(req, res) {
     try {
       const leads = await prisma.lead.findMany({
         where,
+        take: dateParam ? undefined : 200,
         include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
         orderBy: { createdAt: 'desc' },
       })

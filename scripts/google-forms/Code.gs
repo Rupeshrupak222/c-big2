@@ -29,7 +29,7 @@
  * Quick Test Function — Click 'Run' to test sending a lead directly to CRM
  */
 function testSendToCrm() {
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
   var testPayload = {
     apiKey: apiKey,
@@ -46,6 +46,34 @@ function testSendToCrm() {
   };
   var result = sendToCrm(webhookUrl, testPayload);
   Logger.log('CRM Response: ' + JSON.stringify(result));
+}
+
+/**
+ * Sync all existing responses from this form to CRM.
+ * Run this function from the Apps Script editor to backfill previous submissions (e.g. Test5, Poojitha Test).
+ */
+function syncAllExistingResponses() {
+  var form = FormApp.getActiveForm();
+  var responses = form.getResponses();
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms';
+  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+
+  Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
+  var synced = 0;
+  var failed = 0;
+
+  for (var i = 0; i < responses.length; i++) {
+    var payload = buildPayload(responses[i], apiKey);
+    var result = sendToCrm(webhookUrl, payload);
+    if (result.success) {
+      synced++;
+      Logger.log('Synced [' + (i + 1) + '/' + responses.length + ']: ' + (payload.lead.name || 'Student') + ' (' + payload.lead.email + ')');
+    } else {
+      failed++;
+      Logger.log('Failed [' + (i + 1) + '/' + responses.length + ']: ' + (payload.lead.name || 'Student') + ' - ' + (result.error || 'Unknown error'));
+    }
+  }
+  Logger.log('Sync Complete: ' + synced + ' synced, ' + failed + ' failed.');
 }
 
 // ── Configuration ──────────────────────────────────────────────────────────────
@@ -76,7 +104,7 @@ function onFormSubmit(e) {
     return;
   }
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
@@ -129,12 +157,17 @@ function buildPayload(formResponse, apiKey) {
   var phoneField = getScriptProperty('FIELD_PHONE');
   var emailField = getScriptProperty('FIELD_EMAIL');
   var courseField = getScriptProperty('FIELD_COURSE');
+  var collegeField = getScriptProperty('FIELD_COLLEGE');
 
   var lead = {
     name: '',
     email: '',
     phone: '',
-    course: ''
+    course: '',
+    collegeName: '',
+    branchDepartment: '',
+    yearOfStudy: '',
+    whatsappNumber: ''
   };
 
   // Map form answers to CRM fields
@@ -147,17 +180,72 @@ function buildPayload(formResponse, apiKey) {
     if (Array.isArray(answer)) {
       answer = answer.join(', ');
     }
+    var val = String(answer || '').trim();
+    var qLower = question.toLowerCase().trim();
 
-    // Match by explicit field name override first, then auto-detect by keyword
-    if (matchesField(question, nameField, ['name', 'full name', 'student name', 'candidate name'])) {
-      lead.name = String(answer).trim();
-    } else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'phone number', 'mobile number', 'contact number', 'whatsapp'])) {
-      lead.phone = String(answer).trim();
-    } else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
-      lead.email = String(answer).trim();
-    } else if (matchesField(question, courseField, ['course', 'domain', 'program', 'interested in', 'course interested', 'field'])) {
-      lead.course = String(answer).trim();
+    // 1. College detection MUST run first so "College Name" never overwrites Student Name
+    if (
+      matchesField(question, collegeField, [
+        'college name',
+        'name of college',
+        'name of your college',
+        'university name',
+        'name of university',
+        'college',
+        'university',
+        'institution',
+        'institute',
+        'campus'
+      ])
+    ) {
+      lead.collegeName = val;
     }
+    // 2. Student Name detection (must NOT match college/university/institute/company/father/mother/parent)
+    else if (
+      matchesField(question, nameField, [
+        'student name',
+        'candidate name',
+        'full name',
+        'your name',
+        'applicant name',
+        'name of the student',
+        'name of student',
+        'name of candidate'
+      ]) ||
+      (matchesField(question, nameField, ['name']) &&
+        !containsAny(qLower, ['college', 'university', 'institution', 'institute', 'campus', 'father', 'mother', 'parent', 'company', 'cr']))
+    ) {
+      lead.name = val;
+    }
+    // 3. Phone / Mobile / WhatsApp
+    else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'whatsapp', 'phone number', 'mobile number', 'contact number'])) {
+      lead.phone = val;
+    }
+    // 4. Email Address (supports personalEmail if both college email and personal email exist)
+    else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
+      if (!lead.email) {
+        lead.email = val;
+      } else {
+        lead.personalEmail = val;
+      }
+    }
+    // 5. Course / Domain
+    else if (matchesField(question, courseField, ['course', 'domain', 'program', 'interested in', 'course interested', 'field', 'stream'])) {
+      lead.course = val;
+    }
+    // 6. Branch / Department
+    else if (matchesField(question, null, ['branch', 'department', 'specialization'])) {
+      lead.branchDepartment = val;
+    }
+    // 7. Year of study
+    else if (matchesField(question, null, ['year', 'year of study', 'passout', 'passing year'])) {
+      lead.yearOfStudy = val;
+    }
+  }
+
+  // Fallback: If name was not found but student entered a name-like field, prevent empty name
+  if (!lead.name && lead.collegeName && !lead.phone) {
+    lead.name = lead.collegeName;
   }
 
   var submittedByEmail = '';
@@ -184,6 +272,17 @@ function matchesField(question, override, keywords) {
   if (override && q === override.toLowerCase().trim()) return true;
   for (var i = 0; i < keywords.length; i++) {
     if (q.indexOf(keywords[i]) !== -1) return true;
+  }
+  return false;
+}
+
+/**
+ * Check if a string contains any of the specified keywords.
+ */
+function containsAny(str, keywords) {
+  var s = String(str || '').toLowerCase();
+  for (var i = 0; i < keywords.length; i++) {
+    if (s.indexOf(keywords[i]) !== -1) return true;
   }
   return false;
 }
@@ -254,39 +353,48 @@ function sendToCrm(url, payload) {
  * Uses the linked Google Sheet (the form's response spreadsheet) as persistent storage.
  */
 function getRetrySheet() {
-  var form = FormApp.getActiveForm();
-  // Get the linked spreadsheet (Form responses must be linked to a Sheet)
-  // If not linked, create the sheet using the form's response destination
-  var sheetId = form.getDestinationId();
+  try {
+    var form = FormApp.getActiveForm();
+    if (!form) return null;
 
-  if (!sheetId) {
-    // Form not linked to a spreadsheet — try using the script's bound spreadsheet
-    // Fallback: create a standalone spreadsheet
-    console.warn('[RetryQueue] Form has no linked spreadsheet. Retries will be stored in script properties.');
+    var sheetId = null;
+    try {
+      sheetId = form.getDestinationId();
+    } catch (destErr) {
+      // Form currently has no linked response destination
+      sheetId = null;
+    }
+
+    if (!sheetId) {
+      console.warn('[RetryQueue] Form has no linked spreadsheet. Retries skipped until a response destination spreadsheet is linked.');
+      return null;
+    }
+
+    var ss = SpreadsheetApp.openById(sheetId);
+    var sheet = ss.getSheetByName(RETRY_SHEET_NAME);
+
+    if (!sheet) {
+      // Create the retry queue sheet with headers
+      sheet = ss.insertSheet(RETRY_SHEET_NAME);
+      sheet.appendRow([
+        'submissionId',    // A: Google Forms response ID
+        'formId',          // B: Google Form ID
+        'payload',          // C: Full JSON payload (for retry)
+        'status',           // D: PENDING | RETRYING | COMPLETED | PERMANENTLY_FAILED
+        'attemptCount',    // E: Number of retry attempts
+        'lastAttempt',     // F: Timestamp of last attempt
+        'lastError',       // G: Error message from last attempt
+        'createdAt',       // H: When this row was added
+        'nextRetryAt'      // I: When to next retry (ISO timestamp)
+      ]);
+      sheet.hideSheet(); // Keep it hidden from users
+    }
+
+    return sheet;
+  } catch (err) {
+    console.warn('[RetryQueue] Could not access retry sheet: ' + err.message);
     return null;
   }
-
-  var ss = SpreadsheetApp.openById(sheetId);
-  var sheet = ss.getSheetByName(RETRY_SHEET_NAME);
-
-  if (!sheet) {
-    // Create the retry queue sheet with headers
-    sheet = ss.insertSheet(RETRY_SHEET_NAME);
-    sheet.appendRow([
-      'submissionId',    // A: Google Forms response ID
-      'formId',          // B: Google Form ID
-      'payload',          // C: Full JSON payload (for retry)
-      'status',           // D: PENDING | RETRYING | COMPLETED | PERMANENTLY_FAILED
-      'attemptCount',    // E: Number of retry attempts
-      'lastAttempt',     // F: Timestamp of last attempt
-      'lastError',       // G: Error message from last attempt
-      'createdAt',       // H: When this row was added
-      'nextRetryAt'      // I: When to next retry (ISO timestamp)
-    ]);
-    sheet.hideSheet(); // Keep it hidden from users
-  }
-
-  return sheet;
 }
 
 /**
@@ -398,7 +506,7 @@ function retryFailed() {
   var sheet = getRetrySheet();
   if (!sheet) return;
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapan-crm-dev.loca.lt/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   if (!webhookUrl || !apiKey) {
@@ -568,19 +676,35 @@ function setScriptProperty(key, value) {
  *
  * Usage: Edit the values below, then run this function from the editor.
  */
+/**
+ * Automatically installs the form submission trigger so responses send automatically.
+ */
+function installTriggers() {
+  var form = FormApp.getActiveForm();
+  var triggers = ScriptApp.getUserTriggers(form);
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'onFormSubmit') {
+      console.log('✅ Form submit trigger is already active.');
+      return;
+    }
+  }
+  ScriptApp.newTrigger('onFormSubmit')
+    .forForm(form)
+    .onFormSubmit()
+    .create();
+  console.log('✅ Form submit trigger created! Every new submission will now automatically send to CRM.');
+}
+
+/**
+ * Run this once to configure the script and activate automatic submissions.
+ */
 function setup() {
-  // ⚠️  EDIT THESE VALUES BEFORE RUNNING  ⚠️
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://your-backend.com/api/webhooks/google-forms');
-  setScriptProperty('CRM_API_KEY', 'YOUR_GOOGLE_FORMS_WEBHOOK_SECRET_HERE');
+  // Live secure development tunnel with Cloudflare:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms');
+  setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
-  // Optional: Override field detection (uncomment and set if your form uses unusual question titles)
-  // setScriptProperty('FIELD_NAME', 'Student Full Name');
-  // setScriptProperty('FIELD_PHONE', 'WhatsApp Number');
-  // setScriptProperty('FIELD_EMAIL', 'Email Address');
-  // setScriptProperty('FIELD_COURSE', 'Which course are you interested in?');
+  // Automatically activate the live submit trigger
+  installTriggers();
 
-  console.log('Setup complete! Script Properties configured.');
-  console.log('Now set up the triggers:');
-  console.log('  1. onFormSubmit → Form Submit trigger');
-  console.log('  2. retryFailed → Time-driven trigger (every 5 minutes)');
+  console.log('Setup complete! Live trigger active.');
 }
