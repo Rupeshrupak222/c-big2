@@ -17,7 +17,7 @@ const crypto = require('crypto')
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const SOURCE = 'google_form'
-const DEFAULT_WEBHOOK_SECRET = ''
+const DEFAULT_WEBHOOK_SECRET = 'dev-only-google-forms-secret-replace-in-production'
 
 // Processing status values stored in GoogleFormsLeadLog.processingStatus
 const STATUS = {
