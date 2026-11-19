@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
+import { createLeadSocket } from '@/lib/socket-client'
 
 interface LeadData {
   id: string
@@ -141,6 +142,28 @@ export default function LeadsPage() {
     }
     fetchLeads()
   }, [isAdmin, isLeadAdmin, isTeamMember, dateFilter])
+
+  // Real-time lead updates via Socket.IO — no page refresh needed
+  const [isLiveConnected, setIsLiveConnected] = useState(false)
+  useEffect(() => {
+    let socket: any = null
+    try {
+      socket = createLeadSocket()
+      socket.on('connect', () => setIsLiveConnected(true))
+      socket.on('disconnect', () => setIsLiveConnected(false))
+      socket.on('NEW_LEAD', (newLead: any) => {
+        setLeads(prev => {
+          if (prev.some(l => l.id === newLead.id)) return prev
+          return [newLead, ...prev]
+        })
+      })
+    } catch (e) {
+      console.error('[Socket.IO Leads Error]:', e)
+    }
+    return () => {
+      if (socket) socket.disconnect()
+    }
+  }, [])
 
   // Fetch assignable people
   useEffect(() => {

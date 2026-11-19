@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { cn } from '@/lib/utils'
 import * as XLSX from 'xlsx'
+import { createLeadSocket } from '@/lib/socket-client'
 
 interface Lead {
   id: string
@@ -168,6 +169,47 @@ export default function ManagerLeadsPage() {
     loadLeads()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateFilter, statusFilter])
+
+  // Real-time live update stream via Socket.IO — receives new Google Form leads instantly without page refresh
+  const [isLiveConnected, setIsLiveConnected] = useState(false)
+  useEffect(() => {
+    let socket: any = null
+    try {
+      socket = createLeadSocket()
+
+      socket.on('connect', () => {
+        setIsLiveConnected(true)
+        console.log('⚡ [Socket.IO] Connected to live lead stream')
+      })
+
+      socket.on('disconnect', () => {
+        setIsLiveConnected(false)
+      })
+
+      socket.on('NEW_LEAD', (newLead: Lead) => {
+        console.log('🟢 [Socket.IO] Real-time lead received:', newLead)
+        // Automatically insert into table if not already present
+        setLeads(prev => {
+          if (prev.some(l => l.id === newLead.id)) return prev
+          return [newLead, ...prev]
+        })
+        // Notification banner
+        const studentName = newLead.name || 'New Student'
+        const studentPhone = newLead.mobile ? ` (${newLead.mobile})` : ''
+        const courseName = newLead.courseInterested?.name ? ` — ${newLead.courseInterested.name}` : ''
+        setActionSuccess(`🔔 New Google Form Lead: ${studentName}${studentPhone}${courseName}`)
+        setTimeout(() => {
+          setActionSuccess(prev => prev.includes('New Google Form Lead') ? '' : prev)
+        }, 8000)
+      })
+    } catch (e) {
+      console.error('[Socket.IO Leads Stream Error]:', e)
+    }
+
+    return () => {
+      if (socket) socket.disconnect()
+    }
+  }, [])
 
   // Filtered leads
   const filteredLeads = useMemo(() => {
@@ -343,11 +385,17 @@ export default function ManagerLeadsPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-500 font-bold">
               <Target className="w-5 h-5" />
             </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Manager Leads Hub</h1>
+            {isLiveConnected && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Live
+              </span>
+            )}
           </div>
           <p className="text-sm text-gray-500 mt-1">
             Review incoming student responses, distribute to Team Leaders, and export clean sheets.

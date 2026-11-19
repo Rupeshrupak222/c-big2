@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://winner-lafayette-cholesterol-lesser.trycloudflare.com/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -708,8 +708,8 @@ function installTriggers() {
  * Run this once to configure the script and activate automatic submissions.
  */
 function setup() {
-  // Live secure development tunnel with Cloudflare:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://winner-lafayette-cholesterol-lesser.trycloudflare.com/api/webhooks/google-forms');
+  // Live production webhook:
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://adyapancrm.in/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Automatically activate the live submit trigger
