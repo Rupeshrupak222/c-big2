@@ -669,6 +669,8 @@ enum UserRole {
   SUPER_ADMIN
   EMPLOYEE
   OPERATIONAL_HEAD
+  MANAGER
+  LEAD_GEN_TEAM_LEADER
 }
 
 enum LeadStatus {

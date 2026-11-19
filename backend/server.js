@@ -1713,13 +1713,43 @@ async function routeRequest(req, res) {
     const { getManagerDashboard } = require('./services/manager-service')
     const month = url.searchParams.get('month') || null
     sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
-    sendJson(res, 200, await getManagerDashboard(prisma, actor.id))
+    return
+  }
+
+  // GET /api/manager/leads — view leads (unassigned pool + leads for manager's teams)
+  if (req.method === 'GET' && path === '/api/manager/leads') {
+    const { getManagerLeads } = require('./services/manager-service')
+    const date = url.searchParams.get('date') || ''
+    const status = url.searchParams.get('status') || 'all'
+    const search = url.searchParams.get('search') || ''
+    const limit = Number(url.searchParams.get('limit')) || 200
+    try {
+      const result = await getManagerLeads(prisma, actor, { date, status, search, limit })
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/manager/leads]', err.message)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch manager leads' })
+    }
+    return
+  }
+
+  // POST /api/manager/leads/assign — assign leads to a team leader
+  if (req.method === 'POST' && path === '/api/manager/leads/assign') {
+    const { assignLeadsToTeamLeader } = require('./services/manager-service')
+    try {
+      const body = await readJsonBody(req)
+      const result = await assignLeadsToTeamLeader(prisma, actor, body)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[POST /api/manager/leads/assign]', err.message)
+      sendJson(res, 400, { success: false, message: err.message || 'Failed to assign leads' })
+    }
     return
   }
 
   if (req.method === 'GET' && path === '/api/manager/team-leaders') {
     const { getManagerTeamLeaders } = require('./services/manager-service')
-    sendJson(res, 200, await getManagerTeamLeaders(prisma, actor.id))
+    sendJson(res, 200, await getManagerTeamLeaders(prisma, actor))
     return
   }
 
@@ -6449,7 +6479,6 @@ async function routeRequest(req, res) {
     try {
       const leads = await prisma.lead.findMany({
         where,
-        take: dateParam ? undefined : 200,
         include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
         orderBy: { createdAt: 'desc' },
       })
