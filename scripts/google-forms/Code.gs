@@ -55,7 +55,7 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://winner-lafayette-cholesterol-lesser.trycloudflare.com/api/webhooks/google-forms';
   var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
@@ -217,9 +217,18 @@ function buildPayload(formResponse, apiKey) {
     ) {
       lead.name = val;
     }
-    // 3. Phone / Mobile / WhatsApp
-    else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'whatsapp', 'phone number', 'mobile number', 'contact number'])) {
-      lead.phone = val;
+    // 3. WhatsApp detection (isolated so blank WhatsApp doesn't overwrite primary phone)
+    else if (qLower.indexOf('whatsapp') !== -1) {
+      if (val) {
+        lead.whatsappNumber = val;
+        if (!lead.phone) lead.phone = val;
+      }
+    }
+    // 4. Phone / Mobile / Contact
+    else if (matchesField(question, phoneField, ['phone', 'mobile', 'contact', 'phone number', 'mobile number', 'contact number'])) {
+      if (val) {
+        lead.phone = val;
+      }
     }
     // 4. Email Address (supports personalEmail if both college email and personal email exist)
     else if (matchesField(question, emailField, ['email', 'email address', 'mail', 'e-mail'])) {
@@ -700,7 +709,7 @@ function installTriggers() {
  */
 function setup() {
   // Live secure development tunnel with Cloudflare:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://radios-conclusion-physiology-nitrogen.trycloudflare.com/api/webhooks/google-forms');
+  setScriptProperty('CRM_WEBHOOK_URL', 'https://winner-lafayette-cholesterol-lesser.trycloudflare.com/api/webhooks/google-forms');
   setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
 
   // Automatically activate the live submit trigger
