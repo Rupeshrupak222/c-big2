@@ -2,8 +2,8 @@ module.exports = {
   apps: [
     {
       name: "adyapan-crm-frontend",
-      script: ".next/standalone/server.js",
-      cwd: "/var/www/adyapan-backend/frontend",
+      script: "server.js",
+      cwd: "/var/www/adyapan-frontend",
       instances: 1,
       exec_mode: "fork",
       env: {
