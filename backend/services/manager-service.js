@@ -8,14 +8,74 @@ function toNumber(value) {
 }
 
 async function getManagerDashboard(prisma, managerId, month = null) {
-  const teams = await prisma.$queryRawUnsafe(`
+  let teams = await prisma.$queryRawUnsafe(`
     SELECT t.id, t.name, t."teamLeaderId", u.name as "teamLeaderName"
     FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
     WHERE t."managerId" = $1
   `, managerId)
 
+  // Fallback: if no teams explicitly assigned to this manager, list all active teams so manager is not blocked
   if (teams.length === 0) {
-    return { success: true, summary: { totalRevenue: 0, totalPending: 0, totalStudents: 0, totalTeamLeaders: 0, totalMembers: 0, totalEnrollments: 0 }, teams: [], teamLeaders: [] }
+    teams = await prisma.$queryRawUnsafe(`
+      SELECT t.id, t.name, t."teamLeaderId", u.name as "teamLeaderName"
+      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
+      ORDER BY u.name
+    `)
+  }
+
+  // Leads summary for Manager Dashboard
+  let leadsSummary = {
+    total: 0,
+    unassigned: 0,
+    googleForms: 0,
+    recent: [],
+  }
+  try {
+    const [totalLeads, unassignedLeads, googleFormsLeads, recentLeads] = await Promise.all([
+      prisma.lead.count(),
+      prisma.lead.count({
+        where: { teamId: null, assignedToId: null },
+      }),
+      prisma.lead.count({
+        where: { source: 'google_form' },
+      }),
+      prisma.lead.findMany({
+        take: 6,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          mobile: true,
+          email: true,
+          source: true,
+          status: true,
+          collegeName: true,
+          createdAt: true,
+          courseInterested: { select: { id: true, name: true } },
+          assignedTo: { select: { id: true, name: true } },
+          team: { select: { id: true, name: true } },
+        },
+      }),
+    ])
+
+    leadsSummary = {
+      total: totalLeads,
+      unassigned: unassignedLeads,
+      googleForms: googleFormsLeads,
+      recent: recentLeads,
+    }
+  } catch (leadErr) {
+    console.error('[getManagerDashboard] leads summary error:', leadErr.message)
+  }
+
+  if (teams.length === 0) {
+    return {
+      success: true,
+      summary: { totalRevenue: 0, totalPending: 0, totalStudents: 0, totalTeamLeaders: 0, totalMembers: 0, totalEnrollments: 0 },
+      leadsSummary,
+      teams: [],
+      teamLeaders: [],
+    }
   }
 
   const teamIds = teams.map(t => t.id)
@@ -75,6 +135,7 @@ async function getManagerDashboard(prisma, managerId, month = null) {
   return {
     success: true,
     summary: { totalRevenue, totalPending, totalStudents, totalTeamLeaders: teams.length, totalMembers, totalEnrollments: enrollments.length },
+    leadsSummary,
     teams: teamBreakdown,
     teamLeaders: teams.map(t => ({ id: t.teamLeaderId, name: t.teamLeaderName, teamId: t.id, teamName: t.name })),
   }

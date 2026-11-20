@@ -9,6 +9,7 @@ node_modules/
 .next/
 out/
 build/
+scratch/
 
 # Environment files — all variants, all directories
 .env
