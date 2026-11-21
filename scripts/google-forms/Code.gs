@@ -158,6 +158,7 @@ function buildPayload(formResponse, apiKey) {
   var emailField = getScriptProperty('FIELD_EMAIL');
   var courseField = getScriptProperty('FIELD_COURSE');
   var collegeField = getScriptProperty('FIELD_COLLEGE');
+  var referralField = getScriptProperty('FIELD_REFERRAL');
 
   var lead = {
     name: '',
@@ -167,7 +168,8 @@ function buildPayload(formResponse, apiKey) {
     collegeName: '',
     branchDepartment: '',
     yearOfStudy: '',
-    whatsappNumber: ''
+    whatsappNumber: '',
+    referralCode: ''
   };
 
   // Map form answers to CRM fields
@@ -249,6 +251,26 @@ function buildPayload(formResponse, apiKey) {
     // 7. Year of study
     else if (matchesField(question, null, ['year', 'year of study', 'passout', 'passing year'])) {
       lead.yearOfStudy = val;
+    }
+    // 8. Referral Code / Lead Gen ID (ADP Code, Counselor, etc.)
+    else if (
+      matchesField(question, referralField, [
+        'referral code',
+        'referral',
+        'ref code',
+        'counselor code',
+        'counselor',
+        'lead gen code',
+        'lead gen',
+        'employee code',
+        'emp code',
+        'emp id',
+        'agent code',
+        'adp code',
+        'referred by'
+      ])
+    ) {
+      lead.referralCode = val;
     }
   }
 

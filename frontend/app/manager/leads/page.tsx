@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Target, Download, Users, ExternalLink, Search, Calendar,
   CheckCircle2, AlertCircle, RefreshCw, Filter, ArrowRight,
-  FileSpreadsheet, UserPlus, Phone, Mail, Building2, BookOpen
+  FileSpreadsheet, UserPlus, Phone, Mail, Building2, BookOpen, UserCheck
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,30 @@ import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { cn } from '@/lib/utils'
 import * as XLSX from 'xlsx'
 import { createLeadSocket } from '@/lib/socket-client'
+
+interface LeadGenMember {
+  code: string
+  name: string
+  email: string
+  teamLeader: string
+  teamLeaderCode?: string
+  isTeamLeader?: boolean
+}
+
+const DEFAULT_LEAD_GEN_LIST: LeadGenMember[] = [
+  { code: 'ADP1212', name: 'Aditya Narendra Patil', email: 'aditya030904@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP0988', name: 'Nikhil Udapure', email: 'udapurenikhil150@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1639', name: 'Mohd Asad Khan', email: 'asad56230@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1297', name: 'Harshal Raju Warade', email: 'waradeharshal2004@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP0929', name: 'Abhishek Katre', email: 'abhishekkatre50@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1423', name: 'Charulata Bhojram Logade', email: 'charulogade01@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1537', name: 'Krutik Kongare', email: 'krutikkongare@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1245', name: 'Chetan Yadav', email: 'Yadavchetan051@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1555', name: 'Debabrata Bhunia', email: 'dreamboydebu07@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1329', name: 'Mantasha Khan', email: 'mantashakhan7279@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP0921', name: 'Himani Motghare', email: 'himanimotghare123@gmail.com', teamLeader: 'Hemant Raj' },
+  { code: 'ADP1499', name: 'Hemant Raj', email: 'Hemantsingh7004@gmail.com', teamLeader: 'Hemant Raj', isTeamLeader: true },
+]
 
 interface Lead {
   id: string
@@ -24,6 +48,13 @@ interface Lead {
   collegeName: string | null
   branchDepartment?: string | null
   yearOfStudy?: string | null
+  referralCode?: string | null
+  leadGen?: {
+    code: string
+    name: string
+    email?: string | null
+    teamLeader?: string | null
+  } | null
   createdAt: string
   assignedTo?: {
     id: string
@@ -71,6 +102,8 @@ export default function ManagerLeadsPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [dateFilter, setDateFilter] = useState('')
   const [selectedTlFilter, setSelectedTlFilter] = useState('all')
+  const [leadGenFilter, setLeadGenFilter] = useState('all')
+  const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>(DEFAULT_LEAD_GEN_LIST)
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
 
   // Distribution Modal
@@ -148,11 +181,15 @@ export default function ManagerLeadsPage() {
       if (dateFilter) params.append('date', dateFilter)
       if (statusFilter && statusFilter !== 'all') params.append('status', statusFilter)
       if (search) params.append('search', search)
+      if (leadGenFilter && leadGenFilter !== 'all') params.append('referralCode', leadGenFilter)
 
       const res = await authFetch(`/manager/leads?${params.toString()}`)
       const json = await res.json()
       if (json.success) {
         setLeads(json.leads || [])
+        if (json.leadGenList && Array.isArray(json.leadGenList) && json.leadGenList.length > 0) {
+          setLeadGenList(json.leadGenList)
+        }
       }
     } catch (err) {
       console.error('Failed to load manager leads:', err)
@@ -168,7 +205,7 @@ export default function ManagerLeadsPage() {
   useEffect(() => {
     loadLeads()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateFilter, statusFilter])
+  }, [dateFilter, statusFilter, leadGenFilter])
 
   // Real-time live update stream via Socket.IO — receives new Google Form leads instantly without page refresh
   const [isLiveConnected, setIsLiveConnected] = useState(false)
@@ -222,6 +259,12 @@ export default function ManagerLeadsPage() {
         if (tlId !== selectedTlFilter) return false
       }
 
+      // Lead Gen employee filter
+      if (leadGenFilter !== 'all') {
+        const ref = (l.referralCode || l.leadGen?.code || '').toLowerCase()
+        if (!ref.includes(leadGenFilter.toLowerCase())) return false
+      }
+
       // Search filter
       if (!search.trim()) return true
       const q = search.toLowerCase()
@@ -229,9 +272,10 @@ export default function ManagerLeadsPage() {
       const mobile = (l.mobile || '').toLowerCase()
       const email = (l.email || '').toLowerCase()
       const college = (l.collegeName || '').toLowerCase()
-      return name.includes(q) || mobile.includes(q) || email.includes(q) || college.includes(q)
+      const refCode = (l.referralCode || l.leadGen?.code || l.leadGen?.name || '').toLowerCase()
+      return name.includes(q) || mobile.includes(q) || email.includes(q) || college.includes(q) || refCode.includes(q)
     })
-  }, [leads, selectedTlFilter, search])
+  }, [leads, selectedTlFilter, leadGenFilter, search])
 
   // Stats
   const stats = useMemo(() => {
@@ -352,6 +396,8 @@ export default function ManagerLeadsPage() {
       'Assigned Team Leader': l.team?.teamLeader?.name || l.assignedTo?.name || 'Unassigned',
       'Team Name': l.team?.name || '',
       'Lead Source': l.source === 'google_form' ? 'Google Forms' : l.source,
+      'Lead Gen Employee': l.leadGen?.name || (l.referralCode ? l.referralCode : 'Direct'),
+      'Referral Code': l.referralCode || '',
       'Submitted Date': l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '',
     }))
 
@@ -370,6 +416,8 @@ export default function ManagerLeadsPage() {
       { wch: 20 }, // TL
       { wch: 18 }, // Team
       { wch: 16 }, // Source
+      { wch: 24 }, // Lead Gen Employee
+      { wch: 14 }, // Referral Code
       { wch: 14 }, // Date
     ]
 
@@ -522,6 +570,20 @@ export default function ManagerLeadsPage() {
               ))}
             </select>
 
+            {/* Lead Gen Filter */}
+            <select
+              value={leadGenFilter}
+              onChange={e => setLeadGenFilter(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium text-gray-700 dark:text-gray-200"
+            >
+              <option value="all">All Lead Gen (11)</option>
+              {leadGenList.map(lg => (
+                <option key={lg.code} value={lg.code}>
+                  {lg.name} ({lg.code})
+                </option>
+              ))}
+            </select>
+
             {/* Date Filter */}
             <div className="flex items-center gap-1.5">
               <input
@@ -667,7 +729,7 @@ export default function ManagerLeadsPage() {
                   <th className="py-3 px-3">Contact</th>
                   <th className="py-3 px-3">College & Branch</th>
                   <th className="py-3 px-3">Course / Domain</th>
-                  <th className="py-3 px-3">Source</th>
+                  <th className="py-3 px-3">Source & Lead Gen</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Assigned TL</th>
                   <th className="py-3 px-3">Date</th>
@@ -742,15 +804,30 @@ export default function ManagerLeadsPage() {
                         </span>
                       </td>
 
-                      {/* Source */}
+                      {/* Source & Lead Gen */}
                       <td className="py-3 px-3">
-                        {isGoogleForm ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-900/30 dark:text-purple-300">
-                            Google Forms
-                          </span>
-                        ) : (
-                          <span className="text-gray-500 text-[11px] capitalize">{lead.source || 'Direct'}</span>
-                        )}
+                        <div className="space-y-1">
+                          <div>
+                            {isGoogleForm ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-900/30 dark:text-purple-300">
+                                Google Forms
+                              </span>
+                            ) : (
+                              <span className="text-gray-500 text-[11px] capitalize">{lead.source || 'Direct'}</span>
+                            )}
+                          </div>
+                          {lead.referralCode ? (
+                            <div className="inline-flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded-md border border-blue-200 dark:border-blue-800 font-medium">
+                              <UserCheck className="w-3 h-3 flex-shrink-0 text-blue-600 dark:text-blue-400" />
+                              <span className="truncate max-w-[130px]" title={lead.leadGen?.name || lead.referralCode}>
+                                {lead.leadGen?.name ? lead.leadGen.name.split(' ')[0] : lead.referralCode}
+                              </span>
+                              <span className="text-[9px] text-blue-500 font-mono font-bold">({lead.leadGen?.code || lead.referralCode})</span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-gray-400 block">Direct / No Code</span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Status */}

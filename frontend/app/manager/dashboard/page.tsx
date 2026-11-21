@@ -21,6 +21,13 @@ type RecentLead = {
   source: string
   status: string
   collegeName?: string | null
+  referralCode?: string | null
+  leadGen?: {
+    name: string
+    code: string
+    email?: string | null
+    teamLeader?: string | null
+  } | null
   createdAt: string
   courseInterested?: { id: string; name: string } | null
   assignedTo?: { id: string; name: string } | null
@@ -411,9 +418,16 @@ export default function ManagerDashboardPage() {
                         <div className="truncate max-w-[200px]">{lead.courseInterested?.name || lead.collegeName || '—'}</div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
-                          {lead.source === 'google_form' ? 'Google Forms' : lead.source}
-                        </span>
+                        <div className="space-y-0.5">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                            {lead.source === 'google_form' ? 'Google Forms' : lead.source}
+                          </span>
+                          {lead.referralCode && (
+                            <div className="text-[10px] font-medium text-blue-600 dark:text-blue-400 truncate max-w-[130px]" title={lead.leadGen?.name || lead.referralCode}>
+                              👤 {lead.leadGen?.name ? `${lead.leadGen.name.split(' ')[0]} (${lead.leadGen.code})` : lead.referralCode}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3">
                         {isUnassigned ? (

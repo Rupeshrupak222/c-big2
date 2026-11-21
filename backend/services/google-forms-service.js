@@ -13,6 +13,7 @@
  */
 
 const crypto = require('crypto')
+const { resolveLeadGen } = require('./lead-gen-directory')
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -230,7 +231,9 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     : ((leadData.preferredLanguages || leadData.languages || leadData.preferred_languages || '').trim() || null)
   const crName = (leadData.crName || leadData.cr_name || '').trim() || null
   const crNumber = normalizePhone(leadData.crNumber || leadData.cr_number || leadData.crMobile || leadData.crPhone)
-  const referralCode = (leadData.referralCode || leadData.referral_code || leadData.referral || '').trim() || null
+  const rawReferralCode = (leadData.referralCode || leadData.referral_code || leadData.referral || '').trim() || null
+  const leadGenInfo = rawReferralCode ? resolveLeadGen(rawReferralCode) : null
+  const referralCode = leadGenInfo ? leadGenInfo.code : rawReferralCode
 
   // Validate mandatory fields
   if (!formId) {
@@ -460,7 +463,12 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       retryCount: 0,
     })
 
-    console.log(`[google-forms] Lead created: ${lead.id} from form ${formId} submission ${submissionId}`)
+    console.log(`[google-forms] Lead created: ${lead.id} from form ${formId} submission ${submissionId}${leadGenInfo ? ` (Lead Gen: ${leadGenInfo.name} - ${leadGenInfo.code})` : ''}`)
+
+    const enrichedLead = {
+      ...lead,
+      leadGen: leadGenInfo || (referralCode ? resolveLeadGen(referralCode) : null),
+    }
 
     return {
       statusCode: 201,
@@ -468,7 +476,7 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         success: true,
         message: 'Lead created successfully',
         leadId: lead.id,
-        lead,
+        lead: enrichedLead,
       },
     }
   } catch (err) {
