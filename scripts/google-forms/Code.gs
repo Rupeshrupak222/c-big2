@@ -252,22 +252,36 @@ function buildPayload(formResponse, apiKey) {
     else if (matchesField(question, null, ['year', 'year of study', 'passout', 'passing year'])) {
       lead.yearOfStudy = val;
     }
-    // 8. Referral Code / Lead Gen ID (ADP Code, Counselor, etc.)
+    // 8. Scholarship / Promo Code (isolated so student discounts never overwrite employee tracking)
+    else if (containsAny(qLower, ['scholarship', 'discount', 'coupon', 'promo', '30%'])) {
+      lead.scholarshipCode = val;
+    }
+    // 9. Counselor / Lead Gen / Employee ID (ADP Code tracking)
     else if (
+      !containsAny(qLower, ['scholarship', 'discount', 'coupon', 'promo', '30%']) &&
       matchesField(question, referralField, [
-        'referral code',
-        'referral',
-        'ref code',
         'counselor code',
+        'counselor id',
         'counselor',
-        'lead gen code',
-        'lead gen',
         'employee code',
+        'employee id',
         'emp code',
         'emp id',
+        'lead gen code',
+        'lead gen id',
+        'lead gen',
+        'coordinator code',
+        'coordinator id',
+        'coordinator',
+        'campus ambassador',
         'agent code',
         'adp code',
-        'referred by'
+        'adp id',
+        'adp',
+        'referred by',
+        'referral code',
+        'referral',
+        'ref code'
       ])
     ) {
       lead.referralCode = val;

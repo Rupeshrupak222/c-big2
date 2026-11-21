@@ -131,15 +131,24 @@ function resolveLeadGen(input) {
     }
   }
 
-  // Return formatted generic code if unrecognized
-  return {
-    code: normalizedCode,
-    name: raw,
-    email: null,
-    teamLeader: 'Hemant Raj',
-    teamLeaderCode: 'ADP1499',
-    isUnregistered: true,
+  // Ignore scholarship / promo / discount coupon codes (e.g., ADYADI30, SCHOLAR, DISCOUNT)
+  if (/^(ADY|SCHOLAR|DISCOUNT|COUPON|OFFER)/i.test(normalizedCode) || /%\d*/.test(normalizedCode)) {
+    return null
   }
+
+  // If it explicitly looks like an ADP employee code (e.g., ADP9999) but is not in directory yet
+  if (/^ADP\d+$/i.test(normalizedCode)) {
+    return {
+      code: normalizedCode,
+      name: raw,
+      email: null,
+      teamLeader: 'Hemant Raj',
+      teamLeaderCode: 'ADP1499',
+      isUnregistered: true,
+    }
+  }
+
+  return null
 }
 
 /**
