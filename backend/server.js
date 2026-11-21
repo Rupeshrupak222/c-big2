@@ -1662,11 +1662,23 @@ async function routeRequest(req, res) {
             courseInterested: { select: { id: true, name: true } },
           },
         }).catch(() => null)
-        const leadToBroadcast = fullLead || result.body.lead
+        const rawLead = fullLead || result.body.lead
+        let leadToBroadcast = rawLead
+        if (rawLead) {
+          try {
+            const { resolveLeadGen } = require('./services/lead-gen-directory')
+            leadToBroadcast = {
+              ...rawLead,
+              leadGen: rawLead.referralCode ? resolveLeadGen(rawLead.referralCode) : (rawLead.leadGen || null),
+            }
+          } catch (_) {
+            leadToBroadcast = rawLead
+          }
+        }
         if (leadToBroadcast) {
           io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
           io.emit('NEW_LEAD', leadToBroadcast)
-          console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})`)
+          console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
         }
       } catch (broadcastErr) {
         console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
@@ -1745,9 +1757,10 @@ async function routeRequest(req, res) {
     const date = url.searchParams.get('date') || ''
     const status = url.searchParams.get('status') || 'all'
     const search = url.searchParams.get('search') || ''
+    const referralCode = url.searchParams.get('referralCode') || url.searchParams.get('leadGen') || ''
     const limit = Number(url.searchParams.get('limit')) || 200
     try {
-      const result = await getManagerLeads(prisma, actor, { date, status, search, limit })
+      const result = await getManagerLeads(prisma, actor, { date, status, search, referralCode, limit })
       sendJson(res, 200, result)
     } catch (err) {
       console.error('[GET /api/manager/leads]', err.message)

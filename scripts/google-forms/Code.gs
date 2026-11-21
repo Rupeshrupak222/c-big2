@@ -158,6 +158,7 @@ function buildPayload(formResponse, apiKey) {
   var emailField = getScriptProperty('FIELD_EMAIL');
   var courseField = getScriptProperty('FIELD_COURSE');
   var collegeField = getScriptProperty('FIELD_COLLEGE');
+  var referralField = getScriptProperty('FIELD_REFERRAL');
 
   var lead = {
     name: '',
@@ -167,7 +168,8 @@ function buildPayload(formResponse, apiKey) {
     collegeName: '',
     branchDepartment: '',
     yearOfStudy: '',
-    whatsappNumber: ''
+    whatsappNumber: '',
+    referralCode: ''
   };
 
   // Map form answers to CRM fields
@@ -249,6 +251,40 @@ function buildPayload(formResponse, apiKey) {
     // 7. Year of study
     else if (matchesField(question, null, ['year', 'year of study', 'passout', 'passing year'])) {
       lead.yearOfStudy = val;
+    }
+    // 8. Scholarship / Promo Code (isolated so student discounts never overwrite employee tracking)
+    else if (containsAny(qLower, ['scholarship', 'discount', 'coupon', 'promo', '30%'])) {
+      lead.scholarshipCode = val;
+    }
+    // 9. Counselor / Lead Gen / Employee ID (ADP Code tracking)
+    else if (
+      !containsAny(qLower, ['scholarship', 'discount', 'coupon', 'promo', '30%']) &&
+      matchesField(question, referralField, [
+        'counselor code',
+        'counselor id',
+        'counselor',
+        'employee code',
+        'employee id',
+        'emp code',
+        'emp id',
+        'lead gen code',
+        'lead gen id',
+        'lead gen',
+        'coordinator code',
+        'coordinator id',
+        'coordinator',
+        'campus ambassador',
+        'agent code',
+        'adp code',
+        'adp id',
+        'adp',
+        'referred by',
+        'referral code',
+        'referral',
+        'ref code'
+      ])
+    ) {
+      lead.referralCode = val;
     }
   }
 

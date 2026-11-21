@@ -287,3 +287,34 @@ FROM "GoogleFormsLeadLog"
 GROUP BY "processingStatus"
 ORDER BY count DESC;
 ```
+
+---
+
+## 10. Lead Gen Team Pre-filled Links & Referral Attribution
+
+Each of the 11 Lead Gen employees under Team Leader Hemant Raj (`ADP1499`) has an assigned Employee ID (`ADPxxxx`).
+
+### Employee Code Mapping
+
+| Employee Name | Employee Code | Email | Team Leader |
+|---|---|---|---|
+| Aditya Narendra Patil | `ADP1212` | aditya030904@gmail.com | Hemant Raj (`ADP1499`) |
+| Nikhil Udapure | `ADP0988` | udapurenikhil150@gmail.com | Hemant Raj (`ADP1499`) |
+| Mohd Asad Khan | `ADP1639` | asad56230@gmail.com | Hemant Raj (`ADP1499`) |
+| Harshal Raju Warade | `ADP1297` | waradeharshal2004@gmail.com | Hemant Raj (`ADP1499`) |
+| Abhishek Katre | `ADP0929` | abhishekkatre50@gmail.com | Hemant Raj (`ADP1499`) |
+| Charulata Bhojram Logade | `ADP1423` | charulogade01@gmail.com | Hemant Raj (`ADP1499`) |
+| Krutik Kongare | `ADP1537` | krutikkongare@gmail.com | Hemant Raj (`ADP1499`) |
+| Chetan Yadav | `ADP1245` | Yadavchetan051@gmail.com | Hemant Raj (`ADP1499`) |
+| Debabrata Bhunia | `ADP1555` | dreamboydebu07@gmail.com | Hemant Raj (`ADP1499`) |
+| Mantasha Khan | `ADP1329` | mantashakhan7279@gmail.com | Hemant Raj (`ADP1499`) |
+| Himani Motghare | `ADP0921` | himanimotghare123@gmail.com | Hemant Raj (`ADP1499`) |
+| Hemant Raj (TL) | `ADP1499` | Hemantsingh7004@gmail.com | Hemant Raj (`ADP1499`) |
+
+### How to configure Google Form Pre-filled Links
+1. Open Master Google Form in edit mode.
+2. Add a new Short-answer question: **Referral Code**.
+3. Click 3-dot menu (`⋮`) → **Get pre-filled link**.
+4. In the Referral Code box, type `ADP1212` and click **Get Link**.
+5. Copy link and replace the code at the end for each employee (`...&entry.XXXX=ADPxxxx`).
+

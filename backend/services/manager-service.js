@@ -2,6 +2,8 @@
  * Manager Service — handles dashboard and team data for MANAGER role
  */
 
+const { resolveLeadGen, getAllLeadGen } = require('./lead-gen-directory')
+
 function toNumber(value) {
   if (value === null || value === undefined) return 0
   return Number(value)
@@ -50,6 +52,7 @@ async function getManagerDashboard(prisma, managerId, month = null) {
           source: true,
           status: true,
           collegeName: true,
+          referralCode: true,
           createdAt: true,
           courseInterested: { select: { id: true, name: true } },
           assignedTo: { select: { id: true, name: true } },
@@ -58,11 +61,17 @@ async function getManagerDashboard(prisma, managerId, month = null) {
       }),
     ])
 
+    const enrichedRecent = recentLeads.map(l => ({
+      ...l,
+      leadGen: l.referralCode ? resolveLeadGen(l.referralCode) : null,
+    }))
+
     leadsSummary = {
       total: totalLeads,
       unassigned: unassignedLeads,
       googleForms: googleFormsLeads,
-      recent: recentLeads,
+      recent: enrichedRecent,
+      leadGenList: getAllLeadGen(),
     }
   } catch (leadErr) {
     console.error('[getManagerDashboard] leads summary error:', leadErr.message)
@@ -214,7 +223,7 @@ async function getManagerTeamLeaders(prisma, actorOrId) {
  * - Leads assigned to teams under this manager
  */
 async function getManagerLeads(prisma, actor, options = {}) {
-  const { date, status, search, limit = 200 } = options
+  const { date, status, search, referralCode, limit = 200 } = options
 
   let managedTeamIds = []
   if (actor.role === 'ADMIN') {
@@ -260,6 +269,13 @@ async function getManagerLeads(prisma, actor, options = {}) {
     where.createdAt = { gte: dayStart, lte: dayEnd }
   }
 
+  // Specific Lead Gen employee filter (ADP code or keyword)
+  if (referralCode && referralCode !== 'all') {
+    const resolved = resolveLeadGen(referralCode)
+    const codeMatch = resolved?.code || referralCode
+    where.referralCode = { contains: codeMatch, mode: 'insensitive' }
+  }
+
   // Search filter
   if (search) {
     const s = String(search).trim()
@@ -270,6 +286,7 @@ async function getManagerLeads(prisma, actor, options = {}) {
           { mobile: { contains: s } },
           { email: { contains: s, mode: 'insensitive' } },
           { collegeName: { contains: s, mode: 'insensitive' } },
+          { referralCode: { contains: s, mode: 'insensitive' } },
         ],
       },
     ]
@@ -286,7 +303,17 @@ async function getManagerLeads(prisma, actor, options = {}) {
     orderBy: { createdAt: 'desc' },
   })
 
-  return { success: true, count: leads.length, leads }
+  const enrichedLeads = leads.map(l => ({
+    ...l,
+    leadGen: l.referralCode ? resolveLeadGen(l.referralCode) : null,
+  }))
+
+  return {
+    success: true,
+    count: enrichedLeads.length,
+    leads: enrichedLeads,
+    leadGenList: getAllLeadGen(),
+  }
 }
 
 /**
