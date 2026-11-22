@@ -1,11 +1,11 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Target, Download, Users, ExternalLink, Search, Calendar,
-  CheckCircle2, AlertCircle, RefreshCw, Filter, ArrowRight,
-  FileSpreadsheet, UserPlus, Phone, Mail, Building2, BookOpen, UserCheck
+  Target, Download, ExternalLink, Search,
+  CheckCircle2, RefreshCw, ArrowRight,
+  FileSpreadsheet, UserPlus, Phone, Mail, Building2, UserCheck
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
