@@ -105,7 +105,8 @@ export default function LoginPage() {
   }
 
   function redirectAfterLogin(activeRole: string) {
-    if (activeRole === 'manager')            router.replace('/manager/dashboard')
+    if (activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen') router.replace('/lead-gen/dashboard')
+    else if (activeRole === 'manager')            router.replace('/manager/dashboard')
     else if (activeRole === 'teamlead')      router.replace('/team-leads')
     else if (activeRole === 'teammember')    router.replace('/employee-dashboard')
     else if (activeRole === 'hr')            router.replace('/hr/dashboard')
