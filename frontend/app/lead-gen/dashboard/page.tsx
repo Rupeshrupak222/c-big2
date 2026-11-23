@@ -190,6 +190,35 @@ export default function LeadGenDashboardPage() {
 
           const isTeamLeadAttributed = Boolean(refCode)
 
+          // Update personal stats for individual employee view
+          let updatedCurrentEmployee = prev.currentEmployee
+          let updatedMyRecentLeads = prev.myRecentLeads || []
+
+          if (prev.isIndividualEmployee && prev.currentEmployee) {
+            const myEmpCode = prev.currentEmployee.employeeId.toUpperCase()
+            const isMyLead = refCode && (myEmpCode === refCode || myEmpCode.includes(refCode) || refCode.includes(myEmpCode))
+            if (isMyLead) {
+              const alreadyInMyRecent = updatedMyRecentLeads.some(l => l.id === newLead.id)
+              if (!alreadyInMyRecent) {
+                updatedMyRecentLeads = [newLead, ...updatedMyRecentLeads].slice(0, 50)
+                const currentToday = prev.currentEmployee.stats.todayCount + 1
+                const currentTotal = prev.currentEmployee.stats.totalCount + 1
+                const currentMonth = prev.currentEmployee.stats.monthCount + 1
+                updatedCurrentEmployee = {
+                  ...prev.currentEmployee,
+                  stats: {
+                    ...prev.currentEmployee.stats,
+                    todayCount: currentToday,
+                    monthCount: currentMonth,
+                    totalCount: currentTotal,
+                    remainingToday: Math.max(0, prev.currentEmployee.stats.dailyTarget - currentToday),
+                    targetPercent: Math.min(100, Math.round((currentToday / prev.currentEmployee.stats.dailyTarget) * 100)),
+                  },
+                }
+              }
+            }
+          }
+
           return {
             ...prev,
             summary: {
@@ -200,6 +229,8 @@ export default function LeadGenDashboardPage() {
             },
             members: updatedMembers,
             recentLeads: updatedRecent,
+            currentEmployee: updatedCurrentEmployee,
+            myRecentLeads: updatedMyRecentLeads,
           }
         })
       })
