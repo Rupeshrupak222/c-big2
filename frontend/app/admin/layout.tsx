@@ -19,6 +19,7 @@ import { getVerifiedAuth, getAuthRole, logout, ensureInactivityWatcher } from '@
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
   { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: Users,           label: 'Lead Gen Team', href: '/lead-gen/dashboard' },
   { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
   { icon: ShoppingCart,    label: 'Sales',         href: '/admin/sales' },
   { icon: DollarSign,      label: 'Payments',      href: '/admin/payments' },
