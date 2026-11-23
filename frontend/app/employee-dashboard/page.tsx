@@ -1,10 +1,40 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { EmployeeDashboardContent } from '@/components/employee-dashboard/employee-dashboard-content'
 import { ClientOnly } from '@/components/providers/client-only'
+import { getProfile } from '@/lib/profile-store'
+
+const LEAD_GEN_EMAILS = [
+  'hemantsingh7004@gmail.com',
+  'aditya030904@gmail.com',
+  'udapurenikhil150@gmail.com',
+  'asad56230@gmail.com',
+  'waradeharshal2004@gmail.com',
+  'abhishekkatre50@gmail.com',
+  'charulogade01@gmail.com',
+  'krutikkongare@gmail.com',
+  'yadavchetan051@gmail.com',
+  'dreamboydebu07@gmail.com',
+  'mantashakhan7279@gmail.com',
+  'himanimotghare123@gmail.com',
+]
 
 export default function EmployeeDashboardPage() {
+  const router = useRouter()
+
+  useEffect(() => {
+    try {
+      const p = getProfile()
+      const email = (p?.email || '').toLowerCase().trim()
+      const empId = (p?.employeeId || '').toUpperCase().trim()
+      if (LEAD_GEN_EMAILS.includes(email) || empId.startsWith('ADP')) {
+        router.replace('/lead-gen/dashboard')
+      }
+    } catch {}
+  }, [router])
+
   return (
     <ClientOnly fallback={<Skeleton />}>
       <EmployeeDashboardContent />
