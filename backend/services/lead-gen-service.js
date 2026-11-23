@@ -139,19 +139,30 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   const overallTargetPercent = teamDailyTarget > 0 ? Math.min(100, Math.round((todayTeamLeads / teamDailyTarget) * 100)) : 0
 
   // Identify if caller is a specific Lead Gen employee
+  const employeeParam = String(options.employee || '').trim()
+  const actorEmployeeId = String(actor?.employeeId || '').toUpperCase().trim()
   const actorEmail = String(actor?.email || '').trim().toLowerCase()
+
   let matchedMember = null
 
-  // Check by employeeId first
-  const actorEmployeeId = String(actor?.employeeId || '').toUpperCase().trim()
-  if (actorEmployeeId && LEAD_GEN_DIRECTORY[actorEmployeeId]) {
-    matchedMember = LEAD_GEN_DIRECTORY[actorEmployeeId]
+  // 1. Check by explicit employee query param from frontend (code, email, or name)
+  if (employeeParam && employeeParam.toLowerCase() !== 'all') {
+    matchedMember = resolveLeadGen(employeeParam)
   }
 
-  // If not matched by code, check by email
+  // 2. Check by authenticated actor's employeeId
+  if (!matchedMember && actorEmployeeId) {
+    matchedMember = resolveLeadGen(actorEmployeeId)
+  }
+
+  // 3. Check by authenticated actor's email
   if (!matchedMember && actorEmail) {
-    const all = getAllLeadGen()
-    matchedMember = all.find(m => m.email && m.email.toLowerCase() === actorEmail) || null
+    matchedMember = resolveLeadGen(actorEmail)
+  }
+
+  // 4. Fallback: check by authenticated actor's name
+  if (!matchedMember && actor?.name) {
+    matchedMember = resolveLeadGen(actor.name)
   }
 
   const isIndividualEmployee = Boolean(matchedMember && !matchedMember.isTeamLeader)
@@ -209,15 +220,16 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
  * Get paginated and filtered leads list for the Lead Gen Hub
  */
 async function getLeadGenLeads(prisma, actor, options = {}) {
-  const { date, search, employeeCode, limit = 200 } = options
+  const { date, search, employeeCode, employee, limit = 200 } = options
 
   const where = {
     referralCode: { not: null },
   }
 
-  if (employeeCode && employeeCode !== 'all') {
-    const resolved = resolveLeadGen(employeeCode)
-    const codeMatch = resolved?.code || employeeCode
+  const targetCode = employeeCode || employee || ''
+  if (targetCode && targetCode !== 'all') {
+    const resolved = resolveLeadGen(targetCode)
+    const codeMatch = resolved?.code || targetCode
     where.referralCode = { contains: codeMatch, mode: 'insensitive' }
   }
 

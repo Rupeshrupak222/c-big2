@@ -28,6 +28,10 @@ function LeadGenSidebar({
     ? { label: 'Back to Admin Panel', href: '/admin/dashboard' }
     : role === 'manager'
     ? { label: 'Back to Manager Panel', href: '/manager/dashboard' }
+    : role === 'teammember'
+    ? { label: 'Back to Employee Panel', href: '/employee-dashboard' }
+    : role === 'teamlead'
+    ? { label: 'Back to Team Leader Panel', href: '/team-leads' }
     : null
 
   return (

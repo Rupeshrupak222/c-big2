@@ -7,6 +7,7 @@ import {
   UserCheck, ArrowLeft, ExternalLink, Copy, Check
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { cn } from '@/lib/utils'
@@ -69,6 +70,24 @@ export default function LeadGenLeadsPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search)
+        const qEmp = urlParams.get('employee') || urlParams.get('code')
+        if (qEmp) {
+          setEmployeeFilter(qEmp)
+          return
+        }
+      }
+      const profile = getProfile()
+      const code = profile?.employeeId || ''
+      if (code && code.startsWith('ADP') && code !== 'ADP1499') {
+        setEmployeeFilter(code)
+      }
+    } catch {}
+  }, [])
 
   useEffect(() => {
     loadLeads()

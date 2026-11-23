@@ -8,7 +8,8 @@ import {
   RefreshCw, Phone, Mail, Building2, UserCheck, ArrowRight,
   ExternalLink, Sparkles, TrendingUp, AlertCircle, Share2, Trophy
 } from 'lucide-react'
-import { authFetch } from '@/lib/auth'
+import { authFetch, getVerifiedAuth } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { cn } from '@/lib/utils'
@@ -99,11 +100,35 @@ export default function LeadGenDashboardPage() {
   const [isLiveConnected, setIsLiveConnected] = useState(false)
 
   // Fetch Dashboard data
-  async function loadDashboard() {
+  async function loadDashboard(overrideEmployee?: string) {
     setLoading(true)
     setError('')
     try {
-      const res = await authFetch('/lead-gen/dashboard')
+      let empParam = overrideEmployee || ''
+      if (!empParam && typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search)
+        empParam = urlParams.get('employee') || urlParams.get('emp') || ''
+      }
+
+      if (!empParam) {
+        const profile = getProfile()
+        if (profile?.employeeId) {
+          empParam = profile.employeeId
+        } else if (profile?.email) {
+          empParam = profile.email
+        }
+      }
+
+      if (!empParam) {
+        try {
+          const auth = await getVerifiedAuth()
+          if (auth?.user?.employeeId) empParam = auth.user.employeeId
+          else if (auth?.user?.email) empParam = auth.user.email
+        } catch {}
+      }
+
+      const q = empParam ? `?employee=${encodeURIComponent(empParam)}` : ''
+      const res = await authFetch(`/lead-gen/dashboard${q}`)
       const json = await res.json()
       if (json.success) {
         setData(json)
@@ -303,6 +328,17 @@ export default function LeadGenDashboardPage() {
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh
+            </Button>
+
+            <Button
+              onClick={() => loadDashboard('all')}
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 text-xs text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-xl"
+              title="View full team leader overview"
+            >
+              <Users className="w-3.5 h-3.5" />
+              Team Overview
             </Button>
 
             <Link href="/lead-gen/leads">
@@ -787,8 +823,15 @@ export default function LeadGenDashboardPage() {
                           {member.name.charAt(0)}
                         </div>
                         <div>
-                          <p className="font-semibold text-gray-900 dark:text-white">{member.name}</p>
-                          <span className="text-[10px] text-gray-400">Team Hemant</span>
+                          <button
+                            type="button"
+                            onClick={() => loadDashboard(member.employeeId)}
+                            className="font-semibold text-gray-900 dark:text-white hover:text-purple-600 transition-colors text-left"
+                            title="Click to view employee workspace"
+                          >
+                            {member.name}
+                          </button>
+                          <span className="text-[10px] text-gray-400 block">Team Hemant</span>
                         </div>
                       </div>
                     </td>

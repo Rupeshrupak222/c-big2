@@ -825,6 +825,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
+  else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER', 'TEAM_MEMBER', 'MANAGER', 'HR']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
@@ -1758,8 +1759,9 @@ async function routeRequest(req, res) {
     const { getLeadGenDashboard } = require('./services/lead-gen-service')
     const date = url.searchParams.get('date') || ''
     const month = url.searchParams.get('month') || ''
+    const employee = url.searchParams.get('employee') || url.searchParams.get('employeeId') || url.searchParams.get('email') || ''
     try {
-      const data = await getLeadGenDashboard(prisma, actor, { date, month })
+      const data = await getLeadGenDashboard(prisma, actor, { date, month, employee })
       sendJson(res, 200, data)
     } catch (err) {
       console.error('[GET /api/lead-gen/dashboard]', err.message)
@@ -1773,7 +1775,7 @@ async function routeRequest(req, res) {
     const { getLeadGenLeads } = require('./services/lead-gen-service')
     const date = url.searchParams.get('date') || ''
     const search = url.searchParams.get('search') || ''
-    const employeeCode = url.searchParams.get('employeeCode') || url.searchParams.get('referralCode') || ''
+    const employeeCode = url.searchParams.get('employeeCode') || url.searchParams.get('referralCode') || url.searchParams.get('employee') || ''
     const limit = Number(url.searchParams.get('limit')) || 200
     try {
       const result = await getLeadGenLeads(prisma, actor, { date, search, employeeCode, limit })
