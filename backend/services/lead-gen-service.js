@@ -138,9 +138,33 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   const teamDailyTarget = allMembers.length * DAILY_TARGET_PER_EMPLOYEE
   const overallTargetPercent = teamDailyTarget > 0 ? Math.min(100, Math.round((todayTeamLeads / teamDailyTarget) * 100)) : 0
 
-  // Check if caller is specifically a single Lead Gen employee (filter view)
-  const actorEmployeeId = String(actor?.employeeId || '').toUpperCase()
-  const isIndividualEmployee = actorEmployeeId && LEAD_GEN_DIRECTORY[actorEmployeeId] && !LEAD_GEN_DIRECTORY[actorEmployeeId].isTeamLeader
+  // Identify if caller is a specific Lead Gen employee
+  const actorEmail = String(actor?.email || '').trim().toLowerCase()
+  let matchedMember = null
+
+  // Check by employeeId first
+  const actorEmployeeId = String(actor?.employeeId || '').toUpperCase().trim()
+  if (actorEmployeeId && LEAD_GEN_DIRECTORY[actorEmployeeId]) {
+    matchedMember = LEAD_GEN_DIRECTORY[actorEmployeeId]
+  }
+
+  // If not matched by code, check by email
+  if (!matchedMember && actorEmail) {
+    const all = getAllLeadGen()
+    matchedMember = all.find(m => m.email && m.email.toLowerCase() === actorEmail) || null
+  }
+
+  const isIndividualEmployee = Boolean(matchedMember && !matchedMember.isTeamLeader)
+  const currentMember = isIndividualEmployee ? matchedMember : null
+
+  const myStats = currentMember ? (codeStats[currentMember.code] || { today: 0, month: 0, total: 0 }) : null
+  const myRecentLeads = currentMember
+    ? allLeads.filter(l => {
+        if (!l.referralCode) return false
+        const r = resolveLeadGen(l.referralCode)
+        return r && r.code === currentMember.code
+      }).slice(0, 50).map(l => ({ ...l, leadGen: currentMember }))
+    : []
 
   return {
     success: true,
@@ -161,8 +185,23 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
     },
     members: memberPerformance,
     recentLeads: teamRecentLeads,
-    isIndividualEmployee: Boolean(isIndividualEmployee),
-    currentEmployeeId: isIndividualEmployee ? actorEmployeeId : null,
+    isIndividualEmployee,
+    currentEmployee: currentMember ? {
+      name: currentMember.name,
+      employeeId: currentMember.code,
+      email: currentMember.email,
+      teamLeader: currentMember.teamLeader,
+      teamLeaderCode: currentMember.teamLeaderCode,
+      stats: {
+        todayCount: myStats?.today || 0,
+        monthCount: myStats?.month || 0,
+        totalCount: myStats?.total || 0,
+        dailyTarget: DAILY_TARGET_PER_EMPLOYEE,
+        remainingToday: Math.max(0, DAILY_TARGET_PER_EMPLOYEE - (myStats?.today || 0)),
+        targetPercent: Math.min(100, Math.round(((myStats?.today || 0) / DAILY_TARGET_PER_EMPLOYEE) * 100)),
+      },
+    } : null,
+    myRecentLeads,
   }
 }
 
