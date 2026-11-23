@@ -214,6 +214,19 @@ export default function LeadGenDashboardPage() {
     })
   }, [data?.recentLeads, selectedMemberFilter, searchQuery])
 
+  // Filtered leads for individual employee view
+  const myFilteredLeads = useMemo(() => {
+    const list = data?.myRecentLeads || []
+    if (!searchQuery.trim()) return list
+    const q = searchQuery.toLowerCase()
+    return list.filter(l =>
+      (l.name || '').toLowerCase().includes(q) ||
+      (l.mobile || '').toLowerCase().includes(q) ||
+      (l.collegeName || '').toLowerCase().includes(q) ||
+      (l.courseInterested?.name || '').toLowerCase().includes(q)
+    )
+  }, [data?.myRecentLeads, searchQuery])
+
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center p-16">
@@ -241,19 +254,6 @@ export default function LeadGenDashboardPage() {
 
   const currentEmp = data?.currentEmployee
   const isIndividual = Boolean(data?.isIndividualEmployee && currentEmp)
-
-  // Filtered leads for individual employee view
-  const myFilteredLeads = useMemo(() => {
-    const list = data?.myRecentLeads || []
-    if (!searchQuery.trim()) return list
-    const q = searchQuery.toLowerCase()
-    return list.filter(l =>
-      (l.name || '').toLowerCase().includes(q) ||
-      (l.mobile || '').toLowerCase().includes(q) ||
-      (l.collegeName || '').toLowerCase().includes(q) ||
-      (l.courseInterested?.name || '').toLowerCase().includes(q)
-    )
-  }, [data?.myRecentLeads, searchQuery])
 
   // ══════════════════════════════════════════════════════════════════════════
   // 1. INDIVIDUAL LEAD GEN EMPLOYEE WORKSPACE
