@@ -104,8 +104,36 @@ export default function LoginPage() {
     }
   }
 
-  function redirectAfterLogin(activeRole: string) {
-    if (activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen') router.replace('/lead-gen/dashboard')
+  function redirectAfterLogin(activeRole: string, userEmail = '') {
+    const normEmail = (userEmail || email).trim().toLowerCase()
+    const LEAD_GEN_EMAILS = [
+      'hemantsingh7004@gmail.com',
+      'aditya030904@gmail.com',
+      'udapurenikhil150@gmail.com',
+      'asad56230@gmail.com',
+      'waradeharshal2004@gmail.com',
+      'abhishekkatre50@gmail.com',
+      'charulogade01@gmail.com',
+      'krutikkongare@gmail.com',
+      'yadavchetan051@gmail.com',
+      'dreamboydebu07@gmail.com',
+      'mantashakhan7279@gmail.com',
+      'himanimotghare123@gmail.com',
+    ]
+
+    let isLeadGen = LEAD_GEN_EMAILS.includes(normEmail)
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('crm_profile') : null
+      if (raw) {
+        const p = JSON.parse(raw)
+        if (p.company && p.company.toLowerCase().includes('lead gen')) isLeadGen = true
+        if (p.designation && p.designation.toLowerCase().includes('lead gen')) isLeadGen = true
+      }
+    } catch {}
+
+    if (isLeadGen || activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen') {
+      router.replace('/lead-gen/dashboard')
+    }
     else if (activeRole === 'manager')            router.replace('/manager/dashboard')
     else if (activeRole === 'teamlead')      router.replace('/team-leads')
     else if (activeRole === 'teammember')    router.replace('/employee-dashboard')
