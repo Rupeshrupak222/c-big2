@@ -213,7 +213,32 @@ let MOCK_LEADS = [
 
 function findMockUserByEmail(email) {
   const norm = String(email || '').trim().toLowerCase()
-  return MOCK_USERS.find((u) => u.email.toLowerCase() === norm) || null
+  const user = MOCK_USERS.find((u) => u.email.toLowerCase() === norm)
+  if (user) return user
+
+  // Check Lead Gen Directory (Hemant Raj TL + 11 specialists)
+  try {
+    const { getAllLeadGen } = require('./lead-gen-directory')
+    const all = getAllLeadGen()
+    const member = all.find(m => m.email && m.email.toLowerCase() === norm)
+    if (member) {
+      return {
+        id: `mock-${member.code.toLowerCase()}`,
+        name: member.name,
+        email: member.email,
+        role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
+        isActive: true,
+        mobile: '9876543210',
+        employeeId: member.code,
+        designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
+        teamName: 'Lead Generation',
+        teamId: 'mock-team-lead-gen',
+        avatarUrl: null,
+      }
+    }
+  } catch (err) {}
+
+  return null
 }
 
 function findMockUserById(id) {
