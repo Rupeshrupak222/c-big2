@@ -23,8 +23,15 @@ function LeadGenSidebar({
   collapsed: boolean; mobile?: boolean; pathname: string
   onClose?: () => void; onCollapse?: () => void; onLogout: () => void
 }) {
-  const role = getAuthRole()
-  const isManagerOrAdmin = role === 'manager' || role === 'admin'
+  const returnDestination = role === 'admin'
+    ? { label: 'Back to Admin Panel', href: '/admin/dashboard' }
+    : role === 'manager'
+    ? { label: 'Back to Manager Panel', href: '/manager/dashboard' }
+    : role === 'teamlead'
+    ? { label: 'Back to TL Panel', href: '/team-leads' }
+    : role === 'teammember'
+    ? { label: 'Back to Employee Panel', href: '/employee-dashboard' }
+    : null
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800">
@@ -82,9 +89,9 @@ function LeadGenSidebar({
           )
         })}
 
-        {/* Manager Return Link (for Managers inspecting Lead Gen) */}
-        {isManagerOrAdmin && (
-          <Link href="/manager/dashboard" onClick={onClose}>
+        {/* Role Return Link */}
+        {returnDestination && (
+          <Link href={returnDestination.href} onClick={onClose}>
             <div className={cn(
               'group relative flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors mt-4 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-500/10 border border-orange-200/50 dark:border-orange-900/30',
               collapsed && 'justify-center'
@@ -92,7 +99,7 @@ function LeadGenSidebar({
               <div className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-orange-500/10">
                 <ArrowLeft className="w-4 h-4 text-orange-600" />
               </div>
-              {!collapsed && <span className="text-xs font-semibold truncate">Back to Manager Panel</span>}
+              {!collapsed && <span className="text-xs font-semibold truncate">{returnDestination.label}</span>}
             </div>
           </Link>
         )}
