@@ -166,6 +166,9 @@ async function requireAuthenticatedActor(prisma, req, allowedRoles) {
 
 async function activateNewSession(prisma, userId) {
   const sessionId = crypto.randomBytes(24).toString('hex')
+  if (String(userId || '').startsWith('mock-')) {
+    return sessionId
+  }
   try {
     await prisma.user.update({
       where: { id: userId },
