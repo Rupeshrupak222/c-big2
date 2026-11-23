@@ -23,6 +23,7 @@ function LeadGenSidebar({
   collapsed: boolean; mobile?: boolean; pathname: string
   onClose?: () => void; onCollapse?: () => void; onLogout: () => void
 }) {
+  const role = getAuthRole()
   const returnDestination = role === 'admin'
     ? { label: 'Back to Admin Panel', href: '/admin/dashboard' }
     : role === 'manager'
