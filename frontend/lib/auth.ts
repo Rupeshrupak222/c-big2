@@ -178,7 +178,7 @@ function normalizeDbRole(value: unknown): LoginRole | null {
   const role = String(value || '').toUpperCase()
   if (role === 'SUPER_ADMIN') return 'superadmin'
   if (role === 'ADMIN') return 'admin'
-  if (role === 'TEAM_LEADER') return 'teamlead'
+  if (role === 'TEAM_LEADER' || role === 'LEAD_GEN_TEAM_LEADER') return 'teamlead'
   if (role === 'SALES_MEMBER' || role === 'TEAM_MEMBER') return 'teammember'
   if (role === 'HR') return 'hr'
   if (role === 'TECH_LEAD') return 'tech_lead'
@@ -327,7 +327,7 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   const token = data.token
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
   localStorage.setItem('crm_access_token', token)
-  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Lax${isHttps ? '; Secure' : ''}`
+  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Strict${isHttps ? '; Secure' : ''}`
   if (data.sessionId) {
     localStorage.setItem(SESSION_ID_KEY, data.sessionId)
   }
@@ -417,7 +417,7 @@ export async function signInWithPassword(email: string, password: string, role: 
   const token = data.token
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
   localStorage.setItem('crm_access_token', token)
-  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Lax${isHttps ? '; Secure' : ''}`
+  document.cookie = `crm_access_token=${token}; path=/; max-age=86400; SameSite=Strict${isHttps ? '; Secure' : ''}`
   if (data.sessionId) {
     localStorage.setItem(SESSION_ID_KEY, data.sessionId)
   }

@@ -122,14 +122,24 @@ export default function LeadsPage() {
 
   function openCallbackModal(lead: LeadData) {
     const d = new Date(Date.now() + 60 * 60 * 1000)
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
     setCallbackLead(lead)
-    setCallbackDate(d.toISOString().slice(0, 10))
-    setCallbackTime(d.toTimeString().slice(0, 5))
+    setCallbackDate(`${y}-${m}-${day}`)
+    setCallbackTime(`${hh}:${mm}`)
     setCallbackNote('')
   }
 
   async function handleSaveCallback() {
     if (!callbackLead || !callbackDate || !callbackTime) return
+    const parsed = new Date(`${callbackDate}T${callbackTime}:00`)
+    if (isNaN(parsed.getTime())) {
+      alert('Please enter a valid date and time')
+      return
+    }
     setCallbackSaving(true)
     try {
       const res = await authFetch('/callbacks', {
@@ -137,7 +147,7 @@ export default function LeadsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           leadId: callbackLead.id,
-          scheduledAt: `${callbackDate}T${callbackTime}:00`,
+          scheduledAt: parsed.toISOString(),
           note: callbackNote || undefined,
         }),
       })

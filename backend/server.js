@@ -815,24 +815,24 @@ async function routeRequest(req, res) {
   else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
-  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'MANAGER', 'ADMIN']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
-  else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER', 'TEAM_MEMBER', 'MANAGER', 'HR']
-  else if (path.startsWith('/api/callbacks')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER', 'MANAGER', 'HR', 'TEAM_MEMBER']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TEAM_MEMBER', 'MANAGER', 'HR']
+  else if (path.startsWith('/api/callbacks')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'MANAGER', 'HR', 'TEAM_MEMBER']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
@@ -954,13 +954,15 @@ async function routeRequest(req, res) {
 
       let user = null
       let isMockUser = false
+      let dbError = null
       try {
         user = await prisma.user.findUnique({ where: { email } })
       } catch (dbErr) {
-        console.warn('[auth/login] Database unavailable, falling back to mock user store:', dbErr.message)
+        dbError = dbErr
+        console.warn('[auth/login] Database unavailable:', dbErr.message)
       }
 
-      if (!user) {
+      if (!user && dbError && process.env.NODE_ENV !== 'production') {
         const { findMockUserByEmail, isValidMockPassword } = require('./services/mock-store')
         const mock = findMockUserByEmail(email)
         if (mock && isValidMockPassword(email, password)) {
@@ -976,22 +978,13 @@ async function routeRequest(req, res) {
       }
 
       if (!isMockUser) {
-        let isMatch = false
-        if (user.passwordHash) {
-          const bcrypt = require('bcryptjs')
-          try {
-            isMatch = await bcrypt.compare(password, user.passwordHash)
-          } catch (e) {}
+        if (!user.passwordHash) {
+          sendJson(res, 400, { success: false, message: 'No password set. Please initialize your password.' })
+          return
         }
 
-        // Allow demo/mock password fallback if database password comparison fails
-        if (!isMatch) {
-          const { isValidMockPassword } = require('./services/mock-store')
-          if (isValidMockPassword(email, password)) {
-            isMatch = true
-          }
-        }
-
+        const bcrypt = require('bcryptjs')
+        const isMatch = await bcrypt.compare(password, user.passwordHash)
         if (!isMatch) {
           const result = recordFailedLogin(email)
           const msg = result.attemptsRemaining > 0
@@ -6336,9 +6329,13 @@ async function routeRequest(req, res) {
     const dateParam = url.searchParams.get('date') || null
     try {
       sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
-    } catch {
-      const { getMockLeads } = require('./services/mock-store')
-      sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        const { getMockLeads } = require('./services/mock-store')
+        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+        return
+      }
+      throw err
     }
     return
   }
@@ -6772,9 +6769,13 @@ async function routeRequest(req, res) {
         orderBy: { createdAt: 'desc' },
       })
       sendJson(res, 200, { success: true, leads })
-    } catch {
-      const { getMockLeads } = require('./services/mock-store')
-      sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        const { getMockLeads } = require('./services/mock-store')
+        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+        return
+      }
+      throw err
     }
     return
   }

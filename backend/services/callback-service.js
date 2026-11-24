@@ -2,14 +2,17 @@
  * callback-service.js
  * Automated Follow-Up Reminders & Callback Scheduler
  *
- * Full Prisma implementation with in-memory mock fallback for offline dev.
+ * Full Prisma implementation with in-memory mock fallback for non-production offline dev.
  */
 
 'use strict'
 
 const { getMockLeads, findMockUserById } = require('./mock-store')
 
-// ── In-memory mock store (used when DB is unreachable) ───────────────────────
+const ACTIVE_STATUSES = ['PENDING', 'RESCHEDULED']
+const VALID_STATUSES = ['PENDING', 'DONE', 'MISSED', 'RESCHEDULED']
+
+// ── In-memory mock store (used only when NODE_ENV !== 'production' and DB is unreachable) ──
 const mockCallbacks = []
 let mockIdCounter = 1
 let loggedOfflineWarning = false
@@ -18,10 +21,14 @@ function mockId() {
   return `mock-cb-${mockIdCounter++}`
 }
 
+function allowMockFallback() {
+  return process.env.NODE_ENV !== 'production'
+}
+
 function isMockMode(prisma) {
+  if (!allowMockFallback()) return false
   try {
-    if (!prisma || typeof prisma.$queryRaw !== 'function') return true
-    return false
+    return !prisma || typeof prisma.$queryRaw !== 'function'
   } catch {
     return true
   }
@@ -123,7 +130,7 @@ function mockGetToday(actorId) {
   const now = new Date()
   const { end } = todayRange()
   const list = mockCallbacks
-    .filter(c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) <= end)
+    .filter(c => c.assignedToId === actorId && ACTIVE_STATUSES.includes(c.status) && new Date(c.scheduledAt) <= end)
     .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
     .map(c => ({ ...sanitize(enrichMockCallback(c)), isOverdue: new Date(c.scheduledAt) < now }))
   return { success: true, callbacks: list, count: list.length, _mock: true }
@@ -132,7 +139,7 @@ function mockGetToday(actorId) {
 function mockGetAll(actorId, role, filters = {}) {
   const { status, days, leadId, page = 1, limit = 50 } = filters
   const skip = (Number(page) - 1) * Number(limit)
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
 
   let list = isAdmin ? [...mockCallbacks] : mockCallbacks.filter(c => c.assignedToId === actorId)
   if (status) list = list.filter(c => c.status === status)
@@ -148,7 +155,7 @@ function mockGetAll(actorId, role, filters = {}) {
 }
 
 function mockUpdate(actorId, role, id, updateData) {
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
   const idx = mockCallbacks.findIndex(c => c.id === id)
   if (idx === -1) throw new Error('Callback not found')
   if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
@@ -157,7 +164,7 @@ function mockUpdate(actorId, role, id, updateData) {
 }
 
 function mockDelete(actorId, role, id) {
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
   const idx = mockCallbacks.findIndex(c => c.id === id)
   if (idx === -1) throw new Error('Callback not found')
   if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
@@ -168,7 +175,7 @@ function mockDelete(actorId, role, id) {
 function mockOverdueCount(actorId) {
   const now = new Date()
   const count = mockCallbacks.filter(
-    c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) < now
+    c => c.assignedToId === actorId && ACTIVE_STATUSES.includes(c.status) && new Date(c.scheduledAt) < now
   ).length
   return { success: true, overdueCount: count, _mock: true }
 }
@@ -204,6 +211,7 @@ async function createCallback(prisma, actorId, data) {
     })
     return { success: true, callback: sanitize(cb) }
   } catch (err) {
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockCreate(leadId, targetUserId, scheduledDate, note)
   }
@@ -223,7 +231,7 @@ async function getTodayCallbacks(prisma, actorId) {
     const callbacks = await prisma.callbackReminder.findMany({
       where: {
         assignedToId: actorId,
-        status: 'PENDING',
+        status: { in: ACTIVE_STATUSES },
         scheduledAt: { lte: end },
       },
       include: {
@@ -235,6 +243,7 @@ async function getTodayCallbacks(prisma, actorId) {
     const enriched = callbacks.map(c => ({ ...sanitize(c), isOverdue: c.scheduledAt < now }))
     return { success: true, callbacks: enriched, count: enriched.length }
   } catch (err) {
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockGetToday(actorId)
   }
@@ -245,7 +254,7 @@ async function getTodayCallbacks(prisma, actorId) {
 async function getAllCallbacks(prisma, actorId, role, filters = {}) {
   const { status, days, leadId, page = 1, limit = 50 } = filters
   const skip = (Number(page) - 1) * Number(limit)
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
 
   if (isMockMode(prisma)) {
     return mockGetAll(actorId, role, filters)
@@ -254,7 +263,7 @@ async function getAllCallbacks(prisma, actorId, role, filters = {}) {
   try {
     const where = {}
     if (!isAdmin) where.assignedToId = actorId
-    if (status) where.status = status
+    if (status && VALID_STATUSES.includes(status)) where.status = status
     if (leadId) where.leadId = leadId
     if (days) {
       const { end } = nDaysRange(Number(days))
@@ -277,6 +286,7 @@ async function getAllCallbacks(prisma, actorId, role, filters = {}) {
 
     return { success: true, callbacks: callbacks.map(sanitize), total, page: Number(page), limit: Number(limit) }
   } catch (err) {
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockGetAll(actorId, role, filters)
   }
@@ -286,14 +296,19 @@ async function getAllCallbacks(prisma, actorId, role, filters = {}) {
 
 async function updateCallback(prisma, actorId, role, id, data) {
   const { status, note, scheduledAt } = data
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
+
+  if (status && !VALID_STATUSES.includes(status)) {
+    throw new Error('Invalid callback status')
+  }
 
   const updateData = { updatedAt: new Date() }
   if (status) updateData.status = status
   if (note !== undefined) updateData.note = note
   if (scheduledAt) {
     const d = new Date(scheduledAt)
-    if (!isNaN(d.getTime())) updateData.scheduledAt = d
+    if (isNaN(d.getTime())) throw new Error('Invalid scheduledAt date')
+    updateData.scheduledAt = d
   }
 
   if (isMockMode(prisma)) {
@@ -315,7 +330,8 @@ async function updateCallback(prisma, actorId, role, id, data) {
     })
     return { success: true, callback: sanitize(cb) }
   } catch (err) {
-    if (err.message === 'Callback not found' || err.message === 'Forbidden') throw err
+    if (err.message === 'Callback not found' || err.message === 'Forbidden' || err.message === 'Invalid callback status' || err.message === 'Invalid scheduledAt date') throw err
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockUpdate(actorId, role, id, updateData)
   }
@@ -324,7 +340,7 @@ async function updateCallback(prisma, actorId, role, id, data) {
 // ── DELETE ───────────────────────────────────────────────────────────────────
 
 async function deleteCallback(prisma, actorId, role, id) {
-  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(role)
 
   if (isMockMode(prisma)) {
     return mockDelete(actorId, role, id)
@@ -338,6 +354,7 @@ async function deleteCallback(prisma, actorId, role, id) {
     return { success: true }
   } catch (err) {
     if (err.message === 'Callback not found' || err.message === 'Forbidden') throw err
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockDelete(actorId, role, id)
   }
@@ -354,10 +371,11 @@ async function getOverdueCount(prisma, actorId) {
 
   try {
     const count = await prisma.callbackReminder.count({
-      where: { assignedToId: actorId, status: 'PENDING', scheduledAt: { lt: now } },
+      where: { assignedToId: actorId, status: { in: ACTIVE_STATUSES }, scheduledAt: { lt: now } },
     })
     return { success: true, overdueCount: count }
   } catch (err) {
+    if (!allowMockFallback()) throw err
     logOfflineFallback(err)
     return mockOverdueCount(actorId)
   }

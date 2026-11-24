@@ -45,7 +45,7 @@ export function CallbackBell() {
       const now = new Date()
       const list: Callback[] = (data.callbacks || []).map((c: Callback) => ({
         ...c,
-        isOverdue: c.status === 'PENDING' && new Date(c.scheduledAt) < now,
+        isOverdue: (c.status === 'PENDING' || c.status === 'RESCHEDULED') && new Date(c.scheduledAt) < now,
       }))
       setCallbacks(list)
       setOverdueCount(list.filter(c => c.isOverdue).length)

@@ -509,8 +509,9 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       }
     }
 
-    // Offline mock dev mode fallback (DB unreachable, connection refused, or IP denied access)
+    // Offline mock dev mode fallback (non-production only)
     if (
+      process.env.NODE_ENV !== 'production' &&
       err.message &&
       (err.message.includes("Can't reach database server") ||
         err.message.includes('connect') ||

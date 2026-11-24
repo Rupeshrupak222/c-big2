@@ -89,21 +89,26 @@ async function getAuthenticatedActor(prisma, req) {
   const email = String(decoded.email || '').trim().toLowerCase()
   if (!email) throw authError('Authenticated user email is unavailable', 401)
 
+  const isDevMockAllowed = process.env.NODE_ENV !== 'production'
   const tokenRole = String(decoded.role || '').toUpperCase()
   if (tokenRole === 'TECH' || tokenRole === 'TECH_LEAD') {
     try {
       let dbUser = null
+      let dbErr = null
       try {
         dbUser = await prisma.user.findUnique({ where: { email } })
-      } catch (dbErr) {
-        console.warn('[auth-service] DB error during tech auth, checking mock:', dbErr.message)
+      } catch (err) {
+        dbErr = err
       }
-      if (!dbUser) {
+      if (!dbUser && dbErr && isDevMockAllowed) {
+        console.warn('[auth-service] DB error during tech auth, using dev mock:', dbErr.message)
         const { findMockUserByEmail } = require('./mock-store')
         const mock = findMockUserByEmail(email)
         if (mock && mock.isActive) {
           dbUser = mock
         }
+      } else if (dbErr) {
+        throw dbErr
       }
       if (!dbUser || !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
       return {
@@ -126,30 +131,29 @@ async function getAuthenticatedActor(prisma, req) {
 
   try {
     let actor = null
+    let dbErr = null
     try {
       actor = await prisma.user.findUnique({ where: { email } })
-    } catch (dbErr) {
-      console.warn('[auth-service] DB error, checking mock fallback for:', email)
+    } catch (err) {
+      dbErr = err
     }
 
-    if (!actor) {
+    if (!actor && dbErr && isDevMockAllowed) {
+      console.warn('[auth-service] DB unavailable in dev, using mock fallback for:', email)
       const { findMockUserByEmail } = require('./mock-store')
       const mock = findMockUserByEmail(email)
       if (mock && mock.isActive) {
         return mock
       }
+    } else if (dbErr) {
+      throw dbErr
     }
 
     if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
     return actor
   } catch (err) {
     if (err.statusCode) throw err
-    console.warn('[auth-service] DB unavailable, checking mock fallback for:', email)
-    const { findMockUserByEmail } = require('./mock-store')
-    const mock = findMockUserByEmail(email)
-    if (mock) {
-      return mock
-    }
+    console.error('[auth-service] DB error resolving actor:', err.message)
     throw authError('Database connection error. Please try again in a moment.', 503)
   }
 }

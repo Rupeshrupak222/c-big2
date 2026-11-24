@@ -267,6 +267,9 @@ function findMockUserById(id) {
 }
 
 function isValidMockPassword(email, password) {
+  if (process.env.NODE_ENV === 'production') return false
+  const user = findMockUserByEmail(email)
+  if (!user) return false
   const validPasswords = ['admin@12345', 'admin123', 'admin@123', 'lead@12345', 'lead123', 'password', '123456', 'admin']
   return validPasswords.includes(String(password || '').trim().toLowerCase())
 }

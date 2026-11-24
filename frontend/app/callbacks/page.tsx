@@ -54,6 +54,27 @@ function isOverdue(scheduledAt: string): boolean {
   return new Date(scheduledAt) < new Date()
 }
 
+function isActiveStatus(status: CallbackStatus): boolean {
+  return status === 'PENDING' || status === 'RESCHEDULED'
+}
+
+function toLocalDateInput(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function toLocalTimeInput(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function toUtcIso(dateStr: string, timeStr: string): string {
+  const parsed = new Date(`${dateStr}T${timeStr}:00`)
+  if (isNaN(parsed.getTime())) throw new Error('Invalid date or time')
+  return parsed.toISOString()
+}
+
 const STATUS_COLORS: Record<CallbackStatus, string> = {
   PENDING: 'bg-amber-100 text-amber-700 border-amber-200',
   DONE: 'bg-emerald-100 text-emerald-700 border-emerald-200',
@@ -96,8 +117,8 @@ function ScheduleModal({
     setNote(initial?.note || '')
     setErr('')
     const d = new Date(Date.now() + 60 * 60 * 1000)
-    setDate(d.toISOString().slice(0, 10))
-    setTime(d.toTimeString().slice(0, 5))
+    setDate(toLocalDateInput(d))
+    setTime(toLocalTimeInput(d))
 
     const role = getAuthRole()
     const endpoints =
@@ -130,7 +151,7 @@ function ScheduleModal({
     setSaving(true)
     setErr('')
     try {
-      await onSave({ leadId: leadId.trim(), scheduledAt: `${date}T${time}:00`, note })
+      await onSave({ leadId: leadId.trim(), scheduledAt: toUtcIso(date, time), note })
       onClose()
     } catch (e: any) {
       setErr(e.message || 'Failed to save')
@@ -250,8 +271,8 @@ function RescheduleModal({
   useEffect(() => {
     if (open && cb) {
       const d = new Date(Date.now() + 24 * 60 * 60 * 1000)
-      setDate(d.toISOString().slice(0, 10))
-      setTime(d.toTimeString().slice(0, 5))
+      setDate(toLocalDateInput(d))
+      setTime(toLocalTimeInput(d))
       setNote(cb.note || '')
       setErr('')
     }
@@ -261,7 +282,7 @@ function RescheduleModal({
     if (!date || !time) return setErr('Date and time are required')
     setSaving(true)
     try {
-      await onSave(cb!.id, { status: 'RESCHEDULED', scheduledAt: `${date}T${time}:00`, note })
+      await onSave(cb!.id, { status: 'RESCHEDULED', scheduledAt: toUtcIso(date, time), note })
       onClose()
     } catch (e: any) {
       setErr(e.message || 'Failed')
@@ -342,7 +363,7 @@ export default function CallbacksPage() {
       const data = await res.json()
       const list: Callback[] = (data.callbacks || []).map((c: Callback) => ({
         ...c,
-        isOverdue: c.status === 'PENDING' && isOverdue(c.scheduledAt),
+        isOverdue: isActiveStatus(c.status) && isOverdue(c.scheduledAt),
       }))
       setCallbacks(list)
     } catch (e: any) {
@@ -360,7 +381,7 @@ export default function CallbacksPage() {
     function checkDue() {
       const now = new Date()
       callbacks.forEach(cb => {
-        if (cb.status !== 'PENDING') return
+        if (!isActiveStatus(cb.status)) return
         const due = new Date(cb.scheduledAt)
         const diff = due.getTime() - now.getTime()
         // Fire when due is within 1 min from now
@@ -447,8 +468,8 @@ export default function CallbacksPage() {
     )
   })
 
-  const overdue = filtered.filter(c => c.status === 'PENDING' && isOverdue(c.scheduledAt))
-  const upcoming = filtered.filter(c => c.status === 'PENDING' && !isOverdue(c.scheduledAt))
+  const overdue = filtered.filter(c => isActiveStatus(c.status) && isOverdue(c.scheduledAt))
+  const upcoming = filtered.filter(c => isActiveStatus(c.status) && !isOverdue(c.scheduledAt))
   const done = filtered.filter(c => c.status === 'DONE')
   const missed = filtered.filter(c => c.status === 'MISSED')
   const rescheduled = filtered.filter(c => c.status === 'RESCHEDULED')
@@ -461,7 +482,7 @@ export default function CallbacksPage() {
   ]
 
   function CallbackRow({ cb }: { cb: Callback }) {
-    const over = cb.status === 'PENDING' && isOverdue(cb.scheduledAt)
+    const over = isActiveStatus(cb.status) && isOverdue(cb.scheduledAt)
     return (
       <div className={`flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-4 border-b border-gray-100 dark:border-gray-800 last:border-b-0 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${over ? 'bg-red-50/60 dark:bg-red-900/10' : ''}`}>
         {/* Left — pulse for overdue */}
@@ -502,7 +523,7 @@ export default function CallbacksPage() {
         </div>
 
         {/* Actions */}
-        {cb.status === 'PENDING' && (
+        {isActiveStatus(cb.status) && (
           <div className="flex gap-2 flex-shrink-0">
             <button
               onClick={() => handleMarkDone(cb.id)}
@@ -660,9 +681,9 @@ export default function CallbacksPage() {
               <Section title="🔴 Overdue" items={overdue} icon={AlertCircle} emptyMsg="No overdue callbacks 🎉" />
             )}
             {(statusFilter === 'ALL' || statusFilter === 'PENDING') && (
-              <Section title="⏰ Upcoming Today" items={upcoming} icon={Clock} emptyMsg="No upcoming callbacks scheduled" />
+              <Section title="⏰ Upcoming" items={upcoming} icon={Clock} emptyMsg="No upcoming callbacks scheduled" />
             )}
-            {(statusFilter === 'ALL' || statusFilter === 'RESCHEDULED') && rescheduled.length > 0 && (
+            {statusFilter === 'RESCHEDULED' && rescheduled.length > 0 && (
               <Section title="📅 Rescheduled" items={rescheduled} icon={CalendarClock} emptyMsg="" />
             )}
             {(statusFilter === 'ALL' || statusFilter === 'DONE') && done.length > 0 && (
