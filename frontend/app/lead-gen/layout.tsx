@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   BarChart3, Users, Target, LogOut, ChevronLeft,
-  ChevronRight, X, Shield, ArrowLeft,
+  ChevronRight, X, Shield, ArrowLeft, CalendarClock,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import { getVerifiedAuth, getAuthRole, logout, ensureInactivityWatcher } from '@
 const leadGenMenuItems = [
   { icon: BarChart3, label: 'Dashboard', href: '/lead-gen/dashboard' },
   { icon: Target, label: 'Leads Feed', href: '/lead-gen/leads' },
+  { icon: CalendarClock, label: 'Callbacks', href: '/callbacks' },
 ]
 
 function LeadGenSidebar({

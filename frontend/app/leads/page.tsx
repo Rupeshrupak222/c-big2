@@ -14,7 +14,7 @@ import {
   Search, Plus, Target, Users, Phone, Mail,
   MoreHorizontal, Eye, Edit, Trash2, Upload, FileSpreadsheet,
   FileText, Image as ImageIcon, Send, UserPlus, CheckCircle2,
-  XCircle, Clock, X, Download,
+  XCircle, Clock, X, Download, CalendarClock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
@@ -112,6 +112,44 @@ export default function LeadsPage() {
   const [directFileName, setDirectFileName] = useState('')
   const [directFileData, setDirectFileData] = useState<File | null>(null)
   const [directTarget, setDirectTarget] = useState('')
+
+  // Schedule Callback modal
+  const [callbackLead, setCallbackLead] = useState<LeadData | null>(null)
+  const [callbackDate, setCallbackDate] = useState('')
+  const [callbackTime, setCallbackTime] = useState('')
+  const [callbackNote, setCallbackNote] = useState('')
+  const [callbackSaving, setCallbackSaving] = useState(false)
+
+  function openCallbackModal(lead: LeadData) {
+    const d = new Date(Date.now() + 60 * 60 * 1000)
+    setCallbackLead(lead)
+    setCallbackDate(d.toISOString().slice(0, 10))
+    setCallbackTime(d.toTimeString().slice(0, 5))
+    setCallbackNote('')
+  }
+
+  async function handleSaveCallback() {
+    if (!callbackLead || !callbackDate || !callbackTime) return
+    setCallbackSaving(true)
+    try {
+      const res = await authFetch('/callbacks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: callbackLead.id,
+          scheduledAt: `${callbackDate}T${callbackTime}:00`,
+          note: callbackNote || undefined,
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.message || 'Failed to schedule callback')
+      setCallbackLead(null)
+    } catch (err: any) {
+      alert(err?.message || 'Failed to schedule callback')
+    } finally {
+      setCallbackSaving(false)
+    }
+  }
 
   // Distribute from existing leads
   const [showDistribute, setShowDistribute] = useState(false)
@@ -696,8 +734,9 @@ export default function LeadsPage() {
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-36">
+                          <DropdownMenuContent align="end" className="w-44">
                             <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openCallbackModal(lead)}><CalendarClock className="mr-2 h-4 w-4 text-orange-500" />Schedule Callback</DropdownMenuItem>
                             {(!isTeamMember || isLeadAdmin) && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
                             {(isAdmin || isLeadAdmin) && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
                           </DropdownMenuContent>
@@ -940,6 +979,49 @@ export default function LeadsPage() {
             <div className="flex justify-end gap-2 mt-5">
               <Button variant="outline" onClick={() => setEditLead(null)}>Cancel</Button>
               <Button className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSaveEdit}>Save Changes</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Schedule Callback Modal */}
+      {callbackLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setCallbackLead(null)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <CalendarClock className="h-5 w-5 text-orange-500" />
+                Schedule Callback
+              </h3>
+              <button onClick={() => setCallbackLead(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+              Lead: <span className="font-semibold text-gray-900 dark:text-white">{callbackLead.name}</span> ({callbackLead.mobile})
+            </p>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase">Date</label>
+                  <input type="date" value={callbackDate} onChange={e => setCallbackDate(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase">Time</label>
+                  <input type="time" value={callbackTime} onChange={e => setCallbackTime(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Note (optional)</label>
+                <textarea rows={3} value={callbackNote} onChange={e => setCallbackNote(e.target.value)} placeholder="e.g. Call back after 5 PM regarding Data Science fee" className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white resize-none" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <Button variant="outline" onClick={() => setCallbackLead(null)}>Cancel</Button>
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white" disabled={callbackSaving} onClick={handleSaveCallback}>
+                {callbackSaving ? 'Saving...' : 'Schedule Callback'}
+              </Button>
             </div>
           </div>
         </div>

@@ -826,6 +826,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER', 'TEAM_MEMBER', 'MANAGER', 'HR']
+  else if (path.startsWith('/api/callbacks')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER', 'MANAGER', 'HR', 'TEAM_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
@@ -1783,6 +1784,98 @@ async function routeRequest(req, res) {
     } catch (err) {
       console.error('[GET /api/lead-gen/leads]', err.message)
       sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen leads' })
+    }
+    return
+  }
+
+  // ── CALLBACK / FOLLOW-UP REMINDER ROUTES ─────────────────────────────────
+  // POST /api/callbacks — create a new callback reminder
+  if (req.method === 'POST' && path === '/api/callbacks') {
+    const { createCallback } = require('./services/callback-service')
+    try {
+      const body = await parseBody(req)
+      const result = await createCallback(prisma, actor.id, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      console.error('[POST /api/callbacks]', err.message)
+      sendJson(res, err.message.includes('required') ? 400 : 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks/today — pending + overdue callbacks due today
+  if (req.method === 'GET' && path === '/api/callbacks/today') {
+    const { getTodayCallbacks } = require('./services/callback-service')
+    try {
+      const result = await getTodayCallbacks(prisma, actor.id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks/today]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks/overdue-count — badge count for bell icon
+  if (req.method === 'GET' && path === '/api/callbacks/overdue-count') {
+    const { getOverdueCount } = require('./services/callback-service')
+    try {
+      const result = await getOverdueCount(prisma, actor.id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks/overdue-count]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks — all callbacks with filters (?status=PENDING&days=7&leadId=&page=1&limit=50)
+  if (req.method === 'GET' && path === '/api/callbacks') {
+    const { getAllCallbacks } = require('./services/callback-service')
+    try {
+      const filters = {
+        status: url.searchParams.get('status') || undefined,
+        days: url.searchParams.get('days') || undefined,
+        leadId: url.searchParams.get('leadId') || undefined,
+        page: url.searchParams.get('page') || 1,
+        limit: url.searchParams.get('limit') || 50,
+      }
+      const result = await getAllCallbacks(prisma, actor.id, actor.role, filters)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // PUT /api/callbacks/:id — update status/note/reschedule
+  if (req.method === 'PUT' && /^\/api\/callbacks\/[^/]+$/.test(path)) {
+    const { updateCallback } = require('./services/callback-service')
+    const id = path.split('/').pop()
+    try {
+      const body = await parseBody(req)
+      const result = await updateCallback(prisma, actor.id, actor.role, id, body)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[PUT /api/callbacks/:id]', err.message)
+      const status = err.message === 'Callback not found' ? 404 : err.message === 'Forbidden' ? 403 : 500
+      sendJson(res, status, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // DELETE /api/callbacks/:id
+  if (req.method === 'DELETE' && /^\/api\/callbacks\/[^/]+$/.test(path)) {
+    const { deleteCallback } = require('./services/callback-service')
+    const id = path.split('/').pop()
+    try {
+      const result = await deleteCallback(prisma, actor.id, actor.role, id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[DELETE /api/callbacks/:id]', err.message)
+      const status = err.message === 'Callback not found' ? 404 : err.message === 'Forbidden' ? 403 : 500
+      sendJson(res, status, { success: false, message: err.message })
     }
     return
   }

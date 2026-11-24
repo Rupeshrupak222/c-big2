@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { Search, Bell, Plus, Moon, Sun, Menu, X, MessageSquare, Mail } from 'lucide-react'
 import { io as socketIO } from 'socket.io-client'
 import { apiUrl } from '@/lib/api-base'
+import { CallbackBell } from '@/components/callbacks/CallbackBell'
 
 
 import { useTheme } from 'next-themes'
@@ -318,9 +319,14 @@ export function Header({ onMenuClick }: HeaderProps) {
             {/* Separator */}
             <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1" />
 
+            {/* Callback Bell */}
+            {!isTech && (
+              <div className="flex items-center px-1">
+                <CallbackBell />
+              </div>
+            )}
 
-            {/* Notifications Section */}
-            <div className="flex items-center px-1">
+            {/* Notifications Section */}            <div className="flex items-center px-1">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="relative w-9 h-9 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">

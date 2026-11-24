@@ -7,7 +7,7 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star, CalendarClock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -49,6 +49,7 @@ const teamLeadMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/team-leads' },
   { icon: Target, label: 'Lead Gen Team', href: '/lead-gen/dashboard' },
   { icon: Target, label: 'Leads', href: '/leads' },
+  { icon: CalendarClock, label: 'Callbacks', href: '/callbacks' },
   { icon: GraduationCap, label: 'Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
@@ -64,6 +65,7 @@ const teamMemberMenuItems = [
   { icon: LayoutDashboard, label: 'My Dashboard', href: '/employee-dashboard' },
   { icon: Target, label: 'Lead Gen Portal', href: '/lead-gen/dashboard' },
   { icon: Target, label: 'My Leads', href: '/leads' },
+  { icon: CalendarClock, label: 'Callbacks', href: '/callbacks' },
   { icon: GraduationCap, label: 'My Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
