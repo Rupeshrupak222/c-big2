@@ -159,7 +159,7 @@ export default function LeadGenLayout({ children }: { children: React.ReactNode 
 
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-hidden">
-        <Header onMobileMenuClick={() => setMobileOpen(true)} />
+        <Header onMenuClick={() => setMobileOpen(true)} />
         <main className="flex-1 overflow-y-auto">
           {children}
         </main>

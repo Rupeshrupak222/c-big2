@@ -6,17 +6,7 @@ import {
   Phone, Clock, CheckCircle2, AlertCircle, CalendarClock,
   Plus, RefreshCw, Search, ChevronDown, Trash2, Edit3, Bell, BellOff,
 } from 'lucide-react'
-import { apiUrl } from '@/lib/api-base'
-
-// ── Auth helpers ──────────────────────────────────────────────────────────────
-function getToken(): string | null {
-  if (typeof window === 'undefined') return null
-  return localStorage.getItem('crm_access_token')
-}
-function getSessionId(): string | null {
-  if (typeof window === 'undefined') return null
-  return localStorage.getItem('crm_session_id')
-}
+import { authFetch, getAuthRole } from '@/lib/auth'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,15 +35,6 @@ interface Callback {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  const token = getToken()
-  const sessionId = getSessionId()
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  if (sessionId) headers['X-Session-Id'] = sessionId
-  return headers
-}
 
 function formatDate(iso: string) {
   const d = new Date(iso)
@@ -101,27 +82,50 @@ function ScheduleModal({
   initial?: Partial<{ leadId: string; note: string }>
 }) {
   const [leadId, setLeadId] = useState(initial?.leadId || '')
+  const [leads, setLeads] = useState<CallbackLead[]>([])
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
   const [note, setNote] = useState(initial?.note || '')
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
 
-  // Reset on open
+  // Reset on open & load available leads for quick selection
   useEffect(() => {
-    if (open) {
-      setLeadId(initial?.leadId || '')
-      setNote(initial?.note || '')
-      setErr('')
-      // Default to 1 hour from now
-      const d = new Date(Date.now() + 60 * 60 * 1000)
-      setDate(d.toISOString().slice(0, 10))
-      setTime(d.toTimeString().slice(0, 5))
-    }
+    if (!open) return
+    setLeadId(initial?.leadId || '')
+    setNote(initial?.note || '')
+    setErr('')
+    const d = new Date(Date.now() + 60 * 60 * 1000)
+    setDate(d.toISOString().slice(0, 10))
+    setTime(d.toTimeString().slice(0, 5))
+
+    const role = getAuthRole()
+    const endpoints =
+      role === 'admin' || role === 'superadmin' || role === 'manager'
+        ? ['/admin/leads', '/lead-gen/leads']
+        : role === 'teamlead'
+        ? ['/team-leader/leads', '/lead-gen/leads']
+        : ['/sales/my-leads', '/lead-gen/leads']
+
+    ;(async () => {
+      for (const ep of endpoints) {
+        try {
+          const res = await authFetch(ep)
+          if (!res.ok) continue
+          const data = await res.json()
+          const list = Array.isArray(data) ? data : data.leads || data.myRecentLeads || []
+          if (list.length > 0) {
+            setLeads(list)
+            if (!initial?.leadId) setLeadId(list[0].id)
+            return
+          }
+        } catch { /* try next */ }
+      }
+    })()
   }, [open, initial?.leadId, initial?.note])
 
   async function handleSave() {
-    if (!leadId.trim()) return setErr('Lead ID is required')
+    if (!leadId.trim()) return setErr('Please select a lead or enter a Lead ID')
     if (!date || !time) return setErr('Date and time are required')
     setSaving(true)
     setErr('')
@@ -146,13 +150,27 @@ function ScheduleModal({
 
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Lead ID *</label>
-            <input
-              className="mt-1 w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-400"
-              placeholder="Enter lead ID"
-              value={leadId}
-              onChange={e => setLeadId(e.target.value)}
-            />
+            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Lead *</label>
+            {leads.length > 0 ? (
+              <select
+                className="mt-1 w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-400"
+                value={leadId}
+                onChange={e => setLeadId(e.target.value)}
+              >
+                {leads.map(l => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} {l.mobile ? `(${l.mobile})` : ''} — {l.id}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                className="mt-1 w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-400"
+                placeholder="Enter lead ID (e.g. lead-mock-01)"
+                value={leadId}
+                onChange={e => setLeadId(e.target.value)}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -319,7 +337,7 @@ export default function CallbacksPage() {
       const f = filter || statusFilter
       const params = new URLSearchParams({ limit: '100' })
       if (f && f !== 'ALL') params.set('status', f)
-      const res = await fetch(apiUrl(`/callbacks?${params}`), { headers: authHeaders() })
+      const res = await authFetch(`/callbacks?${params}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       const list: Callback[] = (data.callbacks || []).map((c: Callback) => ({
@@ -363,56 +381,57 @@ export default function CallbacksPage() {
 
   async function handleMarkDone(id: string) {
     try {
-      const res = await fetch(apiUrl(`/callbacks/${id}`), {
+      const res = await authFetch(`/callbacks/${id}`, {
         method: 'PUT',
-        headers: authHeaders(),
         body: JSON.stringify({ status: 'DONE' }),
       })
       if (!res.ok) throw new Error('Failed')
       setCallbacks(prev => prev.map(c => c.id === id ? { ...c, status: 'DONE', isOverdue: false } : c))
+      window.dispatchEvent(new Event('callbacks-updated'))
     } catch { setError('Failed to mark done') }
   }
 
   async function handleMarkMissed(id: string) {
     try {
-      const res = await fetch(apiUrl(`/callbacks/${id}`), {
+      const res = await authFetch(`/callbacks/${id}`, {
         method: 'PUT',
-        headers: authHeaders(),
         body: JSON.stringify({ status: 'MISSED' }),
       })
       if (!res.ok) throw new Error('Failed')
       setCallbacks(prev => prev.map(c => c.id === id ? { ...c, status: 'MISSED', isOverdue: false } : c))
+      window.dispatchEvent(new Event('callbacks-updated'))
     } catch { setError('Failed') }
   }
 
   async function handleDelete(id: string) {
     if (!confirm('Delete this callback reminder?')) return
     try {
-      const res = await fetch(apiUrl(`/callbacks/${id}`), { method: 'DELETE', headers: authHeaders() })
+      const res = await authFetch(`/callbacks/${id}`, { method: 'DELETE' })
       if (!res.ok) throw new Error('Failed')
       setCallbacks(prev => prev.filter(c => c.id !== id))
+      window.dispatchEvent(new Event('callbacks-updated'))
     } catch { setError('Failed to delete') }
   }
 
   async function handleSchedule(data: { leadId: string; scheduledAt: string; note: string }) {
-    const res = await fetch(apiUrl('/callbacks'), {
+    const res = await authFetch('/callbacks', {
       method: 'POST',
-      headers: authHeaders(),
       body: JSON.stringify(data),
     })
     const json = await res.json()
     if (!res.ok) throw new Error(json.message || 'Failed')
+    window.dispatchEvent(new Event('callbacks-updated'))
     await fetchCallbacks()
   }
 
   async function handleReschedule(id: string, data: { status: string; scheduledAt: string; note: string }) {
-    const res = await fetch(apiUrl(`/callbacks/${id}`), {
+    const res = await authFetch(`/callbacks/${id}`, {
       method: 'PUT',
-      headers: authHeaders(),
       body: JSON.stringify(data),
     })
     const json = await res.json()
     if (!res.ok) throw new Error(json.message || 'Failed')
+    window.dispatchEvent(new Event('callbacks-updated'))
     await fetchCallbacks()
   }
 

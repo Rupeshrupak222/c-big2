@@ -21,6 +21,8 @@ let lastLeadsSyncError = null
 
 const DB_PAUSE_MS = 5 * 60 * 1000
 let dbSyncPausedUntil = 0
+let dbCheckPromise = null
+let dbLastCheckedAt = 0
 
 function isDbUnavailableError(err) {
   if (!err) return false
@@ -41,13 +43,38 @@ function pauseDbSync(err) {
     leadSyncQueue.clear()
   }
   if (!alreadyPaused) {
-    const reason = err?.code ? `${err.code}: ${err.message}` : err?.message || 'Database unavailable'
-    console.warn(`[firebase-sync] Database unavailable/denied — pausing Firebase DB sync for 5 minutes (${reason.split('\n')[0]})`)
+    const lines = String(err?.message || '').trim().split('\n').map(s => s.trim()).filter(Boolean)
+    const detail = lines[lines.length - 1] || err?.code || 'Database unavailable'
+    console.warn(`[firebase-sync] Database unavailable/denied — pausing Firebase DB sync for 5 minutes (${detail})`)
   }
 }
 
 function isDbSyncPaused() {
   return Date.now() < dbSyncPausedUntil
+}
+
+async function ensureDbReady(prisma) {
+  if (isDbSyncPaused()) return false
+  // Re-verify once per minute when running, using a single shared promise so parallel callers don't stampede
+  if (Date.now() - dbLastCheckedAt < 60 * 1000 && dbLastCheckedAt > 0) return true
+  if (!dbCheckPromise) {
+    dbCheckPromise = (async () => {
+      try {
+        await prisma.user.findFirst({ select: { id: true } })
+        dbLastCheckedAt = Date.now()
+        return true
+      } catch (err) {
+        if (isDbUnavailableError(err)) {
+          pauseDbSync(err)
+          return false
+        }
+        throw err
+      } finally {
+        dbCheckPromise = null
+      }
+    })()
+  }
+  return dbCheckPromise
 }
 
 // How often to sync leads from Firebase (default: every 5 minutes)
@@ -608,6 +635,8 @@ let realtimePrisma = null
 async function upsertSingleLead(prisma, uid, leadId, lead) {
   if (!lead || typeof lead !== 'object') return
   if (isDbSyncPaused()) return
+  const ready = await ensureDbReady(prisma).catch(() => false)
+  if (!ready) return
   try {
     const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
     const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')

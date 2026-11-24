@@ -25,6 +25,7 @@ interface SidebarProps {
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
   { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: CalendarClock,   label: 'Callbacks',     href: '/callbacks' },
   { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
   { icon: BookOpen,        label: 'Courses',        href: '/admin/courses' },
   { icon: TrendingUp,      label: 'Sales',         href: '/admin/sales' },

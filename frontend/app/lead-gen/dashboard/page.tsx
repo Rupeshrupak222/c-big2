@@ -182,7 +182,7 @@ export default function LeadGenDashboardPage() {
                 todayCount: newToday,
                 totalCount: newTotal,
                 targetPercent: newTargetPct,
-                performanceStatus: newToday >= m.dailyTarget ? 'EXCEEDED' : newToday >= 25 ? 'ON_TRACK' : 'IN_PROGRESS' as const,
+                performanceStatus: (newToday >= m.dailyTarget ? 'EXCEEDED' : newToday >= 25 ? 'ON_TRACK' : 'IN_PROGRESS') as LeadGenMemberStats['performanceStatus'],
               }
             }
             return m

@@ -1793,7 +1793,7 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/callbacks') {
     const { createCallback } = require('./services/callback-service')
     try {
-      const body = await parseBody(req)
+      const body = await readJsonBody(req)
       const result = await createCallback(prisma, actor.id, body)
       sendJson(res, 201, result)
     } catch (err) {
@@ -1854,7 +1854,7 @@ async function routeRequest(req, res) {
     const { updateCallback } = require('./services/callback-service')
     const id = path.split('/').pop()
     try {
-      const body = await parseBody(req)
+      const body = await readJsonBody(req)
       const result = await updateCallback(prisma, actor.id, actor.role, id, body)
       sendJson(res, 200, result)
     } catch (err) {
@@ -6334,7 +6334,12 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/sales/my-leads') {
     const dateParam = url.searchParams.get('date') || null
-    sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
+    try {
+      sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
+    } catch {
+      const { getMockLeads } = require('./services/mock-store')
+      sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+    }
     return
   }
 
@@ -6748,24 +6753,29 @@ async function routeRequest(req, res) {
 
   // Team Leader: Get leads assigned to them or their team (CRM leads only)
   if (req.method === 'GET' && path === '/api/team-leader/leads') {
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    const dateParam = url.searchParams.get('date')
-    const dateWhere = dateParam
-      ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
-      : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
-    const leads = await prisma.lead.findMany({
-      where: {
-        ...dateWhere,
-        firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
-        OR: [
-          { assignedToId: actor.id },
-          { teamId: team?.id || undefined },
-        ],
-      },
-      include: { assignedTo: true, courseInterested: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    sendJson(res, 200, { success: true, leads })
+    try {
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      const dateParam = url.searchParams.get('date')
+      const dateWhere = dateParam
+        ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
+        : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
+      const leads = await prisma.lead.findMany({
+        where: {
+          ...dateWhere,
+          firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
+          OR: [
+            { assignedToId: actor.id },
+            { teamId: team?.id || undefined },
+          ],
+        },
+        include: { assignedTo: true, courseInterested: true },
+        orderBy: { createdAt: 'desc' },
+      })
+      sendJson(res, 200, { success: true, leads })
+    } catch {
+      const { getMockLeads } = require('./services/mock-store')
+      sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+    }
     return
   }
 
@@ -8078,7 +8088,14 @@ server.listen(PORT, () => {
         where: { createdAt: { lt: tenDaysAgo }, status: { notIn: ['CONVERTED'] } },
       })
       if (result.count > 0) console.log(`[Lead Cleanup] Deleted ${result.count} leads older than 10 days`)
-    } catch (e) { console.error('[Lead Cleanup] Error:', e.message) }
+    } catch (e) {
+      const msg = String(e?.message || '')
+      if (e?.code === 'P1010' || e?.code === 'P1001' || /denied access|Can't reach database/i.test(msg)) {
+        console.warn('[Lead Cleanup] Skipped (database unavailable/denied)')
+      } else {
+        console.error('[Lead Cleanup] Error:', msg)
+      }
+    }
   }
   // Run cleanup on startup and every 6 hours
   setTimeout(cleanupOldLeads, 30000)

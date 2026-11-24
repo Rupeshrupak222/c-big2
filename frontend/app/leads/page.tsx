@@ -143,6 +143,7 @@ export default function LeadsPage() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.message || 'Failed to schedule callback')
+      window.dispatchEvent(new Event('callbacks-updated'))
       setCallbackLead(null)
     } catch (err: any) {
       alert(err?.message || 'Failed to schedule callback')

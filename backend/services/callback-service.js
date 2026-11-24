@@ -7,21 +7,31 @@
 
 'use strict'
 
+const { getMockLeads, findMockUserById } = require('./mock-store')
+
 // ── In-memory mock store (used when DB is unreachable) ───────────────────────
 const mockCallbacks = []
 let mockIdCounter = 1
+let loggedOfflineWarning = false
 
 function mockId() {
   return `mock-cb-${mockIdCounter++}`
 }
 
 function isMockMode(prisma) {
-  // If the prisma client is unavailable or the DB is unreachable we fall back to mock
   try {
     if (!prisma || typeof prisma.$queryRaw !== 'function') return true
     return false
   } catch {
     return true
+  }
+}
+
+function logOfflineFallback(err) {
+  if (!loggedOfflineWarning) {
+    loggedOfflineWarning = true
+    const detail = String(err?.message || '').trim().split('\n').pop() || 'DB unreachable'
+    console.warn(`[callback-service] Database unavailable — using offline mock callbacks (${detail})`)
   }
 }
 
@@ -44,6 +54,37 @@ function nDaysRange(days = 7) {
   return { start, end }
 }
 
+function enrichMockCallback(cb) {
+  let lead = cb.lead || null
+  if (!lead && cb.leadId) {
+    const foundLead = getMockLeads().find(l => l.id === cb.leadId)
+    if (foundLead) {
+      lead = {
+        id: foundLead.id,
+        name: foundLead.name,
+        mobile: foundLead.mobile,
+        email: foundLead.email || null,
+        status: foundLead.status || 'NEW',
+        collegeName: foundLead.collegeName || null,
+      }
+    }
+  }
+
+  let assignedTo = cb.assignedTo || null
+  if (!assignedTo && cb.assignedToId) {
+    const foundUser = findMockUserById(cb.assignedToId)
+    if (foundUser) {
+      assignedTo = {
+        id: foundUser.id,
+        name: foundUser.name,
+        employeeId: foundUser.employeeId || null,
+      }
+    }
+  }
+
+  return { ...cb, lead, assignedTo }
+}
+
 function sanitize(cb) {
   return {
     id: cb.id,
@@ -54,20 +95,86 @@ function sanitize(cb) {
     status: cb.status,
     createdAt: cb.createdAt instanceof Date ? cb.createdAt.toISOString() : cb.createdAt,
     updatedAt: cb.updatedAt instanceof Date ? cb.updatedAt.toISOString() : cb.updatedAt,
-    // populated relations
     lead: cb.lead || null,
     assignedTo: cb.assignedTo || null,
   }
 }
 
+// ── Unified Mock Operations ──────────────────────────────────────────────────
+
+function mockCreate(leadId, targetUserId, scheduledDate, note) {
+  const cb = enrichMockCallback({
+    id: mockId(),
+    leadId,
+    assignedToId: targetUserId,
+    scheduledAt: scheduledDate,
+    note,
+    status: 'PENDING',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    lead: null,
+    assignedTo: null,
+  })
+  mockCallbacks.push(cb)
+  return { success: true, callback: sanitize(cb), _mock: true }
+}
+
+function mockGetToday(actorId) {
+  const now = new Date()
+  const { end } = todayRange()
+  const list = mockCallbacks
+    .filter(c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) <= end)
+    .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
+    .map(c => ({ ...sanitize(enrichMockCallback(c)), isOverdue: new Date(c.scheduledAt) < now }))
+  return { success: true, callbacks: list, count: list.length, _mock: true }
+}
+
+function mockGetAll(actorId, role, filters = {}) {
+  const { status, days, leadId, page = 1, limit = 50 } = filters
+  const skip = (Number(page) - 1) * Number(limit)
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+
+  let list = isAdmin ? [...mockCallbacks] : mockCallbacks.filter(c => c.assignedToId === actorId)
+  if (status) list = list.filter(c => c.status === status)
+  if (leadId) list = list.filter(c => c.leadId === leadId)
+  if (days) {
+    const { end } = nDaysRange(Number(days))
+    list = list.filter(c => new Date(c.scheduledAt) <= end)
+  }
+  list.sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
+  const total = list.length
+  const paginated = list.slice(skip, skip + Number(limit)).map(c => sanitize(enrichMockCallback(c)))
+  return { success: true, callbacks: paginated, total, page: Number(page), limit: Number(limit), _mock: true }
+}
+
+function mockUpdate(actorId, role, id, updateData) {
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const idx = mockCallbacks.findIndex(c => c.id === id)
+  if (idx === -1) throw new Error('Callback not found')
+  if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
+  Object.assign(mockCallbacks[idx], updateData)
+  return { success: true, callback: sanitize(enrichMockCallback(mockCallbacks[idx])), _mock: true }
+}
+
+function mockDelete(actorId, role, id) {
+  const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
+  const idx = mockCallbacks.findIndex(c => c.id === id)
+  if (idx === -1) throw new Error('Callback not found')
+  if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
+  mockCallbacks.splice(idx, 1)
+  return { success: true, _mock: true }
+}
+
+function mockOverdueCount(actorId) {
+  const now = new Date()
+  const count = mockCallbacks.filter(
+    c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) < now
+  ).length
+  return { success: true, overdueCount: count, _mock: true }
+}
+
 // ── CREATE ───────────────────────────────────────────────────────────────────
 
-/**
- * createCallback — schedule a new callback reminder
- * @param {object} prisma
- * @param {string} actorId — user creating the reminder (usually themselves)
- * @param {object} data  — { leadId, scheduledAt (ISO string or Date), note?, assignedToId? }
- */
 async function createCallback(prisma, actorId, data) {
   const { leadId, scheduledAt, note = null, assignedToId } = data
   if (!leadId) throw new Error('leadId is required')
@@ -78,20 +185,7 @@ async function createCallback(prisma, actorId, data) {
   if (isNaN(scheduledDate.getTime())) throw new Error('Invalid scheduledAt date')
 
   if (isMockMode(prisma)) {
-    const cb = {
-      id: mockId(),
-      leadId,
-      assignedToId: targetUserId,
-      scheduledAt: scheduledDate,
-      note,
-      status: 'PENDING',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      lead: null,
-      assignedTo: null,
-    }
-    mockCallbacks.push(cb)
-    return { success: true, callback: sanitize(cb) }
+    return mockCreate(leadId, targetUserId, scheduledDate, note)
   }
 
   try {
@@ -110,39 +204,19 @@ async function createCallback(prisma, actorId, data) {
     })
     return { success: true, callback: sanitize(cb) }
   } catch (err) {
-    console.error('[callback-service] createCallback DB error — falling back to mock', err.message)
-    const cb = {
-      id: mockId(),
-      leadId,
-      assignedToId: targetUserId,
-      scheduledAt: scheduledDate,
-      note,
-      status: 'PENDING',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      lead: null,
-      assignedTo: null,
-    }
-    mockCallbacks.push(cb)
-    return { success: true, callback: sanitize(cb), _mock: true }
+    logOfflineFallback(err)
+    return mockCreate(leadId, targetUserId, scheduledDate, note)
   }
 }
 
 // ── GET TODAY'S ──────────────────────────────────────────────────────────────
 
-/**
- * getTodayCallbacks — returns overdue + today's PENDING callbacks for a user
- */
 async function getTodayCallbacks(prisma, actorId) {
   const now = new Date()
   const { end } = todayRange()
 
   if (isMockMode(prisma)) {
-    const list = mockCallbacks
-      .filter(c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) <= end)
-      .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-      .map(c => ({ ...sanitize(c), isOverdue: new Date(c.scheduledAt) < now }))
-    return { success: true, callbacks: list, count: list.length }
+    return mockGetToday(actorId)
   }
 
   try {
@@ -161,40 +235,20 @@ async function getTodayCallbacks(prisma, actorId) {
     const enriched = callbacks.map(c => ({ ...sanitize(c), isOverdue: c.scheduledAt < now }))
     return { success: true, callbacks: enriched, count: enriched.length }
   } catch (err) {
-    console.error('[callback-service] getTodayCallbacks DB error — mock fallback', err.message)
-    const list = mockCallbacks
-      .filter(c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) <= end)
-      .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-      .map(c => ({ ...sanitize(c), isOverdue: new Date(c.scheduledAt) < now }))
-    return { success: true, callbacks: list, count: list.length, _mock: true }
+    logOfflineFallback(err)
+    return mockGetToday(actorId)
   }
 }
 
 // ── GET ALL (paginated/filtered) ─────────────────────────────────────────────
 
-/**
- * getAllCallbacks — full list with filters
- * @param {object} filters — { status?, days?, leadId?, page?, limit? }
- */
 async function getAllCallbacks(prisma, actorId, role, filters = {}) {
   const { status, days, leadId, page = 1, limit = 50 } = filters
   const skip = (Number(page) - 1) * Number(limit)
-
-  // Admins/managers see all; everyone else sees their own
   const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
 
   if (isMockMode(prisma)) {
-    let list = isAdmin ? [...mockCallbacks] : mockCallbacks.filter(c => c.assignedToId === actorId)
-    if (status) list = list.filter(c => c.status === status)
-    if (leadId) list = list.filter(c => c.leadId === leadId)
-    if (days) {
-      const { end } = nDaysRange(Number(days))
-      list = list.filter(c => new Date(c.scheduledAt) <= end)
-    }
-    list.sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-    const total = list.length
-    const paginated = list.slice(skip, skip + Number(limit)).map(sanitize)
-    return { success: true, callbacks: paginated, total, page: Number(page), limit: Number(limit) }
+    return mockGetAll(actorId, role, filters)
   }
 
   try {
@@ -223,22 +277,13 @@ async function getAllCallbacks(prisma, actorId, role, filters = {}) {
 
     return { success: true, callbacks: callbacks.map(sanitize), total, page: Number(page), limit: Number(limit) }
   } catch (err) {
-    console.error('[callback-service] getAllCallbacks DB error — mock fallback', err.message)
-    let list = isAdmin ? [...mockCallbacks] : mockCallbacks.filter(c => c.assignedToId === actorId)
-    if (status) list = list.filter(c => c.status === status)
-    list.sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-    const total = list.length
-    const paginated = list.slice(skip, skip + Number(limit)).map(sanitize)
-    return { success: true, callbacks: paginated, total, page: Number(page), limit: Number(limit), _mock: true }
+    logOfflineFallback(err)
+    return mockGetAll(actorId, role, filters)
   }
 }
 
 // ── UPDATE ───────────────────────────────────────────────────────────────────
 
-/**
- * updateCallback — mark done/missed/rescheduled, optionally update note/scheduledAt
- * @param {object} data — { status, note?, scheduledAt? }
- */
 async function updateCallback(prisma, actorId, role, id, data) {
   const { status, note, scheduledAt } = data
   const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
@@ -252,11 +297,7 @@ async function updateCallback(prisma, actorId, role, id, data) {
   }
 
   if (isMockMode(prisma)) {
-    const idx = mockCallbacks.findIndex(c => c.id === id)
-    if (idx === -1) throw new Error('Callback not found')
-    if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
-    Object.assign(mockCallbacks[idx], updateData)
-    return { success: true, callback: sanitize(mockCallbacks[idx]) }
+    return mockUpdate(actorId, role, id, updateData)
   }
 
   try {
@@ -275,11 +316,8 @@ async function updateCallback(prisma, actorId, role, id, data) {
     return { success: true, callback: sanitize(cb) }
   } catch (err) {
     if (err.message === 'Callback not found' || err.message === 'Forbidden') throw err
-    console.error('[callback-service] updateCallback DB error — mock fallback', err.message)
-    const idx = mockCallbacks.findIndex(c => c.id === id)
-    if (idx === -1) throw new Error('Callback not found')
-    Object.assign(mockCallbacks[idx], updateData)
-    return { success: true, callback: sanitize(mockCallbacks[idx]), _mock: true }
+    logOfflineFallback(err)
+    return mockUpdate(actorId, role, id, updateData)
   }
 }
 
@@ -289,11 +327,7 @@ async function deleteCallback(prisma, actorId, role, id) {
   const isAdmin = ['ADMIN', 'MANAGER', 'TEAM_LEADER'].includes(role)
 
   if (isMockMode(prisma)) {
-    const idx = mockCallbacks.findIndex(c => c.id === id)
-    if (idx === -1) throw new Error('Callback not found')
-    if (!isAdmin && mockCallbacks[idx].assignedToId !== actorId) throw new Error('Forbidden')
-    mockCallbacks.splice(idx, 1)
-    return { success: true }
+    return mockDelete(actorId, role, id)
   }
 
   try {
@@ -304,10 +338,8 @@ async function deleteCallback(prisma, actorId, role, id) {
     return { success: true }
   } catch (err) {
     if (err.message === 'Callback not found' || err.message === 'Forbidden') throw err
-    console.error('[callback-service] deleteCallback DB error — mock fallback', err.message)
-    const idx = mockCallbacks.findIndex(c => c.id === id)
-    if (idx !== -1) mockCallbacks.splice(idx, 1)
-    return { success: true, _mock: true }
+    logOfflineFallback(err)
+    return mockDelete(actorId, role, id)
   }
 }
 
@@ -317,10 +349,7 @@ async function getOverdueCount(prisma, actorId) {
   const now = new Date()
 
   if (isMockMode(prisma)) {
-    const count = mockCallbacks.filter(
-      c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) < now
-    ).length
-    return { success: true, overdueCount: count }
+    return mockOverdueCount(actorId)
   }
 
   try {
@@ -329,11 +358,8 @@ async function getOverdueCount(prisma, actorId) {
     })
     return { success: true, overdueCount: count }
   } catch (err) {
-    console.error('[callback-service] getOverdueCount DB error — mock fallback', err.message)
-    const count = mockCallbacks.filter(
-      c => c.assignedToId === actorId && c.status === 'PENDING' && new Date(c.scheduledAt) < now
-    ).length
-    return { success: true, overdueCount: count, _mock: true }
+    logOfflineFallback(err)
+    return mockOverdueCount(actorId)
   }
 }
 

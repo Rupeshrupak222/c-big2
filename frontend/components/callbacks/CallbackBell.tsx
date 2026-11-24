@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { CalendarClock, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { apiUrl } from '@/lib/api-base'
+import { authFetch } from '@/lib/auth'
 import { motion } from 'framer-motion'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -27,16 +27,6 @@ interface Callback {
   lead?: { id: string; name: string; mobile: string }
 }
 
-function authHeaders(): Record<string, string> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('crm_access_token')
-    const sid = localStorage.getItem('crm_session_id')
-    if (token) h['Authorization'] = `Bearer ${token}`
-    if (sid) h['X-Session-Id'] = sid
-  }
-  return h
-}
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
@@ -45,11 +35,11 @@ export function CallbackBell() {
   const router = useRouter()
   const [callbacks, setCallbacks] = useState<Callback[]>([])
   const [overdueCount, setOverdueCount] = useState(0)
-  const [loading, setLoading] = useState(false)
 
   const fetchToday = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl('/callbacks/today'), { headers: authHeaders() })
+      if (typeof window === 'undefined' || !localStorage.getItem('crm_access_token')) return
+      const res = await authFetch('/callbacks/today')
       if (!res.ok) return
       const data = await res.json()
       const now = new Date()
@@ -65,19 +55,24 @@ export function CallbackBell() {
   useEffect(() => {
     fetchToday()
     const timer = setInterval(fetchToday, 60000) // refresh every minute
-    return () => clearInterval(timer)
+    const onUpdated = () => { void fetchToday() }
+    window.addEventListener('callbacks-updated', onUpdated)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('callbacks-updated', onUpdated)
+    }
   }, [fetchToday])
 
   async function markDone(id: string, e: React.MouseEvent) {
     e.stopPropagation()
     try {
-      await fetch(apiUrl(`/callbacks/${id}`), {
+      await authFetch(`/callbacks/${id}`, {
         method: 'PUT',
-        headers: authHeaders(),
         body: JSON.stringify({ status: 'DONE' }),
       })
       setCallbacks(prev => prev.filter(c => c.id !== id))
       setOverdueCount(prev => Math.max(0, prev - 1))
+      window.dispatchEvent(new Event('callbacks-updated'))
     } catch { /* silent */ }
   }
 

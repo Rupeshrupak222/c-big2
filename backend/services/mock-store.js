@@ -242,7 +242,28 @@ function findMockUserByEmail(email) {
 }
 
 function findMockUserById(id) {
-  return MOCK_USERS.find((u) => u.id === id) || null
+  const user = MOCK_USERS.find((u) => u.id === id)
+  if (user) return user
+  try {
+    const norm = String(id || '').toLowerCase()
+    if (norm.startsWith('mock-')) {
+      const { getAllLeadGen } = require('./lead-gen-directory')
+      const member = getAllLeadGen().find(m => `mock-${m.code.toLowerCase()}` === norm)
+      if (member) {
+        return {
+          id: `mock-${member.code.toLowerCase()}`,
+          name: member.name,
+          email: member.email,
+          role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
+          isActive: true,
+          mobile: '9876543210',
+          employeeId: member.code,
+          designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
+        }
+      }
+    }
+  } catch {}
+  return null
 }
 
 function isValidMockPassword(email, password) {
