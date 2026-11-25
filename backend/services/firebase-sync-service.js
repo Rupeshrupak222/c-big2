@@ -231,6 +231,43 @@ async function getDefaultAnnouncementActorId(prisma, requestedActorId) {
   return actor.id
 }
 
+// In-memory cache for Firebase roster (users + admins + hrs + email mapping) with 30-minute TTL
+let _cachedRoster = null
+let _cachedRosterExpiry = 0
+
+async function getCachedFirebaseRoster(forceRefresh = false) {
+  const now = Date.now()
+  if (!forceRefresh && _cachedRoster && now < _cachedRosterExpiry) {
+    return _cachedRoster
+  }
+
+  initializeFirebase()
+  const db = getFirestore()
+  const [usersSnapshot, adminsSnapshot, hrsSnapshot] = await Promise.all([
+    db.collection('users').get(),
+    db.collection('admins').get(),
+    db.collection('hrs').get(),
+  ])
+
+  const adminUids = new Set(adminsSnapshot.docs.map(doc => doc.id))
+  const userUids = usersSnapshot.docs
+    .filter(doc => !adminUids.has(doc.id))
+    .map(doc => doc.id)
+  const hrUids = hrsSnapshot.docs.map(doc => doc.id)
+  const rosterUids = [...new Set([...userUids, ...hrUids])]
+
+  const emailMap = new Map()
+  for (const doc of [...usersSnapshot.docs, ...hrsSnapshot.docs]) {
+    const data = doc.data() || {}
+    const email = cleanString(data.email)
+    if (email) emailMap.set(doc.id, email)
+  }
+
+  _cachedRoster = { rosterUids, emailMap }
+  _cachedRosterExpiry = now + 30 * 60 * 1000 // 30 min cache
+  return _cachedRoster
+}
+
 async function readFirebaseAttendance(dateKey, firebaseUids = []) {
   initializeFirebase()
   const db = getFirestore()
@@ -244,37 +281,34 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     rowsByKey.set(`${uid}:${dateId}`, { ...row, uid, dateId })
   }
 
-  // Query 1: nested docs (legacy structure)
-  const nestedRows = await Promise.all(
-    firebaseUids.filter(Boolean).map(async uid => {
-      const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
-      return nestedDateDoc.exists ? { uid, dateId: dateKey, ...nestedDateDoc.data() } : null
-    }),
-  )
-  for (const row of nestedRows) {
-    addRow(row)
+  // 1. Primary Query: Flat docs by date field (YYYY-MM-DD)
+  // This is how the mobile app writes attendance ({firebaseUid}_{YYYY-MM-DD} with date: "YYYY-MM-DD")
+  const dashResult = await db.collection('attendance').where('date', '==', dateKey).get()
+  for (const doc of dashResult.docs) {
+    addRow(normalizeFlatAttendanceDoc(doc))
   }
 
-  // Query 2: flat docs by date field (both dash and slash formats)
-  const dateWithSlash = dateKey.replace(/-/g, '/')
-  const queries = [
-    db.collection('attendance').where('date', '==', dateKey).get(),
-    db.collection('attendance').where('date', '==', dateWithSlash).get(),
-  ]
-  const [dashResult, slashResult] = await Promise.all(queries)
-  for (const doc of dashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
-  for (const doc of slashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
-
-  // Query 3: by doc ID suffix pattern (most reliable — matches app behavior)
-  // Doc IDs are like {userId}_{dd-MM-yyyy}
-  const allDocs = await db.collection('attendance')
-    .orderBy('__name__')
-    .startAt(`\u0000_${dateKey}`)
-    .endAt(`\uf8ff_${dateKey}`)
-    .get()
-  for (const doc of allDocs.docs) {
-    if (doc.id.endsWith(`_${dateKey}`)) {
+  // 2. Fallback: try slash date format (DD/MM/YYYY) only if no dash docs were found
+  if (dashResult.empty) {
+    const dateWithSlash = dateKey.replace(/-/g, '/')
+    const slashResult = await db.collection('attendance').where('date', '==', dateWithSlash).get()
+    for (const doc of slashResult.docs) {
       addRow(normalizeFlatAttendanceDoc(doc))
+    }
+  }
+
+  // 3. Fallback: doc ID pattern only if still empty
+  if (rowsByKey.size === 0) {
+    const allDocs = await db.collection('attendance')
+      .orderBy('__name__')
+      .startAt(`\u0000_${dateKey}`)
+      .endAt(`\uf8ff_${dateKey}`)
+      .limit(200)
+      .get()
+    for (const doc of allDocs.docs) {
+      if (doc.id.endsWith(`_${dateKey}`)) {
+        addRow(normalizeFlatAttendanceDoc(doc))
+      }
     }
   }
 
@@ -282,25 +316,8 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
 }
 
 async function readFirebaseAttendanceRoster() {
-  initializeFirebase()
-  const db = getFirestore()
-  const [usersSnapshot, adminsSnapshot, hrsSnapshot] = await Promise.all([
-    db.collection('users').get(),
-    db.collection('admins').get(),
-    db.collection('hrs').get(),
-  ])
-  const adminUids = new Set(adminsSnapshot.docs.map(doc => doc.id))
-
-  // Match the roster used by the mobile attendance screen: Firebase users + hrs,
-  // excluding Firebase admins. This prevents historical CRM-only accounts from
-  // being reported as absent on the website.
-  const userUids = usersSnapshot.docs
-    .filter(doc => !adminUids.has(doc.id))
-    .map(doc => doc.id)
-  const hrUids = hrsSnapshot.docs.map(doc => doc.id)
-
-  // Merge without duplicates
-  return [...new Set([...userUids, ...hrUids])]
+  const { rosterUids } = await getCachedFirebaseRoster()
+  return rosterUids
 }
 
 /**
@@ -309,19 +326,8 @@ async function readFirebaseAttendanceRoster() {
  * Read-only; never writes to Firebase.
  */
 async function readFirebaseRosterEmails() {
-  initializeFirebase()
-  const db = getFirestore()
-  const [usersSnapshot, hrsSnapshot] = await Promise.all([
-    db.collection('users').get(),
-    db.collection('hrs').get(),
-  ])
-  const map = new Map()
-  for (const doc of [...usersSnapshot.docs, ...hrsSnapshot.docs]) {
-    const data = doc.data() || {}
-    const email = cleanString(data.email)
-    if (email) map.set(doc.id, email)
-  }
-  return map
+  const { emailMap } = await getCachedFirebaseRoster()
+  return emailMap
 }
 
 function summarizeFirebaseAttendance(rosterUids, attendance) {
@@ -464,11 +470,22 @@ async function syncFirebaseAttendance(prisma, options = {}) {
 }
 
 async function syncRecentFirebaseAttendance(prisma) {
-  const dates = [todayInKolkata(), todayInKolkata(-1)]
-  const results = []
-  for (const date of dates) {
-    results.push(await syncFirebaseAttendance(prisma, { date }))
-  }
+  const today = todayInKolkata()
+  const results = [await syncFirebaseAttendance(prisma, { date: today })]
+
+  // Only sync yesterday in the morning window (8 AM - 11 AM IST) to finalize previous day records
+  try {
+    const now = new Date()
+    const istHour = parseInt(
+      new Intl.DateTimeFormat('en-US', { timeZone: KOLKATA_TIME_ZONE, hour: 'numeric', hour12: false }).format(now),
+      10
+    )
+    if (istHour >= 8 && istHour <= 11) {
+      const yesterday = todayInKolkata(-1)
+      results.push(await syncFirebaseAttendance(prisma, { date: yesterday }))
+    }
+  } catch {}
+
   return results
 }
 
@@ -925,7 +942,16 @@ async function readFirebaseAnnouncements() {
   return snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() || {}) }))
 }
 
+let _lastAnnouncementSyncTime = 0
+
 async function syncFirebaseAnnouncements(prisma, options = {}) {
+  const now = Date.now()
+  // Throttle auto-sync reads of announcements to once every 30 minutes unless forced
+  if (!options.force && now - _lastAnnouncementSyncTime < 30 * 60 * 1000 && lastAnnouncementSync) {
+    return lastAnnouncementSync
+  }
+  _lastAnnouncementSyncTime = now
+
   const actorId = await getDefaultAnnouncementActorId(prisma, options.actorId)
   const rows = await readFirebaseAnnouncements()
   const result = { success: true, read: rows.length, upserted: 0, skipped: 0 }
@@ -1008,14 +1034,27 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Check if current IST time is within allowed sync windows ──
-  // Sync runs every 5 minutes without time restrictions
+  // ── Check if current IST time is within office attendance hours (8:00 AM to 9:30 PM IST) ──
   function isInSyncWindow() {
-    return true
+    try {
+      const now = new Date()
+      const istHour = parseInt(
+        new Intl.DateTimeFormat('en-US', { timeZone: KOLKATA_TIME_ZONE, hour: 'numeric', hour12: false }).format(now),
+        10
+      )
+      // Office hours window: 8:00 AM to 9:30 PM IST (8 to 21)
+      // Night hours (10 PM to 8 AM) employees are not checking in or out
+      return istHour >= 8 && istHour <= 21
+    } catch {
+      return true
+    }
   }
 
-  // Check every 5 minutes, but only sync during allowed windows
-  const intervalMs = 5 * 60 * 1000
+  // Optimized sync interval: 20 minutes (configurable via FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS)
+  const intervalMs = Math.max(
+    5 * 60 * 1000,
+    Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || 20 * 60 * 1000)
+  )
 
   let tickCount = 0
 
@@ -1073,7 +1112,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
   firstRunTimer.unref?.()
   interval.unref?.()
 
-  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs always`)
+  console.log(`Firebase auto-sync scheduled: runs every ${Math.round(intervalMs / 60000)} min during office hours (8:00 AM - 9:30 PM IST)`)
 
   return { interval, run }
 }
