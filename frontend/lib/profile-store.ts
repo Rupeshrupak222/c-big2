@@ -18,6 +18,7 @@ export interface ProfileData {
   avatarUrl: string
   employeeId?: string
   designation?: string
+  department?: string
 }
 
 export const DEFAULT_ADMIN_PROFILE: ProfileData = {

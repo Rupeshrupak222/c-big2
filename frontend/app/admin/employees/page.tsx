@@ -30,23 +30,40 @@ const emptyForm = {
   notes: '', teamName: '',
 }
 
-function roleLabel(role: string) {
+function isLeadGenRecord(e: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
+  if (e.role === 'LEAD_GEN_TEAM_LEADER') return true
+  if (e.role !== 'SALES_MEMBER') return false
+  const text = `${e.department || ''} ${e.designation || ''}`.toLowerCase()
+  return text.includes('lead gen') || String(e.employeeId || '').toUpperCase().startsWith('ADP')
+}
+
+function roleLabel(role: string, employee?: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
+  if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
+    return 'Lead Gen Employee'
+  }
   const map: Record<string, string> = {
     ADMIN: 'Admin',
     SUPER_ADMIN: 'Super Admin',
     HR: 'HR',
     TEAM_LEADER: 'Team Leader',
+    LEAD_GEN_TEAM_LEADER: 'Lead Gen Team Leader',
     SALES_MEMBER: 'Inside Sales Specialist',
+    LEAD_GEN_EMPLOYEE: 'Lead Gen Employee',
     TECH_LEAD: 'Tech Team Leader',
     TECH: 'Tech Member',
   }
   return map[role] || role.replace(/_/g, ' ')
 }
 
-function roleBadgeColor(role: string) {
+function roleBadgeColor(role: string, employee?: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
+  if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
+    return 'bg-purple-50 text-purple-700 border-purple-200'
+  }
   const colors: Record<string, string> = {
     SALES_MEMBER: 'bg-red-50 text-red-700 border-red-200',
+    LEAD_GEN_EMPLOYEE: 'bg-purple-50 text-purple-700 border-purple-200',
     TEAM_LEADER: 'bg-blue-50 text-blue-700 border-blue-200',
+    LEAD_GEN_TEAM_LEADER: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     HR: 'bg-orange-50 text-orange-700 border-orange-200',
     TECH: 'bg-green-50 text-green-700 border-green-200',
     TECH_LEAD: 'bg-green-50 text-green-700 border-green-200',
@@ -77,7 +94,11 @@ export default function AdminEmployeesPage() {
     if (!e.isActive) return false
     const needle = query.trim().toLowerCase()
     const q = !needle || [e.name, e.email, e.mobile, e.employeeId, e.department, e.designation].some(v => v?.toLowerCase().includes(needle))
-    const r = roleFilter === 'ALL' || e.role === roleFilter
+    const r =
+      roleFilter === 'ALL' ||
+      (roleFilter === 'LEAD_GEN_EMPLOYEE'
+        ? (e.role === 'SALES_MEMBER' && isLeadGenRecord(e))
+        : e.role === roleFilter)
     return q && r
   }), [data.employees, query, roleFilter])
 
@@ -88,7 +109,8 @@ export default function AdminEmployeesPage() {
   function openCreate() { setEditing(null); setForm(emptyForm); setFormError(''); setOpen(true) }
   function openEdit(e: Employee) {
     setEditing(e)
-    setForm({ ...emptyForm, name: e.name, email: e.email, mobile: e.mobile, employeeId: e.employeeId || '', designation: e.designation || '', specialization: e.specialization || '', department: e.department, role: e.role, joiningDate: e.joiningDate?.slice(0, 10) || '', employmentType: e.employmentType || 'FULL_TIME', baseSalary: String(e.baseSalary ?? ''), gender: e.gender || '', dateOfBirth: e.dateOfBirth?.slice(0, 10) || '', address: e.address || '', emergencyContactName: e.emergencyContactName || '', emergencyContactPhone: e.emergencyContactPhone || '', bankName: e.bankName || '', bankAccountNumber: e.bankAccountNumber || '', bankIfsc: e.bankIfsc || '', panNumber: e.panNumber || '', uanNumber: e.uanNumber || '', notes: e.notes || '', password: '', teamId: '', teamName: '' })
+    const editRole = (e.role === 'SALES_MEMBER' && isLeadGenRecord(e)) ? 'LEAD_GEN_EMPLOYEE' : e.role
+    setForm({ ...emptyForm, name: e.name, email: e.email, mobile: e.mobile, employeeId: e.employeeId || '', designation: e.designation || '', specialization: e.specialization || '', department: e.department, role: editRole, joiningDate: e.joiningDate?.slice(0, 10) || '', employmentType: e.employmentType || 'FULL_TIME', baseSalary: String(e.baseSalary ?? ''), gender: e.gender || '', dateOfBirth: e.dateOfBirth?.slice(0, 10) || '', address: e.address || '', emergencyContactName: e.emergencyContactName || '', emergencyContactPhone: e.emergencyContactPhone || '', bankName: e.bankName || '', bankAccountNumber: e.bankAccountNumber || '', bankIfsc: e.bankIfsc || '', panNumber: e.panNumber || '', uanNumber: e.uanNumber || '', notes: e.notes || '', password: '', teamId: '', teamName: e.teamName || '' })
     setFormError(''); setOpen(true)
   }
 
@@ -107,13 +129,31 @@ export default function AdminEmployeesPage() {
     await reload()
   }
 
-  const f = (k: keyof typeof emptyForm) => (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm(p => ({ ...p, [k]: ev.target.value }))
+  const f = (k: keyof typeof emptyForm) => (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const val = ev.target.value
+    setForm(p => {
+      const next = { ...p, [k]: val }
+      if (k === 'role') {
+        if (val === 'LEAD_GEN_EMPLOYEE') {
+          if (!p.department || p.department === 'Tech') next.department = 'Lead Generation'
+          if (!p.designation || p.designation === 'Lead Gen Team Leader') next.designation = 'Lead Gen Specialist'
+        } else if (val === 'LEAD_GEN_TEAM_LEADER') {
+          if (!p.department || p.department === 'Tech') next.department = 'Lead Generation'
+          if (!p.designation || p.designation === 'Lead Gen Specialist') next.designation = 'Lead Gen Team Leader'
+          if (!p.teamName) next.teamName = 'Lead Generation'
+        } else if (val === 'TECH' && !p.department) {
+          next.department = 'Tech'
+        }
+      }
+      return next
+    })
+  }
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <HRPageHeader title="Employees" description="Manage all team members and staff." actionLabel="Add Employee" onAction={openCreate} onRefresh={reload} />
 
-      <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white dark:bg-gray-900 p-4 sm:grid-cols-[1fr_200px]">
+      <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white dark:bg-gray-900 p-4 sm:grid-cols-[1fr_220px]">
         <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, email, code…" className={`${hrInputClass} pl-9`} /></div>
         <select value={roleFilter} onChange={e => setRoleFilter(e.target.value)} className={hrInputClass}>
           <option value="ALL">All Roles</option>
@@ -121,7 +161,9 @@ export default function AdminEmployeesPage() {
           <option value="SUPER_ADMIN">Super Admin</option>
           <option value="HR">HR</option>
           <option value="TEAM_LEADER">Team Leader</option>
+          <option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option>
           <option value="SALES_MEMBER">Inside Sales Specialist</option>
+          <option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option>
           <option value="TECH_LEAD">Tech Team Leader</option>
           <option value="TECH">Tech Member</option>
         </select>
@@ -134,7 +176,7 @@ export default function AdminEmployeesPage() {
             <tr key={e.id} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
               <HRTd><div className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="bg-orange-50 text-xs font-bold text-orange-700">{initials(e.name)}</AvatarFallback></Avatar><div><p className="font-semibold text-gray-900 dark:text-white">{e.name}</p><p className="text-xs text-gray-400">{e.employeeId || e.email}</p></div></div></HRTd>
               <HRTd><p className="font-medium">{e.department}</p><p className="text-xs text-gray-400">{e.designation}</p></HRTd>
-              <HRTd><span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${roleBadgeColor(e.role)}`}>{roleLabel(e.role)}</span></HRTd>
+              <HRTd><span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${roleBadgeColor(e.role, e)}`}>{roleLabel(e.role, e)}</span></HRTd>
               <HRTd>{e.teamName || '—'}</HRTd>
               <HRTd>{formatDate(e.joiningDate)}</HRTd>
               <HRTd><HRStatus value={e.isActive ? 'ACTIVE' : 'INACTIVE'} /></HRTd>
@@ -164,7 +206,7 @@ export default function AdminEmployeesPage() {
           <div><h3 className="text-xl font-bold text-gray-900">{viewing.name}</h3><p className="text-sm text-gray-500">{viewing.employeeId} · {viewing.designation}</p></div>
           <div className="grid gap-3 sm:grid-cols-2">{[
             ['Email', viewing.email], ['Mobile', viewing.mobile], ['Department', viewing.department],
-            ['Role', roleLabel(viewing.role)], ['Team', viewing.teamName || '—'], ['Employment Type', viewing.employmentType || '—'],
+            ['Role', roleLabel(viewing.role, viewing)], ['Team', viewing.teamName || '—'], ['Employment Type', viewing.employmentType || '—'],
             ['Base Salary', viewing.baseSalary ? `₹${viewing.baseSalary.toLocaleString('en-IN')}` : '—'],
             ['Joined', formatDate(viewing.joiningDate)], ['PAN', viewing.panNumber || '—'],
             ['Bank', viewing.bankName || '—'], ['IFSC', viewing.bankIfsc || '—'],
@@ -180,13 +222,13 @@ export default function AdminEmployeesPage() {
           <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">Basic Info</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <HRField label="Full name"><input required value={form.name} onChange={f('name')} className={hrInputClass} /></HRField>
-            <HRField label="Employee ID"><input value={form.employeeId} onChange={f('employeeId')} className={hrInputClass} /></HRField>
+            <HRField label="Employee ID"><input value={form.employeeId} onChange={f('employeeId')} placeholder={form.role === 'LEAD_GEN_EMPLOYEE' ? 'e.g. ADP1601' : ''} className={hrInputClass} /></HRField>
             <HRField label="Email"><input required type="email" disabled={Boolean(editing)} value={form.email} onChange={f('email')} className={hrInputClass} /></HRField>
             <HRField label="Mobile"><input required value={form.mobile} onChange={f('mobile')} className={hrInputClass} /></HRField>
             {!editing && <HRField label="Password"><input required minLength={8} type="password" value={form.password} onChange={f('password')} className={hrInputClass} /></HRField>}
-            <HRField label="Role"><select value={form.role} onChange={f('role')} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="TEAM_LEADER">Team Leader</option><option value="HR">HR</option><option value="TECH">Tech Member</option><option value="TECH_LEAD">Tech Team Leader</option><option value="ADMIN">Admin</option></select></HRField>
-            {!editing && form.role === 'TEAM_LEADER' && <HRField label="Team name"><input required value={form.teamName} onChange={f('teamName')} className={hrInputClass} /></HRField>}
-            {!editing && form.role === 'SALES_MEMBER' && <HRField label="Team"><select value={form.teamId} onChange={f('teamId')} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>}
+            <HRField label="Role"><select value={form.role} onChange={f('role')} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option><option value="TEAM_LEADER">Team Leader</option><option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option><option value="HR">HR</option><option value="TECH">Tech Member</option><option value="TECH_LEAD">Tech Team Leader</option><option value="ADMIN">Admin</option></select></HRField>
+            {!editing && (form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER') && <HRField label="Team name"><input required value={form.teamName} onChange={f('teamName')} className={hrInputClass} /></HRField>}
+            {!editing && (form.role === 'SALES_MEMBER' || form.role === 'LEAD_GEN_EMPLOYEE') && <HRField label="Team"><select value={form.teamId} onChange={f('teamId')} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>}
           </div>
           <p className="text-xs font-bold text-gray-400 uppercase tracking-wide pt-2">Work Details</p>
           <div className="grid gap-4 sm:grid-cols-2">

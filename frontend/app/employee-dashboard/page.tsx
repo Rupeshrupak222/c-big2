@@ -29,7 +29,8 @@ export default function EmployeeDashboardPage() {
       const p = getProfile()
       const email = (p?.email || '').toLowerCase().trim()
       const empId = (p?.employeeId || '').toUpperCase().trim()
-      if (LEAD_GEN_EMAILS.includes(email) || empId.startsWith('ADP')) {
+      const roleText = `${p?.designation || ''} ${p?.department || ''} ${p?.company || ''}`.toLowerCase()
+      if (LEAD_GEN_EMAILS.includes(email) || empId.startsWith('ADP') || roleText.includes('lead gen')) {
         router.replace('/lead-gen/dashboard')
       }
     } catch {}

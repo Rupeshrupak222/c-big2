@@ -3,7 +3,7 @@
  * employee-level performance tracking, and live lead feeds.
  */
 
-const { LEAD_GEN_DIRECTORY, resolveLeadGen, getAllLeadGen } = require('./lead-gen-directory')
+const { isLeadGenUser, resolveLeadGen, getAllLeadGen } = require('./lead-gen-directory')
 
 const DAILY_TARGET_PER_EMPLOYEE = 50
 
@@ -27,6 +27,75 @@ function getIstDateBoundaries(customDate = null) {
 }
 
 /**
+ * Build unified Lead Gen directory combining static directory entries with
+ * active Lead Gen employees stored in PostgreSQL.
+ */
+async function buildUnifiedLeadGenDirectory(prisma) {
+  const staticEntries = getAllLeadGen()
+  const entries = staticEntries.map(e => ({ ...e }))
+  const extraDbEntries = []
+
+  if (!prisma || typeof prisma.user?.findMany !== 'function') {
+    return { allEntries: entries, extraEntries: extraDbEntries }
+  }
+
+  try {
+    const dbUsers = await prisma.user.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        employeeId: true,
+        role: true,
+        designation: true,
+        specialization: true,
+        EmployeeProfile: { select: { department: true } },
+        team: { select: { name: true, teamLeader: { select: { name: true, employeeId: true } } } },
+        leadingTeam: { select: { name: true } },
+      },
+    })
+
+    for (const u of dbUsers) {
+      if (!isLeadGenUser(u)) continue
+
+      const dbCode = String(u.employeeId || '').trim().toUpperCase()
+      const dbEmail = String(u.email || '').trim().toLowerCase()
+      const isTl = u.role === 'TEAM_LEADER' || u.role === 'LEAD_GEN_TEAM_LEADER'
+
+      // Check if this DB user already corresponds to a static entry
+      const existing = entries.find(e =>
+        (dbCode && e.code.toUpperCase() === dbCode) ||
+        (dbEmail && e.email.toLowerCase() === dbEmail)
+      )
+
+      if (existing) {
+        if (u.name) existing.name = u.name
+        if (dbCode) existing.code = dbCode
+        if (u.team?.teamLeader?.name) existing.teamLeader = u.team.teamLeader.name
+        if (u.team?.teamLeader?.employeeId) existing.teamLeaderCode = u.team.teamLeader.employeeId
+        if (isTl) existing.isTeamLeader = true
+      } else {
+        const entry = {
+          code: dbCode || u.id,
+          name: u.name,
+          email: u.email,
+          teamLeader: u.team?.teamLeader?.name || 'Hemant Raj',
+          teamLeaderCode: u.team?.teamLeader?.employeeId || 'ADP1499',
+          isTeamLeader: isTl,
+        }
+        entries.push(entry)
+        extraDbEntries.push(entry)
+      }
+    }
+  } catch (err) {
+    console.warn('[lead-gen-service] DB directory merge skipped:', err.message)
+  }
+
+  return { allEntries: entries, extraEntries: extraDbEntries }
+}
+
+/**
  * Retrieve full Lead Gen Dashboard data:
  * - Top KPI stats (total, today, month, target progress)
  * - Per-employee breakdown with Name, Employee ID (ADPxxxx), today's count, target bar
@@ -35,6 +104,7 @@ function getIstDateBoundaries(customDate = null) {
 async function getLeadGenDashboard(prisma, actor, options = {}) {
   const { date } = options
   const { todayStart, todayEnd, monthStart } = getIstDateBoundaries(date)
+  const { allEntries, extraEntries } = await buildUnifiedLeadGenDirectory(prisma)
 
   // Fetch all leads that have a referral code or were submitted via Google Forms
   let allLeads = []
@@ -68,7 +138,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
 
   // Pre-calculate counts per employee code
   const codeStats = {}
-  for (const entry of getAllLeadGen()) {
+  for (const entry of allEntries) {
     codeStats[entry.code] = { today: 0, month: 0, total: 0 }
   }
 
@@ -81,7 +151,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   for (const lead of allLeads) {
     if (!lead.referralCode) continue
 
-    const resolved = resolveLeadGen(lead.referralCode)
+    const resolved = resolveLeadGen(lead.referralCode, extraEntries)
     if (!resolved) continue
 
     const code = resolved.code
@@ -111,8 +181,8 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
     }
   }
 
-  // Build structured list for all 11 team members (excluding Team Leader from individual target table)
-  const allMembers = getAllLeadGen().filter(m => !m.isTeamLeader)
+  // Build structured list for all non-TL specialists (static + DB)
+  const allMembers = allEntries.filter(m => !m.isTeamLeader)
   const memberPerformance = allMembers.map(member => {
     const stats = codeStats[member.code] || { today: 0, month: 0, total: 0 }
     const targetPercent = Math.min(100, Math.round((stats.today / DAILY_TARGET_PER_EMPLOYEE) * 100))
@@ -147,22 +217,22 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
 
   // 1. Check by explicit employee query param from frontend (code, email, or name)
   if (employeeParam && employeeParam.toLowerCase() !== 'all') {
-    matchedMember = resolveLeadGen(employeeParam)
+    matchedMember = resolveLeadGen(employeeParam, extraEntries)
   }
 
   // 2. Check by authenticated actor's employeeId
   if (!matchedMember && actorEmployeeId) {
-    matchedMember = resolveLeadGen(actorEmployeeId)
+    matchedMember = resolveLeadGen(actorEmployeeId, extraEntries)
   }
 
   // 3. Check by authenticated actor's email
   if (!matchedMember && actorEmail) {
-    matchedMember = resolveLeadGen(actorEmail)
+    matchedMember = resolveLeadGen(actorEmail, extraEntries)
   }
 
   // 4. Fallback: check by authenticated actor's name
   if (!matchedMember && actor?.name) {
-    matchedMember = resolveLeadGen(actor.name)
+    matchedMember = resolveLeadGen(actor.name, extraEntries)
   }
 
   const isIndividualEmployee = Boolean(matchedMember && !matchedMember.isTeamLeader)
@@ -172,7 +242,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   const myRecentLeads = currentMember
     ? allLeads.filter(l => {
         if (!l.referralCode) return false
-        const r = resolveLeadGen(l.referralCode)
+        const r = resolveLeadGen(l.referralCode, extraEntries)
         return r && r.code === currentMember.code
       }).slice(0, 50).map(l => ({ ...l, leadGen: currentMember }))
     : []
@@ -221,6 +291,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
  */
 async function getLeadGenLeads(prisma, actor, options = {}) {
   const { date, search, employeeCode, employee, limit = 200 } = options
+  const { allEntries, extraEntries } = await buildUnifiedLeadGenDirectory(prisma)
 
   const where = {
     referralCode: { not: null },
@@ -228,7 +299,7 @@ async function getLeadGenLeads(prisma, actor, options = {}) {
 
   const targetCode = employeeCode || employee || ''
   if (targetCode && targetCode !== 'all') {
-    const resolved = resolveLeadGen(targetCode)
+    const resolved = resolveLeadGen(targetCode, extraEntries)
     const codeMatch = resolved?.code || targetCode
     where.referralCode = { contains: codeMatch, mode: 'insensitive' }
   }
@@ -267,14 +338,14 @@ async function getLeadGenLeads(prisma, actor, options = {}) {
 
   const enrichedLeads = leads.map(l => ({
     ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode) : null,
+    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, extraEntries) : null,
   }))
 
   return {
     success: true,
     count: enrichedLeads.length,
     leads: enrichedLeads,
-    leadGenList: getAllLeadGen().filter(m => !m.isTeamLeader),
+    leadGenList: allEntries.filter(m => !m.isTeamLeader),
   }
 }
 
