@@ -173,8 +173,47 @@ function getAllLeadGen() {
   return Object.values(LEAD_GEN_DIRECTORY)
 }
 
+/**
+ * Determine whether an authenticated actor can access the Lead Gen portal & APIs.
+ * Allowed: ADMIN, SUPER_ADMIN, MANAGER, LEAD_GEN_TEAM_LEADER, and Lead Gen staff.
+ */
+async function canAccessLeadGenPortal(prisma, actor) {
+  if (!actor) return false
+  const role = String(actor.role || '').trim().toUpperCase()
+  if (['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'LEAD_GEN_TEAM_LEADER'].includes(role)) {
+    return true
+  }
+  if (role !== 'TEAM_LEADER' && role !== 'SALES_MEMBER') {
+    return false
+  }
+  if (isLeadGenUser(actor)) return true
+
+  if (prisma && typeof prisma.user?.findUnique === 'function' && !String(actor.id || '').startsWith('mock-')) {
+    try {
+      const fullUser = await prisma.user.findUnique({
+        where: { id: actor.id },
+        select: {
+          role: true,
+          email: true,
+          employeeId: true,
+          designation: true,
+          specialization: true,
+          EmployeeProfile: { select: { department: true } },
+          team: { select: { name: true } },
+          leadingTeam: { select: { name: true } },
+        },
+      })
+      if (fullUser) return isLeadGenUser(fullUser)
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
 module.exports = {
   LEAD_GEN_DIRECTORY,
+  canAccessLeadGenPortal,
   isLeadGenUser,
   resolveLeadGen,
   getAllLeadGen,

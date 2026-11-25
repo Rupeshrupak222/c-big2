@@ -21,6 +21,7 @@ import {
 import { TL_PROFILE } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -2063,7 +2064,7 @@ function TeamLeadDashboard() {
   return (
     <div className="min-h-screen space-y-6 bg-gray-50 p-4 sm:p-6">
       {/* Lead Generation Dedicated Banner for Hemant Raj & Lead Gen Team */}
-      {(profile.company?.toLowerCase().includes('lead gen') || profile.email?.toLowerCase() === 'hemantsingh7004@gmail.com') && (
+      {isLeadGenAccount({ ...profile, role: getAuthRole() || undefined }) && (
         <div className="rounded-2xl bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-600 p-5 text-white shadow-xl shadow-purple-500/15 border border-purple-400/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center flex-shrink-0">

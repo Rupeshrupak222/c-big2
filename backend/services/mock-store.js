@@ -345,6 +345,70 @@ function getMockDashboardData() {
   }
 }
 
+function getMockSalesDashboard(actor) {
+  const emp = actor || MOCK_USERS.find(u => u.role === 'SALES_MEMBER')
+  const ownLeads = MOCK_LEADS.filter(l => !emp?.id || l.assignedToId === emp.id || emp.role === 'SALES_MEMBER')
+  return {
+    success: true,
+    _mock: true,
+    salesperson: {
+      id: emp.id,
+      name: emp.name || 'Demo Employee',
+      email: emp.email || 'demoemployee@gmail.com',
+      mobile: emp.mobile || '9876543213',
+      teamId: emp.teamId || 'mock-team-01',
+      teamName: emp.teamName || 'Sales Alpha',
+    },
+    summary: {
+      ownRevenue: 50000,
+      ownPendingPayments: 10000,
+      ownConvertedStudents: 1,
+      ownLeads: ownLeads.length,
+      ownSales: 1,
+    },
+    leads: ownLeads,
+    enrolledStudents: [
+      {
+        id: 'enr-mock-01',
+        studentName: 'Neha Gupta',
+        courseName: 'Cloud Computing & DevOps',
+        totalCourseFee: 60000,
+        paidAmount: 50000,
+        pendingAmount: 10000,
+        paymentStatus: 'PARTIAL',
+      },
+    ],
+    courseSales: [
+      { courseId: 'course-03', courseName: 'Cloud Computing & DevOps', category: 'Cloud Engineering', revenue: 50000, totalSales: 1 },
+    ],
+    recentPayments: [
+      { id: 'pay-mock-01', studentName: 'Neha Gupta', courseName: 'Cloud Computing & DevOps', amountPaid: 50000, paymentStatus: 'PAID' },
+    ],
+    targetProgress: {
+      revenue: 50000,
+      target: 100000,
+      percentage: 50,
+    },
+  }
+}
+
+function getMockHrEmployees() {
+  const { isLeadGenUser } = require('./lead-gen-directory')
+  return {
+    success: true,
+    _mock: true,
+    employees: MOCK_USERS.map(u => ({
+      ...u,
+      department: u.role === 'HR' ? 'HR' : u.teamName || 'Sales',
+      isLeadGen: isLeadGenUser(u),
+      employmentType: 'FULL_TIME',
+      baseSalary: 0,
+      joiningDate: new Date().toISOString(),
+    })),
+    teams: MOCK_TEAMS.map(t => ({ id: t.id, name: t.name })),
+  }
+}
+
 module.exports = {
   MOCK_USERS,
   MOCK_TEAMS,
@@ -356,5 +420,7 @@ module.exports = {
   addMockLead,
   assignMockLeads,
   getMockDashboardData,
+  getMockSalesDashboard,
+  getMockHrEmployees,
 }
 
