@@ -21,7 +21,7 @@ let lastLeadsSyncError = null
 
 const DB_PAUSE_MS = 5 * 60 * 1000
 const FIRESTORE_QUOTA_PAUSE_MS = 30 * 60 * 1000
-const ROSTER_CACHE_TTL_MS = 15 * 60 * 1000
+const ROSTER_CACHE_TTL_MS = 30 * 60 * 1000
 
 let dbSyncPausedUntil = 0
 let dbCheckPromise = null
@@ -340,8 +340,8 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
 }
 
 /**
- * Fetch and cache the Firebase users + admins + hrs roster for 15 minutes
- * to avoid scanning full user/admin/hr collections twice on every 5-minute sync.
+ * Fetch and cache the Firebase users + admins + hrs roster for 30 minutes
+ * to avoid scanning full user/admin/hr collections twice on every sync.
  */
 async function readFirebaseRosterData(forceRefresh = false) {
   if (!forceRefresh && cachedRosterData && (Date.now() - cachedRosterFetchedAt) < ROSTER_CACHE_TTL_MS) {
@@ -378,6 +378,11 @@ async function readFirebaseAttendanceRoster() {
   return rosterUids
 }
 
+/**
+ * Build a uid -> email map from the Firebase users + hrs roster profiles.
+ * Used as a matching fallback when an attendance record has no email of its own.
+ * Read-only; never writes to Firebase.
+ */
 async function readFirebaseRosterEmails() {
   const { rosterEmailByUid } = await readFirebaseRosterData()
   return rosterEmailByUid
@@ -559,11 +564,22 @@ async function syncFirebaseAttendance(prisma, options = {}) {
 }
 
 async function syncRecentFirebaseAttendance(prisma) {
-  const dates = [todayInKolkata(), todayInKolkata(-1)]
-  const results = []
-  for (const date of dates) {
-    results.push(await syncFirebaseAttendance(prisma, { date }))
-  }
+  const today = todayInKolkata()
+  const results = [await syncFirebaseAttendance(prisma, { date: today })]
+
+  // Only sync yesterday in the morning window (8 AM - 11 AM IST) to finalize previous day records
+  try {
+    const now = new Date()
+    const istHour = parseInt(
+      new Intl.DateTimeFormat('en-US', { timeZone: KOLKATA_TIME_ZONE, hour: 'numeric', hour12: false }).format(now),
+      10
+    )
+    if (istHour >= 8 && istHour <= 11) {
+      const yesterday = todayInKolkata(-1)
+      results.push(await syncFirebaseAttendance(prisma, { date: yesterday }))
+    }
+  } catch {}
+
   return results
 }
 
@@ -1026,6 +1042,8 @@ async function readFirebaseAnnouncements() {
   return snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() || {}) }))
 }
 
+let _lastAnnouncementSyncTime = 0
+
 async function syncFirebaseAnnouncements(prisma, options = {}) {
   if (isFirestoreQuotaPaused()) {
     return {
@@ -1037,6 +1055,13 @@ async function syncFirebaseAnnouncements(prisma, options = {}) {
       skipped: 0,
     }
   }
+
+  const now = Date.now()
+  // Throttle auto-sync reads of announcements to once every 30 minutes unless forced
+  if (!options.force && now - _lastAnnouncementSyncTime < 30 * 60 * 1000 && lastAnnouncementSync) {
+    return lastAnnouncementSync
+  }
+
   const actorId = await getDefaultAnnouncementActorId(prisma, options.actorId)
   let rows
   try {
@@ -1099,6 +1124,7 @@ async function syncFirebaseAnnouncements(prisma, options = {}) {
     result.upserted += 1
   }
 
+  _lastAnnouncementSyncTime = Date.now()
   lastAnnouncementSync = { ...result, syncedAt: new Date().toISOString() }
   lastAnnouncementSyncError = null
   return result
@@ -1139,14 +1165,27 @@ function startFirebaseAttendanceAutoSync(prisma) {
     return null
   }
 
-  // ── Check if current IST time is within allowed sync windows ──
-  // Sync runs every 5 minutes without time restrictions
+  // ── Check if current IST time is within office attendance hours (8:00 AM to 9:30 PM IST) ──
   function isInSyncWindow() {
-    return true
+    try {
+      const now = new Date()
+      const istHour = parseInt(
+        new Intl.DateTimeFormat('en-US', { timeZone: KOLKATA_TIME_ZONE, hour: 'numeric', hour12: false }).format(now),
+        10
+      )
+      // Office hours window: 8:00 AM to 9:30 PM IST (8 to 21)
+      // Night hours (10 PM to 8 AM) employees are not checking in or out
+      return istHour >= 8 && istHour <= 21
+    } catch {
+      return true
+    }
   }
 
-  // Check every 5 minutes, but only sync during allowed windows
-  const intervalMs = 5 * 60 * 1000
+  // Optimized sync interval: 20 minutes (configurable via FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS)
+  const intervalMs = Math.max(
+    5 * 60 * 1000,
+    Number(process.env.FIREBASE_ATTENDANCE_SYNC_INTERVAL_MS || 20 * 60 * 1000)
+  )
 
   let tickCount = 0
 
@@ -1227,7 +1266,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
   firstRunTimer.unref?.()
   interval.unref?.()
 
-  console.log(`Firebase auto-sync scheduled: checks every 5 min, syncs always`)
+  console.log(`Firebase auto-sync scheduled: runs every ${Math.round(intervalMs / 60000)} min during office hours (8:00 AM - 9:30 PM IST)`)
 
   return { interval, run }
 }
