@@ -20,9 +20,34 @@ let lastLeadsSync = null
 let lastLeadsSyncError = null
 
 const DB_PAUSE_MS = 5 * 60 * 1000
+const FIRESTORE_QUOTA_PAUSE_MS = 30 * 60 * 1000
+const ROSTER_CACHE_TTL_MS = 15 * 60 * 1000
+
 let dbSyncPausedUntil = 0
 let dbCheckPromise = null
 let dbLastCheckedAt = 0
+
+let firestoreQuotaPausedUntil = 0
+let cachedRosterData = null
+let cachedRosterFetchedAt = 0
+
+function isQuotaExceededError(err) {
+  if (!err) return false
+  const msg = String(err.message || err.details || '')
+  return err.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)
+}
+
+function pauseFirestoreQuota(err) {
+  const alreadyPaused = Date.now() < firestoreQuotaPausedUntil
+  firestoreQuotaPausedUntil = Date.now() + FIRESTORE_QUOTA_PAUSE_MS
+  if (!alreadyPaused) {
+    console.warn(`[firebase-sync] Firestore quota exceeded (RESOURCE_EXHAUSTED) — pausing automatic Firestore reads for 30 minutes`)
+  }
+}
+
+function isFirestoreQuotaPaused() {
+  return Date.now() < firestoreQuotaPausedUntil
+}
 
 function isDbUnavailableError(err) {
   if (!err) return false
@@ -129,6 +154,13 @@ function parseCalendarDate(value) {
   const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (iso) return new Date(`${iso[1]}-${iso[2]}-${iso[3]}T00:00:00.000Z`)
 
+  const dmyDash = raw.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/)
+  if (dmyDash) {
+    const day = dmyDash[1].padStart(2, '0')
+    const month = dmyDash[2].padStart(2, '0')
+    return new Date(`${dmyDash[3]}-${month}-${day}T00:00:00.000Z`)
+  }
+
   const slash = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (slash) {
     const day = slash[1].padStart(2, '0')
@@ -142,7 +174,8 @@ function parseCalendarDate(value) {
 }
 
 function parseDateTime(dateValue, timeValue) {
-  const date = cleanString(dateValue).slice(0, 10)
+  const cal = parseCalendarDate(dateValue)
+  const date = cal ? cal.toISOString().slice(0, 10) : cleanString(dateValue).slice(0, 10)
   const time = cleanString(timeValue)
   if (!date || !time) return null
   const parsed = new Date(`${date}T${time.length === 5 ? `${time}:00` : time}+05:30`)
@@ -179,10 +212,22 @@ function normalizeSelfie(value) {
   return raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s/g, '')
 }
 
-function normalizeFlatAttendanceDoc(doc) {
-  const data = doc.data() || {}
-  const uid = cleanString(data.userId || data.uid || data.firebaseUid)
-  const dateId = cleanString(data.date || data.dateId)
+function normalizeFlatAttendanceDoc(doc, fallbackDateKey = '') {
+  const data = typeof doc.data === 'function' ? (doc.data() || {}) : (doc || {})
+  let uid = cleanString(data.userId || data.uid || data.firebaseUid)
+  let dateId = cleanString(data.date || data.dateId)
+  if ((!uid || !dateId) && doc.ref?.parent?.id === 'dates' && doc.ref?.parent?.parent?.id) {
+    if (!uid) uid = cleanString(doc.ref.parent.parent.id)
+    if (!dateId) dateId = cleanString(doc.id)
+  }
+  if ((!uid || !dateId) && doc.id && doc.id.includes('_')) {
+    const lastUnderscore = doc.id.lastIndexOf('_')
+    if (lastUnderscore > 0) {
+      if (!uid) uid = cleanString(doc.id.slice(0, lastUnderscore))
+      if (!dateId) dateId = cleanString(doc.id.slice(lastUnderscore + 1))
+    }
+  }
+  if (!dateId && fallbackDateKey) dateId = fallbackDateKey
   if (!uid || !dateId) return null
   return { uid, dateId, ...data }
 }
@@ -231,6 +276,18 @@ async function getDefaultAnnouncementActorId(prisma, requestedActorId) {
   return actor.id
 }
 
+async function getFirestoreDocsBatched(db, refs) {
+  const snapshots = []
+  for (let i = 0; i < refs.length; i += 100) {
+    const batch = refs.slice(i, i + 100)
+    if (batch.length > 0) {
+      const batchSnaps = await db.getAll(...batch)
+      snapshots.push(...batchSnaps)
+    }
+  }
+  return snapshots
+}
+
 async function readFirebaseAttendance(dateKey, firebaseUids = []) {
   initializeFirebase()
   const db = getFirestore()
@@ -244,44 +301,53 @@ async function readFirebaseAttendance(dateKey, firebaseUids = []) {
     rowsByKey.set(`${uid}:${dateId}`, { ...row, uid, dateId })
   }
 
-  // Query 1: nested docs (legacy structure)
-  const nestedRows = await Promise.all(
-    firebaseUids.filter(Boolean).map(async uid => {
-      const nestedDateDoc = await db.collection('attendance').doc(uid).collection('dates').doc(dateKey).get()
-      return nestedDateDoc.exists ? { uid, dateId: dateKey, ...nestedDateDoc.data() } : null
-    }),
-  )
-  for (const row of nestedRows) {
-    addRow(row)
+  // Build both YYYY-MM-DD and DD-MM-YYYY variants (mobile doc IDs use {uid}_{dd-MM-yyyy} or {uid}_{yyyy-MM-dd})
+  const isoParts = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const ddMmYyyy = isoParts ? `${isoParts[3]}-${isoParts[2]}-${isoParts[1]}` : dateKey
+  const dateWithSlash = dateKey.replace(/-/g, '/')
+  const ddMmYyyySlash = ddMmYyyy.replace(/-/g, '/')
+
+  // Query 1 + Query 3 combined via targeted db.getAll() lookups (NO full collection scan!)
+  const cleanUids = [...new Set(firebaseUids.filter(Boolean))]
+  const directRefs = []
+  for (const uid of cleanUids) {
+    directRefs.push(db.collection('attendance').doc(`${uid}_${dateKey}`))
+    if (ddMmYyyy !== dateKey) {
+      directRefs.push(db.collection('attendance').doc(`${uid}_${ddMmYyyy}`))
+    }
+    directRefs.push(db.collection('attendance').doc(uid).collection('dates').doc(dateKey))
   }
 
-  // Query 2: flat docs by date field (both dash and slash formats)
-  const dateWithSlash = dateKey.replace(/-/g, '/')
-  const queries = [
-    db.collection('attendance').where('date', '==', dateKey).get(),
-    db.collection('attendance').where('date', '==', dateWithSlash).get(),
-  ]
-  const [dashResult, slashResult] = await Promise.all(queries)
-  for (const doc of dashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
-  for (const doc of slashResult.docs) addRow(normalizeFlatAttendanceDoc(doc))
+  // Query 2: indexed where queries by date field
+  const dateVariants = [...new Set([dateKey, dateWithSlash, ddMmYyyy, ddMmYyyySlash])]
+  const [directSnaps, ...whereResults] = await Promise.all([
+    getFirestoreDocsBatched(db, directRefs),
+    ...dateVariants.map(val => db.collection('attendance').where('date', '==', val).get()),
+  ])
 
-  // Query 3: by doc ID suffix pattern (most reliable — matches app behavior)
-  // Doc IDs are like {userId}_{dd-MM-yyyy}
-  const allDocs = await db.collection('attendance')
-    .orderBy('__name__')
-    .startAt(`\u0000_${dateKey}`)
-    .endAt(`\uf8ff_${dateKey}`)
-    .get()
-  for (const doc of allDocs.docs) {
-    if (doc.id.endsWith(`_${dateKey}`)) {
-      addRow(normalizeFlatAttendanceDoc(doc))
+  for (const snap of directSnaps) {
+    if (snap && snap.exists) {
+      addRow(normalizeFlatAttendanceDoc(snap, dateKey))
+    }
+  }
+  for (const result of whereResults) {
+    for (const doc of result.docs) {
+      addRow(normalizeFlatAttendanceDoc(doc, dateKey))
     }
   }
 
   return [...rowsByKey.values()]
 }
 
-async function readFirebaseAttendanceRoster() {
+/**
+ * Fetch and cache the Firebase users + admins + hrs roster for 15 minutes
+ * to avoid scanning full user/admin/hr collections twice on every 5-minute sync.
+ */
+async function readFirebaseRosterData(forceRefresh = false) {
+  if (!forceRefresh && cachedRosterData && (Date.now() - cachedRosterFetchedAt) < ROSTER_CACHE_TTL_MS) {
+    return cachedRosterData
+  }
+
   initializeFirebase()
   const db = getFirestore()
   const [usersSnapshot, adminsSnapshot, hrsSnapshot] = await Promise.all([
@@ -289,39 +355,32 @@ async function readFirebaseAttendanceRoster() {
     db.collection('admins').get(),
     db.collection('hrs').get(),
   ])
+
   const adminUids = new Set(adminsSnapshot.docs.map(doc => doc.id))
-
-  // Match the roster used by the mobile attendance screen: Firebase users + hrs,
-  // excluding Firebase admins. This prevents historical CRM-only accounts from
-  // being reported as absent on the website.
-  const userUids = usersSnapshot.docs
-    .filter(doc => !adminUids.has(doc.id))
-    .map(doc => doc.id)
+  const userUids = usersSnapshot.docs.filter(doc => !adminUids.has(doc.id)).map(doc => doc.id)
   const hrUids = hrsSnapshot.docs.map(doc => doc.id)
+  const rosterUids = [...new Set([...userUids, ...hrUids])]
 
-  // Merge without duplicates
-  return [...new Set([...userUids, ...hrUids])]
-}
-
-/**
- * Build a uid -> email map from the Firebase users + hrs roster profiles.
- * Used as a matching fallback when an attendance record has no email of its own.
- * Read-only; never writes to Firebase.
- */
-async function readFirebaseRosterEmails() {
-  initializeFirebase()
-  const db = getFirestore()
-  const [usersSnapshot, hrsSnapshot] = await Promise.all([
-    db.collection('users').get(),
-    db.collection('hrs').get(),
-  ])
-  const map = new Map()
+  const rosterEmailByUid = new Map()
   for (const doc of [...usersSnapshot.docs, ...hrsSnapshot.docs]) {
     const data = doc.data() || {}
     const email = cleanString(data.email)
-    if (email) map.set(doc.id, email)
+    if (email) rosterEmailByUid.set(doc.id, email)
   }
-  return map
+
+  cachedRosterData = { rosterUids, rosterEmailByUid }
+  cachedRosterFetchedAt = Date.now()
+  return cachedRosterData
+}
+
+async function readFirebaseAttendanceRoster() {
+  const { rosterUids } = await readFirebaseRosterData()
+  return rosterUids
+}
+
+async function readFirebaseRosterEmails() {
+  const { rosterEmailByUid } = await readFirebaseRosterData()
+  return rosterEmailByUid
 }
 
 function summarizeFirebaseAttendance(rosterUids, attendance) {
@@ -355,17 +414,53 @@ function summarizeFirebaseAttendance(rosterUids, attendance) {
 
 async function syncFirebaseAttendance(prisma, options = {}) {
   const dateKey = cleanString(options.date) || todayInKolkata()
+  if (isFirestoreQuotaPaused()) {
+    return {
+      success: false,
+      quotaPaused: true,
+      reason: 'Firestore quota exceeded (paused 30m)',
+      date: dateKey,
+      read: 0,
+      upserted: 0,
+      skipped: 0,
+      unmatched: [],
+    }
+  }
   const users = await prisma.user.findMany({
     where: { isActive: true },
     select: { id: true, email: true, firebaseUid: true },
   })
   const userByFirebaseUid = new Map(users.filter(u => u.firebaseUid).map(user => [user.firebaseUid, user]))
   const userByEmail = new Map(users.map(user => [user.email.toLowerCase(), user]))
-  const rosterUids = await readFirebaseAttendanceRoster()
-  // uid -> email from the Firebase roster profile, so we can still match a record
-  // whose own attendance row doesn't carry an email field.
-  const rosterEmailByUid = await readFirebaseRosterEmails().catch(() => new Map())
-  const attendance = await readFirebaseAttendance(dateKey, rosterUids)
+  let rosterUids
+  let rosterEmailByUid
+  let attendance
+  try {
+    rosterUids = await readFirebaseAttendanceRoster()
+    // uid -> email from the Firebase roster profile, so we can still match a record
+    // whose own attendance row doesn't carry an email field.
+    rosterEmailByUid = await readFirebaseRosterEmails().catch(() => new Map())
+    attendance = await readFirebaseAttendance(dateKey, rosterUids)
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      pauseFirestoreQuota(err)
+      lastAttendanceSyncError = {
+        message: 'Firestore quota exceeded (paused 30m)',
+        syncedAt: new Date().toISOString(),
+      }
+      return {
+        success: false,
+        quotaPaused: true,
+        reason: 'Firestore quota exceeded (paused 30m)',
+        date: dateKey,
+        read: 0,
+        upserted: 0,
+        skipped: 0,
+        unmatched: [],
+      }
+    }
+    throw err
+  }
   const result = {
     success: true,
     date: dateKey,
@@ -549,14 +644,20 @@ async function readFirebaseLeads() {
   const leads = []
 
   // 1. Firestore — high-value leads (salesDone = true)
-  try {
-    const snap = await db.collection('leads').get()
-    for (const doc of snap.docs) {
-      leads.push({ _source: 'firestore', id: doc.id, ...(doc.data() || {}) })
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      const snap = await db.collection('leads').get()
+      for (const doc of snap.docs) {
+        leads.push({ _source: 'firestore', id: doc.id, ...(doc.data() || {}) })
+      }
+      console.log(`Firebase leads sync: Firestore read ${snap.size} leads`)
+    } catch (e) {
+      if (isQuotaExceededError(e)) {
+        pauseFirestoreQuota(e)
+      } else {
+        console.warn('Firebase leads sync: Firestore read failed:', e.message)
+      }
     }
-    console.log(`Firebase leads sync: Firestore read ${snap.size} leads`)
-  } catch (e) {
-    console.warn('Firebase leads sync: Firestore read failed:', e.message)
   }
 
   // 2. RTDB — all other leads stored under rtdb_leads/{userId}/{leadId}
@@ -926,8 +1027,38 @@ async function readFirebaseAnnouncements() {
 }
 
 async function syncFirebaseAnnouncements(prisma, options = {}) {
+  if (isFirestoreQuotaPaused()) {
+    return {
+      success: false,
+      quotaPaused: true,
+      reason: 'Firestore quota exceeded (paused 30m)',
+      read: 0,
+      upserted: 0,
+      skipped: 0,
+    }
+  }
   const actorId = await getDefaultAnnouncementActorId(prisma, options.actorId)
-  const rows = await readFirebaseAnnouncements()
+  let rows
+  try {
+    rows = await readFirebaseAnnouncements()
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      pauseFirestoreQuota(err)
+      lastAnnouncementSyncError = {
+        message: 'Firestore quota exceeded (paused 30m)',
+        syncedAt: new Date().toISOString(),
+      }
+      return {
+        success: false,
+        quotaPaused: true,
+        reason: 'Firestore quota exceeded (paused 30m)',
+        read: 0,
+        upserted: 0,
+        skipped: 0,
+      }
+    }
+    throw err
+  }
   const result = { success: true, read: rows.length, upserted: 0, skipped: 0 }
 
   for (const row of rows) {
@@ -1022,6 +1153,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
   const run = async () => {
     if (autoSyncRunning) return
     if (isDbSyncPaused()) return
+    if (isFirestoreQuotaPaused()) return
 
     // Only sync during allowed time windows
     if (!isInSyncWindow()) return
@@ -1031,18 +1163,29 @@ function startFirebaseAttendanceAutoSync(prisma) {
     try {
       // Attendance + announcements
       const results = await syncRecentFirebaseAttendance(prisma)
-      const announcements = await syncFirebaseAnnouncements(prisma)
+      const announcements = isFirestoreQuotaPaused()
+        ? { upserted: 0, read: 0 }
+        : await syncFirebaseAnnouncements(prisma)
       const summary = results.map(item => `${item.date}: ${item.upserted}/${item.read}`).join(', ')
 
-      // Leads — also sync during these windows
+      // Leads — throttle full Firestore/RTDB sweep (every N ticks; RTDB realtime listener handles instant updates)
       let leadsMsg = ''
-      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && !isDbSyncPaused()) {
+      const leadsInterval = Math.max(1, LEADS_SYNC_INTERVAL_COUNT || 5)
+      const shouldSyncLeads = (tickCount - 1) % leadsInterval === 0
+      if (
+        process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' &&
+        !isDbSyncPaused() &&
+        !isFirestoreQuotaPaused() &&
+        shouldSyncLeads
+      ) {
         try {
           const leadsResult = await syncFirebaseLeads(prisma)
           leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
         } catch (leadsErr) {
           if (isDbUnavailableError(leadsErr)) {
             pauseDbSync(leadsErr)
+          } else if (isQuotaExceededError(leadsErr)) {
+            pauseFirestoreQuota(leadsErr)
           } else {
             lastLeadsSyncError = { message: leadsErr.message, syncedAt: new Date().toISOString() }
             console.error('Firebase leads sync failed:', leadsErr.message)
@@ -1050,10 +1193,21 @@ function startFirebaseAttendanceAutoSync(prisma) {
         }
       }
 
-      console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [window sync]`)
+      if (!isFirestoreQuotaPaused()) {
+        console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [window sync]`)
+      }
     } catch (error) {
       if (isDbUnavailableError(error)) {
         pauseDbSync(error)
+        return
+      }
+      if (isQuotaExceededError(error)) {
+        pauseFirestoreQuota(error)
+        lastAttendanceSyncError = {
+          message: 'Firestore quota exceeded (paused 30m)',
+          syncedAt: new Date().toISOString(),
+        }
+        lastAnnouncementSyncError = lastAttendanceSyncError
         return
       }
       lastAttendanceSyncError = {
@@ -1191,6 +1345,12 @@ module.exports = {
   getFirebaseCallHistory,
   hasFirebaseConfig,
   initializeFirebase,
+  isFirestoreQuotaPaused,
+  isQuotaExceededError,
+  normalizeFlatAttendanceDoc,
+  parseCalendarDate,
+  parseDateTime,
+  pauseFirestoreQuota,
   publishAnnouncementToFirebase,
   startFirebaseAttendanceAutoSync,
   startRealtimeLeadsListener,
