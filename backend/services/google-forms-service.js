@@ -509,8 +509,9 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       }
     }
 
-    // Offline mock dev mode fallback (DB unreachable, connection refused, or IP denied access)
+    // Offline mock dev mode fallback (non-production only)
     if (
+      process.env.NODE_ENV !== 'production' &&
       err.message &&
       (err.message.includes("Can't reach database server") ||
         err.message.includes('connect') ||
@@ -527,16 +528,22 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         source: SOURCE,
         status: 'NEW',
         collegeName,
+        branchDepartment,
+        referralCode,
         courseInterestedId,
       })
-      console.log(`[google-forms] (Fallback Mode) Lead created successfully: ${mockLead.id}`)
+      const enrichedMockLead = {
+        ...mockLead,
+        leadGen: leadGenInfo || (referralCode ? resolveLeadGen(referralCode) : null),
+      }
+      console.log(`[google-forms] (Fallback Mode) Lead created successfully: ${mockLead.id}${enrichedMockLead.leadGen ? ` (Lead Gen: ${enrichedMockLead.leadGen.name} - ${enrichedMockLead.leadGen.code})` : ''}`)
       return {
         statusCode: 201,
         body: {
           success: true,
           message: 'Lead created successfully',
           leadId: mockLead.id,
-          lead: mockLead,
+          lead: enrichedMockLead,
         },
       }
     }

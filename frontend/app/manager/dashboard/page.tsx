@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   DollarSign, Clock, Users, Target, UserCheck, ShoppingCart, RefreshCw,
-  ChevronDown, ChevronUp, ArrowRight, UserPlus, Phone, Building2,
-  FileSpreadsheet, Sparkles
+  ChevronDown, ChevronUp, ArrowRight, Sparkles
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'

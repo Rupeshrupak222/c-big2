@@ -43,6 +43,7 @@ model User {
   CertificateAuditLog CertificateAuditLog[]
   sentMessages        Message[]             @relation("SentMessages")
   receivedMessages    Message[]             @relation("ReceivedMessages")
+  callbackReminders   CallbackReminder[]    @relation("UserCallbacks")
 
   LeaveRequest_reviewer LeaveRequest[] @relation("LeaveRequest_reviewerIdToUser")
 
@@ -174,6 +175,7 @@ model Lead {
   team             Team?    @relation(fields: [teamId], references: [id])
   Student          Student?
   googleFormsLog    GoogleFormsLeadLog?
+  callbackReminders CallbackReminder[]
 
   @@index([assignedToId])
   @@index([courseInterestedId])
@@ -932,6 +934,37 @@ model DisplayPing {
   display DisplayScreen @relation(fields: [displayId], references: [id], onDelete: Cascade)
 
   @@index([displayId])
+  @@index([createdAt])
+}
+
+// ── Callback / Follow-Up Reminders ───────────────────────────────────────────
+// Stores scheduled callback reminders for leads.
+// Each row is one reminder assigned to one CRM user for one lead.
+
+enum CallbackStatus {
+  PENDING
+  DONE
+  MISSED
+  RESCHEDULED
+}
+
+model CallbackReminder {
+  id           String         @id @default(cuid())
+  leadId       String
+  assignedToId String
+  scheduledAt  DateTime
+  note         String?
+  status       CallbackStatus @default(PENDING)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  lead       Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo User @relation("UserCallbacks", fields: [assignedToId], references: [id], onDelete: Cascade)
+
+  @@index([assignedToId])
+  @@index([leadId])
+  @@index([scheduledAt])
+  @@index([status])
   @@index([createdAt])
 }
 

@@ -213,17 +213,64 @@ let MOCK_LEADS = [
 
 function findMockUserByEmail(email) {
   const norm = String(email || '').trim().toLowerCase()
-  return MOCK_USERS.find((u) => u.email.toLowerCase() === norm) || null
+  const user = MOCK_USERS.find((u) => u.email.toLowerCase() === norm)
+  if (user) return user
+
+  // Check Lead Gen Directory (Hemant Raj TL + 11 specialists)
+  try {
+    const { getAllLeadGen } = require('./lead-gen-directory')
+    const all = getAllLeadGen()
+    const member = all.find(m => m.email && m.email.toLowerCase() === norm)
+    if (member) {
+      return {
+        id: `mock-${member.code.toLowerCase()}`,
+        name: member.name,
+        email: member.email,
+        role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
+        isActive: true,
+        mobile: '9876543210',
+        employeeId: member.code,
+        designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
+        teamName: 'Lead Generation',
+        teamId: 'mock-team-lead-gen',
+        avatarUrl: null,
+      }
+    }
+  } catch (err) {}
+
+  return null
 }
 
 function findMockUserById(id) {
-  return MOCK_USERS.find((u) => u.id === id) || null
+  const user = MOCK_USERS.find((u) => u.id === id)
+  if (user) return user
+  try {
+    const norm = String(id || '').toLowerCase()
+    if (norm.startsWith('mock-')) {
+      const { getAllLeadGen } = require('./lead-gen-directory')
+      const member = getAllLeadGen().find(m => `mock-${m.code.toLowerCase()}` === norm)
+      if (member) {
+        return {
+          id: `mock-${member.code.toLowerCase()}`,
+          name: member.name,
+          email: member.email,
+          role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
+          isActive: true,
+          mobile: '9876543210',
+          employeeId: member.code,
+          designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
+        }
+      }
+    }
+  } catch {}
+  return null
 }
 
 function isValidMockPassword(email, password) {
+  if (process.env.NODE_ENV === 'production') return false
   const user = findMockUserByEmail(email)
   if (!user) return false
-  const validPasswords = ['admin@12345', 'admin123', 'lead@12345', 'password', '123456']
+  const validPasswords = ['admin@12345', 'admin123', 'admin@123', 'lead@12345', 'lead123', 'password', '123456', 'admin']
   return validPasswords.includes(String(password || '').trim().toLowerCase())
 }
 
@@ -239,6 +286,9 @@ function addMockLead(data) {
     mobile: data.mobile || data.phone || '',
     source: data.source || 'google_form',
     status: data.status || 'NEW',
+    collegeName: data.collegeName || null,
+    branchDepartment: data.branchDepartment || null,
+    referralCode: data.referralCode || null,
     courseInterestedId: data.courseInterestedId || 'course-01',
     courseInterested: MOCK_COURSES.find((c) => c.id === data.courseInterestedId) || { id: 'course-01', name: 'Full Stack Web Development' },
     assignedToId: data.assignedToId || null,

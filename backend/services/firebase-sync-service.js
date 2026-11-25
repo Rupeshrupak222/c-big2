@@ -19,6 +19,64 @@ let lastAnnouncementSyncError = null
 let lastLeadsSync = null
 let lastLeadsSyncError = null
 
+const DB_PAUSE_MS = 5 * 60 * 1000
+let dbSyncPausedUntil = 0
+let dbCheckPromise = null
+let dbLastCheckedAt = 0
+
+function isDbUnavailableError(err) {
+  if (!err) return false
+  const code = err.code || ''
+  const msg = String(err.message || '')
+  return (
+    code === 'P1001' ||
+    code === 'P1010' ||
+    code === 'P1017' ||
+    /denied access|Can't reach database|Connection terminated|ECONNREFUSED|ETIMEDOUT/i.test(msg)
+  )
+}
+
+function pauseDbSync(err) {
+  const alreadyPaused = Date.now() < dbSyncPausedUntil
+  dbSyncPausedUntil = Date.now() + DB_PAUSE_MS
+  if (typeof leadSyncQueue !== 'undefined' && leadSyncQueue.clear) {
+    leadSyncQueue.clear()
+  }
+  if (!alreadyPaused) {
+    const lines = String(err?.message || '').trim().split('\n').map(s => s.trim()).filter(Boolean)
+    const detail = lines[lines.length - 1] || err?.code || 'Database unavailable'
+    console.warn(`[firebase-sync] Database unavailable/denied — pausing Firebase DB sync for 5 minutes (${detail})`)
+  }
+}
+
+function isDbSyncPaused() {
+  return Date.now() < dbSyncPausedUntil
+}
+
+async function ensureDbReady(prisma) {
+  if (isDbSyncPaused()) return false
+  // Re-verify once per minute when running, using a single shared promise so parallel callers don't stampede
+  if (Date.now() - dbLastCheckedAt < 60 * 1000 && dbLastCheckedAt > 0) return true
+  if (!dbCheckPromise) {
+    dbCheckPromise = (async () => {
+      try {
+        await prisma.user.findFirst({ select: { id: true } })
+        dbLastCheckedAt = Date.now()
+        return true
+      } catch (err) {
+        if (isDbUnavailableError(err)) {
+          pauseDbSync(err)
+          return false
+        }
+        throw err
+      } finally {
+        dbCheckPromise = null
+      }
+    })()
+  }
+  return dbCheckPromise
+}
+
 // How often to sync leads from Firebase (default: every 5 minutes)
 const LEADS_SYNC_INTERVAL_COUNT = Number(process.env.FIREBASE_LEADS_SYNC_EVERY_N_TICKS || 5)
 
@@ -540,11 +598,20 @@ class TaskQueue {
   }
 
   push(task) {
+    if (isDbSyncPaused()) return
     this.queue.push(task)
     this.next()
   }
 
+  clear() {
+    this.queue.length = 0
+  }
+
   next() {
+    if (isDbSyncPaused()) {
+      this.queue.length = 0
+      return
+    }
     if (this.activeCount >= this.concurrency || this.queue.length === 0) {
       return
     }
@@ -567,6 +634,9 @@ let realtimePrisma = null
 
 async function upsertSingleLead(prisma, uid, leadId, lead) {
   if (!lead || typeof lead !== 'object') return
+  if (isDbSyncPaused()) return
+  const ready = await ensureDbReady(prisma).catch(() => false)
+  if (!ready) return
   try {
     const name = cleanString(lead.name || lead.studentName || lead.candidateName) || 'Unknown'
     const mobile = cleanString(lead.phone || lead.mobile || lead.phoneNumber || lead.mobileNumber || '')
@@ -630,6 +700,10 @@ async function upsertSingleLead(prisma, uid, leadId, lead) {
     }
     lastLeadsSync = { upserted: 1, syncedAt: new Date().toISOString(), realtime: true }
   } catch (e) {
+    if (isDbUnavailableError(e)) {
+      pauseDbSync(e)
+      return
+    }
     // Don't crash the listener on a single bad record
     console.warn(`Realtime lead upsert failed (${uid}/${leadId}):`, e.message)
   }
@@ -947,6 +1021,7 @@ function startFirebaseAttendanceAutoSync(prisma) {
 
   const run = async () => {
     if (autoSyncRunning) return
+    if (isDbSyncPaused()) return
 
     // Only sync during allowed time windows
     if (!isInSyncWindow()) return
@@ -961,18 +1036,26 @@ function startFirebaseAttendanceAutoSync(prisma) {
 
       // Leads — also sync during these windows
       let leadsMsg = ''
-      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true') {
+      if (process.env.DISABLE_FIREBASE_LEADS_SYNC !== 'true' && !isDbSyncPaused()) {
         try {
           const leadsResult = await syncFirebaseLeads(prisma)
           leadsMsg = `; leads ${leadsResult.upserted}/${leadsResult.read}`
         } catch (leadsErr) {
-          lastLeadsSyncError = { message: leadsErr.message, syncedAt: new Date().toISOString() }
-          console.error('Firebase leads sync failed:', leadsErr.message)
+          if (isDbUnavailableError(leadsErr)) {
+            pauseDbSync(leadsErr)
+          } else {
+            lastLeadsSyncError = { message: leadsErr.message, syncedAt: new Date().toISOString() }
+            console.error('Firebase leads sync failed:', leadsErr.message)
+          }
         }
       }
 
       console.log(`Firebase auto-sync complete (attendance ${summary}; announcements ${announcements.upserted}/${announcements.read}${leadsMsg}) [window sync]`)
     } catch (error) {
+      if (isDbUnavailableError(error)) {
+        pauseDbSync(error)
+        return
+      }
       lastAttendanceSyncError = {
         message: error.message || 'Firebase auto-sync failed',
         syncedAt: new Date().toISOString(),

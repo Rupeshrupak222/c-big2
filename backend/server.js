@@ -815,22 +815,24 @@ async function routeRequest(req, res) {
   else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
-  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
-  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'MANAGER', 'ADMIN']
+  else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
-  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
-  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TEAM_MEMBER', 'MANAGER', 'HR']
+  else if (path.startsWith('/api/callbacks')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'MANAGER', 'HR', 'TEAM_MEMBER']
+  else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   // verify-payment is intentionally public — students land here after Razorpay checkout on /pay/register
@@ -952,13 +954,15 @@ async function routeRequest(req, res) {
 
       let user = null
       let isMockUser = false
+      let dbError = null
       try {
         user = await prisma.user.findUnique({ where: { email } })
       } catch (dbErr) {
-        console.warn('[auth/login] Database unavailable, falling back to mock user store:', dbErr.message)
+        dbError = dbErr
+        console.warn('[auth/login] Database unavailable:', dbErr.message)
       }
 
-      if (!user) {
+      if (!user && dbError && process.env.NODE_ENV !== 'production') {
         const { findMockUserByEmail, isValidMockPassword } = require('./services/mock-store')
         const mock = findMockUserByEmail(email)
         if (mock && isValidMockPassword(email, password)) {
@@ -1739,6 +1743,132 @@ async function routeRequest(req, res) {
       sendJson(res, 200, { success: true, ...failedResult }, req.headers)
     } catch (err) {
       sendJson(res, 500, { success: false, message: 'Failed to fetch failed submissions' }, req.headers)
+    }
+    return
+  }
+
+  // ── LEAD GEN PORTAL ROUTES ────────────────────────────────────────────────
+  // GET /api/lead-gen/dashboard — KPI metrics and team member performance
+  if (req.method === 'GET' && path === '/api/lead-gen/dashboard') {
+    const { getLeadGenDashboard } = require('./services/lead-gen-service')
+    const date = url.searchParams.get('date') || ''
+    const month = url.searchParams.get('month') || ''
+    const employee = url.searchParams.get('employee') || url.searchParams.get('employeeId') || url.searchParams.get('email') || ''
+    try {
+      const data = await getLeadGenDashboard(prisma, actor, { date, month, employee })
+      sendJson(res, 200, data)
+    } catch (err) {
+      console.error('[GET /api/lead-gen/dashboard]', err.message)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen dashboard' })
+    }
+    return
+  }
+
+  // GET /api/lead-gen/leads — list leads generated by the team / employee
+  if (req.method === 'GET' && path === '/api/lead-gen/leads') {
+    const { getLeadGenLeads } = require('./services/lead-gen-service')
+    const date = url.searchParams.get('date') || ''
+    const search = url.searchParams.get('search') || ''
+    const employeeCode = url.searchParams.get('employeeCode') || url.searchParams.get('referralCode') || url.searchParams.get('employee') || ''
+    const limit = Number(url.searchParams.get('limit')) || 200
+    try {
+      const result = await getLeadGenLeads(prisma, actor, { date, search, employeeCode, limit })
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/lead-gen/leads]', err.message)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen leads' })
+    }
+    return
+  }
+
+  // ── CALLBACK / FOLLOW-UP REMINDER ROUTES ─────────────────────────────────
+  // POST /api/callbacks — create a new callback reminder
+  if (req.method === 'POST' && path === '/api/callbacks') {
+    const { createCallback } = require('./services/callback-service')
+    try {
+      const body = await readJsonBody(req)
+      const result = await createCallback(prisma, actor.id, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      console.error('[POST /api/callbacks]', err.message)
+      sendJson(res, err.message.includes('required') ? 400 : 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks/today — pending + overdue callbacks due today
+  if (req.method === 'GET' && path === '/api/callbacks/today') {
+    const { getTodayCallbacks } = require('./services/callback-service')
+    try {
+      const result = await getTodayCallbacks(prisma, actor.id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks/today]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks/overdue-count — badge count for bell icon
+  if (req.method === 'GET' && path === '/api/callbacks/overdue-count') {
+    const { getOverdueCount } = require('./services/callback-service')
+    try {
+      const result = await getOverdueCount(prisma, actor.id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks/overdue-count]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/callbacks — all callbacks with filters (?status=PENDING&days=7&leadId=&page=1&limit=50)
+  if (req.method === 'GET' && path === '/api/callbacks') {
+    const { getAllCallbacks } = require('./services/callback-service')
+    try {
+      const filters = {
+        status: url.searchParams.get('status') || undefined,
+        days: url.searchParams.get('days') || undefined,
+        leadId: url.searchParams.get('leadId') || undefined,
+        page: url.searchParams.get('page') || 1,
+        limit: url.searchParams.get('limit') || 50,
+      }
+      const result = await getAllCallbacks(prisma, actor.id, actor.role, filters)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[GET /api/callbacks]', err.message)
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // PUT /api/callbacks/:id — update status/note/reschedule
+  if (req.method === 'PUT' && /^\/api\/callbacks\/[^/]+$/.test(path)) {
+    const { updateCallback } = require('./services/callback-service')
+    const id = path.split('/').pop()
+    try {
+      const body = await readJsonBody(req)
+      const result = await updateCallback(prisma, actor.id, actor.role, id, body)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[PUT /api/callbacks/:id]', err.message)
+      const status = err.message === 'Callback not found' ? 404 : err.message === 'Forbidden' ? 403 : 500
+      sendJson(res, status, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // DELETE /api/callbacks/:id
+  if (req.method === 'DELETE' && /^\/api\/callbacks\/[^/]+$/.test(path)) {
+    const { deleteCallback } = require('./services/callback-service')
+    const id = path.split('/').pop()
+    try {
+      const result = await deleteCallback(prisma, actor.id, actor.role, id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      console.error('[DELETE /api/callbacks/:id]', err.message)
+      const status = err.message === 'Callback not found' ? 404 : err.message === 'Forbidden' ? 403 : 500
+      sendJson(res, status, { success: false, message: err.message })
     }
     return
   }
@@ -5174,7 +5304,8 @@ async function routeRequest(req, res) {
       return
     }
     try {
-      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      const isMock = String(actor.id || '').startsWith('mock-')
+      const dbUser = isMock ? null : await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
       if (dbUser && dbUser.activeSessionId && dbUser.activeSessionId !== clientSessionId) {
         sendJson(res, 401, { success: false, message: 'Session terminated from another device' })
         return
@@ -5211,7 +5342,8 @@ async function routeRequest(req, res) {
     // Anything else (old data, migrated values) is treated as no session
     const SESSION_ID_REGEX = /^[0-9a-f]{48}$/
     try {
-      const dbUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
+      const isMock = String(actor.id || '').startsWith('mock-')
+      const dbUser = isMock ? null : await prisma.user.findUnique({ where: { id: actor.id }, select: { activeSessionId: true } })
       const existingSession = dbUser?.activeSessionId
       // Only treat well-formed session IDs as active — rejects stale/invalid data
       const hasActiveSession = existingSession && SESSION_ID_REGEX.test(existingSession)
@@ -6195,7 +6327,16 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/sales/my-leads') {
     const dateParam = url.searchParams.get('date') || null
-    sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
+    try {
+      sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        const { getMockLeads } = require('./services/mock-store')
+        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -6609,24 +6750,33 @@ async function routeRequest(req, res) {
 
   // Team Leader: Get leads assigned to them or their team (CRM leads only)
   if (req.method === 'GET' && path === '/api/team-leader/leads') {
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    const dateParam = url.searchParams.get('date')
-    const dateWhere = dateParam
-      ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
-      : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
-    const leads = await prisma.lead.findMany({
-      where: {
-        ...dateWhere,
-        firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
-        OR: [
-          { assignedToId: actor.id },
-          { teamId: team?.id || undefined },
-        ],
-      },
-      include: { assignedTo: true, courseInterested: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    sendJson(res, 200, { success: true, leads })
+    try {
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      const dateParam = url.searchParams.get('date')
+      const dateWhere = dateParam
+        ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
+        : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
+      const leads = await prisma.lead.findMany({
+        where: {
+          ...dateWhere,
+          firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
+          OR: [
+            { assignedToId: actor.id },
+            { teamId: team?.id || undefined },
+          ],
+        },
+        include: { assignedTo: true, courseInterested: true },
+        orderBy: { createdAt: 'desc' },
+      })
+      sendJson(res, 200, { success: true, leads })
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        const { getMockLeads } = require('./services/mock-store')
+        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -7939,7 +8089,14 @@ server.listen(PORT, () => {
         where: { createdAt: { lt: tenDaysAgo }, status: { notIn: ['CONVERTED'] } },
       })
       if (result.count > 0) console.log(`[Lead Cleanup] Deleted ${result.count} leads older than 10 days`)
-    } catch (e) { console.error('[Lead Cleanup] Error:', e.message) }
+    } catch (e) {
+      const msg = String(e?.message || '')
+      if (e?.code === 'P1010' || e?.code === 'P1001' || /denied access|Can't reach database/i.test(msg)) {
+        console.warn('[Lead Cleanup] Skipped (database unavailable/denied)')
+      } else {
+        console.error('[Lead Cleanup] Error:', msg)
+      }
+    }
   }
   // Run cleanup on startup and every 6 hours
   setTimeout(cleanupOldLeads, 30000)
