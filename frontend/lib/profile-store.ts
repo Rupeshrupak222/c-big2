@@ -19,6 +19,7 @@ export interface ProfileData {
   employeeId?: string
   designation?: string
   department?: string
+  isLeadGen?: boolean
 }
 
 export const DEFAULT_ADMIN_PROFILE: ProfileData = {

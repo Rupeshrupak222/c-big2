@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword, forceSignIn } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { getProfile } from '@/lib/profile-store'
 import { cn } from '@/lib/utils'
 
@@ -107,32 +108,26 @@ export default function LoginPage() {
 
   function redirectAfterLogin(activeRole: string, userEmail = '') {
     const normEmail = (userEmail || email).trim().toLowerCase()
-    const LEAD_GEN_EMAILS = [
-      'hemantsingh7004@gmail.com',
-      'aditya030904@gmail.com',
-      'udapurenikhil150@gmail.com',
-      'asad56230@gmail.com',
-      'waradeharshal2004@gmail.com',
-      'abhishekkatre50@gmail.com',
-      'charulogade01@gmail.com',
-      'krutikkongare@gmail.com',
-      'yadavchetan051@gmail.com',
-      'dreamboydebu07@gmail.com',
-      'mantashakhan7279@gmail.com',
-      'himanimotghare123@gmail.com',
-    ]
+    let isLeadGen = activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen'
 
-    let isLeadGen = LEAD_GEN_EMAILS.includes(normEmail)
-    try {
-      const p = getProfile()
-      const empId = (p?.employeeId || '').toUpperCase().trim()
-      const roleText = `${p?.company || ''} ${p?.designation || ''} ${p?.department || ''}`.toLowerCase()
-      if (empId.startsWith('ADP') || roleText.includes('lead gen')) {
-        isLeadGen = true
+    if (activeRole === 'teammember' || activeRole === 'teamlead') {
+      try {
+        const p = getProfile()
+        isLeadGen = isLeadGenAccount({
+          role: activeRole,
+          email: p?.email || normEmail,
+          employeeId: p?.employeeId,
+          designation: p?.designation,
+          department: p?.department,
+          company: p?.company,
+          isLeadGen: p?.isLeadGen,
+        })
+      } catch {
+        isLeadGen = isLeadGenAccount({ role: activeRole, email: normEmail })
       }
-    } catch {}
+    }
 
-    if (isLeadGen || activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen') {
+    if (isLeadGen) {
       router.replace('/lead-gen/dashboard')
     }
     else if (activeRole === 'manager')            router.replace('/manager/dashboard')

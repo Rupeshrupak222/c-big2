@@ -171,6 +171,7 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
     employeeId: data.user.employeeId || '',
     designation: data.user.designation || data.user.specialization || '',
     department: data.user.department || '',
+    isLeadGen: typeof data.user.isLeadGen === 'boolean' ? data.user.isLeadGen : undefined,
     avatarUrl: data.user.avatarUrl || '',
   })
 }

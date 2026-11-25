@@ -5413,8 +5413,9 @@ async function routeRequest(req, res) {
       result = await findUserById(prisma, actor.id)
     } catch (findErr) {
       const { findMockUserById } = require('./services/mock-store')
+      const { isLeadGenUser } = require('./services/lead-gen-directory')
       const mock = findMockUserById(actor.id) || actor
-      result = { success: true, user: mock }
+      result = { success: true, user: { ...mock, isLeadGen: isLeadGenUser(mock) } }
     }
     if (sessionId) result.sessionId = sessionId
     sendJson(res, 200, result)

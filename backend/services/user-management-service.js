@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const { isLeadGenUser } = require('./lead-gen-directory')
 
 const credentialsPath = path.resolve(__dirname, '..', 'data', 'employee-login-credentials.credentials.local.csv')
 
@@ -504,6 +505,7 @@ async function findUserById(prisma, userIdInput) {
       specialization: user.specialization,
       department: user.EmployeeProfile?.department || null,
       role: user.role,
+      isLeadGen: isLeadGenUser(user),
       teamId: user.leadingTeam?.id || user.teamId,
       teamName: user.leadingTeam?.name || user.team?.name || '',
       isActive: user.isActive,

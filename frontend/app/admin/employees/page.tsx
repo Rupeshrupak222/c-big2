@@ -8,10 +8,11 @@ import { Modal } from '@/components/ui/modal'
 import { HRDataState, HRField, HRPageHeader, HRStatus, HRTd, HRTable, HRTh, formatDate, hrInputClass, hrTextareaClass, initials } from '@/components/hr/hr-ui'
 import { useHrFoundationData } from '@/lib/use-hr-foundation-data'
 import { hrFoundationApi, hrJson } from '@/lib/hr-foundation-api'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 
 type Employee = {
   id: string; name: string; email: string; mobile: string; employeeId?: string
-  designation?: string; specialization?: string; department: string; role: string
+  designation?: string; specialization?: string; department: string; role: string; isLeadGen?: boolean
   teamName?: string; reportingManager?: string; isActive: boolean; joiningDate?: string
   baseSalary?: number; employmentType?: string; gender?: string; dateOfBirth?: string
   address?: string; emergencyContactName?: string; emergencyContactPhone?: string
@@ -30,14 +31,16 @@ const emptyForm = {
   notes: '', teamName: '',
 }
 
-function isLeadGenRecord(e: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
-  if (e.role === 'LEAD_GEN_TEAM_LEADER') return true
-  if (e.role !== 'SALES_MEMBER') return false
-  const text = `${e.department || ''} ${e.designation || ''}`.toLowerCase()
-  return text.includes('lead gen') || String(e.employeeId || '').toUpperCase().startsWith('ADP')
+type LeadGenCheckEmployee = Pick<
+  Employee,
+  'role' | 'email' | 'employeeId' | 'department' | 'designation' | 'specialization' | 'teamName' | 'isLeadGen'
+>
+
+function isLeadGenRecord(e: LeadGenCheckEmployee) {
+  return isLeadGenAccount(e)
 }
 
-function roleLabel(role: string, employee?: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
+function roleLabel(role: string, employee?: LeadGenCheckEmployee) {
   if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
     return 'Lead Gen Employee'
   }
@@ -55,7 +58,7 @@ function roleLabel(role: string, employee?: Pick<Employee, 'role' | 'department'
   return map[role] || role.replace(/_/g, ' ')
 }
 
-function roleBadgeColor(role: string, employee?: Pick<Employee, 'role' | 'department' | 'designation' | 'employeeId'>) {
+function roleBadgeColor(role: string, employee?: LeadGenCheckEmployee) {
   if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
     return 'bg-purple-50 text-purple-700 border-purple-200'
   }
@@ -98,7 +101,9 @@ export default function AdminEmployeesPage() {
       roleFilter === 'ALL' ||
       (roleFilter === 'LEAD_GEN_EMPLOYEE'
         ? (e.role === 'SALES_MEMBER' && isLeadGenRecord(e))
-        : e.role === roleFilter)
+        : roleFilter === 'SALES_MEMBER'
+          ? (e.role === 'SALES_MEMBER' && !isLeadGenRecord(e))
+          : e.role === roleFilter)
     return q && r
   }), [data.employees, query, roleFilter])
 
@@ -135,12 +140,16 @@ export default function AdminEmployeesPage() {
       const next = { ...p, [k]: val }
       if (k === 'role') {
         if (val === 'LEAD_GEN_EMPLOYEE') {
-          if (!p.department || p.department === 'Tech') next.department = 'Lead Generation'
-          if (!p.designation || p.designation === 'Lead Gen Team Leader') next.designation = 'Lead Gen Specialist'
+          if (!p.department || p.department === 'Tech' || p.department === 'Sales') next.department = 'Lead Generation'
+          if (!p.designation || p.designation === 'Lead Gen Team Leader' || p.designation === 'Inside Sales Specialist') next.designation = 'Lead Gen Specialist'
         } else if (val === 'LEAD_GEN_TEAM_LEADER') {
           if (!p.department || p.department === 'Tech') next.department = 'Lead Generation'
           if (!p.designation || p.designation === 'Lead Gen Specialist') next.designation = 'Lead Gen Team Leader'
           if (!p.teamName) next.teamName = 'Lead Generation'
+        } else if (val === 'SALES_MEMBER') {
+          if (!p.department || p.department === 'Lead Generation') next.department = 'Sales'
+          if (p.designation === 'Lead Gen Specialist' || p.designation === 'Lead Gen Team Leader') next.designation = 'Inside Sales Specialist'
+          if (p.specialization.toLowerCase().includes('lead gen')) next.specialization = ''
         } else if (val === 'TECH' && !p.department) {
           next.department = 'Tech'
         }

@@ -7,6 +7,7 @@ import {
   UserCheck, ArrowLeft, ExternalLink, Copy, Check
 } from 'lucide-react'
 import { authFetch, getAuthRole } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { getProfile } from '@/lib/profile-store'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -84,8 +85,7 @@ export default function LeadGenLeadsPage() {
       const profile = getProfile()
       const role = getAuthRole()
       const code = profile?.employeeId || ''
-      const isLeadGenEmp = role === 'teammember' && `${profile?.designation || ''} ${profile?.department || ''} ${profile?.company || ''}`.toLowerCase().includes('lead gen')
-      if (code && code !== 'ADP1499' && (code.startsWith('ADP') || isLeadGenEmp)) {
+      if (code && code !== 'ADP1499' && role === 'teammember' && isLeadGenAccount({ ...profile, role })) {
         setEmployeeFilter(code)
       }
     } catch {}

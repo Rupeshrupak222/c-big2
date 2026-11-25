@@ -2,6 +2,7 @@ const { provisionLogin } = require('./user-management-service')
 const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 const { notifyHrmsEmployeeChange } = require('./hrms-sync-service')
+const { isLeadGenUser } = require('./lead-gen-directory')
 
 const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
@@ -91,11 +92,23 @@ function employeeWhere() {
 function normalizeEmployeeInput(input) {
   const rawRole = String(input.role || '').trim().toUpperCase()
   if (rawRole === 'LEAD_GEN_EMPLOYEE') {
+    const dept = optional(input.department) || 'Lead Generation'
+    const desig = optional(input.designation) || 'Lead Gen Specialist'
+    const spec = optional(input.specialization)
+    const hasLeadGenTag = `${dept} ${desig} ${spec || ''}`.toLowerCase().includes('lead gen')
     return {
       ...input,
       role: 'SALES_MEMBER',
-      designation: optional(input.designation) || 'Lead Gen Specialist',
-      department: optional(input.department) || 'Lead Generation',
+      designation: desig,
+      department: dept,
+      specialization: hasLeadGenTag ? spec : (spec || 'Lead Generation'),
+    }
+  }
+  if (rawRole === 'SALES_MEMBER') {
+    const spec = optional(input.specialization)
+    return {
+      ...input,
+      specialization: spec && spec.toLowerCase().includes('lead gen') ? null : spec,
     }
   }
   if (rawRole === 'LEAD_GEN_TEAM_LEADER') {
@@ -122,6 +135,7 @@ function employeeShape(user) {
     specialization: user.specialization,
     joiningDate: user.joiningDate,
     role: user.role,
+    isLeadGen: isLeadGenUser(user),
     teamId: user.leadingTeam?.id || user.teamId,
     teamName: user.leadingTeam?.name || user.team?.name || '',
     reportingManager: (user.role === 'TEAM_LEADER' || user.role === 'LEAD_GEN_TEAM_LEADER') ? '' : user.team?.teamLeader?.name || '',
