@@ -3,7 +3,7 @@ const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 const { notifyHrmsEmployeeChange } = require('./hrms-sync-service')
 
-const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
+const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
 const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']
 const JOB_STATUSES = ['OPEN', 'PAUSED', 'CLOSED']
@@ -85,7 +85,29 @@ function employeeWhere() {
   // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
   // not staff members, and should not appear in HR/employee views.
   // Also exclude demo/test accounts.
-  return { role: { in: ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
+  return { role: { in: ['HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
+}
+
+function normalizeEmployeeInput(input) {
+  const rawRole = String(input.role || '').trim().toUpperCase()
+  if (rawRole === 'LEAD_GEN_EMPLOYEE') {
+    return {
+      ...input,
+      role: 'SALES_MEMBER',
+      designation: optional(input.designation) || 'Lead Gen Specialist',
+      department: optional(input.department) || 'Lead Generation',
+    }
+  }
+  if (rawRole === 'LEAD_GEN_TEAM_LEADER') {
+    return {
+      ...input,
+      role: 'LEAD_GEN_TEAM_LEADER',
+      designation: optional(input.designation) || 'Lead Gen Team Leader',
+      department: optional(input.department) || 'Lead Generation',
+      teamName: optional(input.teamName) || 'Lead Generation',
+    }
+  }
+  return input
 }
 
 function employeeShape(user) {
@@ -102,7 +124,7 @@ function employeeShape(user) {
     role: user.role,
     teamId: user.leadingTeam?.id || user.teamId,
     teamName: user.leadingTeam?.name || user.team?.name || '',
-    reportingManager: user.role === 'TEAM_LEADER' ? '' : user.team?.teamLeader?.name || '',
+    reportingManager: (user.role === 'TEAM_LEADER' || user.role === 'LEAD_GEN_TEAM_LEADER') ? '' : user.team?.teamLeader?.name || '',
     isActive: user.isActive,
     department: profile?.department || user.specialization || user.designation || 'General',
     dateOfBirth: profile?.dateOfBirth || null,
@@ -168,7 +190,8 @@ async function getEmployees(prisma) {
   return { success: true, employees, teams }
 }
 
-async function createEmployee(prisma, input) {
+async function createEmployee(prisma, rawInput) {
+  const input = normalizeEmployeeInput(rawInput)
   const name = required(input.name, 'name')
   const email = required(input.email, 'email').toLowerCase()
   const mobile = required(input.mobile, 'mobile').replace(/\D/g, '')
@@ -189,7 +212,7 @@ async function createEmployee(prisma, input) {
         specialization: optional(input.specialization),
         joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : new Date(),
         role,
-        teamId: role === 'SALES_MEMBER' ? optional(input.teamId) : null,
+        teamId: (role === 'SALES_MEMBER' || role === 'TECH') ? optional(input.teamId) : null,
         isActive: input.isActive !== false,
         EmployeeProfile: {
           create: {
@@ -216,7 +239,7 @@ async function createEmployee(prisma, input) {
       },
     })
 
-    if (role === 'TEAM_LEADER') {
+    if (role === 'TEAM_LEADER' || role === 'LEAD_GEN_TEAM_LEADER') {
       const team = await tx.team.create({
         data: {
           id: crypto.randomUUID(),
@@ -279,7 +302,8 @@ async function createEmployee(prisma, input) {
   return { success: true, employee: result, login }
 }
 
-async function updateEmployee(prisma, id, input) {
+async function updateEmployee(prisma, id, rawInput) {
+  const input = normalizeEmployeeInput(rawInput)
   const existing = await prisma.user.findUnique({ where: { id } })
   if (!existing || !EMPLOYEE_ROLES.includes(existing.role)) notFound('Employee not found')
 

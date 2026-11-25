@@ -98,6 +98,7 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
   // Map DB role enum → Supabase app_metadata role string (retained for backward compatibility structure)
   const roleMap = {
     TEAM_LEADER: 'teamlead',
+    LEAD_GEN_TEAM_LEADER: 'teamlead',
     SALES_MEMBER: 'sales_member',
     HR: 'hr',
     HR_MANAGER: 'hr',
@@ -482,7 +483,7 @@ async function findUserById(prisma, userIdInput) {
   const id = requireString(userIdInput, 'userId')
   const user = await prisma.user.findUnique({
     where: { id },
-    include: { team: true, leadingTeam: true },
+    include: { team: true, leadingTeam: true, EmployeeProfile: true },
   })
 
   if (!user) {
@@ -501,6 +502,7 @@ async function findUserById(prisma, userIdInput) {
       employeeId: user.employeeId,
       designation: user.designation,
       specialization: user.specialization,
+      department: user.EmployeeProfile?.department || null,
       role: user.role,
       teamId: user.leadingTeam?.id || user.teamId,
       teamName: user.leadingTeam?.name || user.team?.name || '',

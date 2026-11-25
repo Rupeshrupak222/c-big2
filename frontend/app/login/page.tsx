@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword, forceSignIn } from '@/lib/auth'
+import { getProfile } from '@/lib/profile-store'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -123,11 +124,11 @@ export default function LoginPage() {
 
     let isLeadGen = LEAD_GEN_EMAILS.includes(normEmail)
     try {
-      const raw = typeof window !== 'undefined' ? localStorage.getItem('crm_profile') : null
-      if (raw) {
-        const p = JSON.parse(raw)
-        if (p.company && p.company.toLowerCase().includes('lead gen')) isLeadGen = true
-        if (p.designation && p.designation.toLowerCase().includes('lead gen')) isLeadGen = true
+      const p = getProfile()
+      const empId = (p?.employeeId || '').toUpperCase().trim()
+      const roleText = `${p?.company || ''} ${p?.designation || ''} ${p?.department || ''}`.toLowerCase()
+      if (empId.startsWith('ADP') || roleText.includes('lead gen')) {
+        isLeadGen = true
       }
     } catch {}
 

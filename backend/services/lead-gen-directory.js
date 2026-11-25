@@ -92,51 +92,66 @@ const LEAD_GEN_DIRECTORY = {
 }
 
 /**
- * Resolve a referralCode (or name/email) to a known Lead Gen employee.
- * Handles uppercase, trimmed, code variants (e.g. ADP1212 or 1212), and partial name matches.
- *
- * @param {string} input - Raw referralCode or employee identifier
- * @returns {object|null} Enriched Lead Gen profile or null
+ * Determine whether a CRM User record belongs to the Lead Generation team.
  */
-function resolveLeadGen(input) {
+function isLeadGenUser(user) {
+  if (!user) return false
+  if (String(user.role || '').toUpperCase() === 'LEAD_GEN_TEAM_LEADER') return true
+
+  const email = String(user.email || '').trim().toLowerCase()
+  const empCode = String(user.employeeId || '').trim().toUpperCase()
+  if (empCode && LEAD_GEN_DIRECTORY[empCode]) return true
+  if (email && Object.values(LEAD_GEN_DIRECTORY).some(e => e.email.toLowerCase() === email)) return true
+
+  const fields = [
+    user.designation,
+    user.specialization,
+    user.department,
+    user.EmployeeProfile?.department,
+    user.team?.name,
+    user.leadingTeam?.name,
+  ]
+  return fields.some(f => String(f || '').toLowerCase().includes('lead gen'))
+}
+
+/**
+ * Resolve a referralCode / name / email against both the static directory and optional extra DB entries.
+ */
+function resolveLeadGen(input, extraEntries = []) {
   if (!input) return null
   const raw = String(input).trim()
   if (!raw) return null
 
-  // 1. Direct code lookup (e.g., ADP1212)
+  const combined = [...Object.values(LEAD_GEN_DIRECTORY), ...(extraEntries || [])]
   const normalizedCode = raw.toUpperCase().replace(/\s+/g, '')
-  if (LEAD_GEN_DIRECTORY[normalizedCode]) {
-    return { ...LEAD_GEN_DIRECTORY[normalizedCode] }
-  }
+
+  // 1. Direct code lookup (e.g., ADP1212)
+  const byCode = combined.find(e => e.code && e.code.toUpperCase() === normalizedCode)
+  if (byCode) return { ...byCode }
 
   // 2. Numeric lookup (e.g., "1212" -> "ADP1212", "0988" -> "ADP0988")
   const withPrefix = `ADP${normalizedCode.replace(/^ADP/i, '')}`
-  if (LEAD_GEN_DIRECTORY[withPrefix]) {
-    return { ...LEAD_GEN_DIRECTORY[withPrefix] }
-  }
+  const byPrefixed = combined.find(e => e.code && e.code.toUpperCase() === withPrefix)
+  if (byPrefixed) return { ...byPrefixed }
 
   // 3. Email lookup
   const lowerInput = raw.toLowerCase()
-  for (const entry of Object.values(LEAD_GEN_DIRECTORY)) {
-    if (entry.email.toLowerCase() === lowerInput) {
-      return { ...entry }
-    }
-  }
+  const byEmail = combined.find(e => e.email && e.email.toLowerCase() === lowerInput)
+  if (byEmail) return { ...byEmail }
 
   // 4. Name match (exact or contains first name / full name)
-  for (const entry of Object.values(LEAD_GEN_DIRECTORY)) {
-    const entryName = entry.name.toLowerCase()
-    if (entryName === lowerInput || lowerInput.includes(entryName) || entryName.includes(lowerInput)) {
-      return { ...entry }
-    }
-  }
+  const byName = combined.find(e => {
+    const entryName = String(e.name || '').toLowerCase()
+    return entryName && (entryName === lowerInput || lowerInput.includes(entryName) || entryName.includes(lowerInput))
+  })
+  if (byName) return { ...byName }
 
   // Ignore scholarship / promo / discount coupon codes (e.g., ADYADI30, SCHOLAR, DISCOUNT)
   if (/^(ADY|SCHOLAR|DISCOUNT|COUPON|OFFER)/i.test(normalizedCode) || /%\d*/.test(normalizedCode)) {
     return null
   }
 
-  // If it explicitly looks like an ADP employee code (e.g., ADP9999) but is not in directory yet
+  // If it explicitly looks like an ADP employee code (e.g., ADP9999) but is not registered yet
   if (/^ADP\d+$/i.test(normalizedCode)) {
     return {
       code: normalizedCode,
@@ -160,6 +175,7 @@ function getAllLeadGen() {
 
 module.exports = {
   LEAD_GEN_DIRECTORY,
+  isLeadGenUser,
   resolveLeadGen,
   getAllLeadGen,
 }

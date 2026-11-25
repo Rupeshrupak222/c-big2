@@ -170,6 +170,7 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
     company: data.user.teamName || 'Assigned Team',
     employeeId: data.user.employeeId || '',
     designation: data.user.designation || data.user.specialization || '',
+    department: data.user.department || '',
     avatarUrl: data.user.avatarUrl || '',
   })
 }

@@ -232,7 +232,36 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   const crName = (leadData.crName || leadData.cr_name || '').trim() || null
   const crNumber = normalizePhone(leadData.crNumber || leadData.cr_number || leadData.crMobile || leadData.crPhone)
   const rawReferralCode = (leadData.referralCode || leadData.referral_code || leadData.referral || '').trim() || null
-  const leadGenInfo = rawReferralCode ? resolveLeadGen(rawReferralCode) : null
+  let leadGenInfo = rawReferralCode ? resolveLeadGen(rawReferralCode) : null
+  if (rawReferralCode && (!leadGenInfo || leadGenInfo.isUnregistered) && prisma && typeof prisma.user?.findFirst === 'function') {
+    const cleanCode = rawReferralCode.toUpperCase().replace(/\s+/g, '')
+    const matchedDbEmp = await prisma.user.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { employeeId: { equals: cleanCode, mode: 'insensitive' } },
+          { email: { equals: rawReferralCode, mode: 'insensitive' } },
+          { name: { equals: rawReferralCode, mode: 'insensitive' } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        employeeId: true,
+        team: { select: { teamLeader: { select: { name: true, employeeId: true } } } },
+      },
+    }).catch(() => null)
+    if (matchedDbEmp) {
+      leadGenInfo = {
+        code: (matchedDbEmp.employeeId || cleanCode).toUpperCase(),
+        name: matchedDbEmp.name,
+        email: matchedDbEmp.email,
+        teamLeader: matchedDbEmp.team?.teamLeader?.name || 'Hemant Raj',
+        teamLeaderCode: matchedDbEmp.team?.teamLeader?.employeeId || 'ADP1499',
+      }
+    }
+  }
   const referralCode = leadGenInfo ? leadGenInfo.code : rawReferralCode
 
   // Validate mandatory fields
