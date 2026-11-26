@@ -59,23 +59,39 @@ interface CurrentEmployeeInfo {
     monthCount: number
     totalCount: number
     dailyTarget: number
+    monthlyTarget?: number
     remainingToday: number
     targetPercent: number
   }
 }
 
+interface LeadGenConfig {
+  googleFormUrl?: string
+  referralEntryParam?: string
+  dailyTarget?: number
+  monthlyTarget?: number
+  onTrackThreshold?: number
+}
+
 interface DashboardData {
   success: boolean
-  teamLeader: {
+  config?: LeadGenConfig
+  teamLeader?: {
     name: string
     employeeId: string
     email: string
     teamName: string
-  }
+    stats?: {
+      todayCount: number
+      monthCount: number
+      totalCount: number
+    }
+  } | null
   summary: {
     totalLeads: number
     todayLeads: number
     monthLeads: number
+    directFormLeads?: number
     teamDailyTarget: number
     overallTargetPercent: number
     activeMembersCount: number
@@ -88,7 +104,14 @@ interface DashboardData {
   myRecentLeads?: LeadItem[]
 }
 
-const GOOGLE_FORM_BASE_URL = 'https://docs.google.com/forms/d/e/1prwkUy-_VynK1HTDf-XSTNBYCjJJnucAqhe_6eY0Nsk/viewform'
+function buildGoogleFormUrl(employeeId: string, baseUrl: string, entryParam: string) {
+  const trimmedBase = baseUrl.trim()
+  if (!trimmedBase) return ''
+  const trimmedEntry = entryParam.trim()
+  if (!trimmedEntry || !employeeId) return trimmedBase
+  const sep = trimmedBase.includes('?') ? '&' : '?'
+  return `${trimmedBase}${sep}usp=pp_url&${trimmedEntry}=${encodeURIComponent(employeeId)}`
+}
 
 export default function LeadGenDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null)
@@ -98,6 +121,7 @@ export default function LeadGenDashboardPage() {
   const [selectedMemberFilter, setSelectedMemberFilter] = useState('all')
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [isLiveConnected, setIsLiveConnected] = useState(false)
+  const [liveLeadNotice, setLiveLeadNotice] = useState<string | null>(null)
 
   // Fetch Dashboard data
   async function loadDashboard(overrideEmployee?: string) {
@@ -176,19 +200,20 @@ export default function LeadGenDashboardPage() {
             if (refCode && (m.employeeId === refCode || m.employeeId.includes(refCode))) {
               const newToday = m.todayCount + (alreadyInRecent ? 0 : 1)
               const newTotal = m.totalCount + (alreadyInRecent ? 0 : 1)
-              const newTargetPct = Math.min(100, Math.round((newToday / m.dailyTarget) * 100))
+              const newTargetPct = m.dailyTarget > 0 ? Math.min(100, Math.round((newToday / m.dailyTarget) * 100)) : 0
+              const memberOnTrack = m.dailyTarget > 0 ? Math.ceil(m.dailyTarget / 2) : 0
               return {
                 ...m,
                 todayCount: newToday,
                 totalCount: newTotal,
                 targetPercent: newTargetPct,
-                performanceStatus: (newToday >= m.dailyTarget ? 'EXCEEDED' : newToday >= 25 ? 'ON_TRACK' : 'IN_PROGRESS') as LeadGenMemberStats['performanceStatus'],
+                performanceStatus: ((m.dailyTarget > 0 && newToday >= m.dailyTarget) ? 'EXCEEDED' : (memberOnTrack > 0 && newToday >= memberOnTrack) ? 'ON_TRACK' : 'IN_PROGRESS') as LeadGenMemberStats['performanceStatus'],
               }
             }
             return m
           })
 
-          const isTeamLeadAttributed = Boolean(refCode)
+          const isNewLead = !alreadyInRecent && (Boolean(refCode) || newLead.source === 'google_form')
 
           // Update personal stats for individual employee view
           let updatedCurrentEmployee = prev.currentEmployee
@@ -200,6 +225,7 @@ export default function LeadGenDashboardPage() {
             if (isMyLead) {
               const alreadyInMyRecent = updatedMyRecentLeads.some(l => l.id === newLead.id)
               if (!alreadyInMyRecent) {
+                setLiveLeadNotice(`New lead received! ${newLead.name || 'Student'}${newLead.courseInterested?.name ? ` (${newLead.courseInterested.name})` : ''} submitted via your link.`)
                 updatedMyRecentLeads = [newLead, ...updatedMyRecentLeads].slice(0, 50)
                 const currentToday = prev.currentEmployee.stats.todayCount + 1
                 const currentTotal = prev.currentEmployee.stats.totalCount + 1
@@ -217,15 +243,19 @@ export default function LeadGenDashboardPage() {
                 }
               }
             }
+          } else if (isNewLead) {
+            setLiveLeadNotice(`New lead captured: ${newLead.name || 'Student'}${newLead.leadGen?.name ? ` via ${newLead.leadGen.name}` : ' (Direct Google Form)'}.`)
           }
 
           return {
             ...prev,
             summary: {
               ...prev.summary,
-              totalLeads: prev.summary.totalLeads + (isTeamLeadAttributed && !alreadyInRecent ? 1 : 0),
-              todayLeads: prev.summary.todayLeads + (isTeamLeadAttributed && !alreadyInRecent ? 1 : 0),
-              overallTargetPercent: Math.min(100, Math.round(((prev.summary.todayLeads + (isTeamLeadAttributed && !alreadyInRecent ? 1 : 0)) / prev.summary.teamDailyTarget) * 100)),
+              totalLeads: prev.summary.totalLeads + (isNewLead ? 1 : 0),
+              todayLeads: prev.summary.todayLeads + (isNewLead ? 1 : 0),
+              overallTargetPercent: prev.summary.teamDailyTarget > 0
+                ? Math.min(100, Math.round(((prev.summary.todayLeads + (isNewLead ? 1 : 0)) / prev.summary.teamDailyTarget) * 100))
+                : 0,
             },
             members: updatedMembers,
             recentLeads: updatedRecent,
@@ -243,8 +273,14 @@ export default function LeadGenDashboardPage() {
     }
   }, [])
 
+  const googleFormUrl = data?.config?.googleFormUrl || process.env.NEXT_PUBLIC_GOOGLE_FORM_URL || ''
+  const referralEntryParam = data?.config?.referralEntryParam || process.env.NEXT_PUBLIC_GOOGLE_FORM_REFERRAL_ENTRY || ''
+  const dailyTarget = data?.config?.dailyTarget ?? 0
+  const monthlyTarget = data?.config?.monthlyTarget ?? 0
+
   function handleCopyShareLink(employeeId: string) {
-    const link = `${GOOGLE_FORM_BASE_URL}?usp=pp_url&entry.counselor=${employeeId}`
+    const link = buildGoogleFormUrl(employeeId, googleFormUrl, referralEntryParam)
+    if (!link) return
     navigator.clipboard.writeText(link)
     setCopiedCode(employeeId)
     setTimeout(() => setCopiedCode(null), 2500)
@@ -254,7 +290,9 @@ export default function LeadGenDashboardPage() {
   const filteredRecentLeads = useMemo(() => {
     if (!data?.recentLeads) return []
     return data.recentLeads.filter(lead => {
-      if (selectedMemberFilter !== 'all') {
+      if (selectedMemberFilter === '__direct__') {
+        if (lead.referralCode || lead.leadGen) return false
+      } else if (selectedMemberFilter !== 'all') {
         const leadCode = (lead.referralCode || lead.leadGen?.code || '').toUpperCase()
         if (!leadCode.includes(selectedMemberFilter.toUpperCase())) return false
       }
@@ -295,18 +333,13 @@ export default function LeadGenDashboardPage() {
     totalLeads: 0,
     todayLeads: 0,
     monthLeads: 0,
-    teamDailyTarget: 550,
+    teamDailyTarget: 0,
     overallTargetPercent: 0,
     activeMembersCount: 0,
-    totalMembersCount: 11,
+    totalMembersCount: 0,
   }
 
-  const teamLeader = data?.teamLeader || {
-    name: 'Hemant Raj',
-    employeeId: 'ADP1499',
-    email: 'Hemantsingh7004@gmail.com',
-    teamName: 'Team Hemant',
-  }
+  const teamLeader = data?.teamLeader || null
 
   const currentEmp = data?.currentEmployee
   const isIndividual = Boolean(data?.isIndividualEmployee && currentEmp)
@@ -316,10 +349,18 @@ export default function LeadGenDashboardPage() {
   // ══════════════════════════════════════════════════════════════════════════
   if (isIndividual && currentEmp) {
     const empStats = currentEmp.stats
-    const formUrl = `${GOOGLE_FORM_BASE_URL}?usp=pp_url&entry.counselor=${currentEmp.employeeId}`
+    const empDailyTarget = empStats.dailyTarget || dailyTarget
+    const empMonthlyTarget = empStats.monthlyTarget || monthlyTarget
+    const formUrl = buildGoogleFormUrl(currentEmp.employeeId, googleFormUrl, referralEntryParam)
 
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+        {liveLeadNotice && (
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+            <span>{liveLeadNotice}</span>
+            <button onClick={() => setLiveLeadNotice(null)} className="text-emerald-600 hover:underline ml-3">Dismiss</button>
+          </div>
+        )}
         {/* Employee Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -396,10 +437,11 @@ export default function LeadGenDashboardPage() {
                 Share this link to earn credit for every registration
               </h2>
               <p className="text-xs text-purple-100/90 leading-relaxed">
-                Your counselor code (<span className="font-mono font-bold bg-white/20 px-1.5 py-0.5 rounded">{currentEmp.employeeId}</span>) is pre-filled. Every student submission through this link immediately increments your daily 50 leads goal!
+                Your counselor code (<span className="font-mono font-bold bg-white/20 px-1.5 py-0.5 rounded">{currentEmp.employeeId}</span>) is pre-filled. Every student submission through this link immediately increments your daily {empDailyTarget > 0 ? `${empDailyTarget} ` : ''}leads goal!
               </p>
             </div>
 
+            {formUrl ? (
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 flex-shrink-0">
               <Button
                 onClick={() => handleCopyShareLink(currentEmp.employeeId)}
@@ -438,6 +480,9 @@ export default function LeadGenDashboardPage() {
                 Test Form
               </a>
             </div>
+            ) : (
+              <span className="text-xs text-amber-200 font-medium">Configure GOOGLE_FORM_URL in environment to enable sharing</span>
+            )}
           </div>
         </div>
 
@@ -453,7 +498,7 @@ export default function LeadGenDashboardPage() {
             </div>
             <div className="flex items-baseline gap-2 mt-3">
               <span className="text-3xl font-extrabold text-gray-900 dark:text-white">{empStats.todayCount}</span>
-              <span className="text-xs text-gray-400">/ 50 daily target</span>
+              <span className="text-xs text-gray-400">{empDailyTarget > 0 ? `/ ${empDailyTarget} daily target` : 'leads today'}</span>
             </div>
             <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
               <span>Progress</span>
@@ -463,7 +508,7 @@ export default function LeadGenDashboardPage() {
               <div
                 className={cn(
                   'h-full rounded-full transition-all duration-500',
-                  empStats.todayCount >= 50 ? 'bg-emerald-500' : 'bg-purple-600'
+                  empDailyTarget > 0 && empStats.todayCount >= empDailyTarget ? 'bg-emerald-500' : 'bg-purple-600'
                 )}
                 style={{ width: `${empStats.targetPercent}%` }}
               />
@@ -483,7 +528,7 @@ export default function LeadGenDashboardPage() {
               <span className="text-xs text-gray-400">leads needed</span>
             </div>
             <p className="text-xs text-gray-500 mt-3">
-              {empStats.todayCount >= 50 ? '🎉 Daily goal achieved!' : 'Share your form link to reach your target.'}
+              {empDailyTarget > 0 && empStats.todayCount >= empDailyTarget ? '🎉 Daily goal achieved!' : 'Share your form link to reach your target.'}
             </p>
           </div>
 
@@ -500,7 +545,7 @@ export default function LeadGenDashboardPage() {
               <span className="text-xs text-gray-400">leads this month</span>
             </div>
             <p className="text-xs text-gray-500 mt-3">
-              Monthly Goal: <strong className="text-gray-900 dark:text-white font-semibold">1,500</strong> leads
+              Monthly Goal: <strong className="text-gray-900 dark:text-white font-semibold">{empMonthlyTarget > 0 ? empMonthlyTarget.toLocaleString() : '—'}</strong> leads
             </p>
           </div>
 
@@ -623,9 +668,11 @@ export default function LeadGenDashboardPage() {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Trophy className="w-4 h-4 text-yellow-500" />
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white">Team Hemant Leaderboard Today</h3>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">{teamLeader?.teamName || 'Lead Generation'} Leaderboard Today</h3>
             </div>
-            <span className="text-xs text-gray-400">Daily Target: 50 leads</span>
+            <span className="text-xs text-gray-400">
+              {empDailyTarget > 0 ? `Daily Target: ${empDailyTarget} leads` : 'Live Today Count'}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -661,10 +708,20 @@ export default function LeadGenDashboardPage() {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 2. TEAM LEADER (HEMANT RAJ) & ADMIN VIEW
+  // 2. TEAM LEADER & ADMIN VIEW
   // ══════════════════════════════════════════════════════════════════════════
+  const tlFormUrl = teamLeader?.employeeId
+    ? buildGoogleFormUrl(teamLeader.employeeId, googleFormUrl, referralEntryParam)
+    : googleFormUrl
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {liveLeadNotice && (
+        <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+          <span>{liveLeadNotice}</span>
+          <button onClick={() => setLiveLeadNotice(null)} className="text-emerald-600 hover:underline ml-3">Dismiss</button>
+        </div>
+      )}
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -683,7 +740,10 @@ export default function LeadGenDashboardPage() {
                 )}
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Team Leader: <strong className="text-gray-800 dark:text-gray-200">{teamLeader.name} ({teamLeader.employeeId})</strong> • 11 Lead Gen Specialists
+                {teamLeader ? (
+                  <>Team Leader: <strong className="text-gray-800 dark:text-gray-200">{teamLeader.name}{teamLeader.employeeId ? ` (${teamLeader.employeeId})` : ''}</strong> • </>
+                ) : null}
+                {summary.totalMembersCount} Lead Gen Specialists
               </p>
             </div>
           </div>
@@ -764,11 +824,11 @@ export default function LeadGenDashboardPage() {
             </div>
           </div>
           <div className="flex items-baseline gap-2 mt-3">
-            <span className="text-3xl font-extrabold text-gray-900 dark:text-white">50</span>
+            <span className="text-3xl font-extrabold text-gray-900 dark:text-white">{dailyTarget > 0 ? dailyTarget : '—'}</span>
             <span className="text-xs text-gray-400">leads / employee / day</span>
           </div>
           <p className="text-xs text-gray-500 mt-3">
-            Monthly Target: <strong className="text-gray-900 dark:text-white font-semibold">1,500</strong> per person
+            Monthly Target: <strong className="text-gray-900 dark:text-white font-semibold">{monthlyTarget > 0 ? monthlyTarget.toLocaleString() : '—'}</strong> per person
           </p>
         </div>
 
@@ -787,10 +847,70 @@ export default function LeadGenDashboardPage() {
             <span className="text-xs text-gray-400">active today</span>
           </div>
           <p className="text-xs text-gray-500 mt-3">
-            Supervised by <strong className="text-gray-900 dark:text-white font-semibold">{teamLeader.name}</strong>
+            Supervised by <strong className="text-gray-900 dark:text-white font-semibold">{teamLeader?.name || 'Lead Gen TL'}</strong>
           </p>
         </div>
       </div>
+
+      {/* Lead Gen Team Leader Form Share Card */}
+      {teamLeader?.employeeId && (
+      <div className="rounded-2xl bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 p-5 text-white shadow-lg shadow-purple-500/15 border border-purple-400/20">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15 text-purple-100">
+              <Sparkles className="w-3 h-3 text-yellow-300" />
+              Team Leader Form Share Link ({teamLeader.employeeId})
+            </div>
+            <h2 className="text-base font-bold text-white">
+              Share Google Form directly as Lead Gen Team Leader — all submissions flow into TL, Manager & Admin feeds
+            </h2>
+            <p className="text-xs text-purple-100/90">
+              Direct TL link leads today: <strong>{teamLeader.stats?.todayCount ?? 0}</strong> • All-time: <strong>{teamLeader.stats?.totalCount ?? 0}</strong>
+            </p>
+          </div>
+          {tlFormUrl ? (
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-shrink-0">
+            <Button
+              onClick={() => handleCopyShareLink(teamLeader.employeeId)}
+              className="bg-white text-purple-700 hover:bg-purple-50 font-bold px-4 py-2 rounded-xl text-xs shadow flex items-center gap-2"
+            >
+              {copiedCode === teamLeader.employeeId ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  <span className="text-emerald-700">TL Link Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span>Copy TL Form Link</span>
+                </>
+              )}
+            </Button>
+            <a
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`Hi! Register using the official Adyapan student form: ${tlFormUrl}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow transition-all"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              WhatsApp
+            </a>
+            <a
+              href={tlFormUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs border border-white/20 transition-all"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open Form
+            </a>
+          </div>
+          ) : (
+            <span className="text-xs text-amber-200 font-medium">Configure GOOGLE_FORM_URL in environment to enable link sharing</span>
+          )}
+        </div>
+      </div>
+      )}
 
       {/* Main Section: Employee Performance Table (Team Leader View) */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-sm overflow-hidden">
@@ -799,7 +919,7 @@ export default function LeadGenDashboardPage() {
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-gray-900 dark:text-white">Lead Gen Employee Performance Table</h2>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                11 Members
+                {data?.members?.length ?? summary.totalMembersCount} Members
               </span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
@@ -824,7 +944,7 @@ export default function LeadGenDashboardPage() {
                 <th className="py-3 px-4">Employee ID</th>
                 <th className="py-3 px-4">Email</th>
                 <th className="py-3 px-4 text-center">Today's Leads</th>
-                <th className="py-3 px-4">Daily Target (50)</th>
+                <th className="py-3 px-4">Daily Target{dailyTarget > 0 ? ` (${dailyTarget})` : ''}</th>
                 <th className="py-3 px-4 text-center">Total Leads</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Pre-filled Link</th>
@@ -862,7 +982,7 @@ export default function LeadGenDashboardPage() {
                           >
                             {member.name}
                           </button>
-                          <span className="text-[10px] text-gray-400 block">Team Hemant</span>
+                          <span className="text-[10px] text-gray-400 block">{member.teamLeader ? `Team ${member.teamLeader.split(' ')[0]}` : 'Lead Gen'}</span>
                         </div>
                       </div>
                     </td>
@@ -883,7 +1003,7 @@ export default function LeadGenDashboardPage() {
                     <td className="py-3 px-4 text-center">
                       <span className={cn(
                         'text-base font-extrabold',
-                        member.todayCount >= 50 ? 'text-emerald-600' : member.todayCount > 0 ? 'text-purple-600' : 'text-gray-400'
+                        (member.dailyTarget > 0 && member.todayCount >= member.dailyTarget) ? 'text-emerald-600' : member.todayCount > 0 ? 'text-purple-600' : 'text-gray-400'
                       )}>
                         {member.todayCount}
                       </span>
@@ -893,14 +1013,14 @@ export default function LeadGenDashboardPage() {
                     <td className="py-3 px-4 w-44">
                       <div className="space-y-1">
                         <div className="flex justify-between text-[10px] text-gray-500">
-                          <span>{member.todayCount} / 50</span>
+                          <span>{member.dailyTarget > 0 ? `${member.todayCount} / ${member.dailyTarget}` : member.todayCount}</span>
                           <span className="font-bold text-purple-600">{member.targetPercent}%</span>
                         </div>
                         <div className="w-full bg-gray-100 dark:bg-gray-800 h-1.5 rounded-full overflow-hidden">
                           <div
                             className={cn(
                               'h-full rounded-full transition-all duration-300',
-                              member.todayCount >= 50 ? 'bg-emerald-500' : 'bg-purple-600'
+                              (member.dailyTarget > 0 && member.todayCount >= member.dailyTarget) ? 'bg-emerald-500' : 'bg-purple-600'
                             )}
                             style={{ width: `${member.targetPercent}%` }}
                           />
@@ -959,7 +1079,7 @@ export default function LeadGenDashboardPage() {
           <div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">Recent Incoming Leads Feed</h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Live responses submitted by students across all 11 Lead Gen share links.
+              Live responses submitted by students across Lead Gen share links & direct Google Form entries.
             </p>
           </div>
 
@@ -981,7 +1101,8 @@ export default function LeadGenDashboardPage() {
               onChange={e => setSelectedMemberFilter(e.target.value)}
               className="px-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium"
             >
-              <option value="all">All Employees (11)</option>
+              <option value="all">All Employees ({data?.members?.length ?? 0})</option>
+              <option value="__direct__">Direct Google Form (No Code)</option>
               {(data?.members || []).map(m => (
                 <option key={m.employeeId} value={m.employeeId}>
                   {m.name} ({m.employeeId})
@@ -1041,7 +1162,7 @@ export default function LeadGenDashboardPage() {
                           <span className="text-[9px] font-mono font-bold opacity-70">({lead.leadGen?.code || lead.referralCode})</span>
                         </div>
                       ) : (
-                        <span className="text-gray-400 text-[10px]">Direct Web</span>
+                        <span className="text-gray-400 text-[10px]">Direct Google Form</span>
                       )}
                     </td>
 

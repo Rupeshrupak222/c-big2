@@ -2,6 +2,8 @@ const { provisionLogin } = require('./user-management-service')
 const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 const { notifyHrmsEmployeeChange } = require('./hrms-sync-service')
+const { isLeadGenUser } = require('./lead-gen-directory')
+const { ensureSalesPayrollSchema, computeBulkSalesPayroll } = require('./sales-payroll-service')
 
 const EMPLOYEE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'WORK_FROM_HOME', 'LEAVE']
@@ -91,11 +93,23 @@ function employeeWhere() {
 function normalizeEmployeeInput(input) {
   const rawRole = String(input.role || '').trim().toUpperCase()
   if (rawRole === 'LEAD_GEN_EMPLOYEE') {
+    const dept = optional(input.department) || 'Lead Generation'
+    const desig = optional(input.designation) || 'Lead Gen Specialist'
+    const spec = optional(input.specialization)
+    const hasLeadGenTag = `${dept} ${desig} ${spec || ''}`.toLowerCase().includes('lead gen')
     return {
       ...input,
       role: 'SALES_MEMBER',
-      designation: optional(input.designation) || 'Lead Gen Specialist',
-      department: optional(input.department) || 'Lead Generation',
+      designation: desig,
+      department: dept,
+      specialization: hasLeadGenTag ? spec : (spec || 'Lead Generation'),
+    }
+  }
+  if (rawRole === 'SALES_MEMBER') {
+    const spec = optional(input.specialization)
+    return {
+      ...input,
+      specialization: spec && spec.toLowerCase().includes('lead gen') ? null : spec,
     }
   }
   if (rawRole === 'LEAD_GEN_TEAM_LEADER') {
@@ -122,6 +136,7 @@ function employeeShape(user) {
     specialization: user.specialization,
     joiningDate: user.joiningDate,
     role: user.role,
+    isLeadGen: isLeadGenUser(user),
     teamId: user.leadingTeam?.id || user.teamId,
     teamName: user.leadingTeam?.name || user.team?.name || '',
     reportingManager: (user.role === 'TEAM_LEADER' || user.role === 'LEAD_GEN_TEAM_LEADER') ? '' : user.team?.teamLeader?.name || '',
@@ -903,12 +918,28 @@ async function deleteApplication(prisma, id) {
 }
 
 async function getPayroll(prisma, query) {
+  await ensureSalesPayrollSchema(prisma).catch(() => {})
   const month = query.month ? monthDate(query.month) : null
-  const rows = await prisma.payrollRecord.findMany({
-    where: month ? { payrollMonth: month } : {},
-    include: { User: { include: { EmployeeProfile: true } } },
-    orderBy: [{ payrollMonth: 'desc' }, { User: { name: 'asc' } }],
-  })
+  const [rows, users] = await Promise.all([
+    prisma.payrollRecord.findMany({
+      where: month ? { payrollMonth: month } : {},
+      include: { User: { include: { EmployeeProfile: true } } },
+      orderBy: [{ payrollMonth: 'desc' }, { User: { name: 'asc' } }],
+    }),
+    query.month ? listEmployeeRows(prisma) : Promise.resolve([]),
+  ])
+
+  let salesMetricsByUser = new Map()
+  if (query.month && users.length > 0) {
+    const [, mo, yr] = (() => {
+      const m = String(query.month).match(/^(\d{4})-(\d{2})/)
+      return m ? [null, Number(m[2]), Number(m[1])] : [null, null, null]
+    })()
+    if (mo && yr) {
+      salesMetricsByUser = await computeBulkSalesPayroll(prisma, users, mo, yr).catch(() => new Map())
+    }
+  }
+
   return {
     success: true,
     payroll: rows.map(row => ({
@@ -917,14 +948,21 @@ async function getPayroll(prisma, query) {
       bonus: Number(row.bonus),
       deductions: Number(row.deductions),
       netSalary: Number(row.netSalary),
+      salesCount: Number(row.salesCount || 0),
+      verifiedSalesRevenue: Number(row.verifiedSalesRevenue || 0),
+      targetAmount: Number(row.targetAmount || 0),
+      salesCommission: Number(row.salesCommission || 0),
+      salesMilestoneBonus: Number(row.salesMilestoneBonus || 0),
       employeeName: row.User.name,
       employeeCode: row.User.employeeId,
       department: row.User.EmployeeProfile?.department || row.User.specialization || 'General',
     })),
+    salesSummaryByUser: Object.fromEntries(salesMetricsByUser.entries()),
   }
 }
 
 async function savePayroll(prisma, input) {
+  await ensureSalesPayrollSchema(prisma).catch(() => {})
   const userId = required(input.userId, 'userId')
   const payrollMonth = monthDate(input.payrollMonth)
   const employee = await prisma.user.findFirst({
@@ -942,6 +980,11 @@ async function savePayroll(prisma, input) {
     bonus,
     deductions,
     netSalary,
+    salesCount: integerValue(input.salesCount, 'salesCount', 0),
+    verifiedSalesRevenue: numberValue(input.verifiedSalesRevenue, 'verifiedSalesRevenue', 0),
+    targetAmount: numberValue(input.targetAmount, 'targetAmount', 0),
+    salesCommission: numberValue(input.salesCommission, 'salesCommission', 0),
+    salesMilestoneBonus: numberValue(input.salesMilestoneBonus, 'salesMilestoneBonus', 0),
     status,
     paidAt: status === 'PAID' ? (input.paidAt ? dateValue(input.paidAt, 'paidAt') : new Date()) : null,
     paymentReference: optional(input.paymentReference),
@@ -953,6 +996,87 @@ async function savePayroll(prisma, input) {
     update: data,
   })
   return { success: true, payroll: row }
+}
+
+async function syncSalesPayroll(prisma, monthStr) {
+  await ensureSalesPayrollSchema(prisma)
+  const payrollMonth = monthDate(monthStr)
+  const match = String(monthStr).match(/^(\d{4})-(\d{2})/)
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const monthStart = new Date(Date.UTC(year, month - 1, 1))
+  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+
+  const users = await prisma.user.findMany({
+    where: { ...employeeWhere(), isActive: true },
+    include: {
+      EmployeeProfile: true,
+      AttendanceRecord: { where: { date: { gte: monthStart, lte: monthEnd } } },
+    },
+  })
+
+  const salesMetricsByUser = await computeBulkSalesPayroll(prisma, users, month, year)
+  const { calculateSalaryForEmployee } = require('./payrollService')
+
+  let synced = 0
+  for (const user of users) {
+    const existing = await prisma.payrollRecord.findUnique({
+      where: { userId_payrollMonth: { userId: user.id, payrollMonth } },
+      select: { id: true, status: true },
+    })
+    if (existing && (existing.status === 'PAID' || existing.status === 'PROCESSING')) continue
+
+    const salesMetrics = salesMetricsByUser.get(user.id) || null
+    const profileInput = {
+      ...(user.EmployeeProfile || {}),
+      baseSalary: user.EmployeeProfile?.baseSalary || 0,
+      gender: user.EmployeeProfile?.gender || 'Male',
+      employmentType: user.EmployeeProfile?.employmentType || 'FULL_TIME',
+      User: user,
+      userId: user.id,
+    }
+    const calc = calculateSalaryForEmployee(profileInput, user.AttendanceRecord || [], month, year, salesMetrics)
+    const bonus = salesMetrics ? salesMetrics.totalSalesIncentive : 0
+    const deductions = Number(calc.deductions?.total || 0)
+    const baseSalary = Number(calc.baseSalary || 0)
+    const netSalary = Math.max(0, calc.netSalary)
+
+    await prisma.payrollRecord.upsert({
+      where: { userId_payrollMonth: { userId: user.id, payrollMonth } },
+      create: {
+        id: crypto.randomBytes(12).toString('hex'),
+        userId: user.id,
+        payrollMonth,
+        baseSalary,
+        bonus,
+        deductions,
+        netSalary,
+        salesCount: salesMetrics?.salesCount || 0,
+        verifiedSalesRevenue: salesMetrics?.verifiedRevenue || 0,
+        targetAmount: salesMetrics?.targetAmount || 0,
+        salesCommission: salesMetrics?.salesCommission || 0,
+        salesMilestoneBonus: salesMetrics?.milestoneBonus || 0,
+        status: 'DRAFT',
+        notes: salesMetrics?.ruleName ? `Auto-calculated via rule: ${salesMetrics.ruleName}` : null,
+        updatedAt: new Date(),
+      },
+      update: {
+        baseSalary,
+        bonus,
+        deductions,
+        netSalary,
+        salesCount: salesMetrics?.salesCount || 0,
+        verifiedSalesRevenue: salesMetrics?.verifiedRevenue || 0,
+        targetAmount: salesMetrics?.targetAmount || 0,
+        salesCommission: salesMetrics?.salesCommission || 0,
+        salesMilestoneBonus: salesMetrics?.milestoneBonus || 0,
+        updatedAt: new Date(),
+      },
+    })
+    synced++
+  }
+
+  return { success: true, synced, month: `${year}-${String(month).padStart(2, '0')}` }
 }
 
 async function deletePayroll(prisma, id) {
@@ -1224,6 +1348,7 @@ module.exports = {
   saveAttendance,
   savePayroll,
   savePerformance,
+  syncSalesPayroll,
   updateAnnouncement,
   updateApplication,
   updateDocument,

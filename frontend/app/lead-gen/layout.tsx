@@ -11,6 +11,7 @@ import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { getVerifiedAuth, getAuthRole, logout, ensureInactivityWatcher } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 
 const leadGenMenuItems = [
   { icon: BarChart3, label: 'Dashboard', href: '/lead-gen/dashboard' },
@@ -25,7 +26,7 @@ function LeadGenSidebar({
   onClose?: () => void; onCollapse?: () => void; onLogout: () => void
 }) {
   const role = getAuthRole()
-  const returnDestination = role === 'admin'
+  const returnDestination = (role === 'admin' || role === 'superadmin')
     ? { label: 'Back to Admin Panel', href: '/admin/dashboard' }
     : role === 'manager'
     ? { label: 'Back to Manager Panel', href: '/manager/dashboard' }
@@ -117,16 +118,56 @@ function LeadGenSidebar({
 export default function LeadGenLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [ready, setReady] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
 
   useEffect(() => {
-    ensureInactivityWatcher()
-  }, [])
+    let active = true
+    async function checkAccess() {
+      const verified = await getVerifiedAuth()
+      if (!active) return
+      if (!verified) {
+        await logout()
+        router.replace('/login')
+        return
+      }
+
+      const r = verified.role
+      const allowed =
+        r === 'admin' ||
+        r === 'superadmin' ||
+        r === 'manager' ||
+        ((r === 'teamlead' || r === 'teammember') && isLeadGenAccount(verified.user))
+
+      if (!allowed) {
+        if (r === 'teammember') router.replace('/employee-dashboard')
+        else if (r === 'teamlead') router.replace('/team-leads')
+        else if (r === 'hr') router.replace('/hr/dashboard')
+        else if (r === 'tech' || r === 'tech_lead') router.replace('/tech-team')
+        else if (r === 'operational_head') router.replace('/operations/dashboard')
+        else router.replace('/login')
+        return
+      }
+
+      ensureInactivityWatcher()
+      setReady(true)
+    }
+    void checkAccess()
+    return () => { active = false }
+  }, [router])
 
   function handleLogout() {
     logout()
     router.replace('/login')
+  }
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-purple-500 border-t-transparent" />
+      </div>
+    )
   }
 
   return (

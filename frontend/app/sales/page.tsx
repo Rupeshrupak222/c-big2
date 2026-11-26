@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
@@ -6,19 +6,21 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle } from 'lucide-react'
+import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle, Plus, Clock } from 'lucide-react'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { formatCurrency, getInitials } from '@/lib/utils'
 import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLSales } from '@/components/tl'
 import { adminApi } from '@/lib/admin-api'
 import type { AdminDashboardData } from '@/lib/admin-api'
+import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
 
 // ── Employee Sales view (team member role) ────────────────────────────────────
 function EmployeeSales() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [showAddSale, setShowAddSale] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -45,22 +47,28 @@ function EmployeeSales() {
 
   const s = data?.summary
   const stats = [
-    { label: 'My Revenue', value: formatCurrency(s?.ownRevenue ?? 0), icon: DollarSign, color: 'from-emerald-500 to-teal-600' },
-    { label: 'My Sales', value: s?.ownSales ?? 0, icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { label: 'Verified Revenue', value: formatCurrency(s?.ownRevenue ?? 0), icon: DollarSign, color: 'from-emerald-500 to-teal-600' },
+    { label: 'Verified Sales', value: s?.verifiedSalesCount ?? s?.ownSales ?? 0, icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { label: 'Pending Approval', value: s?.pendingSalesCount ?? 0, icon: Clock, color: 'from-amber-500 to-orange-600' },
     { label: 'Students Added', value: s?.ownConvertedStudents ?? 0, icon: Users, color: 'from-purple-500 to-violet-600' },
-    { label: 'Leads', value: s?.ownLeads ?? 0, icon: Target, color: 'from-orange-500 to-red-600' },
   ]
+  const salesRows = data?.recentSales || data?.enrolledStudents || []
 
   return (
     <div className="p-4 sm:p-6 space-y-6 min-h-screen">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">My Sales</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Your personal sales performance.</p>
+          <p className="text-sm text-gray-500 mt-0.5">Record new deals and track verified vs pending payment confirmation.</p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={() => setShowAddSale(true)} className="bg-orange-500 hover:bg-orange-600 text-white">
+            <Plus className="h-4 w-4 mr-2" />Add Sale
+          </Button>
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Stats */}
@@ -78,25 +86,33 @@ function EmployeeSales() {
         ))}
       </div>
 
-      {/* Recent enrollments */}
-      {(data?.enrolledStudents?.length ?? 0) > 0 && (
+      {/* Recent Sales */}
+      {salesRows.length > 0 && (
         <Card className="border border-gray-200 dark:border-gray-800">
-          <CardHeader><CardTitle className="text-base font-bold">Recent Students</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base font-bold">My Recorded Sales</CardTitle></CardHeader>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="bg-gray-50 dark:bg-gray-800/60">
-                  {['Student','Course','Amount','Status'].map(h => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{h}</th>)}
+                  {['Student','Course','Deal Amount','Paid','Approval Status'].map(h => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{h}</th>)}
                 </tr></thead>
                 <tbody>
-                  {data.enrolledStudents.slice(0, 10).map((e: any) => (
-                    <tr key={e.id} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
-                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{e.studentName}</td>
-                      <td className="px-4 py-3 text-gray-500">{e.courseName}</td>
-                      <td className="px-4 py-3 font-semibold text-emerald-600">{formatCurrency(Number(e.paidAmount ?? 0))}</td>
-                      <td className="px-4 py-3"><Badge className="text-[10px] border-0 bg-green-100 text-green-700">{e.paymentStatus}</Badge></td>
-                    </tr>
-                  ))}
+                  {salesRows.slice(0, 20).map((e: any) => {
+                    const isVerified = e.saleStatus === 'SUCCESS' || e.paymentStatus === 'PAID'
+                    return (
+                      <tr key={e.id} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
+                        <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{e.studentName}</td>
+                        <td className="px-4 py-3 text-gray-500">{e.courseName}</td>
+                        <td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">{formatCurrency(Number(e.amount ?? e.totalCourseFee ?? 0))}</td>
+                        <td className="px-4 py-3 font-semibold text-emerald-600">{formatCurrency(Number(e.paidAmount ?? 0))}</td>
+                        <td className="px-4 py-3">
+                          <Badge className={`text-[10px] border-0 ${isVerified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                            {isVerified ? 'Verified' : 'Pending Payment'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -104,13 +120,15 @@ function EmployeeSales() {
         </Card>
       )}
 
-      {(data?.enrolledStudents?.length ?? 0) === 0 && (
+      {salesRows.length === 0 && (
         <div className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-12 text-center">
           <ShoppingCart className="h-10 w-10 text-gray-300 mx-auto mb-3" />
           <p className="font-semibold text-gray-900 dark:text-white mb-1">No sales yet</p>
-          <p className="text-sm text-gray-500">Your completed sales will appear here.</p>
+          <p className="text-sm text-gray-500">Use + Add Sale above when you close a new student deal.</p>
         </div>
       )}
+
+      <AddSaleModal open={showAddSale} onClose={() => setShowAddSale(false)} onSuccess={() => { void load() }} />
     </div>
   )
 }

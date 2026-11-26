@@ -2,7 +2,68 @@
  * Manager Service — handles dashboard and team data for MANAGER role
  */
 
-const { resolveLeadGen, getAllLeadGen } = require('./lead-gen-directory')
+const { isLeadGenUser, getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
+
+const NON_SALES_ROLES = new Set(['LEAD_GEN_TEAM_LEADER', 'LEAD_GEN_EMPLOYEE', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'])
+const NON_SALES_DEPT_KEYWORDS = ['hr', 'human resources', 'tech', 'technology', 'engineering', 'operations', 'management', 'lead gen']
+
+function isSalesTeamForLeadAssignment(row) {
+  if (!row) return false
+  const role = String(row.role || '').trim().toUpperCase()
+  if (NON_SALES_ROLES.has(role)) return false
+  if (isLeadGenUser({
+    role: row.role,
+    email: row.email,
+    employeeId: row.employeeId,
+    designation: row.designation,
+    department: row.department,
+    team: { name: row.teamName || row.name },
+  })) {
+    return false
+  }
+  const deptText = `${row.department || ''} ${row.designation || ''}`.toLowerCase()
+  if (NON_SALES_DEPT_KEYWORDS.some(k => deptText.includes(k))) return false
+  return true
+}
+
+async function resolveManagedSalesTeams(prisma, actorOrId) {
+  const managerId = typeof actorOrId === 'object' ? actorOrId.id : actorOrId
+  const role = typeof actorOrId === 'object' ? String(actorOrId.role || '').toUpperCase() : 'MANAGER'
+  const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
+
+  let teams = []
+  let usedFallback = false
+  if (isAdmin) {
+    teams = await prisma.$queryRawUnsafe(`
+      SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
+      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
+      LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+      ORDER BY u.name
+    `)
+  } else {
+    teams = await prisma.$queryRawUnsafe(`
+      SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
+      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
+      LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+      WHERE t."managerId" = $1 ORDER BY u.name
+    `, managerId)
+
+    if (teams.length === 0) {
+      usedFallback = true
+      teams = await prisma.$queryRawUnsafe(`
+        SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
+        FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
+        LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+        ORDER BY u.name
+      `)
+    }
+  }
+
+  return {
+    teams: teams.filter(isSalesTeamForLeadAssignment),
+    usedFallback,
+  }
+}
 
 function toNumber(value) {
   if (value === null || value === undefined) return 0
@@ -10,20 +71,13 @@ function toNumber(value) {
 }
 
 async function getManagerDashboard(prisma, managerId, month = null) {
-  let teams = await prisma.$queryRawUnsafe(`
-    SELECT t.id, t.name, t."teamLeaderId", u.name as "teamLeaderName"
-    FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
-    WHERE t."managerId" = $1
-  `, managerId)
-
-  // Fallback: if no teams explicitly assigned to this manager, list all active teams so manager is not blocked
-  if (teams.length === 0) {
-    teams = await prisma.$queryRawUnsafe(`
-      SELECT t.id, t.name, t."teamLeaderId", u.name as "teamLeaderName"
-      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
-      ORDER BY u.name
-    `)
-  }
+  const { teams: resolvedTeams } = await resolveManagedSalesTeams(prisma, { id: managerId, role: 'MANAGER' })
+  const teams = resolvedTeams.map(t => ({
+    id: t.teamId,
+    name: t.teamName,
+    teamLeaderId: t.id,
+    teamLeaderName: t.name,
+  }))
 
   // Leads summary for Manager Dashboard
   let leadsSummary = {
@@ -61,9 +115,10 @@ async function getManagerDashboard(prisma, managerId, month = null) {
       }),
     ])
 
+    const leadGenEntries = await getLeadGenDirectory(prisma)
     const enrichedRecent = recentLeads.map(l => ({
       ...l,
-      leadGen: l.referralCode ? resolveLeadGen(l.referralCode) : null,
+      leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
     }))
 
     leadsSummary = {
@@ -71,7 +126,7 @@ async function getManagerDashboard(prisma, managerId, month = null) {
       unassigned: unassignedLeads,
       googleForms: googleFormsLeads,
       recent: enrichedRecent,
-      leadGenList: getAllLeadGen(),
+      leadGenList: leadGenEntries,
     }
   } catch (leadErr) {
     console.error('[getManagerDashboard] leads summary error:', leadErr.message)
@@ -151,32 +206,7 @@ async function getManagerDashboard(prisma, managerId, month = null) {
 }
 
 async function getManagerTeamLeaders(prisma, actorOrId) {
-  const managerId = typeof actorOrId === 'object' ? actorOrId.id : actorOrId
-  const isAdmin = typeof actorOrId === 'object' && actorOrId.role === 'ADMIN'
-
-  let teams = []
-  if (isAdmin) {
-    teams = await prisma.$queryRawUnsafe(`
-      SELECT t.id as "teamId", t.name as "teamName", u.id, u.name, u.email, u.mobile, u."employeeId", u.designation, u."joiningDate"
-      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
-      ORDER BY u.name
-    `)
-  } else {
-    teams = await prisma.$queryRawUnsafe(`
-      SELECT t.id as "teamId", t.name as "teamName", u.id, u.name, u.email, u.mobile, u."employeeId", u.designation, u."joiningDate"
-      FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
-      WHERE t."managerId" = $1 ORDER BY u.name
-    `, managerId)
-
-    // Fallback: if no teams explicitly assigned to this manager, list all active teams so manager is not blocked
-    if (teams.length === 0) {
-      teams = await prisma.$queryRawUnsafe(`
-        SELECT t.id as "teamId", t.name as "teamName", u.id, u.name, u.email, u.mobile, u."employeeId", u.designation, u."joiningDate"
-        FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
-        ORDER BY u.name
-      `)
-    }
-  }
+  const { teams } = await resolveManagedSalesTeams(prisma, actorOrId)
 
   const teamIds = teams.map(t => t.teamId)
   const allMembers = teamIds.length > 0 ? await prisma.$queryRawUnsafe(`
@@ -225,17 +255,8 @@ async function getManagerTeamLeaders(prisma, actorOrId) {
 async function getManagerLeads(prisma, actor, options = {}) {
   const { date, status, search, referralCode, limit = 200 } = options
 
-  let managedTeamIds = []
-  if (actor.role === 'ADMIN') {
-    const allTeams = await prisma.team.findMany({ select: { id: true } })
-    managedTeamIds = allTeams.map(t => t.id)
-  } else {
-    const teams = await prisma.team.findMany({
-      where: { managerId: actor.id },
-      select: { id: true },
-    })
-    managedTeamIds = teams.map(t => t.id)
-  }
+  const { teams: managedSalesTeams } = await resolveManagedSalesTeams(prisma, actor)
+  const managedTeamIds = managedSalesTeams.map(t => t.teamId)
 
   // Base where condition
   const where = {
@@ -269,9 +290,11 @@ async function getManagerLeads(prisma, actor, options = {}) {
     where.createdAt = { gte: dayStart, lte: dayEnd }
   }
 
+  const leadGenEntries = await getLeadGenDirectory(prisma)
+
   // Specific Lead Gen employee filter (ADP code or keyword)
   if (referralCode && referralCode !== 'all') {
-    const resolved = resolveLeadGen(referralCode)
+    const resolved = resolveLeadGen(referralCode, leadGenEntries)
     const codeMatch = resolved?.code || referralCode
     where.referralCode = { contains: codeMatch, mode: 'insensitive' }
   }
@@ -305,14 +328,14 @@ async function getManagerLeads(prisma, actor, options = {}) {
 
   const enrichedLeads = leads.map(l => ({
     ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode) : null,
+    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
   }))
 
   return {
     success: true,
     count: enrichedLeads.length,
     leads: enrichedLeads,
-    leadGenList: getAllLeadGen(),
+    leadGenList: leadGenEntries,
   }
 }
 
@@ -330,16 +353,42 @@ async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId })
 
   const team = await prisma.team.findFirst({
     where: { teamLeaderId },
-    include: { teamLeader: true },
+    include: {
+      teamLeader: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          employeeId: true,
+          designation: true,
+          EmployeeProfile: { select: { department: true } },
+        },
+      },
+    },
   })
 
   if (!team) {
     throw new Error('No team found for the selected Team Leader')
   }
 
-  // If actor is MANAGER (not ADMIN), verify the team belongs to this manager
+  if (!isSalesTeamForLeadAssignment({
+    role: team.teamLeader?.role,
+    email: team.teamLeader?.email,
+    employeeId: team.teamLeader?.employeeId,
+    designation: team.teamLeader?.designation,
+    department: team.teamLeader?.EmployeeProfile?.department,
+    teamName: team.name,
+  })) {
+    throw new Error('Incoming leads can only be assigned to Sales Team Leaders')
+  }
+
+  // If actor is MANAGER (not ADMIN), verify the team belongs to this manager (unless manager uses the unlinked fallback pool)
   if (actor.role === 'MANAGER' && team.managerId !== actor.id) {
-    throw new Error('You can only assign leads to Team Leaders under your management')
+    const explicitCount = await prisma.team.count({ where: { managerId: actor.id } })
+    if (explicitCount > 0) {
+      throw new Error('You can only assign leads to Team Leaders under your management')
+    }
   }
 
   const result = await prisma.lead.updateMany({
