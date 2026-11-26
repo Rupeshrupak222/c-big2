@@ -468,24 +468,64 @@ model LeaveRequest {
 }
 
 model PayrollRecord {
-  id               String        @id
-  userId           String
-  payrollMonth     DateTime
-  baseSalary       Decimal       @db.Decimal(12, 2)
-  bonus            Decimal       @default(0) @db.Decimal(12, 2)
-  deductions       Decimal       @default(0) @db.Decimal(12, 2)
-  netSalary        Decimal       @db.Decimal(12, 2)
-  status           PayrollStatus @default(DRAFT)
-  paidAt           DateTime?
-  paymentReference String?
-  notes            String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  User             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String        @id
+  userId               String
+  payrollMonth         DateTime
+  baseSalary           Decimal       @db.Decimal(12, 2)
+  bonus                Decimal       @default(0) @db.Decimal(12, 2)
+  deductions           Decimal       @default(0) @db.Decimal(12, 2)
+  netSalary            Decimal       @db.Decimal(12, 2)
+  salesCount           Int           @default(0)
+  verifiedSalesRevenue Decimal       @default(0) @db.Decimal(12, 2)
+  targetAmount         Decimal       @default(0) @db.Decimal(12, 2)
+  salesCommission      Decimal       @default(0) @db.Decimal(12, 2)
+  salesMilestoneBonus  Decimal       @default(0) @db.Decimal(12, 2)
+  status               PayrollStatus @default(DRAFT)
+  paidAt               DateTime?
+  paymentReference     String?
+  notes                String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  User                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, payrollMonth])
   @@index([payrollMonth])
   @@index([status])
+}
+
+model SalesPayrollRule {
+  id                       String                @id @default(cuid())
+  name                     String
+  appliesToRole            String                @default("SALES_MEMBER")
+  revenueBasis             String                @default("PAID_COLLECTION")
+  slabBasis                String                @default("TARGET_PERCENT")
+  slabEvaluationMode       String                @default("HIGHEST_TIER")
+  baseSalaryMode           String                @default("FIXED_WITH_ATTENDANCE")
+  minTargetPctForFullBase  Decimal               @default(0) @db.Decimal(6, 2)
+  belowTargetBaseFactorPct Decimal               @default(100) @db.Decimal(6, 2)
+  excludeRefunded          Boolean               @default(true)
+  excludeMiddleDrop        Boolean               @default(true)
+  internTdsAmount          Decimal?              @db.Decimal(12, 2)
+  isActive                 Boolean               @default(true)
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+  slabs                    SalesCommissionSlab[]
+
+  @@index([appliesToRole, isActive])
+}
+
+model SalesCommissionSlab {
+  id            String           @id @default(cuid())
+  ruleId        String
+  tierLabel     String
+  minValue      Decimal          @db.Decimal(12, 2)
+  maxValue      Decimal?         @db.Decimal(12, 2)
+  commissionPct Decimal          @default(0) @db.Decimal(6, 2)
+  flatBonus     Decimal          @default(0) @db.Decimal(12, 2)
+  sortOrder     Int              @default(0)
+  rule          SalesPayrollRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId, minValue])
 }
 
 model PerformanceReview {

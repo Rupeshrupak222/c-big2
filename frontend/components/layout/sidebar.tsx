@@ -71,7 +71,6 @@ const teamMemberMenuItems = [
   { icon: GraduationCap, label: 'My Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
-  { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },

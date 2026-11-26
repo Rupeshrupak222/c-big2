@@ -119,7 +119,8 @@ export function TLPayments() {
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [creatingLink, setCreatingLink] = useState(false)
   const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
-  const [paymentsList, setPaymentsList] = useState<{ id: string; student: string; course: string; amount: number; status: string; date: string | Date; member?: string }[]>([])
+  const [paymentsList, setPaymentsList] = useState<{ id: string; studentCode?: string | null; student: string; course: string; amount: number; dueAmount?: number; status: string; date: string | Date; member?: string }[]>([])
+  const [completingId, setCompletingId] = useState<string | null>(null)
   const [paymentSummary, setPaymentSummary] = useState<{ collected: number; pending: number; total: number }>({ collected: 0, pending: 0, total: 0 })
   const { toasts, addToast, removeToast } = useToast()
 
@@ -161,10 +162,12 @@ export function TLPayments() {
         if (paymentsRes.ok && paymentsData.success && paymentsData.payments) {
           setPaymentsList(paymentsData.payments.map((p: any) => ({
             id: p.id,
+            studentCode: p.studentCode || null,
             student: p.studentName || 'Unknown',
             course: p.courseName || 'Unknown',
-            amount: Number(p.amountPaid || 0),
-            status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'pending',
+            amount: Number(p.paymentStatus === 'PAID' ? (p.amountPaid || 0) : (p.dueAmount || p.amountPaid || 0)),
+            dueAmount: Number(p.dueAmount ?? 0),
+            status: (p.paymentStatus || '').toLowerCase() === 'paid' && Number(p.dueAmount ?? 0) <= 0 ? 'paid' : 'pending',
             date: p.paidAt || p.createdAt || '',
             member: p.salespersonName || '',
           })))
@@ -174,6 +177,26 @@ export function TLPayments() {
     }, 30000)
     return () => clearInterval(interval)
   }, [])
+
+  async function handleCompletePayment(paymentId: string, studentLabel: string) {
+    setCompletingId(paymentId)
+    try {
+      const res = await authFetch(`/team-leader/payments/${paymentId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || 'Unable to complete payment')
+      }
+      addToast({ title: 'Payment Completed', description: `${studentLabel} marked paid.`, type: 'success' })
+      await loadOptions()
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Unable to complete payment', type: 'error' })
+    } finally {
+      setCompletingId(null)
+    }
+  }
 
   async function loadOptions() {
     setLoadingOptions(true)
@@ -230,10 +253,12 @@ export function TLPayments() {
         if (paymentsData.summary) setPaymentSummary(paymentsData.summary)
         setPaymentsList(paymentsData.payments.map((p: any) => ({
           id: p.id,
+          studentCode: p.studentCode || null,
           student: p.studentName || 'Unknown',
           course: p.courseName || 'Unknown',
-          amount: Number(p.amountPaid || 0),
-          status: (p.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'pending',
+          amount: Number(p.paymentStatus === 'PAID' ? (p.amountPaid || 0) : (p.dueAmount || p.amountPaid || 0)),
+          dueAmount: Number(p.dueAmount ?? 0),
+          status: (p.paymentStatus || '').toLowerCase() === 'paid' && Number(p.dueAmount ?? 0) <= 0 ? 'paid' : 'pending',
           date: p.paidAt || p.createdAt || '',
           member: p.salespersonName || '',
         })))
@@ -550,18 +575,32 @@ export function TLPayments() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50">
-                <tr>{['ID','Student','Course','Amount','Status','Date','Member'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
+                <tr>{['ID','Student','Course','Amount','Status','Date','Member','Action'].map(h => <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {filtered.slice((filter === 'all' ? 0 : 0), 25).map(p => (
                   <tr key={p.id} className="hover:bg-gray-50/50">
-                    <td className="py-3 px-4 text-xs font-mono font-bold text-orange-600">{(p as any).studentCode || '—'}</td>
+                    <td className="py-3 px-4 text-xs font-mono font-bold text-orange-600">{p.studentCode || '—'}</td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{p.student}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.course}</td>
                     <td className="py-3 px-4 text-sm font-semibold text-gray-900">{formatCurrency(p.amount)}</td>
                     <td className="py-3 px-4"><Badge className={`text-[10px] border-0 ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-yellow-50 text-yellow-700'}`}>{p.status}</Badge></td>
                     <td className="py-3 px-4 text-xs text-gray-400">{formatPaymentDate(p.date)}</td>
                     <td className="py-3 px-4 text-sm text-gray-600">{p.member || '-'}</td>
+                    <td className="py-3 px-4">
+                      {p.status !== 'paid' ? (
+                        <Button
+                          size="sm"
+                          disabled={completingId === p.id}
+                          onClick={() => void handleCompletePayment(p.id, p.student)}
+                          className="h-7 px-2.5 text-xs bg-orange-500 hover:bg-orange-600 text-white"
+                        >
+                          {completingId === p.id ? 'Saving...' : 'Complete Payment'}
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-emerald-600 font-medium">Completed</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -413,14 +413,38 @@ async function getSalesDashboard(prisma, salespersonId) {
     prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true }, take: 500 }),
+    prisma.sale.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true, enrollment: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.revenueTarget.findUnique({
       where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
     }).catch(() => null),
   ])
 
+  const verifiedSales = sales.filter(s => s.saleStatus === 'SUCCESS')
+  const pendingSales = sales.filter(s => s.saleStatus === 'PARTIAL')
   const ownRevenue = sumDecimal(enrollments, 'paidAmount')
+  const totalDealValue = sumDecimal(sales, 'amount')
   const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
+
+  // Real month-by-month series for the current calendar year (replaces synthetic chart values)
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const monthlySeries = MONTHS.map((label, idx) => ({ month: label, monthIndex: idx + 1, revenue: 0, salesCount: 0 }))
+  for (const sale of verifiedSales) {
+    const dt = new Date(sale.createdAt)
+    if (dt.getFullYear() === currentYear) {
+      const slot = monthlySeries[dt.getMonth()]
+      if (slot) {
+        slot.revenue += toNumber(sale.amount)
+        slot.salesCount += 1
+      }
+    }
+  }
+
+  let payrollPreview = null
+  try {
+    const { computeBulkSalesPayroll } = require('./sales-payroll-service')
+    const map = await computeBulkSalesPayroll(prisma, [salesperson], currentMonth, currentYear)
+    payrollPreview = map.get(salesperson.id) || null
+  } catch { /* non-blocking if rules table unavailable */ }
 
   // Calculate pending accounting for discount: pending = (totalCourseFee - discount) - paidAmount
   const ownPendingPayments = enrollments.reduce((sum, e) => {
@@ -429,6 +453,19 @@ async function getSalesDashboard(prisma, salespersonId) {
     const paid = toNumber(e.paidAmount)
     return sum + Math.max(0, fee - discount - paid)
   }, 0)
+
+  const recentSales = sales.slice(0, 15).map(s => ({
+    id: s.id,
+    enrollmentId: s.enrollmentId,
+    studentName: s.student?.name || 'Student',
+    courseName: s.course?.name || 'Course',
+    amount: toNumber(s.amount),
+    paidAmount: toNumber(s.enrollment?.paidAmount),
+    pendingAmount: toNumber(s.enrollment?.pendingAmount),
+    saleStatus: s.saleStatus,
+    paymentStatus: s.enrollment?.paymentStatus || 'PENDING',
+    createdAt: s.createdAt,
+  }))
 
   return {
     success: true,
@@ -442,15 +479,21 @@ async function getSalesDashboard(prisma, salespersonId) {
     },
     summary: {
       ownRevenue,
+      totalDealValue,
       ownPendingPayments,
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
       ownLeads: leads.length,
       ownSales: sales.length,
+      verifiedSalesCount: verifiedSales.length,
+      pendingSalesCount: pendingSales.length,
     },
     leads,
     enrolledStudents: enrollments.map(formatEnrollment),
-    courseSales: buildCourseSales(sales),
+    courseSales: buildCourseSales(verifiedSales.length > 0 ? verifiedSales : sales),
+    recentSales,
     recentPayments: payments.map(formatPayment),
+    monthlySeries,
+    payrollPreview,
     targetProgress: {
       revenue: ownRevenue,
       target: targetAmount,

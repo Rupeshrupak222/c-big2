@@ -26,7 +26,7 @@ const TEAM_LEAD_ALLOWED = [
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
-  '/sales', '/payments', '/leads', '/callbacks', '/settings', '/feedback',
+  '/sales', '/leads', '/callbacks', '/settings', '/feedback',
   '/attendance', '/leaves', '/notifications', '/terms-acceptance', '/feedback',
 ]
 

@@ -345,9 +345,92 @@ function getMockDashboardData() {
   }
 }
 
+let MOCK_PAYMENTS = [
+  {
+    id: 'pay-mock-01',
+    enrollmentId: 'enr-mock-01',
+    studentId: 'stu-mock-01',
+    studentCode: 'STU1001',
+    studentName: 'Neha Gupta',
+    studentEmail: 'neha.gupta@example.com',
+    studentMobile: '9876543213',
+    courseId: 'course-03',
+    courseName: 'Cloud Computing & DevOps',
+    courseCategory: 'Cloud Engineering',
+    salespersonId: 'mock-emp-01',
+    salespersonName: 'Demo Employee',
+    teamId: 'mock-team-01',
+    teamName: 'Sales Alpha',
+    amountPaid: 50000,
+    dueAmount: 10000,
+    totalCourseFee: 60000,
+    enrollmentPaidAmount: 50000,
+    enrollmentPendingAmount: 10000,
+    enrollmentStatus: 'PARTIAL',
+    saleStatus: 'PARTIAL',
+    paymentMode: 'CASHFREE',
+    paymentStatus: 'PAID',
+    dueDate: new Date().toISOString(),
+    paidAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  },
+]
+
+let MOCK_SALES_RECORDS = [
+  {
+    id: 'sale-mock-01',
+    enrollmentId: 'enr-mock-01',
+    studentName: 'Neha Gupta',
+    courseId: 'course-03',
+    courseName: 'Cloud Computing & DevOps',
+    courseCategory: 'Cloud Engineering',
+    amount: 50000,
+    paidAmount: 50000,
+    pendingAmount: 10000,
+    saleStatus: 'SUCCESS',
+    paymentStatus: 'PARTIAL',
+    salespersonId: 'mock-emp-01',
+    createdAt: new Date().toISOString(),
+  },
+]
+
+let MOCK_PAYROLL_RULES = []
+
 function getMockSalesDashboard(actor) {
   const emp = actor || MOCK_USERS.find(u => u.role === 'SALES_MEMBER')
   const ownLeads = MOCK_LEADS.filter(l => !emp?.id || l.assignedToId === emp.id || emp.role === 'SALES_MEMBER')
+  const ownSales = MOCK_SALES_RECORDS.filter(s => !emp?.id || s.salespersonId === emp.id || emp.role === 'SALES_MEMBER')
+  const verified = ownSales.filter(s => s.saleStatus === 'SUCCESS')
+  const pending = ownSales.filter(s => s.saleStatus !== 'SUCCESS')
+  const ownRevenue = verified.reduce((sum, s) => sum + Number(s.paidAmount || 0), 0)
+  const totalDealValue = ownSales.reduce((sum, s) => sum + Number(s.amount || 0), 0)
+
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const monthlySeries = MONTHS.map((label, idx) => ({ month: label, monthIndex: idx + 1, revenue: 0, salesCount: 0 }))
+  for (const s of verified) {
+    const dt = new Date(s.createdAt)
+    if (monthlySeries[dt.getMonth()]) {
+      monthlySeries[dt.getMonth()].revenue += Number(s.amount || 0)
+      monthlySeries[dt.getMonth()].salesCount += 1
+    }
+  }
+
+  const courseMap = new Map()
+  for (const s of (verified.length > 0 ? verified : ownSales)) {
+    const cur = courseMap.get(s.courseId) || { courseId: s.courseId, courseName: s.courseName, category: s.courseCategory || 'General', revenue: 0, totalSales: 0 }
+    cur.revenue += Number(s.amount || 0)
+    cur.totalSales += 1
+    courseMap.set(s.courseId, cur)
+  }
+
+  const { evaluateSalesRuleForMetrics, selectActiveRuleForRole } = require('./sales-payroll-service')
+  const activeRule = selectActiveRuleForRole(MOCK_PAYROLL_RULES, 'SALES_MEMBER')
+  const payrollPreview = evaluateSalesRuleForMetrics({
+    rule: activeRule,
+    verifiedRevenue: ownRevenue,
+    targetAmount: 100000,
+  })
+
   return {
     success: true,
     _mock: true,
@@ -360,35 +443,152 @@ function getMockSalesDashboard(actor) {
       teamName: emp.teamName || 'Sales Alpha',
     },
     summary: {
-      ownRevenue: 50000,
-      ownPendingPayments: 10000,
-      ownConvertedStudents: 1,
+      ownRevenue,
+      totalDealValue,
+      ownPendingPayments: ownSales.reduce((sum, s) => sum + Number(s.pendingAmount || 0), 0),
+      ownConvertedStudents: new Set(ownSales.map(s => s.studentName)).size,
       ownLeads: ownLeads.length,
-      ownSales: 1,
+      ownSales: ownSales.length,
+      verifiedSalesCount: verified.length,
+      pendingSalesCount: pending.length,
     },
     leads: ownLeads,
-    enrolledStudents: [
-      {
-        id: 'enr-mock-01',
-        studentName: 'Neha Gupta',
-        courseName: 'Cloud Computing & DevOps',
-        totalCourseFee: 60000,
-        paidAmount: 50000,
-        pendingAmount: 10000,
-        paymentStatus: 'PARTIAL',
-      },
-    ],
-    courseSales: [
-      { courseId: 'course-03', courseName: 'Cloud Computing & DevOps', category: 'Cloud Engineering', revenue: 50000, totalSales: 1 },
-    ],
-    recentPayments: [
-      { id: 'pay-mock-01', studentName: 'Neha Gupta', courseName: 'Cloud Computing & DevOps', amountPaid: 50000, paymentStatus: 'PAID' },
-    ],
+    enrolledStudents: ownSales.map(s => ({
+      id: s.enrollmentId,
+      studentName: s.studentName,
+      courseName: s.courseName,
+      totalCourseFee: s.amount,
+      paidAmount: s.paidAmount,
+      pendingAmount: s.pendingAmount,
+      paymentStatus: s.paymentStatus,
+    })),
+    courseSales: Array.from(courseMap.values()),
+    recentSales: ownSales.slice(0, 15),
+    recentPayments: [],
+    monthlySeries,
+    payrollPreview: { ...payrollPreview, verifiedRevenue: ownRevenue, salesCount: verified.length, pendingSalesCount: pending.length },
     targetProgress: {
-      revenue: 50000,
+      revenue: ownRevenue,
       target: 100000,
-      percentage: 50,
+      percentage: Math.round((ownRevenue / 100000) * 100),
     },
+  }
+}
+
+function addMockSalesMemberSale(actor, body) {
+  const course = MOCK_COURSES.find(c => c.id === body.courseId) || MOCK_COURSES.find(c => c.name.toLowerCase() === String(body.courseName || '').toLowerCase())
+  const totalFee = Number(body.amount || course?.price || 0)
+  const discount = Math.max(0, Number(body.discount || 0))
+  const netFee = Math.max(0, totalFee - discount)
+  const nowIso = new Date().toISOString()
+  const enrollmentId = `enr-mock-${Date.now()}`
+  const paymentId = `pay-mock-${Date.now()}`
+  const saleId = `sale-mock-${Date.now()}`
+  const studentName = String(body.name || body.studentName || 'Student').trim()
+  const courseName = course?.name || String(body.courseName || 'Course').trim()
+
+  MOCK_SALES_RECORDS.unshift({
+    id: saleId,
+    enrollmentId,
+    studentName,
+    courseId: course?.id || `course-custom-${Date.now()}`,
+    courseName,
+    courseCategory: course?.category || String(body.program || 'General'),
+    amount: netFee,
+    paidAmount: 0,
+    pendingAmount: netFee,
+    saleStatus: netFee === 0 ? 'SUCCESS' : 'PARTIAL',
+    paymentStatus: netFee === 0 ? 'PAID' : 'PENDING',
+    salespersonId: actor?.id || 'mock-emp-01',
+    createdAt: nowIso,
+  })
+
+  MOCK_PAYMENTS.unshift({
+    id: paymentId,
+    enrollmentId,
+    studentId: `stu-mock-${Date.now()}`,
+    studentCode: `STU${Math.floor(1000 + Math.random() * 9000)}`,
+    studentName,
+    studentEmail: String(body.email || '').trim(),
+    studentMobile: String(body.phone || body.mobile || '').trim(),
+    courseId: course?.id || 'course-01',
+    courseName,
+    courseCategory: course?.category || 'General',
+    salespersonId: actor?.id || 'mock-emp-01',
+    salespersonName: actor?.name || 'Demo Employee',
+    teamId: actor?.teamId || 'mock-team-01',
+    teamName: actor?.teamName || 'Sales Alpha',
+    amountPaid: 0,
+    dueAmount: netFee,
+    totalCourseFee: totalFee,
+    enrollmentPaidAmount: 0,
+    enrollmentPendingAmount: netFee,
+    enrollmentStatus: netFee === 0 ? 'PAID' : 'PENDING',
+    saleStatus: netFee === 0 ? 'SUCCESS' : 'PARTIAL',
+    paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
+    paymentStatus: netFee === 0 ? 'PAID' : 'CREATED',
+    dueDate: nowIso,
+    paidAt: netFee === 0 ? nowIso : null,
+    createdAt: nowIso,
+  })
+
+  return {
+    success: true,
+    _mock: true,
+    enrollmentId,
+    paymentId,
+    saleId,
+    studentName,
+    courseName,
+    amount: netFee,
+    paymentStatus: netFee === 0 ? 'PAID' : 'CREATED',
+    saleStatus: netFee === 0 ? 'SUCCESS' : 'PARTIAL',
+    pendingApproval: netFee > 0,
+  }
+}
+
+function getMockAuthorizedPayments() {
+  const collected = MOCK_PAYMENTS.filter(p => p.paymentStatus === 'PAID').reduce((s, p) => s + Number(p.amountPaid || 0), 0)
+  const pending = MOCK_PAYMENTS.reduce((s, p) => s + Number(p.enrollmentPendingAmount ?? p.dueAmount ?? 0), 0)
+  return {
+    success: true,
+    _mock: true,
+    payments: MOCK_PAYMENTS,
+    summary: { collected, pending, overdue: 0, total: collected + pending },
+  }
+}
+
+function completeMockPayment(id, body = {}) {
+  const target = MOCK_PAYMENTS.find(p => p.id === id || p.enrollmentId === id)
+  if (!target) return { success: false, message: 'Payment not found', statusCode: 404 }
+  const remaining = Number(target.enrollmentPendingAmount ?? target.dueAmount ?? 0)
+  const collect = body.amountPaid !== undefined ? Math.min(Number(body.amountPaid), remaining) : remaining
+  const nowIso = new Date().toISOString()
+  target.amountPaid = Number(target.amountPaid || 0) + collect
+  target.enrollmentPaidAmount = Number(target.enrollmentPaidAmount || 0) + collect
+  target.enrollmentPendingAmount = Math.max(0, remaining - collect)
+  target.dueAmount = target.enrollmentPendingAmount
+  target.paymentStatus = 'PAID'
+  target.enrollmentStatus = target.enrollmentPendingAmount <= 0 ? 'PAID' : 'PARTIAL'
+  target.saleStatus = target.enrollmentPendingAmount <= 0 ? 'SUCCESS' : 'PARTIAL'
+  target.paidAt = nowIso
+
+  const sale = MOCK_SALES_RECORDS.find(s => s.enrollmentId === target.enrollmentId)
+  if (sale) {
+    sale.paidAmount = target.enrollmentPaidAmount
+    sale.pendingAmount = target.enrollmentPendingAmount
+    sale.paymentStatus = target.enrollmentStatus
+    sale.saleStatus = target.saleStatus
+  }
+  return {
+    success: true,
+    _mock: true,
+    enrollmentId: target.enrollmentId,
+    paymentId: target.id,
+    paidAmount: target.enrollmentPaidAmount,
+    pendingAmount: target.enrollmentPendingAmount,
+    paymentStatus: target.paymentStatus,
+    saleStatus: target.saleStatus,
   }
 }
 
@@ -402,11 +602,167 @@ function getMockHrEmployees() {
       department: u.role === 'HR' ? 'HR' : u.teamName || 'Sales',
       isLeadGen: isLeadGenUser(u),
       employmentType: 'FULL_TIME',
-      baseSalary: 0,
+      baseSalary: 25000,
       joiningDate: new Date().toISOString(),
     })),
     teams: MOCK_TEAMS.map(t => ({ id: t.id, name: t.name })),
   }
+}
+
+const MOCK_PAYROLL_RECORDS = new Map()
+
+function listMockPayrollRules() {
+  return { success: true, _mock: true, rules: MOCK_PAYROLL_RULES }
+}
+
+function saveMockPayrollRule(input = {}) {
+  const name = String(input.name || '').trim()
+  if (!name) return { success: false, message: 'Rule name is required', statusCode: 400 }
+  const slabs = (Array.isArray(input.slabs) ? input.slabs : []).map((s, idx) => ({
+    id: s.id || `mock-slab-${Date.now()}-${idx}`,
+    tierLabel: String(s.tierLabel || `Tier ${idx + 1}`).trim(),
+    minValue: Number(s.minValue || 0),
+    maxValue: s.maxValue === '' || s.maxValue === null || s.maxValue === undefined ? null : Number(s.maxValue),
+    commissionPct: Number(s.commissionPct || 0),
+    flatBonus: Number(s.flatBonus || 0),
+    sortOrder: idx,
+  }))
+  if (slabs.length === 0) return { success: false, message: 'At least one commission slab tier is required', statusCode: 400 }
+
+  const ruleId = input.id || `mock-rule-${Date.now()}`
+  const appliesToRole = String(input.appliesToRole || 'SALES_MEMBER').toUpperCase()
+  const isActive = input.isActive !== false
+  if (isActive) {
+    for (const r of MOCK_PAYROLL_RULES) {
+      if (r.appliesToRole === appliesToRole && r.id !== ruleId) r.isActive = false
+    }
+  }
+  const nowIso = new Date().toISOString()
+  const rule = {
+    id: ruleId,
+    name,
+    appliesToRole,
+    revenueBasis: String(input.revenueBasis || 'PAID_COLLECTION').toUpperCase(),
+    slabBasis: String(input.slabBasis || 'TARGET_PERCENT').toUpperCase(),
+    slabEvaluationMode: String(input.slabEvaluationMode || 'HIGHEST_TIER').toUpperCase(),
+    baseSalaryMode: String(input.baseSalaryMode || 'FIXED_WITH_ATTENDANCE').toUpperCase(),
+    minTargetPctForFullBase: Number(input.minTargetPctForFullBase || 0),
+    belowTargetBaseFactorPct: Number(input.belowTargetBaseFactorPct ?? 100),
+    excludeRefunded: input.excludeRefunded !== false,
+    excludeMiddleDrop: input.excludeMiddleDrop !== false,
+    internTdsAmount: input.internTdsAmount === '' || input.internTdsAmount === null || input.internTdsAmount === undefined ? null : Number(input.internTdsAmount),
+    isActive,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    slabs,
+  }
+  const existingIdx = MOCK_PAYROLL_RULES.findIndex(r => r.id === ruleId)
+  if (existingIdx >= 0) MOCK_PAYROLL_RULES[existingIdx] = rule
+  else MOCK_PAYROLL_RULES.unshift(rule)
+  return { success: true, _mock: true, rule }
+}
+
+function deleteMockPayrollRule(id) {
+  const idx = MOCK_PAYROLL_RULES.findIndex(r => r.id === id)
+  if (idx < 0) return { success: false, message: 'Payroll rule not found', statusCode: 404 }
+  MOCK_PAYROLL_RULES.splice(idx, 1)
+  return { success: true, _mock: true }
+}
+
+function buildMockSalesSummaryMap() {
+  const { selectActiveRuleForRole, evaluateSalesRuleForMetrics } = require('./sales-payroll-service')
+  const map = {}
+  for (const u of MOCK_USERS) {
+    const rule = selectActiveRuleForRole(MOCK_PAYROLL_RULES, u.role)
+    const userPayments = MOCK_PAYMENTS.filter(p => p.salespersonId === u.id && p.paymentStatus === 'PAID')
+    const userSales = MOCK_SALES_RECORDS.filter(s => s.salespersonId === u.id && s.saleStatus === 'SUCCESS')
+    const pendingSales = MOCK_SALES_RECORDS.filter(s => s.salespersonId === u.id && s.saleStatus === 'PARTIAL')
+    const paidRevenue = userPayments.reduce((sum, p) => sum + Number(p.amountPaid || 0), 0)
+    const bookedRevenue = userSales.reduce((sum, s) => sum + Number(s.amount || 0), 0)
+    const verifiedRevenue = rule?.revenueBasis === 'BOOKED_SALE_VALUE' ? bookedRevenue : paidRevenue
+    const targetAmount = u.role === 'SALES_MEMBER' ? 100000 : 0
+    const evaluated = evaluateSalesRuleForMetrics({ rule, verifiedRevenue, targetAmount })
+    map[u.id] = {
+      ...evaluated,
+      verifiedRevenue,
+      paidRevenue,
+      bookedRevenue,
+      salesCount: userSales.length,
+      pendingSalesCount: pendingSales.length,
+      internTdsAmount: rule?.internTdsAmount ?? null,
+    }
+  }
+  return map
+}
+
+function getMockHrPayroll(monthStr) {
+  const keyPrefix = monthStr || new Date().toISOString().slice(0, 7)
+  const salesSummaryByUser = buildMockSalesSummaryMap()
+  const payroll = []
+  for (const u of MOCK_USERS) {
+    const rec = MOCK_PAYROLL_RECORDS.get(`${u.id}_${keyPrefix}`)
+    if (rec) payroll.push(rec)
+  }
+  return { success: true, _mock: true, payroll, salesSummaryByUser }
+}
+
+function syncMockSalesPayroll(monthStr) {
+  const keyPrefix = monthStr || new Date().toISOString().slice(0, 7)
+  const salesSummaryByUser = buildMockSalesSummaryMap()
+  const updated = []
+  for (const u of MOCK_USERS) {
+    const sp = salesSummaryByUser[u.id] || {}
+    const baseSalary = 25000
+    const adjustedBase = Math.round(baseSalary * (Number(sp.baseFactorPct ?? 100) / 100))
+    const bonus = Number(sp.totalSalesIncentive || 0)
+    const existing = MOCK_PAYROLL_RECORDS.get(`${u.id}_${keyPrefix}`)
+    const deductions = existing ? existing.deductions : 0
+    const rec = {
+      id: existing?.id || `mock-pr-${u.id}-${keyPrefix}`,
+      userId: u.id,
+      userName: u.name,
+      payrollMonth: `${keyPrefix}-01T00:00:00.000Z`,
+      baseSalary: adjustedBase,
+      bonus,
+      deductions,
+      netSalary: Math.max(0, adjustedBase + bonus - deductions),
+      salesCount: sp.salesCount || 0,
+      verifiedSalesRevenue: sp.verifiedRevenue || 0,
+      targetAmount: sp.targetAmount || 0,
+      salesCommission: sp.salesCommission || 0,
+      salesMilestoneBonus: sp.milestoneBonus || 0,
+      status: existing?.status || 'DRAFT',
+    }
+    MOCK_PAYROLL_RECORDS.set(`${u.id}_${keyPrefix}`, rec)
+    updated.push(rec)
+  }
+  return { success: true, _mock: true, synced: updated.length, payroll: updated }
+}
+
+function getMockSalaryCalculation(month, year) {
+  const { calculateSalaryForEmployee } = require('./payrollService')
+  const summaryMap = buildMockSalesSummaryMap()
+  const data = MOCK_USERS.map(u => {
+    const emp = {
+      userId: u.id,
+      name: u.name,
+      employeeNo: u.employeeId || u.id,
+      designation: u.designation || u.role,
+      department: u.teamName || 'Sales',
+      employeeType: 'Employee',
+      baseSalary: 25000,
+      hra: 0,
+      conveyance: 0,
+      specialAllow: 0,
+      performPay: 0,
+      pfDeduction: 1800,
+      profTax: 200,
+      weekOff: 'TUESDAY',
+      User: u,
+    }
+    return calculateSalaryForEmployee(emp, [], month, year, summaryMap[u.id] || null)
+  })
+  return { success: true, _mock: true, data }
 }
 
 module.exports = {
@@ -421,6 +777,16 @@ module.exports = {
   assignMockLeads,
   getMockDashboardData,
   getMockSalesDashboard,
+  addMockSalesMemberSale,
+  getMockAuthorizedPayments,
+  completeMockPayment,
   getMockHrEmployees,
+  MOCK_PAYROLL_RULES,
+  listMockPayrollRules,
+  saveMockPayrollRule,
+  deleteMockPayrollRule,
+  getMockHrPayroll,
+  syncMockSalesPayroll,
+  getMockSalaryCalculation,
 }
 
