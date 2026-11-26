@@ -189,6 +189,8 @@ const {
   recordSalesMemberSale,
   getAuthorizedPaymentsForActor,
   completeEnrollmentPayment,
+  getAuthorizedPaymentOptions,
+  createAuthorizedPayment,
 } = require('./services/payment-completion-service')
 
 const PORT = process.env.PORT || 4000
@@ -876,6 +878,40 @@ async function routeRequest(req, res) {
       sendError(res, err)
       return
     }
+  }
+
+  // Shared Add Payment & Payment Options endpoints (strictly restricted to Admin, TL, and Manager)
+  if (req.method === 'GET' && /^\/api\/(?:admin\/|team-leader\/|manager\/)?payments\/options$/.test(path)) {
+    try {
+      sendJson(res, 200, await getAuthorizedPaymentOptions(prisma, actor))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      if (process.env.NODE_ENV !== 'production') {
+        const { getMockAuthorizedPaymentOptions } = require('./services/mock-store')
+        const mockRes = getMockAuthorizedPaymentOptions(actor)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 403), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && /^\/api\/(?:admin\/|team-leader\/|manager\/)?payments$/.test(path)) {
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 201, await createAuthorizedPayment(prisma, actor, body, generateStudentCode, emitSaleToDisplays))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      if (process.env.NODE_ENV !== 'production') {
+        const { createMockAuthorizedPayment } = require('./services/mock-store')
+        const mockRes = createMockAuthorizedPayment(actor, body)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 201 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
   }
 
   // ── PRIVATE MESSAGING MODULE ──

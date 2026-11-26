@@ -765,6 +765,134 @@ function getMockSalaryCalculation(month, year) {
   return { success: true, _mock: true, data }
 }
 
+function getMockAuthorizedPaymentOptions(actor) {
+  const role = String(actor?.role || '').toUpperCase()
+  if (!['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER'].includes(role)) {
+    return { success: false, message: 'Forbidden: payment management is restricted to Admin, Team Leader, and Manager', statusCode: 403 }
+  }
+  const enrollments = MOCK_PAYMENTS.map(p => ({
+    enrollmentId: p.enrollmentId,
+    studentId: p.studentId,
+    studentCode: p.studentCode || null,
+    studentName: p.studentName,
+    studentMobile: p.studentMobile || '',
+    courseId: p.courseId,
+    courseName: p.courseName,
+    totalCourseFee: Number(p.totalCourseFee || 0),
+    discount: 0,
+    paidAmount: Number(p.enrollmentPaidAmount ?? p.amountPaid ?? 0),
+    pendingAmount: Number(p.enrollmentPendingAmount ?? p.dueAmount ?? 0),
+    paymentStatus: p.enrollmentStatus || p.paymentStatus || 'PENDING',
+    salespersonId: p.salespersonId,
+    salespersonName: p.salespersonName,
+  }))
+  const salespeople = MOCK_USERS.filter(u => ['SALES_MEMBER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(u.role)).map(u => ({
+    id: u.id,
+    name: u.name,
+    role: u.role,
+    teamId: u.teamId || null,
+    teamName: u.teamName || null,
+  }))
+  return { success: true, _mock: true, enrollments, courses: MOCK_COURSES, salespeople }
+}
+
+function createMockAuthorizedPayment(actor, body = {}) {
+  const role = String(actor?.role || '').toUpperCase()
+  if (!['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER'].includes(role)) {
+    return { success: false, message: 'Forbidden: payment management is restricted to Admin, Team Leader, and Manager', statusCode: 403 }
+  }
+
+  if (body.enrollmentId) {
+    return completeMockPayment(body.enrollmentId, body)
+  }
+
+  const studentName = String(body.studentName || body.name || '').trim()
+  const mobile = String(body.mobile || body.phone || '').replace(/\D/g, '').slice(-10)
+  const course = MOCK_COURSES.find(c => c.id === body.courseId) || MOCK_COURSES.find(c => c.name.toLowerCase() === String(body.courseName || '').toLowerCase())
+  const totalFee = Number(body.totalCourseFee ?? body.amount ?? course?.price ?? 0)
+  const discount = Math.max(0, Number(body.discount) || 0)
+  const netFee = Math.max(0, totalFee - discount)
+  const paidNow = Number(body.amountPaid ?? netFee)
+  if (!studentName || !/^\d{10}$/.test(mobile)) {
+    return { success: false, message: 'Valid student name and 10-digit mobile are required', statusCode: 400 }
+  }
+  if (!Number.isFinite(paidNow) || paidNow <= 0) {
+    return { success: false, message: 'Paid amount must be greater than 0', statusCode: 400 }
+  }
+  if (paidNow > netFee) {
+    return { success: false, message: 'Paid amount cannot exceed net course fee', statusCode: 422 }
+  }
+
+  const sp = MOCK_USERS.find(u => u.id === body.salespersonId) || actor || MOCK_USERS[1]
+  const pendingNow = Math.max(0, netFee - paidNow)
+  const nowIso = body.paidAt ? new Date(body.paidAt).toISOString() : new Date().toISOString()
+  const enrollmentId = `enr-mock-${Date.now()}`
+  const paymentId = `pay-mock-${Date.now()}`
+  const saleId = `sale-mock-${Date.now()}`
+  const courseName = course?.name || String(body.courseName || 'Course').trim()
+
+  const enrollStatus = pendingNow <= 0 ? 'PAID' : 'PARTIAL'
+  const saleStatus = pendingNow <= 0 ? 'SUCCESS' : 'PARTIAL'
+
+  MOCK_SALES_RECORDS.unshift({
+    id: saleId,
+    enrollmentId,
+    studentName,
+    courseId: course?.id || 'course-01',
+    courseName,
+    courseCategory: course?.category || 'General',
+    amount: netFee,
+    paidAmount: paidNow,
+    pendingAmount: pendingNow,
+    saleStatus,
+    paymentStatus: enrollStatus,
+    salespersonId: sp.id,
+    createdAt: nowIso,
+  })
+
+  MOCK_PAYMENTS.unshift({
+    id: paymentId,
+    enrollmentId,
+    studentId: `stu-mock-${Date.now()}`,
+    studentCode: `STU${Math.floor(1000 + Math.random() * 9000)}`,
+    studentName,
+    studentEmail: String(body.email || '').trim(),
+    studentMobile: mobile,
+    courseId: course?.id || 'course-01',
+    courseName,
+    courseCategory: course?.category || 'General',
+    salespersonId: sp.id,
+    salespersonName: sp.name || 'Team Leader',
+    teamId: sp.teamId || actor?.teamId || 'mock-team-01',
+    teamName: sp.teamName || 'Sales Alpha',
+    amountPaid: paidNow,
+    dueAmount: pendingNow,
+    totalCourseFee: totalFee,
+    enrollmentPaidAmount: paidNow,
+    enrollmentPendingAmount: pendingNow,
+    enrollmentStatus: enrollStatus,
+    saleStatus,
+    paymentMode: String(body.paymentMode || 'CASH').toUpperCase(),
+    paymentStatus: 'PAID',
+    dueDate: nowIso,
+    paidAt: nowIso,
+    createdAt: nowIso,
+  })
+
+  return {
+    success: true,
+    _mock: true,
+    enrollmentId,
+    paymentId,
+    saleId,
+    paidAmount: paidNow,
+    pendingAmount: pendingNow,
+    paymentStatus: 'PAID',
+    enrollmentStatus: enrollStatus,
+    saleStatus,
+  }
+}
+
 module.exports = {
   MOCK_USERS,
   MOCK_TEAMS,
@@ -780,6 +908,8 @@ module.exports = {
   addMockSalesMemberSale,
   getMockAuthorizedPayments,
   completeMockPayment,
+  getMockAuthorizedPaymentOptions,
+  createMockAuthorizedPayment,
   getMockHrEmployees,
   MOCK_PAYROLL_RULES,
   listMockPayrollRules,

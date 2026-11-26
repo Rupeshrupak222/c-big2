@@ -1,14 +1,15 @@
-﻿"use client"
+"use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Copy, CreditCard, Link2, RefreshCw, Search, Send } from 'lucide-react'
+import { Copy, CreditCard, Link2, Plus, RefreshCw, Search, Send } from 'lucide-react'
 import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
+import { AddPaymentModal } from '@/components/payments/add-payment-modal'
 import { apiUrl } from '@/lib/api-base'
 import { TLPendingPayments } from './tl-pending-payments'
 
@@ -121,6 +122,7 @@ export function TLPayments() {
   const [activeView, setActiveView] = useState<'registration' | 'pending'>('registration')
   const [paymentsList, setPaymentsList] = useState<{ id: string; studentCode?: string | null; student: string; course: string; amount: number; dueAmount?: number; status: string; date: string | Date; member?: string }[]>([])
   const [completingId, setCompletingId] = useState<string | null>(null)
+  const [addPaymentOpen, setAddPaymentOpen] = useState(false)
   const [paymentSummary, setPaymentSummary] = useState<{ collected: number; pending: number; total: number }>({ collected: 0, pending: 0, total: 0 })
   const { toasts, addToast, removeToast } = useToast()
 
@@ -390,10 +392,16 @@ export function TLPayments() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Payments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Team-related payment tracking.</p>
         </div>
-        <Button variant="outline" onClick={handleRefresh} disabled={loadingOptions}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loadingOptions ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={() => setAddPaymentOpen(true)} className="bg-orange-500 hover:bg-orange-600 text-white">
+            <Plus className="h-4 w-4 mr-2" />
+            Add Payment
+          </Button>
+          <Button variant="outline" onClick={handleRefresh} disabled={loadingOptions}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loadingOptions ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Tab Switcher */}
@@ -611,6 +619,12 @@ export function TLPayments() {
       </Card>
       </>
       )}
+      <AddPaymentModal
+        open={addPaymentOpen}
+        onClose={() => setAddPaymentOpen(false)}
+        onSuccess={() => { void loadOptions() }}
+        endpointBase="/team-leader/payments"
+      />
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   )

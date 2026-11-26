@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
@@ -14,9 +14,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import {
   Search, Filter, Download, CreditCard, Clock, AlertTriangle, CheckCircle,
-  MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp
+  MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp, Plus
 } from 'lucide-react'
 import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
+import { AddPaymentModal } from '@/components/payments/add-payment-modal'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Payment } from '@/types'
 
@@ -35,6 +36,7 @@ export default function PaymentsPage() {
   const [monthFilter, setMonthFilter] = useState('')
   const [payments, setPayments] = useState<Payment[]>([])
   const [viewOpen, setViewOpen] = useState(false)
+  const [addPaymentOpen, setAddPaymentOpen] = useState(false)
   const [selected, setSelected] = useState<Payment | null>(null)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -179,6 +181,10 @@ export default function PaymentsPage() {
             <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
             {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
           </div>
+          <Button size="sm" variant="outline" onClick={() => setAddPaymentOpen(true)}>
+            <Plus className="h-4 w-4 sm:mr-1.5" />
+            <span>Add Payment</span>
+          </Button>
           <AnimatedDownloadButton onClick={handleExport} label="Export" size="sm" variant="outline" />
           <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSendReminders}><Send className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Send Reminders</span></Button>
         </div>
@@ -329,6 +335,13 @@ export default function PaymentsPage() {
           </div>
         )}
       </Modal>
+
+      <AddPaymentModal
+        open={addPaymentOpen}
+        onClose={() => setAddPaymentOpen(false)}
+        onSuccess={() => { void fetchPayments() }}
+        endpointBase="/payments"
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

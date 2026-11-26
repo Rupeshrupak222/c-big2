@@ -1,13 +1,14 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle, Clock, AlertTriangle, CreditCard, RefreshCw, Search, TrendingUp, Loader2 } from 'lucide-react'
+import { CheckCircle, Clock, AlertTriangle, CreditCard, RefreshCw, Search, TrendingUp, Loader2, Plus } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
+import { AddPaymentModal } from '@/components/payments/add-payment-modal'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -42,6 +43,7 @@ export default function ManagerPaymentsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid'>('all')
   const [monthFilter, setMonthFilter] = useState('')
   const [completing, setCompleting] = useState<ManagerPayment | null>(null)
+  const [addPaymentOpen, setAddPaymentOpen] = useState(false)
   const [collectAmount, setCollectAmount] = useState('')
   const [collectMode, setCollectMode] = useState('CASH')
   const [submitting, setSubmitting] = useState(false)
@@ -122,7 +124,10 @@ export default function ManagerPaymentsPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">Team Payments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Verify pending sales and complete fee payments across your managed teams.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setAddPaymentOpen(true)} className="bg-orange-500 hover:bg-orange-600 text-white">
+            <Plus className="h-4 w-4 mr-1.5" /> Add Payment
+          </Button>
           <input
             type="month"
             value={monthFilter}
@@ -280,8 +285,7 @@ export default function ManagerPaymentsPage() {
                 <option value="RAZORPAY">Razorpay</option>
                 <option value="UPI">UPI</option>
                 <option value="CASH">Cash</option>
-                <option value="CARD">Card</option>
-                <option value="MANUAL_LINK">Manual Link</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
               </select>
             </label>
             <div className="flex justify-end gap-2 pt-2">
@@ -293,6 +297,13 @@ export default function ManagerPaymentsPage() {
           </form>
         )}
       </Modal>
+
+      <AddPaymentModal
+        open={addPaymentOpen}
+        onClose={() => setAddPaymentOpen(false)}
+        onSuccess={() => { void loadPayments() }}
+        endpointBase="/manager/payments"
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

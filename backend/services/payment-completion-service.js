@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 
 const ALLOWED_PAYMENT_ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
+const VALID_PAYMENT_MODES = ['CASHFREE', 'RAZORPAY', 'CASH', 'UPI', 'BANK_TRANSFER']
 
 function makeError(message, statusCode = 400) {
   const err = new Error(message)
@@ -14,6 +15,17 @@ function toNumber(v) {
 
 function normalizeRole(actor) {
   return String(actor?.role || '').trim().toUpperCase()
+}
+
+function normalizePaymentMode(modeInput, fallback = 'CASH') {
+  const raw = String(modeInput || '').trim().toUpperCase()
+  if (VALID_PAYMENT_MODES.includes(raw)) return raw
+  if (raw === 'ONLINE' || raw === 'MANUAL_LINK') return 'CASHFREE'
+  if (raw === 'OFFLINE') return 'CASH'
+  if (raw === 'CARD' || raw === 'BANK' || raw === 'NEFT' || raw === 'IMPS' || raw === 'RTGS') return 'BANK_TRANSFER'
+  if (!raw && VALID_PAYMENT_MODES.includes(fallback)) return fallback
+  if (!raw) return 'CASH'
+  throw makeError(`paymentMode must be one of: ${VALID_PAYMENT_MODES.join(', ')}`)
 }
 
 async function resolveScopeTeamIds(prisma, actor) {
@@ -32,22 +44,7 @@ async function resolveScopeTeamIds(prisma, actor) {
   throw makeError('Forbidden: payment management is restricted to Admin, Team Leader, and Manager', 403)
 }
 
-/**
- * Record a new sale submitted by a Sales Employee (Option A: Payment Pending Verification).
- * Courses and pricing are resolved dynamically from Postgres Course records (zero hardcoding).
- */
-async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
-  const name = String(body.name || body.studentName || '').trim()
-  const rawMobile = String(body.phone || body.mobile || '').replace(/\D/g, '')
-  const mobile = rawMobile.length > 10 ? rawMobile.slice(-10) : rawMobile
-  const email = String(body.email || '').trim().toLowerCase()
-  const courseIdInput = String(body.courseId || '').trim()
-  const courseNameInput = String(body.courseName || '').trim()
-
-  if (!name) throw makeError('Student name is required')
-  if (!/^\d{10}$/.test(mobile)) throw makeError('A valid 10-digit student mobile number is required')
-  if (!courseIdInput && !courseNameInput) throw makeError('Please select a course')
-
+async function resolveCourseForPayment(prisma, { courseIdInput, courseNameInput, fallbackPrice, program, durationDays }) {
   let course = null
   if (courseIdInput) {
     course = await prisma.course.findUnique({ where: { id: courseIdInput } })
@@ -57,30 +54,25 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
   }
   if (!course) {
     if (!courseNameInput) throw makeError('Selected course was not found in database', 404)
-    const fallbackPrice = Number(body.amount)
-    if (!Number.isFinite(fallbackPrice) || fallbackPrice <= 0) {
-      throw makeError('Valid sale amount is required for a custom course')
+    const priceNum = Number(fallbackPrice)
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      throw makeError('Valid course amount is required for a custom course')
     }
     course = await prisma.course.create({
       data: {
         name: courseNameInput,
-        category: String(body.program || body.category || 'General').trim() || 'General',
-        price: fallbackPrice,
-        durationDays: Math.max(1, Number(body.duration) || 30),
+        category: String(program || 'General').trim() || 'General',
+        price: priceNum,
+        durationDays: Math.max(1, Number(durationDays) || 30),
         instructorName: 'Adyapan',
         updatedAt: new Date(),
       },
     })
   }
+  return course
+}
 
-  const totalFee = body.amount !== undefined && body.amount !== '' ? Number(body.amount) : Number(course.price)
-  if (!Number.isFinite(totalFee) || totalFee <= 0) {
-    throw makeError('Sale amount must be greater than 0')
-  }
-  const discount = Math.max(0, Number(body.discount) || 0)
-  const netFee = Math.max(0, totalFee - discount)
-  const duration = Math.max(1, Number(body.duration) || Number(course.durationDays) || 30)
-
+async function findOrCreateStudentRecord(prisma, { name, mobile, email }, generateStudentCode) {
   let student = await prisma.student.findUnique({ where: { mobile } })
   if (!student) {
     const studentCode = generateStudentCode ? await generateStudentCode(prisma) : null
@@ -109,10 +101,47 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
       }
     }
   }
+  return student
+}
+
+/**
+ * Record a new sale submitted by a Sales Employee (Option A: Payment Pending Verification).
+ * Courses and pricing are resolved dynamically from Postgres Course records (zero hardcoding).
+ */
+async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
+  const name = String(body.name || body.studentName || '').trim()
+  const rawMobile = String(body.phone || body.mobile || '').replace(/\D/g, '')
+  const mobile = rawMobile.length > 10 ? rawMobile.slice(-10) : rawMobile
+  const email = String(body.email || '').trim().toLowerCase()
+  const courseIdInput = String(body.courseId || '').trim()
+  const courseNameInput = String(body.courseName || '').trim()
+
+  if (!name) throw makeError('Student name is required')
+  if (!/^\d{10}$/.test(mobile)) throw makeError('A valid 10-digit student mobile number is required')
+  if (!courseIdInput && !courseNameInput) throw makeError('Please select a course')
+
+  const course = await resolveCourseForPayment(prisma, {
+    courseIdInput,
+    courseNameInput,
+    fallbackPrice: body.amount,
+    program: body.program || body.category,
+    durationDays: body.duration,
+  })
+
+  const totalFee = body.amount !== undefined && body.amount !== '' ? Number(body.amount) : Number(course.price)
+  if (!Number.isFinite(totalFee) || totalFee <= 0) {
+    throw makeError('Sale amount must be greater than 0')
+  }
+  const discount = Math.max(0, Number(body.discount) || 0)
+  const netFee = Math.max(0, totalFee - discount)
+  const duration = Math.max(1, Number(body.duration) || Number(course.durationDays) || 30)
+
+  const student = await findOrCreateStudentRecord(prisma, { name, mobile, email }, generateStudentCode)
 
   const now = new Date()
   const endDate = new Date(now.getTime() + duration * 86400000)
   const isZeroFee = netFee === 0
+  const paymentMode = normalizePaymentMode(body.paymentMode, 'CASH')
 
   const created = await prisma.$transaction(async tx => {
     const enrollment = await tx.enrollment.create({
@@ -143,7 +172,7 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
         salespersonId: actor.id,
         teamId: actor.teamId || null,
         amountPaid: 0,
-        paymentMode: body.paymentMode === 'online' ? 'CASHFREE' : 'CASH',
+        paymentMode,
         paymentStatus: isZeroFee ? 'PAID' : 'CREATED',
         dueAmount: netFee,
         dueDate: now,
@@ -352,16 +381,48 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
     throw makeError('Valid payment amount is required')
   }
 
-  const collectNow = remainingDue > 0 ? Math.min(requestedAmount, remainingDue) : 0
+  return settleExistingEnrollmentPayment(prisma, actor, enrollment, targetPayment, {
+    ...input,
+    amountPaid: remainingDue > 0 ? Math.min(requestedAmount, remainingDue) : 0,
+  }, emitSaleToDisplays)
+}
+
+async function settleExistingEnrollmentPayment(prisma, actor, enrollment, targetPayment, input = {}, emitSaleToDisplays = null) {
+  const existingDiscount = toNumber(enrollment.discount)
+  const addDiscount = Math.max(0, Number(input.discount) || 0)
+  const netBeforeAddDiscount = Math.max(0, toNumber(enrollment.totalCourseFee) - existingDiscount)
+  const alreadyPaid = toNumber(enrollment.paidAmount)
+  const outstanding = Math.max(0, netBeforeAddDiscount - alreadyPaid)
+
+  if (input.strictOutstanding && outstanding <= 0) {
+    throw makeError('This enrollment has no outstanding balance. Fee is fully paid.', 409)
+  }
+  if (addDiscount > outstanding) {
+    throw makeError(`Discount (₹${addDiscount}) exceeds remaining due (₹${outstanding})`, 422)
+  }
+
+  const requestedAmount = Number(input.amountPaid ?? 0)
+  if (!Number.isFinite(requestedAmount) || requestedAmount < 0) {
+    throw makeError('Valid payment amount is required')
+  }
+  if (input.requirePositive && requestedAmount <= 0 && addDiscount <= 0) {
+    throw makeError('Payment amount must be greater than 0')
+  }
+  if ((requestedAmount + addDiscount) > outstanding && outstanding > 0) {
+    throw makeError(`Payment plus discount exceeds remaining due (₹${outstanding})`, 422)
+  }
+
+  const collectNow = requestedAmount
+  const newDiscount = existingDiscount + addDiscount
+  const newNetFee = Math.max(0, toNumber(enrollment.totalCourseFee) - newDiscount)
   const newPaid = alreadyPaid + collectNow
-  const newPending = Math.max(0, netFee - newPaid)
+  const newPending = Math.max(0, newNetFee - newPaid)
   const newEnrollmentStatus = newPending <= 0 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING'
   const newSaleStatus = newPending <= 0 ? 'SUCCESS' : 'PARTIAL'
-  const now = new Date()
+  const paidDate = input.paidAt ? new Date(input.paidAt) : new Date()
+  if (Number.isNaN(paidDate.getTime())) throw makeError('Invalid paidAt date')
 
-  const validMode = ['CASHFREE', 'RAZORPAY', 'MANUAL_LINK', 'UPI', 'CASH', 'CARD'].includes(String(input.paymentMode || '').toUpperCase())
-    ? String(input.paymentMode).toUpperCase()
-    : (targetPayment?.paymentMode || 'CASH')
+  const validMode = normalizePaymentMode(input.paymentMode, targetPayment?.paymentMode || 'CASH')
 
   const outcome = await prisma.$transaction(async tx => {
     let updatedPayment
@@ -373,8 +434,8 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
           dueAmount: newPending,
           paymentStatus: 'PAID',
           paymentMode: validMode,
-          paidAt: now,
-          updatedAt: now,
+          paidAt: paidDate,
+          updatedAt: new Date(),
         },
       })
     } else {
@@ -389,9 +450,9 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
           paymentMode: validMode,
           paymentStatus: 'PAID',
           dueAmount: newPending,
-          dueDate: now,
-          paidAt: now,
-          updatedAt: now,
+          dueDate: paidDate,
+          paidAt: paidDate,
+          updatedAt: new Date(),
         },
       })
     }
@@ -399,10 +460,11 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
     const updatedEnrollment = await tx.enrollment.update({
       where: { id: enrollment.id },
       data: {
+        discount: newDiscount,
         paidAmount: newPaid,
         pendingAmount: newPending,
         paymentStatus: newEnrollmentStatus,
-        updatedAt: now,
+        updatedAt: new Date(),
       },
     })
 
@@ -410,7 +472,7 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
     if (existingSale) {
       await tx.sale.updateMany({
         where: { enrollmentId: enrollment.id },
-        data: { saleStatus: newSaleStatus, amount: netFee, updatedAt: now },
+        data: { saleStatus: newSaleStatus, amount: newNetFee, updatedAt: new Date() },
       })
     } else {
       await tx.sale.create({
@@ -420,10 +482,10 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
           courseId: enrollment.courseId,
           salespersonId: enrollment.salespersonId,
           teamId: enrollment.teamId || null,
-          amount: netFee,
+          amount: newNetFee,
           saleStatus: newSaleStatus,
           paymentId: updatedPayment.id,
-          updatedAt: now,
+          updatedAt: new Date(),
         },
       })
     }
@@ -438,8 +500,8 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
         executiveName: enrollment.salesperson?.name || actor.name,
         tlName: enrollment.team?.teamLeader?.name || 'N/A',
         course: enrollment.course?.name || 'Course',
-        amount: netFee,
-        paymentTime: now.toISOString(),
+        amount: newNetFee,
+        paymentTime: paidDate.toISOString(),
         avatarUrl: enrollment.salesperson?.avatarUrl || null,
       })
     } catch { /* non-blocking */ }
@@ -457,9 +519,301 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
   }
 }
 
+/**
+ * List scoped enrollments, active courses, and scoped team salespeople
+ * for the Add Payment modal (Admin, Team Leader, Manager only).
+ */
+async function getAuthorizedPaymentOptions(prisma, actor) {
+  const role = normalizeRole(actor)
+  const teamIds = await resolveScopeTeamIds(prisma, actor)
+
+  let enrollScopeWhere = { isDraft: false, courseMode: { notIn: ['middle_drop', 'refund'] } }
+  let salespersonWhere = { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'] } }
+  if (teamIds !== null) {
+    if (teamIds.length > 0) {
+      enrollScopeWhere = {
+        ...enrollScopeWhere,
+        ...(role === 'MANAGER'
+          ? { teamId: { in: teamIds } }
+          : { OR: [{ teamId: { in: teamIds } }, { salespersonId: actor.id }] }),
+      }
+      salespersonWhere = {
+        isActive: true,
+        OR: [
+          { id: actor.id },
+          { teamId: { in: teamIds } },
+          { managedTeam: { id: { in: teamIds } } },
+        ],
+      }
+    } else if (role === 'MANAGER') {
+      return { success: true, enrollments: [], courses: [], salespeople: [] }
+    } else {
+      enrollScopeWhere = { ...enrollScopeWhere, salespersonId: actor.id }
+      salespersonWhere = { isActive: true, id: actor.id }
+    }
+  }
+
+  const [enrollments, courses, salespeople] = await Promise.all([
+    prisma.enrollment.findMany({
+      where: enrollScopeWhere,
+      include: { student: true, course: true, salesperson: true },
+      orderBy: [{ pendingAmount: 'desc' }, { createdAt: 'desc' }],
+      take: 300,
+    }),
+    prisma.course.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+    }),
+    prisma.user.findMany({
+      where: salespersonWhere,
+      include: { team: true },
+      orderBy: { name: 'asc' },
+    }),
+  ])
+
+  return {
+    success: true,
+    enrollments: enrollments.map(e => ({
+      enrollmentId: e.id,
+      studentId: e.studentId,
+      studentCode: e.student?.studentCode || null,
+      studentName: e.student?.name || 'Student',
+      studentMobile: e.student?.mobile || '',
+      courseId: e.courseId,
+      courseName: e.course?.name || 'Course',
+      totalCourseFee: toNumber(e.totalCourseFee),
+      discount: toNumber(e.discount),
+      paidAmount: toNumber(e.paidAmount),
+      pendingAmount: Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount)),
+      paymentStatus: e.paymentStatus,
+      salespersonId: e.salespersonId,
+      salespersonName: e.salesperson?.name || '',
+    })),
+    courses: courses.map(c => ({
+      id: c.id,
+      name: c.name,
+      category: c.category,
+      price: toNumber(c.price),
+      durationDays: c.durationDays,
+    })),
+    salespeople: salespeople.map(u => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      teamId: u.teamId || null,
+      teamName: u.team?.name || null,
+    })),
+  }
+}
+
+/**
+ * Add / Record a payment directly by Admin, Team Leader, or Manager.
+ * Supports both (1) adding a payment against an existing student enrollment and
+ * (2) creating a direct paid/partial student enrollment + PAID Payment + Sale.
+ */
+async function createAuthorizedPayment(prisma, actor, body = {}, generateStudentCode = null, emitSaleToDisplays = null) {
+  const role = normalizeRole(actor)
+  const teamIds = await resolveScopeTeamIds(prisma, actor)
+
+  if (body.enrollmentId) {
+    const enrollment = await prisma.enrollment.findUnique({
+      where: { id: String(body.enrollmentId).trim() },
+      include: {
+        student: true,
+        course: true,
+        salesperson: true,
+        team: { include: { teamLeader: true } },
+        payments: { orderBy: { createdAt: 'desc' } },
+      },
+    })
+    if (!enrollment) throw makeError('Enrollment not found', 404)
+
+    if (teamIds !== null) {
+      const inScope = role === 'MANAGER'
+        ? Boolean(enrollment.teamId && teamIds.includes(enrollment.teamId))
+        : Boolean((enrollment.teamId && teamIds.includes(enrollment.teamId)) || enrollment.salespersonId === actor.id)
+      if (!inScope) {
+        throw makeError('Forbidden: enrollment is outside your team scope', 403)
+      }
+    }
+
+    const unpaidPayment = enrollment.payments.find(p => p.paymentStatus !== 'PAID') || null
+    return settleExistingEnrollmentPayment(
+      prisma,
+      actor,
+      enrollment,
+      unpaidPayment,
+      { ...body, strictOutstanding: true, requirePositive: true },
+      emitSaleToDisplays,
+    )
+  }
+
+  // Case B: Direct new student + course payment
+  const name = String(body.studentName || body.name || '').trim()
+  const rawMobile = String(body.mobile || body.phone || '').replace(/\D/g, '')
+  const mobile = rawMobile.length > 10 ? rawMobile.slice(-10) : rawMobile
+  const email = String(body.email || '').trim().toLowerCase()
+  const courseIdInput = String(body.courseId || '').trim()
+  const courseNameInput = String(body.courseName || '').trim()
+
+  if (!name) throw makeError('Student name is required')
+  if (!/^\d{10}$/.test(mobile)) throw makeError('A valid 10-digit student mobile number is required')
+  if (!courseIdInput && !courseNameInput) throw makeError('Please select a course')
+
+  let salesperson = actor
+  let assignedTeamId = actor.teamId || (teamIds && teamIds.length === 1 ? teamIds[0] : null)
+  if (body.salespersonId && String(body.salespersonId).trim() !== '' && String(body.salespersonId).trim() !== actor.id) {
+    const candidate = await prisma.user.findUnique({ where: { id: String(body.salespersonId).trim() } })
+    if (!candidate || !candidate.isActive) throw makeError('Selected salesperson is invalid or inactive', 404)
+    if (teamIds !== null) {
+      const allowedCandidate = candidate.id === actor.id || (candidate.teamId && teamIds.includes(candidate.teamId))
+      if (!allowedCandidate) {
+        throw makeError('Forbidden: selected salesperson is outside your team scope', 403)
+      }
+    }
+    salesperson = candidate
+    assignedTeamId = candidate.teamId || assignedTeamId
+  }
+
+  const course = await resolveCourseForPayment(prisma, {
+    courseIdInput,
+    courseNameInput,
+    fallbackPrice: body.totalCourseFee ?? body.amount ?? body.amountPaid,
+    program: body.program || body.category,
+    durationDays: body.duration,
+  })
+
+  const totalFee =
+    body.totalCourseFee !== undefined && body.totalCourseFee !== ''
+      ? Number(body.totalCourseFee)
+      : body.amount !== undefined && body.amount !== ''
+        ? Number(body.amount)
+        : Number(course.price)
+  if (!Number.isFinite(totalFee) || totalFee <= 0) {
+    throw makeError('Total course fee must be greater than 0')
+  }
+
+  const discount = Math.max(0, Number(body.discount) || 0)
+  if (discount > totalFee) throw makeError('Discount cannot exceed total course fee', 422)
+  const netFee = Math.max(0, totalFee - discount)
+
+  const paidNow =
+    body.amountPaid !== undefined && body.amountPaid !== ''
+      ? Number(body.amountPaid)
+      : netFee
+  if (!Number.isFinite(paidNow) || paidNow <= 0) {
+    throw makeError('Paid amount must be greater than 0')
+  }
+  if (paidNow > netFee) {
+    throw makeError(`Paid amount (₹${paidNow}) exceeds net course fee (₹${netFee})`, 422)
+  }
+
+  const paymentMode = normalizePaymentMode(body.paymentMode, 'CASH')
+  const paidDate = body.paidAt ? new Date(body.paidAt) : new Date()
+  if (Number.isNaN(paidDate.getTime())) throw makeError('Invalid paidAt date')
+
+  const duration = Math.max(1, Number(body.duration) || Number(course.durationDays) || 30)
+  const endDate = new Date(paidDate.getTime() + duration * 86400000)
+  const pendingNow = Math.max(0, netFee - paidNow)
+  const enrollStatus = pendingNow <= 0 ? 'PAID' : 'PARTIAL'
+  const saleStatus = pendingNow <= 0 ? 'SUCCESS' : 'PARTIAL'
+
+  const student = await findOrCreateStudentRecord(prisma, { name, mobile, email }, generateStudentCode)
+
+  const created = await prisma.$transaction(async tx => {
+    const enrollment = await tx.enrollment.create({
+      data: {
+        studentId: student.id,
+        courseId: course.id,
+        salespersonId: salesperson.id,
+        teamId: assignedTeamId,
+        totalCourseFee: totalFee,
+        discount,
+        paidAmount: paidNow,
+        pendingAmount: pendingNow,
+        paymentStatus: enrollStatus,
+        courseMode: paymentMode === 'CASH' ? 'offline' : 'online',
+        enrollmentDate: paidDate,
+        courseStartDate: paidDate,
+        courseEndDate: endDate,
+        courseDurationDays: duration,
+        accessValidTill: endDate,
+        updatedAt: new Date(),
+      },
+    })
+
+    const payment = await tx.payment.create({
+      data: {
+        enrollmentId: enrollment.id,
+        studentId: student.id,
+        courseId: course.id,
+        salespersonId: salesperson.id,
+        teamId: assignedTeamId,
+        amountPaid: paidNow,
+        paymentMode,
+        paymentStatus: 'PAID',
+        dueAmount: pendingNow,
+        dueDate: paidDate,
+        paidAt: paidDate,
+        updatedAt: new Date(),
+      },
+    })
+
+    const sale = await tx.sale.create({
+      data: {
+        enrollmentId: enrollment.id,
+        studentId: student.id,
+        courseId: course.id,
+        salespersonId: salesperson.id,
+        teamId: assignedTeamId,
+        amount: netFee,
+        saleStatus,
+        paymentId: payment.id,
+        updatedAt: new Date(),
+      },
+    })
+
+    return { enrollment, payment, sale }
+  })
+
+  if (saleStatus === 'SUCCESS' && typeof emitSaleToDisplays === 'function') {
+    try {
+      const teamRow = assignedTeamId
+        ? await prisma.team.findUnique({ where: { id: assignedTeamId }, include: { teamLeader: true } })
+        : null
+      emitSaleToDisplays({
+        studentName: student.name,
+        executiveName: salesperson.name || actor.name,
+        tlName: teamRow?.teamLeader?.name || (role === 'TEAM_LEADER' ? actor.name : 'N/A'),
+        course: course.name,
+        amount: netFee,
+        paymentTime: paidDate.toISOString(),
+        avatarUrl: salesperson.avatarUrl || null,
+      })
+    } catch { /* non-blocking */ }
+  }
+
+  return {
+    success: true,
+    enrollmentId: created.enrollment.id,
+    paymentId: created.payment.id,
+    saleId: created.sale.id,
+    studentName: student.name,
+    courseName: course.name,
+    paidAmount: paidNow,
+    pendingAmount: pendingNow,
+    paymentStatus: created.payment.paymentStatus,
+    enrollmentStatus: enrollStatus,
+    saleStatus,
+  }
+}
+
 module.exports = {
   ALLOWED_PAYMENT_ADMIN_ROLES,
+  VALID_PAYMENT_MODES,
   recordSalesMemberSale,
   getAuthorizedPaymentsForActor,
   completeEnrollmentPayment,
+  getAuthorizedPaymentOptions,
+  createAuthorizedPayment,
 }
