@@ -87,6 +87,34 @@ const MOCK_USERS = [
     teamId: null,
     avatarUrl: null,
   },
+  {
+    id: 'mock-lg-tl-01',
+    name: 'Demo Lead Gen TL',
+    email: 'leadgen.tl@adyapan.com',
+    role: 'LEAD_GEN_TEAM_LEADER',
+    isActive: true,
+    mobile: '9876543216',
+    employeeId: 'LG_TL01',
+    designation: 'Lead Gen Team Leader',
+    department: 'Lead Generation',
+    teamName: 'Lead Generation',
+    teamId: 'mock-team-lg-01',
+    avatarUrl: null,
+  },
+  {
+    id: 'mock-lg-01',
+    name: 'Demo Lead Gen Exec',
+    email: 'leadgen.emp@adyapan.com',
+    role: 'SALES_MEMBER',
+    isActive: true,
+    mobile: '9876543217',
+    employeeId: 'LG_EMP01',
+    designation: 'Lead Gen Specialist',
+    department: 'Lead Generation',
+    teamName: 'Lead Generation',
+    teamId: 'mock-team-lg-01',
+    avatarUrl: null,
+  },
 ]
 
 const MOCK_TEAMS = [
@@ -152,6 +180,10 @@ let MOCK_LEADS = [
     mobile: '9876543210',
     source: 'google_form',
     status: 'NEW',
+    collegeName: 'VNIT Nagpur',
+    branchDepartment: 'CSE',
+    yearOfStudy: '3rd Year',
+    referralCode: 'LG_EMP01',
     courseInterestedId: 'course-01',
     courseInterested: { id: 'course-01', name: 'Full Stack Web Development' },
     assignedToId: null,
@@ -168,6 +200,10 @@ let MOCK_LEADS = [
     mobile: '9876543211',
     source: 'google_form',
     status: 'NEW',
+    collegeName: 'MIT Pune',
+    branchDepartment: 'IT',
+    yearOfStudy: 'Final Year',
+    referralCode: 'ADP0988',
     courseInterestedId: 'course-02',
     courseInterested: { id: 'course-02', name: 'Data Science & Machine Learning' },
     assignedToId: null,
@@ -182,8 +218,12 @@ let MOCK_LEADS = [
     name: 'Rahul Sharma',
     email: 'rahul.sharma@example.com',
     mobile: '9876543212',
-    source: 'website',
-    status: 'CONTACTED',
+    source: 'google_form',
+    status: 'NEW',
+    collegeName: 'COEP Pune',
+    branchDepartment: 'ECE',
+    yearOfStudy: '3rd Year',
+    referralCode: 'LG_TL01',
     courseInterestedId: 'course-01',
     courseInterested: { id: 'course-01', name: 'Full Stack Web Development' },
     assignedToId: 'mock-lead-01',
@@ -200,12 +240,16 @@ let MOCK_LEADS = [
     mobile: '9876543213',
     source: 'google_form',
     status: 'CONVERTED',
+    collegeName: 'NIT Surat',
+    branchDepartment: 'CSE',
+    yearOfStudy: '4th Year',
+    referralCode: 'LG_EMP01',
     courseInterestedId: 'course-03',
     courseInterested: { id: 'course-03', name: 'Cloud Computing & DevOps' },
     assignedToId: 'mock-emp-01',
     assignedTo: { id: 'mock-emp-01', name: 'Demo Employee' },
     teamId: 'mock-team-01',
-    team: { id: 'mock-team-01', name: 'Sales Alpha' },
+    team: { id: 'mock-team-01', name: 'Sales Alpha', teamLeader: { id: 'mock-lead-01', name: 'Team Leader' } },
     createdAt: new Date(Date.now() - 172800000).toISOString(),
     updatedAt: new Date(Date.now() - 172800000).toISOString(),
   },
@@ -213,57 +257,24 @@ let MOCK_LEADS = [
 
 function findMockUserByEmail(email) {
   const norm = String(email || '').trim().toLowerCase()
-  const user = MOCK_USERS.find((u) => u.email.toLowerCase() === norm)
-  if (user) return user
-
-  // Check Lead Gen Directory (Hemant Raj TL + 11 specialists)
-  try {
-    const { getAllLeadGen } = require('./lead-gen-directory')
-    const all = getAllLeadGen()
-    const member = all.find(m => m.email && m.email.toLowerCase() === norm)
-    if (member) {
-      return {
-        id: `mock-${member.code.toLowerCase()}`,
-        name: member.name,
-        email: member.email,
-        role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
-        isActive: true,
-        mobile: '9876543210',
-        employeeId: member.code,
-        designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
-        teamName: 'Lead Generation',
-        teamId: 'mock-team-lead-gen',
-        avatarUrl: null,
-      }
-    }
-  } catch (err) {}
-
-  return null
+  return MOCK_USERS.find((u) => u.email.toLowerCase() === norm) || null
 }
 
 function findMockUserById(id) {
-  const user = MOCK_USERS.find((u) => u.id === id)
-  if (user) return user
-  try {
-    const norm = String(id || '').toLowerCase()
-    if (norm.startsWith('mock-')) {
-      const { getAllLeadGen } = require('./lead-gen-directory')
-      const member = getAllLeadGen().find(m => `mock-${m.code.toLowerCase()}` === norm)
-      if (member) {
-        return {
-          id: `mock-${member.code.toLowerCase()}`,
-          name: member.name,
-          email: member.email,
-          role: member.isTeamLeader ? 'TEAM_LEADER' : 'SALES_MEMBER',
-          isActive: true,
-          mobile: '9876543210',
-          employeeId: member.code,
-          designation: member.isTeamLeader ? 'Lead Gen Team Leader' : 'Lead Gen Specialist',
-        }
-      }
+  return MOCK_USERS.find((u) => u.id === id) || null
+}
+
+function getMockLeadGenDirectory() {
+  const { isLeadGenUser, mapUserToLeadGenEntry } = require('./lead-gen-directory')
+  const tl = MOCK_USERS.find(u => u.role === 'LEAD_GEN_TEAM_LEADER')
+  return MOCK_USERS.filter(isLeadGenUser).map(u => {
+    const entry = mapUserToLeadGenEntry(u)
+    if (!entry.isTeamLeader && tl) {
+      entry.teamLeader = tl.name
+      entry.teamLeaderCode = tl.employeeId
     }
-  } catch {}
-  return null
+    return entry
+  })
 }
 
 function isValidMockPassword(email, password) {
@@ -274,8 +285,29 @@ function isValidMockPassword(email, password) {
   return validPasswords.includes(String(password || '').trim().toLowerCase())
 }
 
+function isDbConnectionError(err) {
+  if (!err) return false
+  const code = String(err.code || '').toUpperCase()
+  if (['P1000', 'P1001', 'P1002', 'P1010', 'ECONNREFUSED', 'ETIMEDOUT'].includes(code)) return true
+  const msg = String(err.message || '').toLowerCase()
+  return (
+    msg.includes("can't reach database server") ||
+    msg.includes('denied access') ||
+    msg.includes('authentication failed') ||
+    msg.includes('permission denied') ||
+    msg.includes('etimedout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('connect')
+  )
+}
+
 function getMockLeads() {
-  return [...MOCK_LEADS]
+  const { resolveLeadGen } = require('./lead-gen-directory')
+  const entries = getMockLeadGenDirectory()
+  return MOCK_LEADS.map(l => ({
+    ...l,
+    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, entries) : null,
+  }))
 }
 
 function addMockLead(data) {
@@ -288,6 +320,7 @@ function addMockLead(data) {
     status: data.status || 'NEW',
     collegeName: data.collegeName || null,
     branchDepartment: data.branchDepartment || null,
+    yearOfStudy: data.yearOfStudy || null,
     referralCode: data.referralCode || null,
     courseInterestedId: data.courseInterestedId || 'course-01',
     courseInterested: MOCK_COURSES.find((c) => c.id === data.courseInterestedId) || { id: 'course-01', name: 'Full Stack Web Development' },
@@ -299,12 +332,18 @@ function addMockLead(data) {
     updatedAt: new Date().toISOString(),
   }
   MOCK_LEADS.unshift(newLead)
-  return newLead
+  const { resolveLeadGen } = require('./lead-gen-directory')
+  const entries = getMockLeadGenDirectory()
+  return {
+    ...newLead,
+    leadGen: newLead.referralCode ? resolveLeadGen(newLead.referralCode, entries) : null,
+  }
 }
 
 function assignMockLeads(leadIds, teamLeaderId) {
-  const tl = findMockUserById(teamLeaderId)
-  const team = MOCK_TEAMS.find((t) => t.teamLeaderId === teamLeaderId) || MOCK_TEAMS[0]
+  const team = MOCK_TEAMS.find((t) => t.teamLeaderId === teamLeaderId)
+  if (!team) return { count: 0, teamLeaderName: null, teamName: null }
+  const tl = team.teamLeader || findMockUserById(teamLeaderId)
   let count = 0
   MOCK_LEADS = MOCK_LEADS.map((lead) => {
     if (leadIds.includes(lead.id)) {
@@ -312,24 +351,257 @@ function assignMockLeads(leadIds, teamLeaderId) {
       return {
         ...lead,
         assignedToId: teamLeaderId,
-        assignedTo: tl ? { id: tl.id, name: tl.name } : null,
-        teamId: team?.id || null,
-        team: team || null,
+        assignedTo: tl ? { id: tl.id, name: tl.name, email: tl.email } : null,
+        teamId: team.id,
+        team: { id: team.id, name: team.name, teamLeader: team.teamLeader },
         updatedAt: new Date().toISOString(),
       }
     }
     return lead
   })
-  return count
+  return { count, teamLeaderName: tl?.name, teamName: team.name }
+}
+
+function assignMockLeadsToMember(actor, leadIds, memberId) {
+  const team = MOCK_TEAMS.find((t) => t.teamLeaderId === actor?.id) || MOCK_TEAMS[0]
+  const member = MOCK_USERS.find((u) => u.id === memberId && u.role === 'SALES_MEMBER')
+  if (!member) return { statusCode: 403, success: false, message: 'Member not found in your team' }
+  let count = 0
+  MOCK_LEADS = MOCK_LEADS.map((lead) => {
+    const inScope = lead.assignedToId === actor?.id || (team && lead.teamId === team.id)
+    if (leadIds.includes(lead.id) && inScope) {
+      count++
+      return {
+        ...lead,
+        assignedToId: member.id,
+        assignedTo: { id: member.id, name: member.name, email: member.email },
+        teamId: lead.teamId || team?.id || null,
+        team: lead.team || team || null,
+        updatedAt: new Date().toISOString(),
+      }
+    }
+    return lead
+  })
+  return { statusCode: 200, success: true, updatedCount: count }
+}
+
+function updateMockLead(id, data = {}) {
+  let updated = null
+  MOCK_LEADS = MOCK_LEADS.map((lead) => {
+    if (lead.id !== id) return lead
+    updated = {
+      ...lead,
+      ...(data.name ? { name: data.name } : {}),
+      ...(data.mobile ? { mobile: data.mobile } : {}),
+      ...(data.email !== undefined ? { email: data.email || null } : {}),
+      ...(data.status ? { status: data.status } : {}),
+      ...(data.source ? { source: data.source } : {}),
+      updatedAt: new Date().toISOString(),
+    }
+    return updated
+  })
+  return updated
+}
+
+function getMockLeadGenDashboard(actor, options = {}) {
+  const { resolveLeadGen } = require('./lead-gen-directory')
+  const { getLeadGenConfig } = require('./lead-gen-service')
+  const config = getLeadGenConfig()
+  const allEntries = getMockLeadGenDirectory()
+  const members = allEntries.filter(m => !m.isTeamLeader)
+  const enriched = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  const now = new Date()
+  const codeStats = {}
+  for (const e of allEntries) codeStats[e.code] = { today: 0, month: 0, total: 0 }
+
+  let todayLeads = 0
+  let monthLeads = 0
+  for (const lead of enriched) {
+    const dt = new Date(lead.createdAt)
+    const isToday = dt.toDateString() === now.toDateString()
+    const isMonth = dt.getMonth() === now.getMonth() && dt.getFullYear() === now.getFullYear()
+    todayLeads += isToday ? 1 : 0
+    monthLeads += isMonth ? 1 : 0
+    if (lead.leadGen && codeStats[lead.leadGen.code]) {
+      codeStats[lead.leadGen.code].total += 1
+      if (isToday) codeStats[lead.leadGen.code].today += 1
+      if (isMonth) codeStats[lead.leadGen.code].month += 1
+    }
+  }
+
+  const empParam = String(options.employee || '').trim()
+  const matched =
+    (empParam && empParam.toLowerCase() !== 'all' ? resolveLeadGen(empParam, allEntries) : null) ||
+    resolveLeadGen(actor?.employeeId, allEntries) ||
+    resolveLeadGen(actor?.email, allEntries) ||
+    resolveLeadGen(actor?.name, allEntries)
+  const isIndividualEmployee = Boolean(matched && !matched.isTeamLeader)
+  const currentMember = isIndividualEmployee ? matched : null
+  const myStats = currentMember ? codeStats[currentMember.code] : null
+  const tlEntry = (matched && matched.isTeamLeader) ? matched : allEntries.find(e => e.isTeamLeader) || null
+  const teamDailyTarget = members.length * config.dailyTarget
+
+  return {
+    success: true,
+    _mock: true,
+    config,
+    teamLeader: tlEntry ? {
+      name: tlEntry.name,
+      employeeId: tlEntry.code,
+      email: tlEntry.email,
+      teamName: tlEntry.teamName || 'Lead Generation',
+      stats: {
+        todayCount: codeStats[tlEntry.code]?.today || 0,
+        monthCount: codeStats[tlEntry.code]?.month || 0,
+        totalCount: codeStats[tlEntry.code]?.total || 0,
+      },
+    } : null,
+    summary: {
+      totalLeads: enriched.length,
+      todayLeads,
+      monthLeads,
+      teamDailyTarget,
+      overallTargetPercent: teamDailyTarget > 0 ? Math.min(100, Math.round((todayLeads / teamDailyTarget) * 100)) : 0,
+      activeMembersCount: Object.values(codeStats).filter(s => s.today > 0).length,
+      totalMembersCount: members.length,
+    },
+    members: members.map(m => {
+      const st = codeStats[m.code] || { today: 0, month: 0, total: 0 }
+      const targetPct = config.dailyTarget > 0 ? Math.min(100, Math.round((st.today / config.dailyTarget) * 100)) : 0
+      return {
+        name: m.name,
+        employeeId: m.code,
+        email: m.email,
+        teamLeader: m.teamLeader,
+        todayCount: st.today,
+        monthCount: st.month,
+        totalCount: st.total,
+        dailyTarget: config.dailyTarget,
+        targetPercent: targetPct,
+        performanceStatus: (config.dailyTarget > 0 && st.today >= config.dailyTarget) ? 'EXCEEDED' : (config.onTrackThreshold > 0 && st.today >= config.onTrackThreshold) ? 'ON_TRACK' : st.today > 0 ? 'IN_PROGRESS' : 'PENDING',
+      }
+    }),
+    recentLeads: enriched.slice(0, 30),
+    isIndividualEmployee,
+    currentEmployee: currentMember ? {
+      name: currentMember.name,
+      employeeId: currentMember.code,
+      email: currentMember.email,
+      teamLeader: currentMember.teamLeader,
+      teamLeaderCode: currentMember.teamLeaderCode,
+      stats: {
+        todayCount: myStats?.today || 0,
+        monthCount: myStats?.month || 0,
+        totalCount: myStats?.total || 0,
+        dailyTarget: config.dailyTarget,
+        monthlyTarget: config.monthlyTarget,
+        remainingToday: config.dailyTarget > 0 ? Math.max(0, config.dailyTarget - (myStats?.today || 0)) : 0,
+        targetPercent: config.dailyTarget > 0 ? Math.min(100, Math.round(((myStats?.today || 0) / config.dailyTarget) * 100)) : 0,
+      },
+    } : null,
+    myRecentLeads: currentMember ? enriched.filter(l => l.leadGen?.code === currentMember.code) : [],
+  }
+}
+
+function getMockLeadGenLeads(options = {}) {
+  const { employeeCode, employee, search } = options
+  const target = String(employeeCode || employee || '').trim()
+  let leads = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  if (target === '__direct__') {
+    leads = leads.filter(l => !l.referralCode && !l.leadGen)
+  } else if (target && target !== 'all') {
+    leads = leads.filter(l => (l.leadGen?.code || l.referralCode || '').toUpperCase().includes(target.toUpperCase()))
+  }
+  if (search) {
+    const q = String(search).toLowerCase()
+    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q))
+  }
+  return {
+    success: true,
+    _mock: true,
+    count: leads.length,
+    leads,
+    leadGenList: getMockLeadGenDirectory().filter(m => !m.isTeamLeader),
+  }
+}
+
+function getMockManagerTeamLeaders() {
+  return {
+    success: true,
+    _mock: true,
+    teamLeaders: MOCK_TEAMS.map(t => ({
+      id: t.teamLeader.id,
+      name: t.teamLeader.name,
+      email: t.teamLeader.email,
+      mobile: t.teamLeader.mobile,
+      teamId: t.id,
+      teamName: t.name,
+      memberCount: MOCK_USERS.filter(u => u.teamId === t.id && u.role === 'SALES_MEMBER').length,
+      revenue: 50000,
+      sales: 1,
+      members: MOCK_USERS.filter(u => u.teamId === t.id && u.role === 'SALES_MEMBER'),
+    })),
+  }
+}
+
+function getMockManagerLeads(options = {}) {
+  const { status, search, referralCode } = options
+  let leads = getMockLeads()
+  if (status === 'UNASSIGNED') leads = leads.filter(l => !l.teamId && !l.assignedToId)
+  else if (status === 'ASSIGNED') leads = leads.filter(l => Boolean(l.teamId || l.assignedToId))
+  else if (status && status !== 'all') leads = leads.filter(l => l.status === status)
+  if (referralCode && referralCode !== 'all') {
+    leads = leads.filter(l => (l.referralCode || l.leadGen?.code || '').toUpperCase().includes(referralCode.toUpperCase()))
+  }
+  if (search) {
+    const q = String(search).toLowerCase()
+    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q))
+  }
+  return { success: true, _mock: true, count: leads.length, leads, leadGenList: getMockLeadGenDirectory() }
 }
 
 function getMockDashboardData() {
-  const totalLeads = MOCK_LEADS.length
-  const newLeads = MOCK_LEADS.filter((l) => l.status === 'NEW').length
-  const convertedLeads = MOCK_LEADS.filter((l) => l.status === 'CONVERTED').length
-  const unassignedLeads = MOCK_LEADS.filter((l) => !l.assignedToId).length
+  const leads = getMockLeads()
+  const totalLeads = leads.length
+  const newLeads = leads.filter((l) => l.status === 'NEW').length
+  const convertedLeads = leads.filter((l) => l.status === 'CONVERTED').length
+  const unassignedLeads = leads.filter((l) => !l.assignedToId && !l.teamId).length
+  const googleFormsLeads = leads.filter((l) => l.source === 'google_form').length
 
   return {
+    _mock: true,
+    summary: {
+      totalRevenue: 185000,
+      paidAmount: 185000,
+      pendingAmount: 10000,
+      overdueAmount: 0,
+      overdueCount: 0,
+      totalStudents: 24,
+      totalEnrollments: 12,
+      totalSales: 12,
+      totalTeamLeaders: MOCK_TEAMS.length,
+      totalEmployees: MOCK_USERS.filter(u => u.role === 'SALES_MEMBER' || u.role === 'TEAM_LEADER').length,
+      totalLeads,
+      connectedLeads: leads.filter(l => l.status === 'CONNECTED').length,
+      convertedLeads,
+      unassignedLeads,
+      googleFormsLeads,
+    },
+    teamWiseRevenue: MOCK_TEAMS.map(t => ({
+      teamId: t.id,
+      teamName: t.name,
+      teamLeader: t.teamLeader.name,
+      revenue: 50000,
+      pendingAmount: 10000,
+      totalSales: 1,
+      totalEnrollments: 1,
+    })),
+    teamWisePendingAmount: MOCK_TEAMS.map(t => ({ teamId: t.id, teamName: t.name, pendingAmount: 10000 })),
+    courseWiseSales: MOCK_COURSES.map(c => ({ courseId: c.id, courseName: c.name, category: c.category, revenue: c.price, totalSales: 1 })),
+    recentTransactions: [],
+    recentIncomingLeads: leads.slice(0, 8),
+    topPerformingTeam: null,
+    topPerformingSalesMembers: [],
     metrics: {
       totalLeads,
       newLeads,
@@ -339,7 +611,7 @@ function getMockDashboardData() {
       activeStudents: 24,
       totalCourses: MOCK_COURSES.length,
     },
-    recentLeads: MOCK_LEADS.slice(0, 10),
+    recentLeads: leads.slice(0, 10),
     teams: MOCK_TEAMS,
     courses: MOCK_COURSES,
   }
@@ -897,12 +1169,19 @@ module.exports = {
   MOCK_USERS,
   MOCK_TEAMS,
   MOCK_COURSES,
+  isDbConnectionError,
   findMockUserByEmail,
   findMockUserById,
   isValidMockPassword,
   getMockLeads,
   addMockLead,
   assignMockLeads,
+  assignMockLeadsToMember,
+  updateMockLead,
+  getMockLeadGenDashboard,
+  getMockLeadGenLeads,
+  getMockManagerTeamLeaders,
+  getMockManagerLeads,
   getMockDashboardData,
   getMockSalesDashboard,
   addMockSalesMemberSale,

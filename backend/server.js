@@ -832,7 +832,7 @@ async function routeRequest(req, res) {
   else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
-  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER']
+  else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
@@ -1722,10 +1722,12 @@ async function routeRequest(req, res) {
         let leadToBroadcast = rawLead
         if (rawLead) {
           try {
-            const { resolveLeadGen } = require('./services/lead-gen-directory')
+            const { resolveLeadGenAsync } = require('./services/lead-gen-directory')
             leadToBroadcast = {
               ...rawLead,
-              leadGen: rawLead.referralCode ? resolveLeadGen(rawLead.referralCode) : (rawLead.leadGen || null),
+              leadGen: rawLead.referralCode
+                ? (rawLead.leadGen || await resolveLeadGenAsync(prisma, rawLead.referralCode))
+                : (rawLead.leadGen || null),
             }
           } catch (_) {
             leadToBroadcast = rawLead
@@ -1815,6 +1817,11 @@ async function routeRequest(req, res) {
       const data = await getLeadGenDashboard(prisma, actor, { date, month, employee })
       sendJson(res, 200, data)
     } catch (err) {
+      const { isDbConnectionError, getMockLeadGenDashboard } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, getMockLeadGenDashboard(actor, { date, month, employee }))
+        return
+      }
       console.error('[GET /api/lead-gen/dashboard]', err.message)
       sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen dashboard' })
     }
@@ -1837,6 +1844,11 @@ async function routeRequest(req, res) {
       const result = await getLeadGenLeads(prisma, actor, { date, search, employeeCode, limit })
       sendJson(res, 200, result)
     } catch (err) {
+      const { isDbConnectionError, getMockLeadGenLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, getMockLeadGenLeads({ date, search, employeeCode }))
+        return
+      }
       console.error('[GET /api/lead-gen/leads]', err.message)
       sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen leads' })
     }
@@ -1939,7 +1951,49 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/manager/dashboard') {
     const { getManagerDashboard } = require('./services/manager-service')
     const month = url.searchParams.get('month') || null
-    sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
+    try {
+      sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
+    } catch (err) {
+      const { isDbConnectionError, getMockManagerTeamLeaders, getMockManagerLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const tlData = getMockManagerTeamLeaders()
+        const leadData = getMockManagerLeads({})
+        const allLeads = leadData.leads || []
+        sendJson(res, 200, {
+          success: true,
+          _mock: true,
+          summary: {
+            totalRevenue: 50000,
+            totalPending: 10000,
+            totalStudents: 2,
+            totalTeamLeaders: tlData.teamLeaders.length,
+            totalMembers: 2,
+            totalEnrollments: 2,
+          },
+          leadsSummary: {
+            total: allLeads.length,
+            unassigned: allLeads.filter(l => !l.teamId && !l.assignedToId).length,
+            googleForms: allLeads.filter(l => l.source === 'google_form').length,
+            recent: allLeads.slice(0, 6),
+            leadGenList: leadData.leadGenList,
+          },
+          teams: tlData.teamLeaders.map(tl => ({
+            id: tl.teamId,
+            teamName: tl.teamName,
+            teamLeaderId: tl.id,
+            teamLeaderName: tl.name,
+            revenue: tl.revenue,
+            pending: 10000,
+            enrollments: tl.sales,
+            students: 1,
+            members: tl.members || [],
+          })),
+          teamLeaders: tlData.teamLeaders.map(tl => ({ id: tl.id, name: tl.name, teamId: tl.teamId, teamName: tl.teamName })),
+        })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -1955,6 +2009,11 @@ async function routeRequest(req, res) {
       const result = await getManagerLeads(prisma, actor, { date, status, search, referralCode, limit })
       sendJson(res, 200, result)
     } catch (err) {
+      const { isDbConnectionError, getMockManagerLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, getMockManagerLeads({ date, status, search, referralCode }))
+        return
+      }
       console.error('[GET /api/manager/leads]', err.message)
       sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch manager leads' })
     }
@@ -1964,11 +2023,28 @@ async function routeRequest(req, res) {
   // POST /api/manager/leads/assign — assign leads to a team leader
   if (req.method === 'POST' && path === '/api/manager/leads/assign') {
     const { assignLeadsToTeamLeader } = require('./services/manager-service')
+    const body = await readJsonBody(req)
     try {
-      const body = await readJsonBody(req)
       const result = await assignLeadsToTeamLeader(prisma, actor, body)
       sendJson(res, 200, result)
     } catch (err) {
+      const { isDbConnectionError, assignMockLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const { count, teamLeaderName, teamName } = assignMockLeads(body.leadIds || [], body.teamLeaderId)
+        if (!teamLeaderName) {
+          sendJson(res, 400, { success: false, message: 'Incoming leads can only be assigned to Sales Team Leaders' })
+          return
+        }
+        sendJson(res, 200, {
+          success: true,
+          _mock: true,
+          message: `Successfully assigned ${count} lead(s) to ${teamLeaderName} (${teamName})`,
+          assignedCount: count,
+          teamLeaderName,
+          teamName,
+        })
+        return
+      }
       console.error('[POST /api/manager/leads/assign]', err.message)
       sendJson(res, 400, { success: false, message: err.message || 'Failed to assign leads' })
     }
@@ -1977,7 +2053,16 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/manager/team-leaders') {
     const { getManagerTeamLeaders } = require('./services/manager-service')
-    sendJson(res, 200, await getManagerTeamLeaders(prisma, actor))
+    try {
+      sendJson(res, 200, await getManagerTeamLeaders(prisma, actor))
+    } catch (err) {
+      const { isDbConnectionError, getMockManagerTeamLeaders } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, getMockManagerTeamLeaders())
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -4237,10 +4322,20 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/admin/team-leaders') {
+    const salesOnly = url.searchParams.get('salesOnly') === 'true'
+    const { isLeadGenUser } = require('./services/lead-gen-directory')
     try {
       const result = await listTeamLeaders(prisma)
       if (result.teamLeaders) {
-        result.teamLeaders = result.teamLeaders.filter(tl => !DEMO_EMAILS.includes(tl.email))
+        result.teamLeaders = result.teamLeaders.filter(tl => {
+          if (DEMO_EMAILS.includes(tl.email)) return false
+          if (salesOnly) {
+            const role = String(tl.role || '').toUpperCase()
+            if (['LEAD_GEN_TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'].includes(role)) return false
+            if (isLeadGenUser({ role, email: tl.email, employeeId: tl.employeeId, designation: tl.designation, team: { name: tl.teamName } })) return false
+          }
+          return true
+        })
       }
       sendJson(res, 200, result)
     } catch {
@@ -6154,11 +6249,22 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
-    const result = await listTeamMembersForLeader(prisma, actor.id)
-    if (result.teamMembers) {
-      result.teamMembers = result.teamMembers.filter(m => !DEMO_EMAILS.includes(m.email))
+    try {
+      const result = await listTeamMembersForLeader(prisma, actor.id)
+      if (result.teamMembers) {
+        result.teamMembers = result.teamMembers.filter(m => !DEMO_EMAILS.includes(m.email))
+      }
+      sendJson(res, result.statusCode || 200, result)
+    } catch (err) {
+      const { isDbConnectionError, MOCK_USERS, MOCK_TEAMS } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const team = MOCK_TEAMS.find(t => t.teamLeaderId === actor.id) || MOCK_TEAMS[0]
+        const teamMembers = MOCK_USERS.filter(u => u.teamId === team.id && u.role === 'SALES_MEMBER')
+        sendJson(res, 200, { success: true, _mock: true, teamId: team.id, teamName: team.name, teamMembers })
+        return
+      }
+      throw err
     }
-    sendJson(res, result.statusCode || 200, result)
     return
   }
 
@@ -6645,9 +6751,10 @@ async function routeRequest(req, res) {
     try {
       sendJson(res, 200, await getSalesLeads(prisma, actor.id, dateParam))
     } catch (err) {
-      if (process.env.NODE_ENV !== 'production') {
-        const { getMockLeads } = require('./services/mock-store')
-        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+      const { isDbConnectionError, getMockLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const ownLeads = getMockLeads().filter(l => l.assignedToId === actor.id)
+        sendJson(res, 200, { success: true, leads: ownLeads, _mock: true })
         return
       }
       throw err
@@ -6884,29 +6991,35 @@ async function routeRequest(req, res) {
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
-    const where = { firebaseId: null } // Only uploaded leads, not call history from Firebase
+    const where = { firebaseId: null } // Only uploaded / Google Form CRM leads, not call history from Firebase
 
     if (dateParam) {
-      // Filter by specific date
       const dayStart = new Date(dateParam + 'T00:00:00.000Z')
       const dayEnd = new Date(dateParam + 'T23:59:59.999Z')
       where.createdAt = { gte: dayStart, lte: dayEnd }
-    } else {
-      // Default: show leads from last 10 days
-      const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
-      where.createdAt = { gte: tenDaysAgo }
     }
 
     try {
-      const leads = await prisma.lead.findMany({
-        where,
-        include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
-        orderBy: { createdAt: 'desc' },
+      const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
+      const [leads, leadGenEntries] = await Promise.all([
+        prisma.lead.findMany({
+          where,
+          take: 300,
+          include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
+          orderBy: { createdAt: 'desc' },
+        }),
+        getLeadGenDirectory(prisma),
+      ])
+      sendJson(res, 200, {
+        success: true,
+        leads: leads.map(l => ({
+          ...l,
+          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
+        })),
       })
-      sendJson(res, 200, { success: true, leads })
     } catch {
       const { getMockLeads } = require('./services/mock-store')
-      sendJson(res, 200, { success: true, leads: getMockLeads() })
+      sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
     }
     return
   }
@@ -6960,7 +7073,7 @@ async function routeRequest(req, res) {
       sendJson(res, 200, { success: true, updatedCount: updated.count })
     } catch {
       const { assignMockLeads } = require('./services/mock-store')
-      const updatedCount = assignMockLeads(leadIds, teamLeaderId)
+      const { count: updatedCount } = assignMockLeads(leadIds, teamLeaderId)
       sendJson(res, 200, { success: true, updatedCount })
     }
     return
@@ -6994,29 +7107,41 @@ async function routeRequest(req, res) {
 
   // Team Leader: Get leads assigned to them or their team (CRM leads only)
   if (req.method === 'GET' && path === '/api/team-leader/leads') {
+    const dateParam = url.searchParams.get('date')
     try {
+      const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
       const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-      const dateParam = url.searchParams.get('date')
       const dateWhere = dateParam
         ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
-        : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
-      const leads = await prisma.lead.findMany({
-        where: {
-          ...dateWhere,
-          firebaseId: null, // Only show uploaded leads, not call history synced from Firebase
-          OR: [
-            { assignedToId: actor.id },
-            { teamId: team?.id || undefined },
-          ],
-        },
-        include: { assignedTo: true, courseInterested: true },
-        orderBy: { createdAt: 'desc' },
+        : {}
+      const scopeConditions = [{ assignedToId: actor.id }]
+      if (team?.id) scopeConditions.push({ teamId: team.id })
+      const [leads, leadGenEntries] = await Promise.all([
+        prisma.lead.findMany({
+          where: {
+            ...dateWhere,
+            firebaseId: null,
+            OR: scopeConditions,
+          },
+          take: 300,
+          include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
+          orderBy: { createdAt: 'desc' },
+        }),
+        getLeadGenDirectory(prisma),
+      ])
+      sendJson(res, 200, {
+        success: true,
+        leads: leads.map(l => ({
+          ...l,
+          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
+        })),
       })
-      sendJson(res, 200, { success: true, leads })
     } catch (err) {
-      if (process.env.NODE_ENV !== 'production') {
-        const { getMockLeads } = require('./services/mock-store')
-        sendJson(res, 200, { success: true, leads: getMockLeads(), _mock: true })
+      const { isDbConnectionError, getMockLeads, MOCK_TEAMS } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockTeam = MOCK_TEAMS.find(t => t.teamLeaderId === actor.id)
+        const scoped = getMockLeads().filter(l => l.assignedToId === actor.id || (mockTeam && l.teamId === mockTeam.id))
+        sendJson(res, 200, { success: true, leads: scoped, _mock: true })
         return
       }
       throw err
@@ -7035,33 +7160,43 @@ async function routeRequest(req, res) {
       sendJson(res, 400, { success: false, message: 'leadIds and memberId are required' })
       return
     }
-    // Verify member belongs to the team leader
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    if (!team) {
-      sendJson(res, 403, { success: false, message: 'No team found for this leader' })
-      return
+    try {
+      // Verify member belongs to the team leader
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      if (!team) {
+        sendJson(res, 403, { success: false, message: 'No team found for this leader' })
+        return
+      }
+      const member = await prisma.user.findFirst({
+        where: { id: memberId, teamId: team.id, role: 'SALES_MEMBER', isActive: true },
+      })
+      if (!member) {
+        sendJson(res, 403, { success: false, message: 'Member not found in your team' })
+        return
+      }
+      const leadScope = {
+        id: { in: leadIds },
+        OR: [{ assignedToId: actor.id }, { teamId: team.id }],
+      }
+      const accessibleCount = await prisma.lead.count({ where: leadScope })
+      if (accessibleCount !== leadIds.length) {
+        sendJson(res, 403, { success: false, message: 'One or more leads do not belong to your team' })
+        return
+      }
+      const updated = await prisma.lead.updateMany({
+        where: leadScope,
+        data: { assignedToId: memberId },
+      })
+      sendJson(res, 200, { success: true, updatedCount: updated.count, memberName: member.name })
+    } catch (err) {
+      const { isDbConnectionError, assignMockLeadsToMember } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const result = assignMockLeadsToMember(actor, leadIds, memberId)
+        sendJson(res, result.statusCode || 200, result)
+        return
+      }
+      throw err
     }
-    const member = await prisma.user.findFirst({
-      where: { id: memberId, teamId: team.id, role: 'SALES_MEMBER', isActive: true },
-    })
-    if (!member) {
-      sendJson(res, 403, { success: false, message: 'Member not found in your team' })
-      return
-    }
-    const leadScope = {
-      id: { in: leadIds },
-      OR: [{ assignedToId: actor.id }, { teamId: team.id }],
-    }
-    const accessibleCount = await prisma.lead.count({ where: leadScope })
-    if (accessibleCount !== leadIds.length) {
-      sendJson(res, 403, { success: false, message: 'One or more leads do not belong to your team' })
-      return
-    }
-    const updated = await prisma.lead.updateMany({
-      where: leadScope,
-      data: { assignedToId: memberId },
-    })
-    sendJson(res, 200, { success: true, updatedCount: updated.count })
     return
   }
 
@@ -7094,24 +7229,37 @@ async function routeRequest(req, res) {
   const teamLeaderLeadMatch = path.match(/^\/api\/team-leader\/leads\/([^/]+)$/)
   if (req.method === 'PATCH' && teamLeaderLeadMatch) {
     const body = await readJsonBody(req)
-    // Verify lead belongs to this team leader's team
-    const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
-    const lead = await prisma.lead.findFirst({
-      where: { id: teamLeaderLeadMatch[1], OR: [{ assignedToId: actor.id }, { teamId: team?.id }] },
-    })
-    if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found in your team' }); return }
-    const updated = await prisma.lead.update({
-      where: { id: teamLeaderLeadMatch[1] },
-      data: {
-        ...(body.name && { name: body.name }),
-        ...(body.mobile && { mobile: body.mobile }),
-        ...(body.email !== undefined && { email: body.email || null }),
-        ...(body.status && { status: body.status }),
-        ...(body.source && { source: body.source }),
-      },
-      include: { assignedTo: true, courseInterested: true },
-    })
-    sendJson(res, 200, { success: true, lead: updated })
+    try {
+      // Verify lead belongs to this team leader's team
+      const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
+      const scopeConditions = [{ assignedToId: actor.id }]
+      if (team?.id) scopeConditions.push({ teamId: team.id })
+      const lead = await prisma.lead.findFirst({
+        where: { id: teamLeaderLeadMatch[1], OR: scopeConditions },
+      })
+      if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found in your team' }); return }
+      const updated = await prisma.lead.update({
+        where: { id: teamLeaderLeadMatch[1] },
+        data: {
+          ...(body.name && { name: body.name }),
+          ...(body.mobile && { mobile: body.mobile }),
+          ...(body.email !== undefined && { email: body.email || null }),
+          ...(body.status && { status: body.status }),
+          ...(body.source && { source: body.source }),
+        },
+        include: { assignedTo: true, courseInterested: true },
+      })
+      sendJson(res, 200, { success: true, lead: updated })
+    } catch (err) {
+      const { isDbConnectionError, updateMockLead } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const updated = updateMockLead(teamLeaderLeadMatch[1], body)
+        if (!updated) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
+        sendJson(res, 200, { success: true, lead: updated, _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -7119,22 +7267,33 @@ async function routeRequest(req, res) {
   const salesLeadMatch = path.match(/^\/api\/sales\/leads\/([^/]+)$/)
   if (req.method === 'PATCH' && salesLeadMatch) {
     const body = await readJsonBody(req)
-    // Only allow updating leads assigned to this member
-    const lead = await prisma.lead.findFirst({
-      where: { id: salesLeadMatch[1], assignedToId: actor.id },
-    })
-    if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
-    const updated = await prisma.lead.update({
-      where: { id: salesLeadMatch[1] },
-      data: {
-        ...(body.status && { status: body.status }),
-        ...(body.name && { name: body.name }),
-        ...(body.mobile && { mobile: body.mobile }),
-        ...(body.email !== undefined && { email: body.email || null }),
-      },
-      include: { assignedTo: true, courseInterested: true },
-    })
-    sendJson(res, 200, { success: true, lead: updated })
+    try {
+      // Only allow updating leads assigned to this member
+      const lead = await prisma.lead.findFirst({
+        where: { id: salesLeadMatch[1], assignedToId: actor.id },
+      })
+      if (!lead) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
+      const updated = await prisma.lead.update({
+        where: { id: salesLeadMatch[1] },
+        data: {
+          ...(body.status && { status: body.status }),
+          ...(body.name && { name: body.name }),
+          ...(body.mobile && { mobile: body.mobile }),
+          ...(body.email !== undefined && { email: body.email || null }),
+        },
+        include: { assignedTo: true, courseInterested: true },
+      })
+      sendJson(res, 200, { success: true, lead: updated })
+    } catch (err) {
+      const { isDbConnectionError, updateMockLead } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const updated = updateMockLead(salesLeadMatch[1], body)
+        if (!updated) { sendJson(res, 404, { success: false, message: 'Lead not found' }); return }
+        sendJson(res, 200, { success: true, lead: updated, _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 

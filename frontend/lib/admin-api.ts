@@ -34,7 +34,25 @@ export interface AdminDashboardData {
     totalEmployees: number
     totalLeads: number
     connectedLeads: number
+    convertedLeads?: number
+    unassignedLeads?: number
+    googleFormsLeads?: number
   }
+  recentIncomingLeads?: Array<{
+    id: string
+    name: string
+    mobile: string
+    email: string | null
+    source: string
+    status: string
+    collegeName?: string | null
+    referralCode?: string | null
+    createdAt: string
+    courseInterested?: { id: string; name: string } | null
+    assignedTo?: { id: string; name: string } | null
+    team?: { id: string; name: string } | null
+    leadGen?: { name: string; code: string; teamLeader?: string } | null
+  }>
   teamWiseRevenue: Array<{
     teamId: string
     teamName: string

@@ -169,6 +169,7 @@ async function listTeamLeaders(prisma) {
       name: leader.name,
       email: leader.email,
       mobile: leader.mobile,
+      role: leader.role,
       employeeId: leader.employeeId,
       designation: leader.designation,
       specialization: leader.specialization,

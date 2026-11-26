@@ -85,7 +85,7 @@ export default function LeadGenLeadsPage() {
       const profile = getProfile()
       const role = getAuthRole()
       const code = profile?.employeeId || ''
-      if (code && code !== 'ADP1499' && role === 'teammember' && isLeadGenAccount({ ...profile, role })) {
+      if (code && role === 'teammember' && isLeadGenAccount({ ...profile, role })) {
         setEmployeeFilter(code)
       }
     } catch {}
@@ -117,7 +117,9 @@ export default function LeadGenLeadsPage() {
   // Filtered leads
   const filteredLeads = useMemo(() => {
     return leads.filter(l => {
-      if (employeeFilter !== 'all') {
+      if (employeeFilter === '__direct__') {
+        if (l.referralCode || l.leadGen) return false
+      } else if (employeeFilter !== 'all') {
         const code = (l.referralCode || l.leadGen?.code || '').toUpperCase()
         if (!code.includes(employeeFilter.toUpperCase())) return false
       }
@@ -148,9 +150,9 @@ export default function LeadGenLeadsPage() {
       'Branch': l.branchDepartment || '',
       'Year of Study': l.yearOfStudy || '',
       'Status': l.status || 'NEW',
-      'Lead Gen Employee': l.leadGen?.name || (l.referralCode ? l.referralCode : 'Direct'),
+      'Lead Gen Employee': l.leadGen?.name || (l.referralCode ? l.referralCode : 'Direct Google Form'),
       'Employee ID': l.leadGen?.code || l.referralCode || '',
-      'Team Leader': 'Hemant Raj',
+      'Team Leader': l.leadGen?.teamLeader || 'Lead Gen TL',
       'Submitted Date': l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '',
     }))
 
@@ -194,7 +196,7 @@ export default function LeadGenLeadsPage() {
             <div>
               <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Lead Generation Feed</h1>
               <p className="text-xs text-gray-500 mt-0.5">
-                Full history of student leads attributed to Team Hemant specialists.
+                Full history of student leads attributed to Lead Generation specialists.
               </p>
             </div>
           </div>
@@ -245,7 +247,8 @@ export default function LeadGenLeadsPage() {
               onChange={e => setEmployeeFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 font-medium focus:outline-none focus:ring-2 focus:ring-purple-500"
             >
-              <option value="all">All Lead Gen Employees (11)</option>
+              <option value="all">All Lead Gen Employees ({leadGenList.length})</option>
+              <option value="__direct__">Direct Google Form (No Code)</option>
               {leadGenList.map(m => (
                 <option key={m.code} value={m.code}>
                   {m.name} ({m.code})
@@ -340,7 +343,7 @@ export default function LeadGenLeadsPage() {
                           <span className="text-[9px] font-mono font-bold opacity-70">({lead.leadGen?.code || lead.referralCode})</span>
                         </div>
                       ) : (
-                        <span className="text-gray-400 text-[10px]">Direct Web</span>
+                        <span className="text-gray-400 text-[10px]">Direct Google Form</span>
                       )}
                     </td>
 

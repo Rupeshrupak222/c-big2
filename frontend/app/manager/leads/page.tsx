@@ -18,25 +18,10 @@ interface LeadGenMember {
   code: string
   name: string
   email: string
-  teamLeader: string
-  teamLeaderCode?: string
+  teamLeader?: string | null
+  teamLeaderCode?: string | null
   isTeamLeader?: boolean
 }
-
-const DEFAULT_LEAD_GEN_LIST: LeadGenMember[] = [
-  { code: 'ADP1212', name: 'Aditya Narendra Patil', email: 'aditya030904@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0988', name: 'Nikhil Udapure', email: 'udapurenikhil150@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1639', name: 'Mohd Asad Khan', email: 'asad56230@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1297', name: 'Harshal Raju Warade', email: 'waradeharshal2004@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0929', name: 'Abhishek Katre', email: 'abhishekkatre50@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1423', name: 'Charulata Bhojram Logade', email: 'charulogade01@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1537', name: 'Krutik Kongare', email: 'krutikkongare@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1245', name: 'Chetan Yadav', email: 'Yadavchetan051@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1555', name: 'Debabrata Bhunia', email: 'dreamboydebu07@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1329', name: 'Mantasha Khan', email: 'mantashakhan7279@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0921', name: 'Himani Motghare', email: 'himanimotghare123@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1499', name: 'Hemant Raj', email: 'Hemantsingh7004@gmail.com', teamLeader: 'Hemant Raj', isTeamLeader: true },
-]
 
 interface Lead {
   id: string
@@ -103,7 +88,7 @@ export default function ManagerLeadsPage() {
   const [dateFilter, setDateFilter] = useState('')
   const [selectedTlFilter, setSelectedTlFilter] = useState('all')
   const [leadGenFilter, setLeadGenFilter] = useState('all')
-  const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>(DEFAULT_LEAD_GEN_LIST)
+  const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>([])
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
 
   // Distribution Modal
@@ -481,7 +466,7 @@ export default function ManagerLeadsPage() {
             className="gap-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20"
           >
             <UserPlus className="w-4 h-4" />
-            Distribute to Team Leader
+            Distribute to Sales TL
           </Button>
         </div>
       </div>
@@ -576,7 +561,7 @@ export default function ManagerLeadsPage() {
               onChange={e => setLeadGenFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium text-gray-700 dark:text-gray-200"
             >
-              <option value="all">All Lead Gen (11)</option>
+              <option value="all">All Lead Gen ({leadGenList.length})</option>
               {leadGenList.map(lg => (
                 <option key={lg.code} value={lg.code}>
                   {lg.name} ({lg.code})
@@ -663,7 +648,7 @@ export default function ManagerLeadsPage() {
                 className="px-3 py-1.5 text-xs rounded-xl bg-gray-800 border border-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
                 defaultValue=""
               >
-                <option value="" disabled>Select Team Leader...</option>
+                <option value="" disabled>Select Sales Team Leader...</option>
                 {teamLeaders.map(tl => (
                   <option key={tl.id} value={tl.id}>{tl.name} ({tl.teamName})</option>
                 ))}
@@ -882,22 +867,22 @@ export default function ManagerLeadsPage() {
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute to Team Leader</h3>
-                  <p className="text-xs text-gray-500">Assign unassigned leads directly to a Team Leader.</p>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute to Sales Team Leader</h3>
+                  <p className="text-xs text-gray-500">Assign unassigned leads directly to a Sales Team Leader.</p>
                 </div>
               </div>
 
               <div className="space-y-3 pt-2">
                 <div>
                   <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 block mb-1">
-                    Select Team Leader
+                    Select Sales Team Leader
                   </label>
                   <select
                     value={distributeTargetTl}
                     onChange={e => setDistributeTargetTl(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500"
                   >
-                    <option value="">-- Choose Team Leader --</option>
+                    <option value="">-- Choose Sales Team Leader --</option>
                     {teamLeaders.map(tl => (
                       <option key={tl.id} value={tl.id}>
                         {tl.name} — {tl.teamName}
