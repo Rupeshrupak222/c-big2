@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 import React, { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -6,6 +6,9 @@ import { DollarSign, ShoppingCart, TrendingUp, Calendar, RefreshCw, Plus } from 
 import { formatCurrency } from '@/lib/utils'
 import { authFetch } from '@/lib/auth'
 import { AddPaymentModal } from '@/components/payments/add-payment-modal'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
+import { CancelledSalesPanel } from '@/components/employee-dashboard/cancelled-sales-panel'
+import { AuditLogPanel } from '@/components/admin/audit-log-panel'
 
 export function TLSales() {
   const [loading, setLoading] = useState(true)
@@ -119,6 +122,10 @@ export function TLSales() {
               </div>
             </CardContent>
           </Card>
+
+          <DiscountApprovalsPanel onDecision={loadSales} />
+          <CancelledSalesPanel onRestored={loadSales} />
+          <AuditLogPanel />
         </>
       )}
 

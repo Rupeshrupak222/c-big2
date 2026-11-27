@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
+import { editEmployeeSaleRecord, type SaleDeletionRecord } from '@/lib/sales-api'
 
 type CourseOption = {
   id: string
@@ -19,11 +20,14 @@ export function AddSaleModal({
   open,
   onClose,
   onSuccess,
+  initialSale = null,
 }: {
   open: boolean
   onClose: () => void
   onSuccess: () => void
+  initialSale?: SaleDeletionRecord | null
 }) {
+  const isEditMode = Boolean(initialSale?.id)
   const [courses, setCourses] = useState<CourseOption[]>([])
   const [loadingCourses, setLoadingCourses] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -42,6 +46,18 @@ export function AddSaleModal({
     if (!open) return
     setError('')
     setSuccessMsg('')
+    if (initialSale) {
+      setStudentName(initialSale.studentName || '')
+      setMobile((initialSale.studentMobile || '').replace(/\D/g, '').slice(-10))
+      setEmail(initialSale.studentEmail || '')
+      setCourseId(initialSale.courseId || '')
+      setAmount(String(initialSale.totalCourseFee ?? initialSale.amount ?? ''))
+      setDiscount(String(initialSale.discount ?? 0))
+      const rawMode = String(initialSale.paymentMode || '').toLowerCase()
+      setPaymentMode(rawMode === 'cash' || rawMode === 'offline' ? 'offline' : 'online')
+    } else {
+      resetForm()
+    }
     let cancelled = false
     async function loadCourses() {
       setLoadingCourses(true)
@@ -59,7 +75,7 @@ export function AddSaleModal({
     }
     void loadCourses()
     return () => { cancelled = true }
-  }, [open])
+  }, [open, initialSale])
 
   function handleCourseChange(nextId: string) {
     setCourseId(nextId)
@@ -109,43 +125,54 @@ export function AddSaleModal({
 
     setSubmitting(true)
     try {
-      const res = await authFetch('/sales/students/manual', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: studentName.trim(),
-          phone: cleanMobile,
-          email: email.trim().toLowerCase() || undefined,
-          courseId,
-          courseName: selectedCourse?.name || '',
-          amount: grossNum,
-          discount: discountNum,
-          paymentMode,
-        }),
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.success) {
-        throw new Error(json.message || 'Failed to record sale')
+      const payload = {
+        name: studentName.trim(),
+        phone: cleanMobile,
+        email: email.trim().toLowerCase() || undefined,
+        courseId,
+        courseName: selectedCourse?.name || initialSale?.courseName || '',
+        amount: grossNum,
+        discount: discountNum,
+        paymentMode,
       }
-
-      setSuccessMsg('Sale submitted! Status is Pending Payment Verification until Admin, Team Leader, or Manager confirms payment.')
-      resetForm()
+      if (isEditMode && initialSale?.id) {
+        await editEmployeeSaleRecord(initialSale.id, payload)
+        setSuccessMsg('Pending sale updated cleanly.')
+      } else {
+        const res = await authFetch('/sales/students/manual', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || 'Failed to record sale')
+        }
+        setSuccessMsg(
+          json.discountApprovalStatus === 'PENDING'
+            ? `Sale submitted (${json.discountPct}% discount awaits TL/Manager approval before payment collection).`
+            : 'Sale submitted! Status is Pending Payment Verification until Admin, Team Leader, or Manager confirms payment.'
+        )
+        resetForm()
+      }
       onSuccess()
       setTimeout(() => {
         onClose()
         setSuccessMsg('')
       }, 900)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit sale')
+      setError(err instanceof Error ? err.message : 'Unable to save sale')
     } finally {
       setSubmitting(false)
     }
   }
 
+  const discountPctPreview = grossNum > 0 && discountNum > 0 ? Math.round(((Math.min(grossNum, discountNum) / grossNum) * 100) * 10) / 10 : 0
+
   const inputClass =
     'h-10 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:focus:ring-orange-950'
 
   return (
-    <Modal open={open} onClose={onClose} title="Add New Sale" size="lg">
+    <Modal open={open} onClose={onClose} title={isEditMode ? 'Edit Pending Sale' : 'Add New Sale'} size="lg">
       <div className="max-h-[75vh] overflow-y-auto px-5 py-4 sm:px-6">
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
           Sales added here enter <strong>Pending Payment Verification</strong>. Revenue and payroll commission apply once Admin, Team Leader, or Manager confirms payment.
@@ -254,6 +281,12 @@ export function AddSaleModal({
             </div>
           )}
 
+          {discountPctPreview > 15 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+              High discount notice: <strong>{discountPctPreview}%</strong> exceeds 15%. Your Team Leader or Manager will need to approve this discount before payment collection.
+            </div>
+          )}
+
           {error && (
             <div className="flex items-center gap-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 p-3 text-xs text-red-700 dark:text-red-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -273,7 +306,7 @@ export function AddSaleModal({
               Cancel
             </Button>
             <Button type="submit" disabled={submitting} className="bg-orange-500 hover:bg-orange-600 text-white">
-              {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Submitting...</> : 'Submit Sale'}
+              {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : isEditMode ? 'Save Changes' : 'Submit Sale'}
             </Button>
           </div>
         </form>

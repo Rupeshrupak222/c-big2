@@ -5,8 +5,11 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Target, Download, ExternalLink, Search,
   CheckCircle2, RefreshCw, ArrowRight,
-  FileSpreadsheet, UserPlus, Phone, Mail, Building2, UserCheck
+  FileSpreadsheet, UserPlus, Phone, Mail, Building2, UserCheck, History, GitMerge, Clock
 } from 'lucide-react'
+import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
+import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
 import { authFetch } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -40,6 +43,8 @@ interface Lead {
     email?: string | null
     teamLeader?: string | null
   } | null
+  slaStatus?: string
+  slaReason?: string | null
   createdAt: string
   assignedTo?: {
     id: string
@@ -90,6 +95,9 @@ export default function ManagerLeadsPage() {
   const [leadGenFilter, setLeadGenFilter] = useState('all')
   const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>([])
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
+  const [slaOnly, setSlaOnly] = useState(false)
+  const [timelineLead, setTimelineLead] = useState<Lead | null>(null)
+  const [showDuplicatesModal, setShowDuplicatesModal] = useState(false)
 
   // Distribution Modal
   const [showDistributeModal, setShowDistributeModal] = useState(false)
@@ -236,6 +244,7 @@ export default function ManagerLeadsPage() {
   // Filtered leads
   const filteredLeads = useMemo(() => {
     return leads.filter(l => {
+      if (slaOnly && l.slaStatus !== 'BREACHED' && l.slaStatus !== 'AT_RISK') return false
       // TL filter
       if (selectedTlFilter === 'unassigned') {
         if (l.team || l.assignedTo) return false
@@ -260,18 +269,20 @@ export default function ManagerLeadsPage() {
       const refCode = (l.referralCode || l.leadGen?.code || l.leadGen?.name || '').toLowerCase()
       return name.includes(q) || mobile.includes(q) || email.includes(q) || college.includes(q) || refCode.includes(q)
     })
-  }, [leads, selectedTlFilter, leadGenFilter, search])
+  }, [leads, selectedTlFilter, leadGenFilter, search, slaOnly])
 
   // Stats
   const stats = useMemo(() => {
     const unassignedCount = leads.filter(l => !l.team && !l.assignedTo).length
     const googleFormsCount = leads.filter(l => l.source === 'google_form').length
     const assignedCount = leads.filter(l => l.team || l.assignedTo).length
+    const slaAlertCount = leads.filter(l => l.slaStatus === 'BREACHED' || l.slaStatus === 'AT_RISK').length
     return {
       total: leads.length,
       unassigned: unassignedCount,
       assigned: assignedCount,
       googleForms: googleFormsCount,
+      slaAlerts: slaAlertCount,
     }
   }, [leads])
 
@@ -448,6 +459,17 @@ export default function ManagerLeadsPage() {
             <ExternalLink className="w-3 h-3 opacity-60 ml-0.5" />
           </button>
 
+          {/* Duplicate Detector Button */}
+          <Button
+            onClick={() => setShowDuplicatesModal(true)}
+            variant="outline"
+            size="sm"
+            className="gap-2 rounded-xl border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+          >
+            <GitMerge className="w-4 h-4 text-purple-600" />
+            Duplicates
+          </Button>
+
           {/* Export to Excel */}
           <Button
             onClick={() => setShowExportModal(true)}
@@ -623,6 +645,19 @@ export default function ManagerLeadsPage() {
               </button>
             )
           })}
+          <button
+            type="button"
+            onClick={() => setSlaOnly(v => !v)}
+            className={cn(
+              'px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex-shrink-0 inline-flex items-center gap-1.5 border',
+              slaOnly
+                ? 'bg-red-600 text-white border-red-600'
+                : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-300 dark:border-red-800'
+            )}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            Stale / SLA ({stats.slaAlerts})
+          </button>
         </div>
       </div>
 
@@ -718,6 +753,7 @@ export default function ManagerLeadsPage() {
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Assigned TL</th>
                   <th className="py-3 px-3">Date</th>
+                  <th className="py-3 px-3 text-right">Timeline</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -726,6 +762,7 @@ export default function ManagerLeadsPage() {
                   const assignedTlName = lead.team?.teamLeader?.name || lead.assignedTo?.name
                   const teamName = lead.team?.name
                   const isGoogleForm = lead.source === 'google_form'
+                  const slaBadge = getSlaBadgeConfig(lead.slaStatus, lead.slaReason)
 
                   return (
                     <tr
@@ -817,12 +854,20 @@ export default function ManagerLeadsPage() {
 
                       {/* Status */}
                       <td className="py-3 px-3">
-                        <span className={cn(
-                          'px-2 py-0.5 rounded-full text-[10px] font-bold border',
-                          STATUS_CONFIG[lead.status]?.badgeClass || 'bg-gray-50 text-gray-600 border-gray-200'
-                        )}>
-                          {STATUS_CONFIG[lead.status]?.label || lead.status}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                            STATUS_CONFIG[lead.status]?.badgeClass || 'bg-gray-50 text-gray-600 border-gray-200'
+                          )}>
+                            {STATUS_CONFIG[lead.status]?.label || lead.status}
+                          </span>
+                          {slaBadge && (
+                            <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-semibold border inline-flex items-center gap-1', slaBadge.className)}>
+                              <Clock className="w-2.5 h-2.5" />
+                              {slaBadge.label}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Assigned TL */}
@@ -842,6 +887,16 @@ export default function ManagerLeadsPage() {
                       {/* Date */}
                       <td className="py-3 px-3 text-gray-500 text-[11px]">
                         {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setTimelineLead(lead)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/30 dark:text-orange-300"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          Timeline
+                        </button>
                       </td>
                     </tr>
                   )
@@ -1073,6 +1128,19 @@ export default function ManagerLeadsPage() {
           </div>
         )}
       </AnimatePresence>
+      <LeadTimelineModal
+        leadId={timelineLead?.id || null}
+        leadName={timelineLead?.name}
+        open={Boolean(timelineLead)}
+        onClose={() => setTimelineLead(null)}
+        onUpdated={() => { void loadLeads() }}
+      />
+
+      <DuplicateLeadsModal
+        open={showDuplicatesModal}
+        onClose={() => setShowDuplicatesModal(false)}
+        onMerged={() => { void loadLeads() }}
+      />
     </div>
   )
 }

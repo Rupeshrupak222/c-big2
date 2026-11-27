@@ -8,6 +8,7 @@
 'use strict'
 
 const { getMockLeads, findMockUserById } = require('./mock-store')
+const { recordLeadActivity } = require('./lead-governance-service')
 
 const ACTIVE_STATUSES = ['PENDING', 'RESCHEDULED']
 const VALID_STATUSES = ['PENDING', 'DONE', 'MISSED', 'RESCHEDULED']
@@ -208,6 +209,14 @@ async function createCallback(prisma, actorId, data) {
         lead: { select: { id: true, name: true, mobile: true, email: true, status: true } },
         assignedTo: { select: { id: true, name: true, employeeId: true } },
       },
+    })
+    await recordLeadActivity(prisma, {
+      leadId,
+      type: 'CALLBACK_SCHEDULED',
+      title: 'Callback Reminder Scheduled',
+      description: note || `Scheduled for ${scheduledDate.toLocaleString()}`,
+      actor: { id: actorId },
+      metadata: { callbackId: cb.id, scheduledAt: scheduledDate.toISOString() },
     })
     return { success: true, callback: sanitize(cb) }
   } catch (err) {

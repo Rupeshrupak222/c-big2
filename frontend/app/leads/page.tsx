@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -14,8 +14,11 @@ import {
   Search, Plus, Target, Users, Phone, Mail,
   MoreHorizontal, Eye, Edit, Trash2, Upload, FileSpreadsheet,
   FileText, Image as ImageIcon, Send, UserPlus, CheckCircle2,
-  XCircle, Clock, X, Download, CalendarClock, UserCheck, Building2,
+  XCircle, Clock, X, Download, CalendarClock, UserCheck, Building2, History, GitMerge,
 } from 'lucide-react'
+import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
+import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
 import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
@@ -36,6 +39,8 @@ interface LeadData {
   assignedTo?: { id: string; name: string } | null
   team?: { id: string; name?: string; teamLeader?: { id: string; name: string } | null } | null
   courseInterested?: { name: string } | null
+  slaStatus?: string
+  slaReason?: string | null
   createdAt: string
 }
 
@@ -168,29 +173,33 @@ export default function LeadsPage() {
   const [singleAssignTarget, setSingleAssignTarget] = useState('')
   const [assignNotice, setAssignNotice] = useState('')
 
-  // View/Edit lead
+  // View/Edit/Timeline/Duplicates
   const [viewLead, setViewLead] = useState<LeadData | null>(null)
   const [editLead, setEditLead] = useState<LeadData | null>(null)
   const [editForm, setEditForm] = useState({ name: '', mobile: '', email: '', status: '', source: '' })
+  const [slaOnly, setSlaOnly] = useState(false)
+  const [timelineLead, setTimelineLead] = useState<LeadData | null>(null)
+  const [showDuplicatesModal, setShowDuplicatesModal] = useState(false)
 
   // Fetch leads
-  useEffect(() => {
-    async function fetchLeads() {
-      try {
-        const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
-        const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
-        const res = await authFetch(`${endpoint}${dateParam}`)
-        const data = await res.json()
-        if (data.success) setLeads(data.leads || [])
-        else if (Array.isArray(data)) setLeads(data)
-      } catch (err) {
-        console.error('Failed to fetch leads:', err)
-      } finally {
-        setLoading(false)
-      }
+  const reloadLeads = useCallback(async () => {
+    try {
+      const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
+      const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
+      const res = await authFetch(`${endpoint}${dateParam}`)
+      const data = await res.json()
+      if (data.success) setLeads(data.leads || [])
+      else if (Array.isArray(data)) setLeads(data)
+    } catch (err) {
+      console.error('Failed to fetch leads:', err)
+    } finally {
+      setLoading(false)
     }
-    fetchLeads()
   }, [isAdmin, isTeamMember, dateFilter])
+
+  useEffect(() => {
+    void reloadLeads()
+  }, [reloadLeads])
 
   // Real-time lead updates via Socket.IO — no page refresh needed
   const [isLiveConnected, setIsLiveConnected] = useState(false)
@@ -249,6 +258,7 @@ export default function LeadsPage() {
 
   const filteredLeads = useMemo(() => {
     const filtered = leads.filter(lead => {
+      if (slaOnly && lead.slaStatus !== 'BREACHED' && lead.slaStatus !== 'AT_RISK') return false
       const q = searchQuery.trim().toLowerCase()
       const matchesSearch = q === '' ||
         lead.name.toLowerCase().includes(q) ||
@@ -278,7 +288,7 @@ export default function LeadsPage() {
       const bAssigned = b.assignedTo ? 1 : 0
       return aAssigned - bAssigned
     })
-  }, [leads, searchQuery, statusFilter, leadGenFilter, isTeamLead, currentUserId])
+  }, [leads, searchQuery, statusFilter, leadGenFilter, isTeamLead, currentUserId, slaOnly])
 
   // Pagination
   const [leadsPage, setLeadsPage] = useState(1)
@@ -559,6 +569,17 @@ export default function LeadsPage() {
             {isAdmin ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
           </p>
         </div>
+        {isAdmin && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowDuplicatesModal(true)}
+            className="gap-2 rounded-xl self-start sm:self-auto"
+          >
+            <GitMerge className="w-4 h-4 text-purple-600" />
+            Duplicate Detector
+          </Button>
+        )}
       </div>
 
       {/* Stats */}
@@ -746,6 +767,19 @@ export default function LeadsPage() {
               {s === 'all' ? 'All' : (STATUS_CONFIG[s]?.label || s)}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setSlaOnly(v => !v)}
+            className={cn(
+              "px-4 py-2 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 border",
+              slaOnly
+                ? "bg-red-600 text-white border-red-600"
+                : "bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800"
+            )}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            SLA Alerts ({leads.filter(l => l.slaStatus === 'BREACHED' || l.slaStatus === 'AT_RISK').length})
+          </button>
         </div>
       </div>
 
@@ -888,7 +922,20 @@ export default function LeadsPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge>
+                          {(() => {
+                            const sla = getSlaBadgeConfig(lead.slaStatus, lead.slaReason)
+                            return sla ? (
+                              <span className={cn("px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-flex items-center gap-1", sla.className)}>
+                                <Clock className="w-2.5 h-2.5" />
+                                {sla.label}
+                              </span>
+                            ) : null
+                          })()}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
                         {lead.assignedTo ? (
                           <span className={cn(
@@ -927,6 +974,7 @@ export default function LeadsPage() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-52">
                             <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setTimelineLead(lead)}><History className="mr-2 h-4 w-4 text-orange-500" />Timeline &amp; Call Notes</DropdownMenuItem>
                             {canAssignLeads && (
                               <DropdownMenuItem onClick={() => { setAssignLeadModal(lead); setSingleAssignTarget(lead.assignedTo?.id || '') }}>
                                 <UserPlus className="mr-2 h-4 w-4 text-purple-600" />
@@ -1284,6 +1332,19 @@ export default function LeadsPage() {
           </div>
         </div>
       )}
+      <LeadTimelineModal
+        leadId={timelineLead?.id || null}
+        leadName={timelineLead?.name}
+        open={Boolean(timelineLead)}
+        onClose={() => setTimelineLead(null)}
+        onUpdated={() => { void reloadLeads() }}
+      />
+
+      <DuplicateLeadsModal
+        open={showDuplicatesModal}
+        onClose={() => setShowDuplicatesModal(false)}
+        onMerged={() => { void reloadLeads() }}
+      />
     </div>
   )
 }

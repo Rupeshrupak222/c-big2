@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import { AddPaymentModal } from '@/components/payments/add-payment-modal'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Payment } from '@/types'
 
@@ -208,6 +209,8 @@ export default function PaymentsPage() {
           </motion.div>
         ))}
       </div>
+
+      <DiscountApprovalsPanel onDecision={fetchPayments} />
 
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardHeader className="border-b border-gray-200">

@@ -1,4 +1,17 @@
 const crypto = require('crypto')
+const {
+  getSaleGovernanceMap,
+  writeCrmAuditLog,
+  evaluateDiscountGovernance,
+  resolveSaleTarget,
+  assertSaleMutableByActor,
+  cancelSalesMemberSale,
+  restoreCancelledSale,
+  listCancelledSalesForActor,
+  editSalesMemberSale,
+  listSaleDiscountApprovals,
+  reviewSaleDiscountDecision,
+} = require('./crm-governance-service')
 
 const ALLOWED_PAYMENT_ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
 const VALID_PAYMENT_MODES = ['CASHFREE', 'RAZORPAY', 'CASH', 'UPI', 'BANK_TRANSFER']
@@ -108,7 +121,7 @@ async function findOrCreateStudentRecord(prisma, { name, mobile, email }, genera
  * Record a new sale submitted by a Sales Employee (Option A: Payment Pending Verification).
  * Courses and pricing are resolved dynamically from Postgres Course records (zero hardcoding).
  */
-async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
+async function recordSalesMemberSale(prisma, actor, body, generateStudentCode, io = null) {
   const name = String(body.name || body.studentName || '').trim()
   const rawMobile = String(body.phone || body.mobile || '').replace(/\D/g, '')
   const mobile = rawMobile.length > 10 ? rawMobile.slice(-10) : rawMobile
@@ -198,6 +211,12 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
     return { enrollment, payment, sale }
   })
 
+  const gov = await evaluateDiscountGovernance(prisma, io, {
+    enrollment: created.enrollment,
+    sale: created.sale,
+    actor,
+  })
+
   return {
     success: true,
     enrollmentId: created.enrollment.id,
@@ -206,6 +225,9 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode) {
     studentName: student.name,
     courseName: course.name,
     amount: netFee,
+    discount,
+    discountPct: gov.discountPct,
+    discountApprovalStatus: gov.discountApprovalStatus,
     paymentStatus: created.payment.paymentStatus,
     saleStatus: created.sale.saleStatus,
     pendingApproval: !isZeroFee,
@@ -251,7 +273,7 @@ async function getAuthorizedPaymentsForActor(prisma, actor, options = {}) {
     }
   }
 
-  const [payments, enrollments] = await Promise.all([
+  const [paymentsRaw, enrollments] = await Promise.all([
     prisma.payment.findMany({
       where: { ...scopePaymentWhere, ...dateWhere },
       include: {
@@ -270,6 +292,9 @@ async function getAuthorizedPaymentsForActor(prisma, actor, options = {}) {
       select: { totalCourseFee: true, discount: true, paidAmount: true, pendingAmount: true, courseMode: true, enrollmentDate: true },
     }),
   ])
+
+  const payments = paymentsRaw.filter(p => !p.enrollment?.isDraft && p.paymentStatus !== 'FAILED')
+  const govMap = await getSaleGovernanceMap(prisma, payments.map(p => p.enrollmentId))
 
   let collected = 0
   let pending = 0
@@ -290,37 +315,43 @@ async function getAuthorizedPaymentsForActor(prisma, actor, options = {}) {
 
   return {
     success: true,
-    payments: payments.map(p => ({
-      id: p.id,
-      enrollmentId: p.enrollmentId,
-      studentId: p.studentId,
-      studentCode: p.student?.studentCode || null,
-      studentName: p.student?.name || null,
-      studentEmail: p.student?.email || null,
-      studentMobile: p.student?.mobile || null,
-      courseId: p.courseId,
-      courseName: p.course?.name || null,
-      courseCategory: p.course?.category || null,
-      salespersonId: p.salespersonId,
-      salespersonName: p.salesperson?.name || null,
-      teamId: p.teamId,
-      teamName: p.team?.name || null,
-      amountPaid: toNumber(p.amountPaid),
-      dueAmount: toNumber(p.dueAmount),
-      totalCourseFee: toNumber(p.enrollment?.totalCourseFee),
-      enrollmentPaidAmount: toNumber(p.enrollment?.paidAmount),
-      enrollmentPendingAmount: toNumber(p.enrollment?.pendingAmount),
-      enrollmentStatus: p.enrollment?.paymentStatus || null,
-      saleStatus: p.Sale?.saleStatus || null,
-      paymentMode: p.paymentMode,
-      paymentStatus: p.paymentStatus,
-      cashfreeOrderId: p.cashfreeOrderId,
-      cashfreePaymentId: p.cashfreePaymentId,
-      razorpayPaymentId: p.razorpayPaymentId,
-      dueDate: p.dueDate,
-      paidAt: p.paidAt,
-      createdAt: p.createdAt,
-    })),
+    payments: payments.map(p => {
+      const gov = govMap.get(p.enrollmentId) || null
+      return {
+        id: p.id,
+        enrollmentId: p.enrollmentId,
+        studentId: p.studentId,
+        studentCode: p.student?.studentCode || null,
+        studentName: p.student?.name || null,
+        studentEmail: p.student?.email || null,
+        studentMobile: p.student?.mobile || null,
+        courseId: p.courseId,
+        courseName: p.course?.name || null,
+        courseCategory: p.course?.category || null,
+        salespersonId: p.salespersonId,
+        salespersonName: p.salesperson?.name || null,
+        teamId: p.teamId,
+        teamName: p.team?.name || null,
+        amountPaid: toNumber(p.amountPaid),
+        dueAmount: toNumber(p.dueAmount),
+        totalCourseFee: toNumber(p.enrollment?.totalCourseFee),
+        discount: toNumber(p.enrollment?.discount),
+        discountPct: gov?.discountPct ?? 0,
+        discountApprovalStatus: gov?.discountApprovalStatus || 'NONE',
+        enrollmentPaidAmount: toNumber(p.enrollment?.paidAmount),
+        enrollmentPendingAmount: toNumber(p.enrollment?.pendingAmount),
+        enrollmentStatus: p.enrollment?.paymentStatus || null,
+        saleStatus: p.Sale?.saleStatus || null,
+        paymentMode: p.paymentMode,
+        paymentStatus: p.paymentStatus,
+        cashfreeOrderId: p.cashfreeOrderId,
+        cashfreePaymentId: p.cashfreePaymentId,
+        razorpayPaymentId: p.razorpayPaymentId,
+        dueDate: p.dueDate,
+        paidAt: p.paidAt,
+        createdAt: p.createdAt,
+      }
+    }),
     summary: { collected, pending, overdue, total: collected + pending },
   }
 }
@@ -388,6 +419,18 @@ async function completeEnrollmentPayment(prisma, actor, idInput, input = {}, emi
 }
 
 async function settleExistingEnrollmentPayment(prisma, actor, enrollment, targetPayment, input = {}, emitSaleToDisplays = null) {
+  if (enrollment.isDraft) {
+    throw makeError('This sale was cancelled. Restore it before collecting payment.', 400)
+  }
+
+  const gov = (await getSaleGovernanceMap(prisma, [enrollment.id])).get(enrollment.id)
+  if (gov?.discountApprovalStatus === 'PENDING') {
+    throw makeError(`Discount (${gov.discountPct}%) awaits Team Leader or Manager approval before collecting payment.`, 400)
+  }
+  if (gov?.discountApprovalStatus === 'REJECTED') {
+    throw makeError('This deal discount was rejected. Edit the sale discount or get approval before collecting payment.', 400)
+  }
+
   const existingDiscount = toNumber(enrollment.discount)
   const addDiscount = Math.max(0, Number(input.discount) || 0)
   const netBeforeAddDiscount = Math.max(0, toNumber(enrollment.totalCourseFee) - existingDiscount)
@@ -517,6 +560,26 @@ async function settleExistingEnrollmentPayment(prisma, actor, enrollment, target
     enrollmentStatus: newEnrollmentStatus,
     saleStatus: newSaleStatus,
   }
+}
+
+async function completePaymentAuditWrapper(prisma, actor, idInput, input, emitSaleToDisplays) {
+  const result = await completeEnrollmentPayment(prisma, actor, idInput, input, emitSaleToDisplays)
+  if (result?.success) {
+    await writeCrmAuditLog(prisma, {
+      action: 'COMPLETE_PAYMENT',
+      entityType: 'PAYMENT',
+      entityId: result.paymentId || result.enrollmentId,
+      actor,
+      reason: input?.paymentMode ? `Completed via ${input.paymentMode}` : 'Payment completed',
+      metadata: {
+        enrollmentId: result.enrollmentId,
+        paidAmount: result.paidAmount,
+        pendingAmount: result.pendingAmount,
+        saleStatus: result.saleStatus,
+      },
+    })
+  }
+  return result
 }
 
 /**
@@ -808,12 +871,69 @@ async function createAuthorizedPayment(prisma, actor, body = {}, generateStudent
   }
 }
 
+/**
+ * Permanently delete an unverified/unpaid sale record and its linked pending enrollment rows.
+ * Non-admin sales members may only delete their own pending sales; Admins may delete any sale record.
+ */
+async function deleteSalesMemberSale(prisma, actor, recordId, { reason = null } = {}) {
+  const role = normalizeRole(actor)
+  if (!['SALES_MEMBER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
+    throw makeError('Forbidden: insufficient role to delete sale record', 403)
+  }
+  const target = await resolveSaleTarget(prisma, recordId)
+  await assertSaleMutableByActor(prisma, actor, target, { allowAdminsWhenPaid: true })
+
+  const { cleanId, sale, enrollment, linkedSales } = target
+  const enrollmentId = enrollment?.id || sale?.enrollmentId || null
+  await prisma.$transaction(async (tx) => {
+    if (enrollmentId) {
+      await tx.sale.deleteMany({ where: { enrollmentId } })
+      if (tx.paymentLink) {
+        await tx.paymentLink.deleteMany({ where: { enrollmentId } })
+      }
+      await tx.payment.deleteMany({ where: { enrollmentId } })
+      await tx.enrollment.delete({ where: { id: enrollmentId } })
+    } else if (sale) {
+      await tx.sale.delete({ where: { id: sale.id } })
+    }
+  })
+
+  await writeCrmAuditLog(prisma, {
+    action: 'DELETE_SALE',
+    entityType: 'ENROLLMENT',
+    entityId: enrollmentId || cleanId,
+    actor,
+    reason: reason || 'Permanent sale deletion',
+    metadata: {
+      saleId: sale?.id || linkedSales[0]?.id || cleanId,
+      studentName: enrollment?.student?.name || null,
+    },
+  })
+
+  return {
+    success: true,
+    deletedSaleId: sale?.id || linkedSales[0]?.id || cleanId,
+    deletedEnrollmentId: enrollmentId,
+    message: 'Sale record deleted successfully',
+  }
+}
+
 module.exports = {
   ALLOWED_PAYMENT_ADMIN_ROLES,
   VALID_PAYMENT_MODES,
+  resolveCourseForPayment,
+  normalizePaymentMode,
   recordSalesMemberSale,
+  deleteSalesMemberSale,
+  cancelSalesMemberSale,
+  restoreCancelledSale,
+  listCancelledSalesForActor,
+  editSalesMemberSale: (prisma, io, actor, recordId, body) =>
+    editSalesMemberSale(prisma, io, actor, recordId, body, { resolveCourseForPayment, normalizePaymentMode }),
+  listSaleDiscountApprovals,
+  reviewSaleDiscountDecision,
   getAuthorizedPaymentsForActor,
-  completeEnrollmentPayment,
+  completeEnrollmentPayment: completePaymentAuditWrapper,
   getAuthorizedPaymentOptions,
   createAuthorizedPayment,
 }

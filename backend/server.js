@@ -187,11 +187,37 @@ const {
 const {
   ALLOWED_PAYMENT_ADMIN_ROLES,
   recordSalesMemberSale,
+  deleteSalesMemberSale,
+  cancelSalesMemberSale,
+  restoreCancelledSale,
+  listCancelledSalesForActor,
+  editSalesMemberSale,
+  listSaleDiscountApprovals,
+  reviewSaleDiscountDecision,
   getAuthorizedPaymentsForActor,
   completeEnrollmentPayment,
   getAuthorizedPaymentOptions,
   createAuthorizedPayment,
 } = require('./services/payment-completion-service')
+const {
+  ensureCrmGovernanceSchema,
+  listCrmAuditLogs,
+  writeCrmAuditLog,
+  notifyLeadersAndAdmins,
+  createCrmNotification,
+  listCrmNotifications,
+  markCrmNotificationsRead,
+} = require('./services/crm-governance-service')
+const {
+  enrichLeadWithSla,
+  recordLeadActivity,
+  listLeadActivities,
+  addLeadNoteActivity,
+  findDuplicateLead,
+  handleDuplicateInquiryOnLead,
+  listDuplicateLeadGroups,
+  mergeLeadRecords,
+} = require('./services/lead-governance-service')
 
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
@@ -839,11 +865,17 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
+  else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
+  else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (/^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/payments')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
   else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER', 'SALES_MEMBER']
+  else if (path.startsWith('/api/leads')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER']
+  else if (path.startsWith('/api/crm/audit-logs')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
+  else if (path.startsWith('/api/crm/notifications')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/callbacks')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'MANAGER', 'HR', 'TEAM_MEMBER']
   else if (path === '/api/auth/me') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/session-check') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
@@ -1737,6 +1769,15 @@ async function routeRequest(req, res) {
           io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
           io.emit('NEW_LEAD', leadToBroadcast)
           console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
+          if (result.statusCode === 201) {
+            void notifyLeadersAndAdmins(prisma, io, {
+              type: 'NEW_LEAD',
+              title: 'New Google Form Lead',
+              message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
+              linkUrl: '/manager/leads',
+              metadata: { leadId: leadToBroadcast.id },
+            }).catch(() => {})
+          }
         }
       } catch (broadcastErr) {
         console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
@@ -2025,7 +2066,7 @@ async function routeRequest(req, res) {
     const { assignLeadsToTeamLeader } = require('./services/manager-service')
     const body = await readJsonBody(req)
     try {
-      const result = await assignLeadsToTeamLeader(prisma, actor, body)
+      const result = await assignLeadsToTeamLeader(prisma, actor, body, io)
       sendJson(res, 200, result)
     } catch (err) {
       const { isDbConnectionError, assignMockLeads } = require('./services/mock-store')
@@ -6773,7 +6814,7 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/sales/students/manual') {
     const body = await readJsonBody(req)
     try {
-      const result = await recordSalesMemberSale(prisma, actor, body, generateStudentCode)
+      const result = await recordSalesMemberSale(prisma, actor, body, generateStudentCode, io)
       if (result.saleStatus === 'SUCCESS') {
         try {
           const tlDetails = actor.teamId
@@ -6801,6 +6842,176 @@ async function routeRequest(req, res) {
       if (process.env.NODE_ENV !== 'production') {
         const { addMockSalesMemberSale } = require('./services/mock-store')
         sendJson(res, 201, addMockSalesMemberSale(actor, body))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // Option 1: List soft-cancelled deals for restore/audit
+  if (req.method === 'GET' && path === '/api/sales/cancelled') {
+    try {
+      sendJson(res, 200, await listCancelledSalesForActor(prisma, actor))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockCancelledSales } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockCancelledSales(actor))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // Option 1: List pending/reviewed high-discount approvals
+  if (req.method === 'GET' && path === '/api/sales/discount-approvals') {
+    try {
+      sendJson(res, 200, await listSaleDiscountApprovals(prisma, actor))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockDiscountApprovals } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockDiscountApprovals())
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  const salesDiscountDecisionMatch = path.match(/^\/api\/sales\/records\/([^/]+)\/discount-decision$/)
+  if (req.method === 'POST' && salesDiscountDecisionMatch) {
+    const recordId = decodeURIComponent(salesDiscountDecisionMatch[1])
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await reviewSaleDiscountDecision(prisma, io, actor, recordId, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, reviewMockDiscountDecision } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = reviewMockDiscountDecision(actor, recordId, body)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  const salesRestoreMatch = path.match(/^\/api\/sales\/records\/([^/]+)\/restore$/)
+  if (req.method === 'POST' && salesRestoreMatch) {
+    const recordId = decodeURIComponent(salesRestoreMatch[1])
+    try {
+      sendJson(res, 200, await restoreCancelledSale(prisma, io, actor, recordId))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, restoreMockCancelledSale } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = restoreMockCancelledSale(actor, recordId)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  const salesRecordMatch = path.match(/^\/api\/sales\/records\/([^/]+)$/)
+  if (req.method === 'PATCH' && salesRecordMatch) {
+    const recordId = decodeURIComponent(salesRecordMatch[1])
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await editSalesMemberSale(prisma, io, actor, recordId, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, editMockSalesMemberSale } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = editMockSalesMemberSale(actor, recordId, body)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'DELETE' && salesRecordMatch) {
+    const recordId = decodeURIComponent(salesRecordMatch[1])
+    const body = await readJsonBody(req)
+    const hardDelete = url.searchParams.get('mode') === 'hard' || body?.permanent === true
+    if (hardDelete && !['ADMIN', 'SUPER_ADMIN'].includes(String(actor?.role || '').toUpperCase())) {
+      sendJson(res, 403, { success: false, message: 'Permanent delete is restricted to Admin' })
+      return
+    }
+    try {
+      const result = hardDelete
+        ? await deleteSalesMemberSale(prisma, actor, recordId, { reason: body?.reason })
+        : await cancelSalesMemberSale(prisma, io, actor, recordId, { reason: body?.reason, notes: body?.notes })
+      sendJson(res, 200, result)
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, deleteMockSalesMemberSale, cancelMockSalesMemberSale } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = hardDelete
+          ? deleteMockSalesMemberSale(actor, recordId)
+          : cancelMockSalesMemberSale(actor, recordId, { reason: body?.reason, notes: body?.notes })
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // Option 1 & 2: General CRM Audit Logs & Notifications
+  if (req.method === 'GET' && path === '/api/crm/audit-logs') {
+    try {
+      const result = await listCrmAuditLogs(prisma, actor, {
+        action: url.searchParams.get('action') || undefined,
+        entityType: url.searchParams.get('entityType') || undefined,
+        search: url.searchParams.get('search') || undefined,
+        limit: url.searchParams.get('limit') || 80,
+      })
+      sendJson(res, 200, result)
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockAuditLogs } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockAuditLogs({
+          action: url.searchParams.get('action') || undefined,
+          search: url.searchParams.get('search') || undefined,
+        }))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/crm/notifications') {
+    try {
+      sendJson(res, 200, await listCrmNotifications(prisma, actor))
+    } catch (err) {
+      const { isDbConnectionError, listMockCrmNotifications } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockCrmNotifications(actor))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/crm/notifications/read') {
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await markCrmNotificationsRead(prisma, actor, body?.notificationId || null))
+    } catch (err) {
+      const { isDbConnectionError, markMockCrmNotificationsRead } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, markMockCrmNotificationsRead(actor, body?.notificationId || null))
         return
       }
       sendJson(res, 500, { success: false, message: err.message })
@@ -6988,6 +7199,78 @@ async function routeRequest(req, res) {
   }
 
   // ═══════════════ LEAD MANAGEMENT ═══════════════
+  // Option 2: Duplicate lead detection & merge (Admin / Manager)
+  if (req.method === 'GET' && path === '/api/leads/duplicates') {
+    if (!['ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(String(actor?.role || '').toUpperCase())) {
+      sendJson(res, 403, { success: false, message: 'Forbidden: restricted to Admin and Manager' })
+      return
+    }
+    try {
+      sendJson(res, 200, await listDuplicateLeadGroups(prisma))
+    } catch (err) {
+      const { isDbConnectionError, listMockDuplicateLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockDuplicateLeads())
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/leads/merge') {
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await mergeLeadRecords(prisma, io, actor, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, mergeMockLeads } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = mergeMockLeads(actor, body)
+        sendJson(res, mockRes.statusCode || (mockRes.success ? 200 : 400), mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  const leadActivitiesMatch = path.match(/^\/api\/leads\/([^/]+)\/activities$/)
+  if (req.method === 'GET' && leadActivitiesMatch) {
+    const leadId = decodeURIComponent(leadActivitiesMatch[1])
+    try {
+      sendJson(res, 200, await listLeadActivities(prisma, actor, leadId))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockLeadActivities } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = listMockLeadActivities(leadId)
+        sendJson(res, mockRes.statusCode || 200, mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  if (req.method === 'POST' && leadActivitiesMatch) {
+    const leadId = decodeURIComponent(leadActivitiesMatch[1])
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 201, await addLeadNoteActivity(prisma, io, actor, leadId, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, addMockLeadNoteActivity } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = addMockLeadNoteActivity(actor, leadId, body)
+        sendJson(res, mockRes.statusCode || 201, mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
@@ -7012,7 +7295,7 @@ async function routeRequest(req, res) {
       ])
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => ({
+        leads: leads.map(l => enrichLeadWithSla({
           ...l,
           leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
         })),
@@ -7024,13 +7307,21 @@ async function routeRequest(req, res) {
     return
   }
 
-  // Admin: Create lead(s) — supports single or bulk
+  // Admin: Create lead(s) — supports single or bulk with automatic duplicate check
   if (req.method === 'POST' && path === '/api/admin/leads') {
     const body = await readJsonBody(req)
     const leadsData = Array.isArray(body.leads) ? body.leads : [body]
     const created = []
+    let mergedDuplicates = 0
     try {
       for (const ld of leadsData) {
+        const dup = ld.allowDuplicate ? null : await findDuplicateLead(prisma, { mobile: ld.mobile || ld.phone, email: ld.email })
+        if (dup) {
+          const merged = await handleDuplicateInquiryOnLead(prisma, io, dup, { ...ld, source: ld.source || 'manual' }, actor)
+          created.push(merged)
+          mergedDuplicates++
+          continue
+        }
         const lead = await prisma.lead.create({
           data: {
             name: ld.name || 'Unknown',
@@ -7043,6 +7334,12 @@ async function routeRequest(req, res) {
             teamId: ld.teamId || null,
           },
         })
+        await recordLeadActivity(prisma, {
+          leadId: lead.id,
+          type: 'CREATED',
+          title: `Lead created (${lead.source})`,
+          actor,
+        })
         created.push(lead)
       }
     } catch {
@@ -7051,7 +7348,7 @@ async function routeRequest(req, res) {
         created.push(addMockLead(ld))
       }
     }
-    sendJson(res, 201, { success: true, leads: created, count: created.length })
+    sendJson(res, 201, { success: true, leads: created, count: created.length, mergedDuplicates })
     return
   }
 
@@ -7065,10 +7362,36 @@ async function routeRequest(req, res) {
     }
     try {
       // Find the team leader's team
-      const team = await prisma.team.findFirst({ where: { teamLeaderId } })
+      const team = await prisma.team.findFirst({ where: { teamLeaderId }, include: { teamLeader: { select: { id: true, name: true, email: true } } } })
       const updated = await prisma.lead.updateMany({
         where: { id: { in: leadIds } },
-        data: { assignedToId: teamLeaderId, teamId: team?.id || null },
+        data: { assignedToId: teamLeaderId, teamId: team?.id || null, updatedAt: new Date() },
+      })
+      for (const lid of leadIds) {
+        await recordLeadActivity(prisma, {
+          leadId: lid,
+          type: 'ASSIGNED_TO_TL',
+          title: `Assigned to TL: ${team?.teamLeader?.name || 'Team Leader'}`,
+          actor,
+          metadata: { teamLeaderId, teamId: team?.id || null },
+        })
+      }
+      await writeCrmAuditLog(prisma, {
+        action: 'ASSIGN_LEAD_TO_TL',
+        entityType: 'LEAD',
+        entityId: leadIds.length === 1 ? leadIds[0] : `${leadIds.length}-leads`,
+        actor,
+        reason: `Admin assigned ${updated.count} lead(s) to ${team?.teamLeader?.name || teamLeaderId}`,
+        metadata: { leadIds, teamLeaderId },
+      })
+      await createCrmNotification(prisma, io, {
+        userId: teamLeaderId,
+        type: 'LEAD_ASSIGNED',
+        title: 'New Leads Assigned',
+        message: `${actor?.name || 'Admin'} assigned ${updated.count} lead(s) to you.`,
+        linkUrl: '/leads',
+        recipientEmail: team?.teamLeader?.email || null,
+        recipientName: team?.teamLeader?.name || null,
       })
       sendJson(res, 200, { success: true, updatedCount: updated.count })
     } catch {
@@ -7090,6 +7413,7 @@ async function routeRequest(req, res) {
   // Admin: Update lead (PATCH)
   if (req.method === 'PATCH' && adminLeadDeleteMatch) {
     const body = await readJsonBody(req)
+    const prevLead = await prisma.lead.findUnique({ where: { id: adminLeadDeleteMatch[1] } })
     const lead = await prisma.lead.update({
       where: { id: adminLeadDeleteMatch[1] },
       data: {
@@ -7098,10 +7422,26 @@ async function routeRequest(req, res) {
         ...(body.email !== undefined && { email: body.email || null }),
         ...(body.status && { status: body.status }),
         ...(body.source && { source: body.source }),
+        updatedAt: new Date(),
       },
       include: { assignedTo: true, courseInterested: true },
     })
-    sendJson(res, 200, { success: true, lead })
+    if (body.status && prevLead && body.status !== prevLead.status) {
+      await recordLeadActivity(prisma, {
+        leadId: lead.id,
+        type: 'STATUS_CHANGE',
+        title: `Status updated: ${prevLead.status} → ${body.status}`,
+        actor,
+      })
+      await writeCrmAuditLog(prisma, {
+        action: 'UPDATE_LEAD_STATUS',
+        entityType: 'LEAD',
+        entityId: lead.id,
+        actor,
+        reason: `${prevLead.status} → ${body.status}`,
+      })
+    }
+    sendJson(res, 200, { success: true, lead: enrichLeadWithSla(lead) })
     return
   }
 
@@ -7131,7 +7471,7 @@ async function routeRequest(req, res) {
       ])
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => ({
+        leads: leads.map(l => enrichLeadWithSla({
           ...l,
           leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
         })),
@@ -7185,7 +7525,33 @@ async function routeRequest(req, res) {
       }
       const updated = await prisma.lead.updateMany({
         where: leadScope,
-        data: { assignedToId: memberId },
+        data: { assignedToId: memberId, updatedAt: new Date() },
+      })
+      for (const lid of leadIds) {
+        await recordLeadActivity(prisma, {
+          leadId: lid,
+          type: 'ASSIGNED_TO_MEMBER',
+          title: `Assigned to Sales Employee: ${member.name}`,
+          actor,
+          metadata: { memberId, teamId: team.id },
+        })
+      }
+      await writeCrmAuditLog(prisma, {
+        action: 'ASSIGN_LEAD_TO_MEMBER',
+        entityType: 'LEAD',
+        entityId: leadIds.length === 1 ? leadIds[0] : `${leadIds.length}-leads`,
+        actor,
+        reason: `TL assigned ${updated.count} lead(s) to ${member.name}`,
+        metadata: { leadIds, memberId },
+      })
+      await createCrmNotification(prisma, io, {
+        userId: member.id,
+        type: 'LEAD_ASSIGNED',
+        title: 'New Leads Assigned to You',
+        message: `${actor?.name || 'Team Leader'} assigned ${updated.count} lead(s) to you.`,
+        linkUrl: '/leads',
+        recipientEmail: member.email || null,
+        recipientName: member.name || null,
       })
       sendJson(res, 200, { success: true, updatedCount: updated.count, memberName: member.name })
     } catch (err) {
@@ -7200,13 +7566,21 @@ async function routeRequest(req, res) {
     return
   }
 
-  // Team Leader: Create leads (bulk upload)
+  // Team Leader: Create leads (bulk upload with duplicate detection)
   if (req.method === 'POST' && path === '/api/team-leader/leads') {
     const body = await readJsonBody(req)
     const leadsData = Array.isArray(body.leads) ? body.leads : [body]
     const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
     const created = []
+    let mergedDuplicates = 0
     for (const ld of leadsData) {
+      const dup = ld.allowDuplicate ? null : await findDuplicateLead(prisma, { mobile: ld.mobile || ld.phone, email: ld.email })
+      if (dup) {
+        const merged = await handleDuplicateInquiryOnLead(prisma, io, dup, { ...ld, source: ld.source || 'manual' }, actor)
+        created.push(merged)
+        mergedDuplicates++
+        continue
+      }
       const lead = await prisma.lead.create({
         data: {
           name: ld.name || 'Unknown',
@@ -7219,9 +7593,15 @@ async function routeRequest(req, res) {
           teamId: team?.id || null,
         },
       })
+      await recordLeadActivity(prisma, {
+        leadId: lead.id,
+        type: 'CREATED',
+        title: `Lead added by Team Leader (${lead.source})`,
+        actor,
+      })
       created.push(lead)
     }
-    sendJson(res, 201, { success: true, leads: created, count: created.length })
+    sendJson(res, 201, { success: true, leads: created, count: created.length, mergedDuplicates })
     return
   }
 
@@ -7246,10 +7626,26 @@ async function routeRequest(req, res) {
           ...(body.email !== undefined && { email: body.email || null }),
           ...(body.status && { status: body.status }),
           ...(body.source && { source: body.source }),
+          updatedAt: new Date(),
         },
         include: { assignedTo: true, courseInterested: true },
       })
-      sendJson(res, 200, { success: true, lead: updated })
+      if (body.status && body.status !== lead.status) {
+        await recordLeadActivity(prisma, {
+          leadId: lead.id,
+          type: 'STATUS_CHANGE',
+          title: `Status updated: ${lead.status} → ${body.status}`,
+          actor,
+        })
+        await writeCrmAuditLog(prisma, {
+          action: 'UPDATE_LEAD_STATUS',
+          entityType: 'LEAD',
+          entityId: lead.id,
+          actor,
+          reason: `${lead.status} → ${body.status}`,
+        })
+      }
+      sendJson(res, 200, { success: true, lead: enrichLeadWithSla(updated) })
     } catch (err) {
       const { isDbConnectionError, updateMockLead } = require('./services/mock-store')
       if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
@@ -7280,10 +7676,26 @@ async function routeRequest(req, res) {
           ...(body.name && { name: body.name }),
           ...(body.mobile && { mobile: body.mobile }),
           ...(body.email !== undefined && { email: body.email || null }),
+          updatedAt: new Date(),
         },
         include: { assignedTo: true, courseInterested: true },
       })
-      sendJson(res, 200, { success: true, lead: updated })
+      if (body.status && body.status !== lead.status) {
+        await recordLeadActivity(prisma, {
+          leadId: lead.id,
+          type: 'STATUS_CHANGE',
+          title: `Status updated: ${lead.status} → ${body.status}`,
+          actor,
+        })
+        await writeCrmAuditLog(prisma, {
+          action: 'UPDATE_LEAD_STATUS',
+          entityType: 'LEAD',
+          entityId: lead.id,
+          actor,
+          reason: `${lead.status} → ${body.status}`,
+        })
+      }
+      sendJson(res, 200, { success: true, lead: enrichLeadWithSla(updated) })
     } catch (err) {
       const { isDbConnectionError, updateMockLead } = require('./services/mock-store')
       if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
@@ -8481,6 +8893,9 @@ function emitSaleToDisplays(salePayload) {
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
+  ensureCrmGovernanceSchema(prisma).catch(err => {
+    console.warn('[crm-governance] Deferred schema ensure:', err.message)
+  })
   startFirebaseAttendanceAutoSync(prisma)
   startRealtimeLeadsListener(prisma)
 
