@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { AddPaymentModal } from '@/components/payments/add-payment-modal'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -203,6 +204,8 @@ export default function ManagerPaymentsPage() {
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
       )}
+
+      <DiscountApprovalsPanel onDecision={loadPayments} />
 
       {/* Table */}
       <Card className="border border-gray-200 dark:border-gray-800">

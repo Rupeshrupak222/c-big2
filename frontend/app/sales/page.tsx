@@ -7,6 +7,11 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { TrendingUp, DollarSign, ShoppingCart, Users, Download, RefreshCw, Trophy, Target, BookOpen, Loader2, AlertCircle, Plus, Clock } from 'lucide-react'
+import { SaleDeleteAction, SaleDiscountBadge } from '@/components/employee-dashboard/sale-delete-action'
+import { CancelledSalesPanel } from '@/components/employee-dashboard/cancelled-sales-panel'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
+import { AuditLogPanel } from '@/components/admin/audit-log-panel'
+import type { SaleDeletionRecord } from '@/lib/sales-api'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { formatCurrency, getInitials } from '@/lib/utils'
 import { getAuthRole, authFetch } from '@/lib/auth'
@@ -21,6 +26,9 @@ function EmployeeSales() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showAddSale, setShowAddSale] = useState(false)
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
+  const [cancelledRefresh, setCancelledRefresh] = useState(0)
+  const [deleteError, setDeleteError] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -89,12 +97,19 @@ function EmployeeSales() {
       {/* Recent Sales */}
       {salesRows.length > 0 && (
         <Card className="border border-gray-200 dark:border-gray-800">
-          <CardHeader><CardTitle className="text-base font-bold">My Recorded Sales</CardTitle></CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-3">
+            <CardTitle className="text-base font-bold">My Recorded Sales</CardTitle>
+            {deleteError && (
+              <span className="text-xs font-medium text-red-600 dark:text-red-400">{deleteError}</span>
+            )}
+          </CardHeader>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="bg-gray-50 dark:bg-gray-800/60">
-                  {['Student','Course','Deal Amount','Paid','Approval Status'].map(h => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{h}</th>)}
+                  {['Student','Course','Deal Amount','Paid','Approval Status','Action'].map(h => (
+                    <th key={h} className={`px-4 py-3 text-xs font-semibold text-gray-400 uppercase ${h === 'Action' ? 'text-right' : 'text-left'}`}>{h}</th>
+                  ))}
                 </tr></thead>
                 <tbody>
                   {salesRows.slice(0, 20).map((e: any) => {
@@ -106,9 +121,20 @@ function EmployeeSales() {
                         <td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">{formatCurrency(Number(e.amount ?? e.totalCourseFee ?? 0))}</td>
                         <td className="px-4 py-3 font-semibold text-emerald-600">{formatCurrency(Number(e.paidAmount ?? 0))}</td>
                         <td className="px-4 py-3">
-                          <Badge className={`text-[10px] border-0 ${isVerified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                            {isVerified ? 'Verified' : 'Pending Payment'}
-                          </Badge>
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge className={`text-[10px] border-0 ${isVerified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                              {isVerified ? 'Verified' : 'Pending Payment'}
+                            </Badge>
+                            <SaleDiscountBadge status={e.discountApprovalStatus} pct={e.discountPct} />
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <SaleDeleteAction
+                            sale={e}
+                            onDeleted={async () => { setCancelledRefresh(k => k + 1); await load() }}
+                            onEdit={setEditingSale}
+                            onError={setDeleteError}
+                          />
                         </td>
                       </tr>
                     )
@@ -128,7 +154,14 @@ function EmployeeSales() {
         </div>
       )}
 
-      <AddSaleModal open={showAddSale} onClose={() => setShowAddSale(false)} onSuccess={() => { void load() }} />
+      <CancelledSalesPanel onRestored={load} refreshKey={cancelledRefresh} />
+
+      <AddSaleModal
+        open={showAddSale || Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => { setShowAddSale(false); setEditingSale(null) }}
+        onSuccess={() => { setCancelledRefresh(k => k + 1); void load() }}
+      />
     </div>
   )
 }
@@ -448,6 +481,10 @@ export default function SalesPage() {
               </CardContent>
             </Card>
           )}
+
+          <DiscountApprovalsPanel onDecision={load} />
+          <CancelledSalesPanel onRestored={load} />
+          <AuditLogPanel />
         </>
       )}
     </div>

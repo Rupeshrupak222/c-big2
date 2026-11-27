@@ -1,3 +1,6 @@
+const { getSaleGovernanceMap } = require('./crm-governance-service')
+const { enrichLeadWithSla } = require('./lead-governance-service')
+
 function toNumber(value) {
   if (value === null || value === undefined) return 0
   return Number(value)
@@ -66,7 +69,7 @@ async function getAdminDashboard(prisma, month = null) {
       const overdue = rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10)
       return { count: overdue.length, amount: overdue.reduce((sum, e) => sum + Number(e.pendingAmount), 0) }
     }),
-    prisma.sale.count(),
+    prisma.sale.count({ where: { saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false } } }),
     prisma.enrollment.groupBy({ by: ['studentId'], where: enrollWhere, _count: { id: true } }).then(r => r.length),
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] }, email: { notIn: ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com'] } } }),
     prisma.lead.count({ where: { firebaseId: null } }),
@@ -318,13 +321,13 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
       orderBy: { createdAt: 'desc' },
     }),
     prisma.payment.findMany({
-      where: { teamId: team.id },
+      where: { teamId: team.id, paymentStatus: { not: 'FAILED' }, enrollment: { isDraft: false } },
       include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
       take: 20,
     }),
     prisma.sale.findMany({
-      where: { teamId: team.id, ...saleDateFilter },
+      where: { teamId: team.id, saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false }, ...saleDateFilter },
       include: { course: true, salesperson: true, team: true },
     }),
     prisma.revenueTarget.findUnique({
@@ -453,15 +456,19 @@ async function getSalesDashboard(prisma, salespersonId) {
   const currentMonth = now.getMonth() + 1
   const currentYear = now.getFullYear()
 
-  const [leads, enrollments, payments, sales, memberTarget] = await Promise.all([
+  const [leads, enrollments, cancelledCount, payments, sales, memberTarget] = await Promise.all([
     prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
-    prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.sale.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true, enrollment: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.enrollment.findMany({ where: { salespersonId, isDraft: false }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.enrollment.count({ where: { salespersonId, isDraft: true } }).catch(() => 0),
+    prisma.payment.findMany({ where: { salespersonId, paymentStatus: { not: 'FAILED' }, enrollment: { isDraft: false } }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.sale.findMany({ where: { salespersonId, saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false } }, include: { student: true, course: true, team: true, salesperson: true, enrollment: { include: { payments: { select: { paymentMode: true }, take: 1 } } } }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.revenueTarget.findUnique({
       where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
     }).catch(() => null),
   ])
+
+  const govMap = await getSaleGovernanceMap(prisma, enrollments.map(e => e.id))
+  const enrichedLeads = leads.map(l => enrichLeadWithSla(l))
 
   const verifiedSales = sales.filter(s => s.saleStatus === 'SUCCESS')
   const pendingSales = sales.filter(s => s.saleStatus === 'PARTIAL')
@@ -498,18 +505,29 @@ async function getSalesDashboard(prisma, salespersonId) {
     return sum + Math.max(0, fee - discount - paid)
   }, 0)
 
-  const recentSales = sales.slice(0, 15).map(s => ({
-    id: s.id,
-    enrollmentId: s.enrollmentId,
-    studentName: s.student?.name || 'Student',
-    courseName: s.course?.name || 'Course',
-    amount: toNumber(s.amount),
-    paidAmount: toNumber(s.enrollment?.paidAmount),
-    pendingAmount: toNumber(s.enrollment?.pendingAmount),
-    saleStatus: s.saleStatus,
-    paymentStatus: s.enrollment?.paymentStatus || 'PENDING',
-    createdAt: s.createdAt,
-  }))
+  const recentSales = sales.slice(0, 15).map(s => {
+    const gov = govMap.get(s.enrollmentId) || null
+    return {
+      id: s.id,
+      enrollmentId: s.enrollmentId,
+      courseId: s.courseId,
+      studentName: s.student?.name || 'Student',
+      studentMobile: s.student?.mobile || '',
+      studentEmail: s.student?.email || '',
+      courseName: s.course?.name || 'Course',
+      totalCourseFee: toNumber(s.enrollment?.totalCourseFee ?? s.amount),
+      discount: toNumber(s.enrollment?.discount ?? 0),
+      discountPct: gov?.discountPct ?? 0,
+      discountApprovalStatus: gov?.discountApprovalStatus || 'NONE',
+      paymentMode: s.enrollment?.payments?.[0]?.paymentMode || s.enrollment?.courseMode || 'offline',
+      amount: toNumber(s.amount),
+      paidAmount: toNumber(s.enrollment?.paidAmount),
+      pendingAmount: toNumber(s.enrollment?.pendingAmount),
+      saleStatus: s.saleStatus,
+      paymentStatus: s.enrollment?.paymentStatus || 'PENDING',
+      createdAt: s.createdAt,
+    }
+  })
 
   return {
     success: true,
@@ -526,12 +544,13 @@ async function getSalesDashboard(prisma, salespersonId) {
       totalDealValue,
       ownPendingPayments,
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
-      ownLeads: leads.length,
+      ownLeads: enrichedLeads.length,
       ownSales: sales.length,
       verifiedSalesCount: verifiedSales.length,
       pendingSalesCount: pendingSales.length,
+      cancelledSalesCount: cancelledCount,
     },
-    leads,
+    leads: enrichedLeads,
     enrolledStudents: enrollments.map(formatEnrollment),
     courseSales: buildCourseSales(verifiedSales.length > 0 ? verifiedSales : sales),
     recentSales,
@@ -562,7 +581,7 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
   ])
   return {
     success: true,
-    leads: leads.map(l => ({
+    leads: leads.map(l => enrichLeadWithSla({
       ...l,
       leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
     })),

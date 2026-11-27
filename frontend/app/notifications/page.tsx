@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -9,6 +9,7 @@ import { ToastContainer, useToast } from '@/components/ui/toast'
 import { Bell, Check, Trash2, RefreshCw, Zap } from 'lucide-react'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { hrApi } from '@/lib/hr-api'
+import { useNotifications } from '@/lib/notifications-store'
 import { createClient } from '@/lib/supabase/client'
 import type { Announcement } from '@/types/hr'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
@@ -23,19 +24,23 @@ export default function NotificationsPage() {
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set())
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set())
   const { toasts, addToast, removeToast } = useToast()
+  const { notifications: crmAlerts, markRead: markCrmRead, markAllRead: markAllCrmRead, refreshNotifications } = useNotifications()
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const result = await hrApi<AnnouncementsPayload>('/announcements')
+      const [result] = await Promise.all([
+        hrApi<AnnouncementsPayload>('/announcements'),
+        refreshNotifications(),
+      ])
       setData(result)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load notifications')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [refreshNotifications])
 
   // Initial load
   useEffect(() => { void reload() }, [reload])
@@ -90,6 +95,7 @@ export default function NotificationsPage() {
 
   function handleMarkAllRead() {
     setReadIds(new Set(notifications.map(n => n.id)))
+    markAllCrmRead()
     addToast({ title: 'All Marked Read', description: 'All notifications marked as read.', type: 'success' })
   }
 
@@ -164,8 +170,37 @@ export default function NotificationsPage() {
         </Card>
       )}
 
+      {/* CRM Workflow Alerts */}
+      {crmAlerts.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-gray-500">CRM Workflow Alerts</h2>
+            <Badge variant="outline" className="text-xs">{crmAlerts.filter(a => !a.isRead).length} unread</Badge>
+          </div>
+          {crmAlerts.map(alert => (
+            <Card key={alert.id} className={`border shadow-sm ${!alert.isRead ? 'border-l-4 border-l-orange-500 bg-orange-50/70 dark:bg-orange-950/10' : 'border-gray-100 dark:border-gray-800'}`}>
+              <CardContent className="p-4 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-semibold text-sm text-gray-900 dark:text-white">{alert.title}</h3>
+                    {!alert.isRead && <Badge className="text-[10px] bg-orange-500 text-white border-0">New</Badge>}
+                  </div>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">{alert.message}</p>
+                  <p className="text-[10px] text-gray-400 mt-1">{alert.createdAt.toLocaleString('en-IN')}</p>
+                </div>
+                {!alert.isRead && (
+                  <Button variant="ghost" size="sm" onClick={() => markCrmRead(alert.id)} title="Mark alert as read">
+                    <Check className="h-4 w-4 text-green-600" />
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
       {/* Empty */}
-      {!error && !loading && notifications.length === 0 && (
+      {!error && !loading && notifications.length === 0 && crmAlerts.length === 0 && (
         <Card className="border-0 shadow-lg">
           <CardContent className="text-center py-16">
             <Bell className="mx-auto h-16 w-16 text-gray-300 mb-4" />

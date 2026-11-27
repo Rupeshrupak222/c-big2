@@ -10,6 +10,7 @@ import { authFetch, getAuthUserId, syncCurrentUserProfile } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { AddPaymentModal } from '@/components/payments/add-payment-modal'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
 import { apiUrl } from '@/lib/api-base'
 import { TLPendingPayments } from './tl-pending-payments'
 
@@ -578,6 +579,7 @@ export function TLPayments() {
           ))}
         </div>
       </div>
+      <DiscountApprovalsPanel onDecision={loadOptions} />
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardContent className="p-0">
           <div className="overflow-x-auto">

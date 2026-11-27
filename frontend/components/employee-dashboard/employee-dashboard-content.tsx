@@ -13,6 +13,8 @@ import { formatCurrency } from '@/lib/utils'
 import { ClientOnly } from '@/components/providers/client-only'
 import { getProfile } from '@/lib/profile-store'
 import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import { SaleDeleteAction, SaleDiscountBadge } from '@/components/employee-dashboard/sale-delete-action'
+import type { SaleDeletionRecord } from '@/lib/sales-api'
 import Link from 'next/link'
 
 export interface EmployeeDashboardData {
@@ -72,6 +74,8 @@ export function EmployeeDashboardContent() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showAddSale, setShowAddSale] = useState(false)
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
+  const [deleteSaleError, setDeleteSaleError] = useState('')
 
   const fetchDashboard = async () => {
     setLoading(true)
@@ -231,7 +235,15 @@ export function EmployeeDashboardContent() {
               <h3 className="text-base font-bold text-gray-900 dark:text-white">Recent Sales</h3>
               <span className="text-xs text-gray-400">{recentSales.length} total</span>
             </div>
-            <RecentSalesList sales={recentSales} />
+            {deleteSaleError && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400 mb-3">{deleteSaleError}</p>
+            )}
+            <RecentSalesList
+              sales={recentSales}
+              onDeleted={fetchDashboard}
+              onEdit={setEditingSale}
+              onDeleteError={setDeleteSaleError}
+            />
           </motion.div>
 
           {/* Feedback Widget */}
@@ -239,7 +251,12 @@ export function EmployeeDashboardContent() {
         </div>
       </div>
 
-      <AddSaleModal open={showAddSale} onClose={() => setShowAddSale(false)} onSuccess={fetchDashboard} />
+      <AddSaleModal
+        open={showAddSale || Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => { setShowAddSale(false); setEditingSale(null) }}
+        onSuccess={fetchDashboard}
+      />
     </div>
   )
 }
@@ -414,7 +431,17 @@ function CourseSalesList({ courseSales }: { courseSales: any[] }) {
 }
 
 // ── Recent Sales List ──
-function RecentSalesList({ sales }: { sales: any[] }) {
+function RecentSalesList({
+  sales,
+  onDeleted,
+  onEdit,
+  onDeleteError,
+}: {
+  sales: any[]
+  onDeleted: () => Promise<void> | void
+  onEdit: (sale: SaleDeletionRecord) => void
+  onDeleteError: (message: string) => void
+}) {
   if (sales.length === 0) return <p className="text-sm text-gray-400 text-center py-6">No sales recorded yet</p>
 
   return (
@@ -432,10 +459,20 @@ function RecentSalesList({ sales }: { sales: any[] }) {
             </div>
             <div className="text-right">
               <p className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">{formatCurrency(Number(s.amount ?? s.paidAmount ?? 0))}</p>
-              <span className={`text-[10px] font-semibold ${isVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
-                {isVerified ? 'Verified' : 'Pending Payment'}
-              </span>
+              <div className="flex flex-col items-end gap-0.5">
+                <span className={`text-[10px] font-semibold ${isVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
+                  {isVerified ? 'Verified' : 'Pending Payment'}
+                </span>
+                <SaleDiscountBadge status={s.discountApprovalStatus} pct={s.discountPct} />
+              </div>
             </div>
+            <SaleDeleteAction
+              sale={s}
+              onDeleted={onDeleted}
+              onEdit={onEdit}
+              onError={onDeleteError}
+              compact
+            />
           </div>
         )
       })}

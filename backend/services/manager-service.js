@@ -3,6 +3,8 @@
  */
 
 const { isLeadGenUser, getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
+const { enrichLeadWithSla, recordLeadActivity } = require('./lead-governance-service')
+const { writeCrmAuditLog, createCrmNotification } = require('./crm-governance-service')
 
 const NON_SALES_ROLES = new Set(['LEAD_GEN_TEAM_LEADER', 'LEAD_GEN_EMPLOYEE', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'])
 const NON_SALES_DEPT_KEYWORDS = ['hr', 'human resources', 'tech', 'technology', 'engineering', 'operations', 'management', 'lead gen']
@@ -326,7 +328,7 @@ async function getManagerLeads(prisma, actor, options = {}) {
     orderBy: { createdAt: 'desc' },
   })
 
-  const enrichedLeads = leads.map(l => ({
+  const enrichedLeads = leads.map(l => enrichLeadWithSla({
     ...l,
     leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
   }))
@@ -336,6 +338,10 @@ async function getManagerLeads(prisma, actor, options = {}) {
     count: enrichedLeads.length,
     leads: enrichedLeads,
     leadGenList: leadGenEntries,
+    slaSummary: {
+      breached: enrichedLeads.filter(l => l.slaStatus === 'BREACHED').length,
+      atRisk: enrichedLeads.filter(l => l.slaStatus === 'AT_RISK').length,
+    },
   }
 }
 
@@ -343,7 +349,7 @@ async function getManagerLeads(prisma, actor, options = {}) {
  * Assign leads to a Team Leader by Manager:
  * Sets lead.teamId = team.id and lead.assignedToId = teamLeader.id
  */
-async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId }) {
+async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId }, io = null) {
   if (!Array.isArray(leadIds) || leadIds.length === 0) {
     throw new Error('leadIds array is required')
   }
@@ -396,7 +402,38 @@ async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId })
     data: {
       teamId: team.id,
       assignedToId: teamLeaderId,
+      updatedAt: new Date(),
     },
+  })
+
+  for (const leadId of leadIds) {
+    await recordLeadActivity(prisma, {
+      leadId,
+      type: 'ASSIGNED_TO_TL',
+      title: `Assigned to Sales TL: ${team.teamLeader?.name || 'Team Leader'} (${team.name})`,
+      actor,
+      metadata: { teamId: team.id, teamLeaderId },
+    })
+  }
+
+  await writeCrmAuditLog(prisma, {
+    action: 'ASSIGN_LEAD_TO_TL',
+    entityType: 'LEAD',
+    entityId: leadIds.length === 1 ? leadIds[0] : `${leadIds.length}-leads`,
+    actor,
+    reason: `Assigned ${result.count} lead(s) to ${team.teamLeader?.name || 'Team Leader'}`,
+    metadata: { leadIds, teamLeaderId, teamId: team.id },
+  })
+
+  await createCrmNotification(prisma, io, {
+    userId: teamLeaderId,
+    type: 'LEAD_ASSIGNED',
+    title: 'New Leads Assigned to Your Team',
+    message: `${actor?.name || 'Manager'} assigned ${result.count} lead(s) to ${team.name}.`,
+    linkUrl: '/leads',
+    metadata: { count: result.count, teamId: team.id },
+    recipientEmail: team.teamLeader?.email || null,
+    recipientName: team.teamLeader?.name || null,
   })
 
   return {

@@ -14,6 +14,7 @@
 
 const crypto = require('crypto')
 const { isLeadGenUser, getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
+const { recordLeadActivity, handleDuplicateInquiryOnLead, normalizePhone10 } = require('./lead-governance-service')
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -358,13 +359,13 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     }
   }
 
-  // ── 4. Level 2: Phone duplicate check ─────────────────────────────────────────
-  // Look for an existing lead with the same phone number created in the last 30 days.
-  // This catches repeat enquiries from the same customer without blocking legitimate
-  // long-term re-engagement.
+  // ── 4. Level 2: Phone / email duplicate check ─────────────────────────────────
+  // Look for an existing lead with the same phone number (or email) created within window.
   const duplicateWindowDays = Math.max(1, Number(process.env.GOOGLE_FORMS_DUPLICATE_DAYS) || 30)
   const duplicateCutoff = new Date(Date.now() - duplicateWindowDays * 24 * 60 * 60 * 1000)
-  const existingByPhone = await prisma.lead.findFirst({
+  const cleanPhone10 = normalizePhone10(phone)
+
+  let existingByPhone = await prisma.lead.findFirst({
     where: {
       mobile: phone,
       createdAt: { gte: duplicateCutoff },
@@ -372,20 +373,33 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     orderBy: { createdAt: 'desc' },
   }).catch(() => null)
 
-  if (existingByPhone) {
-    // If existing lead had an incorrect name or missing college name, update it!
-    if (name && name !== 'Unknown') {
-      const updateData = {}
-      if (existingByPhone.name !== name) updateData.name = name
-      if (collegeName && existingByPhone.collegeName !== collegeName) updateData.collegeName = collegeName
-      if (Object.keys(updateData).length > 0) {
-        await prisma.lead.update({
-          where: { id: existingByPhone.id },
-          data: updateData,
-        }).catch(() => {})
-        Object.assign(existingByPhone, updateData)
-      }
+  if (!existingByPhone) {
+    const dupOrMatchers = []
+    if (cleanPhone10 && cleanPhone10 !== phone) dupOrMatchers.push({ mobile: cleanPhone10 })
+    if (cleanPhone10) dupOrMatchers.push({ mobile: { endsWith: cleanPhone10 } })
+    if (email) dupOrMatchers.push({ email: { equals: email, mode: 'insensitive' } })
+    if (dupOrMatchers.length > 0) {
+      existingByPhone = await prisma.lead.findFirst({
+        where: {
+          createdAt: { gte: duplicateCutoff },
+          OR: dupOrMatchers,
+        },
+        orderBy: { createdAt: 'desc' },
+      }).catch(() => null)
     }
+  }
+
+  if (existingByPhone) {
+    const mergedLead = await handleDuplicateInquiryOnLead(prisma, null, existingByPhone, {
+      name,
+      email,
+      mobile: phone,
+      collegeName,
+      branchDepartment,
+      yearOfStudy,
+      courseName: course,
+      source,
+    })
 
     // This is a repeat enquiry — don't create a duplicate, return the existing lead
     await upsertLog(prisma, {
@@ -394,7 +408,7 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       leadId: existingByPhone.id,
       processingStatus: STATUS.DUPLICATE_PHONE,
       httpStatus: 200,
-      errorMessage: `Duplicate phone number — existing lead found (created ${existingByPhone.createdAt.toISOString()})`,
+      errorMessage: `Duplicate phone/email — existing lead found (created ${existingByPhone.createdAt.toISOString()})`,
       retryCount: 0,
     }).catch((e) => console.error('[google-forms] Failed to log phone duplicate:', e.message))
 
@@ -402,11 +416,11 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       statusCode: 200,
       body: {
         success: true,
-        message: 'A lead with this phone number already exists',
+        message: 'A lead with this phone number already exists (repeat enquiry logged)',
         duplicate: true,
         duplicateType: 'phone',
         leadId: existingByPhone.id,
-        lead: existingByPhone,
+        lead: mergedLead || existingByPhone,
       },
     }
   }
@@ -502,6 +516,16 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       httpStatus: 201,
       errorMessage: null,
       retryCount: 0,
+    })
+
+    await recordLeadActivity(prisma, {
+      leadId: lead.id,
+      type: 'CREATED',
+      title: 'Google Form Lead Received',
+      description: leadGenInfo
+        ? `Attributed to ${leadGenInfo.name} (${leadGenInfo.code})`
+        : 'Direct Google Form submission',
+      metadata: { formId, submissionId, referralCode: referralCode || null },
     })
 
     console.log(`[google-forms] Lead created: ${lead.id} from form ${formId} submission ${submissionId}${leadGenInfo ? ` (Lead Gen: ${leadGenInfo.name} - ${leadGenInfo.code})` : ''}`)
