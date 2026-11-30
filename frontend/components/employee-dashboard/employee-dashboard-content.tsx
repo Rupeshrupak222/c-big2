@@ -6,12 +6,15 @@ import {
   AlertCircle, RefreshCw, MoreHorizontal,
   ChevronLeft, ChevronRight, CheckCircle2,
   UserCheck, Phone, Star, Calendar, MessageSquare, XCircle,
-  BookOpen, Target, CreditCard, TrendingUp, Clock
+  BookOpen, Target, CreditCard, TrendingUp, Plus, IndianRupee, Clock
 } from 'lucide-react'
 import { authFetch, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { ClientOnly } from '@/components/providers/client-only'
 import { getProfile } from '@/lib/profile-store'
+import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import { SaleDeleteAction, SaleDiscountBadge } from '@/components/employee-dashboard/sale-delete-action'
+import type { SaleDeletionRecord } from '@/lib/sales-api'
 import Link from 'next/link'
 
 export interface EmployeeDashboardData {
@@ -30,11 +33,35 @@ export interface EmployeeDashboardData {
     ownConvertedStudents: number
     ownLeads: number
     ownSales: number
+    verifiedSalesCount?: number
+    pendingSalesCount?: number
+    totalDealValue?: number
   }
   leads: any[]
   enrolledStudents: any[]
   courseSales: any[]
+  recentSales?: any[]
   recentPayments: any[]
+  monthlySeries?: Array<number | { month: string; monthIndex?: number; revenue: number; salesCount?: number }>
+  payrollPreview?: {
+    ruleApplied: boolean
+    ruleId?: string | null
+    ruleName: string | null
+    revenueBasis?: string
+    slabBasis?: string
+    baseSalaryMode?: string
+    targetAmount: number
+    targetAchievementPct: number
+    matchedTierLabel: string | null
+    commissionPct: number
+    salesCommission: number
+    milestoneBonus: number
+    totalSalesIncentive: number
+    baseFactorPct: number
+    verifiedRevenue: number
+    salesCount: number
+    pendingSalesCount: number
+  } | null
   targetProgress: {
     revenue: number
     target: number
@@ -56,6 +83,9 @@ export function EmployeeDashboardContent() {
     remainingHours?: number
     formattedRemaining?: string
   } | null>(null)
+  const [showAddSale, setShowAddSale] = useState(false)
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
+  const [deleteSaleError, setDeleteSaleError] = useState('')
 
   const fetchDashboard = async () => {
     setLoading(true)
@@ -88,6 +118,7 @@ export function EmployeeDashboardContent() {
   if (!data) return null
 
   const firstName = data.salesperson.name.split(' ')[0]
+  const recentSales = data.recentSales || data.enrolledStudents || []
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
@@ -143,22 +174,77 @@ export function EmployeeDashboardContent() {
             {data.salesperson.teamName && <span className="text-orange-500 font-medium"> • {data.salesperson.teamName}</span>}
           </p>
         </div>
-        <button onClick={fetchDashboard} className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-          <RefreshCw className="w-4 h-4 text-gray-600 dark:text-gray-300" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowAddSale(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Add Sale
+          </button>
+          <button onClick={fetchDashboard} className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+            <RefreshCw className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+          </button>
+        </div>
       </div>
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-        <StatCard title="Total Revenue" value={formatCurrency(data.summary.ownRevenue)} icon="revenue" />
-        <StatCard title="Pending Payments" value={formatCurrency(data.summary.ownPendingPayments)} icon="pending" />
+        <StatCard title="Verified Revenue" value={formatCurrency(data.summary.ownRevenue)} icon="revenue" />
+        <StatCard title="Pending Approval" value={`${data.summary.pendingSalesCount ?? 0} (${formatCurrency(data.summary.ownPendingPayments)})`} icon="pending" />
         <StatCard title="My Students" value={data.summary.ownConvertedStudents.toString()} icon="students" />
         <StatCard title="My Leads" value={data.summary.ownLeads.toString()} icon="leads" />
-        <StatCard title="Total Sales" value={data.summary.ownSales.toString()} icon="sales" />
+        <StatCard title="Verified Sales" value={(data.summary.verifiedSalesCount ?? data.summary.ownSales).toString()} icon="sales" />
       </div>
 
       {/* Target Progress */}
       <TargetProgress targetProgress={data.targetProgress} />
+
+      {/* Estimated Sales Payroll (read-only live DB preview) */}
+      {data.payrollPreview && (
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-4 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center">
+                <IndianRupee className="w-5 h-5 text-emerald-600" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">Estimated Sales Payroll Preview (This Month)</h3>
+                <p className="text-xs text-gray-400">
+                  {data.payrollPreview.ruleApplied
+                    ? `Rule: ${data.payrollPreview.ruleName} • Slab: ${data.payrollPreview.matchedTierLabel || 'None reached yet'}`
+                    : 'No active sales payroll rule configured by HR yet'}
+                </p>
+              </div>
+            </div>
+            <span className="text-lg font-bold text-emerald-600">
+              {formatCurrency(data.payrollPreview.totalSalesIncentive)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+              <p className="text-gray-400">Verified Revenue</p>
+              <p className="font-bold text-gray-900 dark:text-white mt-0.5">{formatCurrency(data.payrollPreview.verifiedRevenue)}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+              <p className="text-gray-400">Target Attainment</p>
+              <p className="font-bold text-gray-900 dark:text-white mt-0.5">{data.payrollPreview.targetAchievementPct.toFixed(1)}%</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+              <p className="text-gray-400">Sales Commission ({data.payrollPreview.commissionPct}%)</p>
+              <p className="font-bold text-emerald-600 mt-0.5">{formatCurrency(data.payrollPreview.salesCommission)}</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 p-3">
+              <p className="text-gray-400">Milestone Bonus</p>
+              <p className="font-bold text-orange-600 mt-0.5">{formatCurrency(data.payrollPreview.milestoneBonus)}</p>
+            </div>
+          </div>
+        </motion.div>
+      )}
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
@@ -169,12 +255,9 @@ export function EmployeeDashboardContent() {
             className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white">Sales Overview</h2>
-              <select className="text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-gray-600 dark:text-gray-300">
-                <option>Monthly</option>
-                <option>Weekly</option>
-              </select>
+              <span className="text-xs font-medium text-gray-400">Monthly Verified Collections</span>
             </div>
-            <SalesBarChart courseSales={data.courseSales} revenue={data.summary.ownRevenue} />
+            <SalesBarChart courseSales={data.courseSales} revenue={data.summary.ownRevenue} monthlySeries={data.monthlySeries} />
           </motion.div>
 
           {/* Leads Pipeline */}
@@ -188,7 +271,7 @@ export function EmployeeDashboardContent() {
           </motion.div>
         </div>
 
-        {/* Right: Calendar + Course Sales + Payments */}
+        {/* Right: Calendar + Course Sales + Recent Sales */}
         <div className="space-y-6">
           {/* Mini Calendar */}
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
@@ -206,20 +289,35 @@ export function EmployeeDashboardContent() {
             <CourseSalesList courseSales={data.courseSales} />
           </motion.div>
 
-          {/* Recent Payments */}
+          {/* Recent Sales */}
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}
             className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-gray-900 dark:text-white">Recent Payments</h3>
-              <span className="text-xs text-gray-400">{data.recentPayments.length} total</span>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">Recent Sales</h3>
+              <span className="text-xs text-gray-400">{recentSales.length} total</span>
             </div>
-            <RecentPaymentsList payments={data.recentPayments} />
+            {deleteSaleError && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400 mb-3">{deleteSaleError}</p>
+            )}
+            <RecentSalesList
+              sales={recentSales}
+              onDeleted={fetchDashboard}
+              onEdit={setEditingSale}
+              onDeleteError={setDeleteSaleError}
+            />
           </motion.div>
 
           {/* Feedback Widget */}
           <FeedbackWidget salespersonName={data.salesperson.name} />
         </div>
       </div>
+
+      <AddSaleModal
+        open={showAddSale || Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => { setShowAddSale(false); setEditingSale(null) }}
+        onSuccess={fetchDashboard}
+      />
     </div>
   )
 }
@@ -286,17 +384,18 @@ function TargetProgress({ targetProgress }: { targetProgress: { revenue: number;
 }
 
 // ── Sales Bar Chart ──
-function SalesBarChart({ courseSales, revenue }: { courseSales: any[]; revenue: number }) {
+function SalesBarChart({ courseSales, revenue, monthlySeries }: { courseSales: any[]; revenue: number; monthlySeries?: Array<number | { month: string; monthIndex?: number; revenue: number; salesCount?: number }> }) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   const currentMonth = new Date().getMonth()
-  const base = revenue / Math.max(currentMonth + 1, 1)
-  const monthlyData = months.map((_, i) => i > currentMonth ? 0 : Math.round(base * (0.4 + Math.random() * 0.8)))
+  const monthlyData = Array.isArray(monthlySeries) && monthlySeries.length === 12
+    ? monthlySeries.map(v => typeof v === 'number' ? Number(v || 0) : Number(v?.revenue || 0))
+    : months.map(() => 0)
   const maxVal = Math.max(...monthlyData, 1)
 
   return (
     <div className="flex items-end gap-2 h-48">
       {monthlyData.map((val, i) => (
-        <div key={i} className="flex-1 flex flex-col items-center gap-1">
+        <div key={i} className="flex-1 flex flex-col items-center gap-1" title={`${months[i]}: ${formatCurrency(val)}`}>
           <motion.div
             initial={{ height: 0 }}
             animate={{ height: `${(val / maxVal) * 100}%` }}
@@ -392,24 +491,52 @@ function CourseSalesList({ courseSales }: { courseSales: any[] }) {
   )
 }
 
-// ── Recent Payments List ──
-function RecentPaymentsList({ payments }: { payments: any[] }) {
-  if (payments.length === 0) return <p className="text-sm text-gray-400 text-center py-6">No payments yet</p>
+// ── Recent Sales List ──
+function RecentSalesList({
+  sales,
+  onDeleted,
+  onEdit,
+  onDeleteError,
+}: {
+  sales: any[]
+  onDeleted: () => Promise<void> | void
+  onEdit: (sale: SaleDeletionRecord) => void
+  onDeleteError: (message: string) => void
+}) {
+  if (sales.length === 0) return <p className="text-sm text-gray-400 text-center py-6">No sales recorded yet</p>
 
   return (
-    <div className="space-y-2">
-      {payments.slice(0, 5).map((p: any) => (
-        <div key={p.id} className="flex items-center gap-3 py-2">
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${p.paymentStatus === 'PAID' ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-amber-50 dark:bg-amber-900/20'}`}>
-            <CreditCard className={`w-4 h-4 ${p.paymentStatus === 'PAID' ? 'text-emerald-500' : 'text-amber-500'}`} />
+    <div className="space-y-2.5">
+      {sales.slice(0, 5).map((s: any) => {
+        const isVerified = s.saleStatus === 'SUCCESS' || s.paymentStatus === 'PAID'
+        return (
+          <div key={s.id} className="flex items-center gap-3 py-2 border-b border-gray-50 dark:border-gray-800/60 last:border-0">
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isVerified ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-amber-50 dark:bg-amber-900/20'}`}>
+              {isVerified ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <Clock className="w-4 h-4 text-amber-500" />}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{s.studentName || '—'}</p>
+              <p className="text-[11px] text-gray-400 truncate">{s.courseName || '—'}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">{formatCurrency(Number(s.amount ?? s.paidAmount ?? 0))}</p>
+              <div className="flex flex-col items-end gap-0.5">
+                <span className={`text-[10px] font-semibold ${isVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
+                  {isVerified ? 'Verified' : 'Pending Payment'}
+                </span>
+                <SaleDiscountBadge status={s.discountApprovalStatus} pct={s.discountPct} />
+              </div>
+            </div>
+            <SaleDeleteAction
+              sale={s}
+              onDeleted={onDeleted}
+              onEdit={onEdit}
+              onError={onDeleteError}
+              compact
+            />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{p.studentName || '—'}</p>
-            <p className="text-[11px] text-gray-400 truncate">{p.courseName || '—'}</p>
-          </div>
-          <p className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">{formatCurrency(p.amountPaid)}</p>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

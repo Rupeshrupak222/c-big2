@@ -1,12 +1,15 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Target, Download, Users, ExternalLink, Search, Calendar,
-  CheckCircle2, AlertCircle, RefreshCw, Filter, ArrowRight,
-  FileSpreadsheet, UserPlus, Phone, Mail, Building2, BookOpen, UserCheck
+  Target, Download, ExternalLink, Search,
+  CheckCircle2, RefreshCw, ArrowRight,
+  FileSpreadsheet, UserPlus, Phone, Mail, Building2, UserCheck, History, GitMerge, Clock
 } from 'lucide-react'
+import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
+import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
 import { authFetch } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -18,25 +21,10 @@ interface LeadGenMember {
   code: string
   name: string
   email: string
-  teamLeader: string
-  teamLeaderCode?: string
+  teamLeader?: string | null
+  teamLeaderCode?: string | null
   isTeamLeader?: boolean
 }
-
-const DEFAULT_LEAD_GEN_LIST: LeadGenMember[] = [
-  { code: 'ADP1212', name: 'Aditya Narendra Patil', email: 'aditya030904@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0988', name: 'Nikhil Udapure', email: 'udapurenikhil150@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1639', name: 'Mohd Asad Khan', email: 'asad56230@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1297', name: 'Harshal Raju Warade', email: 'waradeharshal2004@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0929', name: 'Abhishek Katre', email: 'abhishekkatre50@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1423', name: 'Charulata Bhojram Logade', email: 'charulogade01@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1537', name: 'Krutik Kongare', email: 'krutikkongare@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1245', name: 'Chetan Yadav', email: 'Yadavchetan051@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1555', name: 'Debabrata Bhunia', email: 'dreamboydebu07@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1329', name: 'Mantasha Khan', email: 'mantashakhan7279@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP0921', name: 'Himani Motghare', email: 'himanimotghare123@gmail.com', teamLeader: 'Hemant Raj' },
-  { code: 'ADP1499', name: 'Hemant Raj', email: 'Hemantsingh7004@gmail.com', teamLeader: 'Hemant Raj', isTeamLeader: true },
-]
 
 interface Lead {
   id: string
@@ -55,6 +43,8 @@ interface Lead {
     email?: string | null
     teamLeader?: string | null
   } | null
+  slaStatus?: string
+  slaReason?: string | null
   createdAt: string
   assignedTo?: {
     id: string
@@ -103,8 +93,11 @@ export default function ManagerLeadsPage() {
   const [dateFilter, setDateFilter] = useState('')
   const [selectedTlFilter, setSelectedTlFilter] = useState('all')
   const [leadGenFilter, setLeadGenFilter] = useState('all')
-  const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>(DEFAULT_LEAD_GEN_LIST)
+  const [leadGenList, setLeadGenList] = useState<LeadGenMember[]>([])
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
+  const [slaOnly, setSlaOnly] = useState(false)
+  const [timelineLead, setTimelineLead] = useState<Lead | null>(null)
+  const [showDuplicatesModal, setShowDuplicatesModal] = useState(false)
 
   // Distribution Modal
   const [showDistributeModal, setShowDistributeModal] = useState(false)
@@ -251,6 +244,7 @@ export default function ManagerLeadsPage() {
   // Filtered leads
   const filteredLeads = useMemo(() => {
     return leads.filter(l => {
+      if (slaOnly && l.slaStatus !== 'BREACHED' && l.slaStatus !== 'AT_RISK') return false
       // TL filter
       if (selectedTlFilter === 'unassigned') {
         if (l.team || l.assignedTo) return false
@@ -275,18 +269,20 @@ export default function ManagerLeadsPage() {
       const refCode = (l.referralCode || l.leadGen?.code || l.leadGen?.name || '').toLowerCase()
       return name.includes(q) || mobile.includes(q) || email.includes(q) || college.includes(q) || refCode.includes(q)
     })
-  }, [leads, selectedTlFilter, leadGenFilter, search])
+  }, [leads, selectedTlFilter, leadGenFilter, search, slaOnly])
 
   // Stats
   const stats = useMemo(() => {
     const unassignedCount = leads.filter(l => !l.team && !l.assignedTo).length
     const googleFormsCount = leads.filter(l => l.source === 'google_form').length
     const assignedCount = leads.filter(l => l.team || l.assignedTo).length
+    const slaAlertCount = leads.filter(l => l.slaStatus === 'BREACHED' || l.slaStatus === 'AT_RISK').length
     return {
       total: leads.length,
       unassigned: unassignedCount,
       assigned: assignedCount,
       googleForms: googleFormsCount,
+      slaAlerts: slaAlertCount,
     }
   }, [leads])
 
@@ -463,6 +459,17 @@ export default function ManagerLeadsPage() {
             <ExternalLink className="w-3 h-3 opacity-60 ml-0.5" />
           </button>
 
+          {/* Duplicate Detector Button */}
+          <Button
+            onClick={() => setShowDuplicatesModal(true)}
+            variant="outline"
+            size="sm"
+            className="gap-2 rounded-xl border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+          >
+            <GitMerge className="w-4 h-4 text-purple-600" />
+            Duplicates
+          </Button>
+
           {/* Export to Excel */}
           <Button
             onClick={() => setShowExportModal(true)}
@@ -481,7 +488,7 @@ export default function ManagerLeadsPage() {
             className="gap-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20"
           >
             <UserPlus className="w-4 h-4" />
-            Distribute to Team Leader
+            Distribute to Sales TL
           </Button>
         </div>
       </div>
@@ -576,7 +583,7 @@ export default function ManagerLeadsPage() {
               onChange={e => setLeadGenFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium text-gray-700 dark:text-gray-200"
             >
-              <option value="all">All Lead Gen (11)</option>
+              <option value="all">All Lead Gen ({leadGenList.length})</option>
               {leadGenList.map(lg => (
                 <option key={lg.code} value={lg.code}>
                   {lg.name} ({lg.code})
@@ -638,6 +645,19 @@ export default function ManagerLeadsPage() {
               </button>
             )
           })}
+          <button
+            type="button"
+            onClick={() => setSlaOnly(v => !v)}
+            className={cn(
+              'px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex-shrink-0 inline-flex items-center gap-1.5 border',
+              slaOnly
+                ? 'bg-red-600 text-white border-red-600'
+                : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-300 dark:border-red-800'
+            )}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            Stale / SLA ({stats.slaAlerts})
+          </button>
         </div>
       </div>
 
@@ -663,7 +683,7 @@ export default function ManagerLeadsPage() {
                 className="px-3 py-1.5 text-xs rounded-xl bg-gray-800 border border-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
                 defaultValue=""
               >
-                <option value="" disabled>Select Team Leader...</option>
+                <option value="" disabled>Select Sales Team Leader...</option>
                 {teamLeaders.map(tl => (
                   <option key={tl.id} value={tl.id}>{tl.name} ({tl.teamName})</option>
                 ))}
@@ -733,6 +753,7 @@ export default function ManagerLeadsPage() {
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Assigned TL</th>
                   <th className="py-3 px-3">Date</th>
+                  <th className="py-3 px-3 text-right">Timeline</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -741,6 +762,7 @@ export default function ManagerLeadsPage() {
                   const assignedTlName = lead.team?.teamLeader?.name || lead.assignedTo?.name
                   const teamName = lead.team?.name
                   const isGoogleForm = lead.source === 'google_form'
+                  const slaBadge = getSlaBadgeConfig(lead.slaStatus, lead.slaReason)
 
                   return (
                     <tr
@@ -832,12 +854,20 @@ export default function ManagerLeadsPage() {
 
                       {/* Status */}
                       <td className="py-3 px-3">
-                        <span className={cn(
-                          'px-2 py-0.5 rounded-full text-[10px] font-bold border',
-                          STATUS_CONFIG[lead.status]?.badgeClass || 'bg-gray-50 text-gray-600 border-gray-200'
-                        )}>
-                          {STATUS_CONFIG[lead.status]?.label || lead.status}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                            STATUS_CONFIG[lead.status]?.badgeClass || 'bg-gray-50 text-gray-600 border-gray-200'
+                          )}>
+                            {STATUS_CONFIG[lead.status]?.label || lead.status}
+                          </span>
+                          {slaBadge && (
+                            <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-semibold border inline-flex items-center gap-1', slaBadge.className)}>
+                              <Clock className="w-2.5 h-2.5" />
+                              {slaBadge.label}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Assigned TL */}
@@ -857,6 +887,16 @@ export default function ManagerLeadsPage() {
                       {/* Date */}
                       <td className="py-3 px-3 text-gray-500 text-[11px]">
                         {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setTimelineLead(lead)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/30 dark:text-orange-300"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          Timeline
+                        </button>
                       </td>
                     </tr>
                   )
@@ -882,22 +922,22 @@ export default function ManagerLeadsPage() {
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute to Team Leader</h3>
-                  <p className="text-xs text-gray-500">Assign unassigned leads directly to a Team Leader.</p>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute to Sales Team Leader</h3>
+                  <p className="text-xs text-gray-500">Assign unassigned leads directly to a Sales Team Leader.</p>
                 </div>
               </div>
 
               <div className="space-y-3 pt-2">
                 <div>
                   <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 block mb-1">
-                    Select Team Leader
+                    Select Sales Team Leader
                   </label>
                   <select
                     value={distributeTargetTl}
                     onChange={e => setDistributeTargetTl(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500"
                   >
-                    <option value="">-- Choose Team Leader --</option>
+                    <option value="">-- Choose Sales Team Leader --</option>
                     {teamLeaders.map(tl => (
                       <option key={tl.id} value={tl.id}>
                         {tl.name} — {tl.teamName}
@@ -1088,6 +1128,19 @@ export default function ManagerLeadsPage() {
           </div>
         )}
       </AnimatePresence>
+      <LeadTimelineModal
+        leadId={timelineLead?.id || null}
+        leadName={timelineLead?.name}
+        open={Boolean(timelineLead)}
+        onClose={() => setTimelineLead(null)}
+        onUpdated={() => { void loadLeads() }}
+      />
+
+      <DuplicateLeadsModal
+        open={showDuplicatesModal}
+        onClose={() => setShowDuplicatesModal(false)}
+        onMerged={() => { void loadLeads() }}
+      />
     </div>
   )
 }

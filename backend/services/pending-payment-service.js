@@ -17,6 +17,7 @@ const {
   buildPaymentUrl,
   recordSuccessfulPayment,
 } = require('./razorpay-payment-workflow')
+const { getSaleGovernanceMap } = require('./crm-governance-service')
 
 function serviceError(message, statusCode = 400) {
   const error = new Error(message)
@@ -86,6 +87,18 @@ async function createPendingPaymentLink(prisma, input) {
 
   if (!enrollment) {
     throw serviceError('Enrollment not found', 404)
+  }
+
+  if (enrollment.isDraft) {
+    throw serviceError('This enrollment was cancelled. Restore it before generating a payment link.', 400)
+  }
+
+  const gov = (await getSaleGovernanceMap(prisma, [enrollment.id])).get(enrollment.id)
+  if (gov?.discountApprovalStatus === 'PENDING') {
+    throw serviceError(`Discount (${gov.discountPct}%) awaits Team Leader or Manager approval before sending a payment link.`, 400)
+  }
+  if (gov?.discountApprovalStatus === 'REJECTED') {
+    throw serviceError('Discount was rejected for this enrollment. Update the discount before creating a payment link.', 400)
   }
 
   const pendingAmount = Number(enrollment.pendingAmount)

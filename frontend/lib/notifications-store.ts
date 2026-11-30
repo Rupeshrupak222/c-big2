@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useState } from 'react'
-import { mockNotifications } from '@/data/mock-data'
+import { authFetch } from '@/lib/auth'
+import { createLeadSocket } from '@/lib/socket-client'
 import type { Notification } from '@/types'
 
 const STORAGE_KEY = 'adyapan_notifications_v2'
@@ -17,8 +18,7 @@ function serializeNotifications(notifications: Notification[]) {
 }
 
 function parseNotifications(value: string | null): Notification[] {
-  if (!value) return mockNotifications
-
+  if (!value) return []
   try {
     const parsed = JSON.parse(value) as Array<Omit<Notification, 'createdAt'> & { createdAt: string }>
     return parsed.map(notification => ({
@@ -26,49 +26,106 @@ function parseNotifications(value: string | null): Notification[] {
       createdAt: new Date(notification.createdAt),
     }))
   } catch {
-    return mockNotifications
+    return []
   }
 }
 
-function readNotifications() {
-  if (typeof window === 'undefined') return mockNotifications
+function readLocalNotifications(): Notification[] {
+  if (typeof window === 'undefined') return []
   return parseNotifications(window.localStorage.getItem(STORAGE_KEY))
 }
 
-function writeNotifications(notifications: Notification[]) {
+function writeLocalNotifications(notifications: Notification[]) {
+  if (typeof window === 'undefined') return
   window.localStorage.setItem(STORAGE_KEY, serializeNotifications(notifications))
   window.dispatchEvent(new CustomEvent(NOTIFICATIONS_CHANGED))
 }
 
 export function useNotifications() {
-  const [notifications, setNotificationsState] = useState<Notification[]>(mockNotifications)
+  const [notifications, setNotificationsState] = useState<Notification[]>([])
 
-  useEffect(() => {
-    setNotificationsState(readNotifications())
-
-    function syncNotifications() {
-      setNotificationsState(readNotifications())
+  const syncFromServer = useCallback(async () => {
+    if (typeof window === 'undefined') return
+    const token = window.localStorage.getItem('crm_access_token')
+    if (!token) {
+      setNotificationsState([])
+      return
     }
-
-    window.addEventListener(NOTIFICATIONS_CHANGED, syncNotifications)
-    window.addEventListener('storage', syncNotifications)
-
-    return () => {
-      window.removeEventListener(NOTIFICATIONS_CHANGED, syncNotifications)
-      window.removeEventListener('storage', syncNotifications)
+    try {
+      const res = await authFetch('/crm/notifications')
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json.success && Array.isArray(json.notifications)) {
+        const mapped: Notification[] = json.notifications.map((n: any) => ({
+          id: String(n.id),
+          type: (String(n.type || 'info').toLowerCase() as any),
+          title: String(n.title || 'CRM Alert'),
+          message: String(n.message || ''),
+          isRead: Boolean(n.isRead),
+          createdAt: new Date(n.createdAt || Date.now()),
+        }))
+        setNotificationsState(mapped)
+        writeLocalNotifications(mapped)
+      }
+    } catch {
+      setNotificationsState(readLocalNotifications())
     }
   }, [])
+
+  useEffect(() => {
+    setNotificationsState(readLocalNotifications())
+    void syncFromServer()
+
+    function syncEvent() {
+      setNotificationsState(readLocalNotifications())
+    }
+
+    let socket: ReturnType<typeof createLeadSocket> | null = null
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem('crm_access_token')) {
+        socket = createLeadSocket()
+        socket.on('CRM_NOTIFICATION', (incoming: any) => {
+          if (!incoming?.id) return
+          const item: Notification = {
+            id: String(incoming.id),
+            type: String(incoming.type || 'info').toLowerCase() as any,
+            title: String(incoming.title || 'CRM Notification'),
+            message: String(incoming.message || ''),
+            isRead: false,
+            createdAt: new Date(incoming.createdAt || Date.now()),
+          }
+          setNotificationsState(prev => {
+            const next = [item, ...prev.filter(n => n.id !== item.id)].slice(0, 40)
+            writeLocalNotifications(next)
+            return next
+          })
+        })
+      }
+    } catch {
+      socket = null
+    }
+
+    window.addEventListener(NOTIFICATIONS_CHANGED, syncEvent)
+    window.addEventListener('storage', syncEvent)
+
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_CHANGED, syncEvent)
+      window.removeEventListener(NOTIFICATIONS_CHANGED, syncEvent)
+      window.removeEventListener('storage', syncEvent)
+      socket?.disconnect()
+    }
+  }, [syncFromServer])
 
   const setNotifications = useCallback((updater: Notification[] | ((prev: Notification[]) => Notification[])) => {
     setNotificationsState(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater
-      writeNotifications(next)
+      writeLocalNotifications(next)
       return next
     })
   }, [])
 
   const markAllRead = useCallback(() => {
     setNotifications(prev => prev.map(notification => ({ ...notification, isRead: true })))
+    void authFetch('/crm/notifications/read', { method: 'POST', body: JSON.stringify({}) }).catch(() => {})
   }, [setNotifications])
 
   const clearAll = useCallback(() => {
@@ -81,6 +138,7 @@ export function useNotifications() {
         notification.id === id ? { ...notification, isRead: true } : notification
       )
     )
+    void authFetch('/crm/notifications/read', { method: 'POST', body: JSON.stringify({ notificationId: id }) }).catch(() => {})
   }, [setNotifications])
 
   const deleteOne = useCallback((id: string) => {
@@ -96,5 +154,6 @@ export function useNotifications() {
     clearAll,
     markRead,
     deleteOne,
+    refreshNotifications: syncFromServer,
   }
 }

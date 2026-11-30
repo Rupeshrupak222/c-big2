@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
@@ -12,7 +12,7 @@ interface AppLayoutProps {
 
 const PROTECTED = [
   '/dashboard', '/students', '/courses', '/sales', '/payments',
-  '/team-leads', '/team-members', '/leads', '/reports',
+  '/team-leads', '/team-members', '/leads', '/callbacks', '/reports',
   '/notifications', '/settings', '/hr', '/employee-dashboard', '/tech-team',
   '/admin', '/attendance', '/leaves', '/payroll', '/documents',
   '/announcements', '/terms-acceptance', '/feedback',
@@ -20,13 +20,13 @@ const PROTECTED = [
 
 const TEAM_LEAD_ALLOWED = [
   '/team-leads', '/team-members', '/students', '/courses',
-  '/sales', '/payments', '/leads', '/settings', '/notifications', '/feedback',
+  '/sales', '/payments', '/leads', '/callbacks', '/settings', '/notifications', '/feedback',
   '/attendance', '/leaves', '/terms-acceptance',
 ]
 
 const TEAM_MEMBER_ALLOWED = [
   '/employee-dashboard', '/students', '/courses',
-  '/sales', '/payments', '/leads', '/settings', '/feedback',
+  '/sales', '/leads', '/callbacks', '/settings', '/feedback',
   '/attendance', '/leaves', '/notifications', '/terms-acceptance', '/feedback',
 ]
 

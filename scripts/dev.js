@@ -2,9 +2,18 @@ const { spawn } = require('child_process')
 const path = require('path')
 
 const root = path.resolve(__dirname, '..')
-const nextBin = require.resolve('next/dist/bin/next', {
-  paths: [path.join(root, 'frontend')],
-})
+let nextBin
+try {
+  nextBin = require.resolve('next/dist/bin/next', {
+    paths: [path.join(root, 'frontend')],
+  })
+} catch (err) {
+  console.error('\n❌ [dev] Error: Next.js CLI binary not found in frontend/node_modules.')
+  console.error('👉 To fix this, run in PowerShell/Terminal:')
+  console.error('   cd CRMadyapan\\frontend')
+  console.error('   npm.cmd install next@14.2.5\n')
+  process.exit(1)
+}
 
 const services = [
   {

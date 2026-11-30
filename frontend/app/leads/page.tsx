@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -14,8 +14,11 @@ import {
   Search, Plus, Target, Users, Phone, Mail,
   MoreHorizontal, Eye, Edit, Trash2, Upload, FileSpreadsheet,
   FileText, Image as ImageIcon, Send, UserPlus, CheckCircle2,
-  XCircle, Clock, X, Download,
+  XCircle, Clock, X, Download, CalendarClock, UserCheck, Building2, History, GitMerge,
 } from 'lucide-react'
+import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
+import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
 import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
@@ -28,9 +31,16 @@ interface LeadData {
   mobile: string
   source: string
   status: string
+  collegeName?: string | null
+  branchDepartment?: string | null
+  yearOfStudy?: string | null
+  referralCode?: string | null
+  leadGen?: { name: string; code: string; teamLeader?: string } | null
   assignedTo?: { id: string; name: string } | null
-  team?: { id: string; teamLeader?: { id: string; name: string } | null } | null
+  team?: { id: string; name?: string; teamLeader?: { id: string; name: string } | null } | null
   courseInterested?: { name: string } | null
+  slaStatus?: string
+  slaReason?: string | null
   createdAt: string
 }
 
@@ -64,24 +74,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 
 export default function LeadsPage() {
   const role = getAuthRole()
-  const isAdmin = role === 'admin'
+  const isAdmin = role === 'admin' || role === 'superadmin'
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
-
-  // Lead-admin teams get upload + distribute access (works for TL and team-member roles).
-  // Team Sharan plus the lead-gen teams (Azad, Anurag, Arijit, Hemant).
-  const LEAD_ADMIN_TEAMS = ['sharan', 'azad', 'anurag', 'arijit', 'hemant']
-  const [isLeadAdmin, setIsLeadAdmin] = useState(false)
-  useEffect(() => {
-    import('@/lib/profile-store').then(({ getProfile }) => {
-      const profile = getProfile()
-      const teamName = (profile.company || '').toLowerCase()
-      if (LEAD_ADMIN_TEAMS.some(t => teamName.includes(t))) {
-        setIsLeadAdmin(true)
-      }
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTeamLead, isTeamMember])
 
   // Current user's own ID — needed for team leader to detect "held by me" leads
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
@@ -113,35 +108,98 @@ export default function LeadsPage() {
   const [directFileData, setDirectFileData] = useState<File | null>(null)
   const [directTarget, setDirectTarget] = useState('')
 
+  // Schedule Callback modal
+  const [callbackLead, setCallbackLead] = useState<LeadData | null>(null)
+  const [callbackDate, setCallbackDate] = useState('')
+  const [callbackTime, setCallbackTime] = useState('')
+  const [callbackNote, setCallbackNote] = useState('')
+  const [callbackSaving, setCallbackSaving] = useState(false)
+
+  function openCallbackModal(lead: LeadData) {
+    const d = new Date(Date.now() + 60 * 60 * 1000)
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    setCallbackLead(lead)
+    setCallbackDate(`${y}-${m}-${day}`)
+    setCallbackTime(`${hh}:${mm}`)
+    setCallbackNote('')
+  }
+
+  async function handleSaveCallback() {
+    if (!callbackLead || !callbackDate || !callbackTime) return
+    const parsed = new Date(`${callbackDate}T${callbackTime}:00`)
+    if (isNaN(parsed.getTime())) {
+      alert('Please enter a valid date and time')
+      return
+    }
+    setCallbackSaving(true)
+    try {
+      const res = await authFetch('/callbacks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: callbackLead.id,
+          scheduledAt: parsed.toISOString(),
+          note: callbackNote || undefined,
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.message || 'Failed to schedule callback')
+      window.dispatchEvent(new Event('callbacks-updated'))
+      setCallbackLead(null)
+    } catch (err: any) {
+      alert(err?.message || 'Failed to schedule callback')
+    } finally {
+      setCallbackSaving(false)
+    }
+  }
+
   // Distribute from existing leads
   const [showDistribute, setShowDistribute] = useState(false)
   const [distributeCount, setDistributeCount] = useState('')
   const [distributeTarget, setDistributeTarget] = useState('')
   const [distributing, setDistributing] = useState(false)
 
-  // View/Edit lead
+  // Selective checkbox / single-lead assignment (Admin -> Sales TL, Sales TL -> Sales Employee)
+  const canAssignLeads = isAdmin || isTeamLead
+  const [leadGenFilter, setLeadGenFilter] = useState('all')
+  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
+  const [bulkAssignTarget, setBulkAssignTarget] = useState('')
+  const [assigningSelected, setAssigningSelected] = useState(false)
+  const [assignLeadModal, setAssignLeadModal] = useState<LeadData | null>(null)
+  const [singleAssignTarget, setSingleAssignTarget] = useState('')
+  const [assignNotice, setAssignNotice] = useState('')
+
+  // View/Edit/Timeline/Duplicates
   const [viewLead, setViewLead] = useState<LeadData | null>(null)
   const [editLead, setEditLead] = useState<LeadData | null>(null)
   const [editForm, setEditForm] = useState({ name: '', mobile: '', email: '', status: '', source: '' })
+  const [slaOnly, setSlaOnly] = useState(false)
+  const [timelineLead, setTimelineLead] = useState<LeadData | null>(null)
+  const [showDuplicatesModal, setShowDuplicatesModal] = useState(false)
 
   // Fetch leads
-  useEffect(() => {
-    async function fetchLeads() {
-      try {
-        const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
-        const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
-        const res = await authFetch(`${endpoint}${dateParam}`)
-        const data = await res.json()
-        if (data.success) setLeads(data.leads || [])
-        else if (Array.isArray(data)) setLeads(data)
-      } catch (err) {
-        console.error('Failed to fetch leads:', err)
-      } finally {
-        setLoading(false)
-      }
+  const reloadLeads = useCallback(async () => {
+    try {
+      const endpoint = isAdmin ? '/admin/leads' : isTeamMember ? '/sales/my-leads' : '/team-leader/leads'
+      const dateParam = dateFilter ? `${endpoint.includes('?') ? '&' : '?'}date=${dateFilter}` : ''
+      const res = await authFetch(`${endpoint}${dateParam}`)
+      const data = await res.json()
+      if (data.success) setLeads(data.leads || [])
+      else if (Array.isArray(data)) setLeads(data)
+    } catch (err) {
+      console.error('Failed to fetch leads:', err)
+    } finally {
+      setLoading(false)
     }
-    fetchLeads()
-  }, [isAdmin, isLeadAdmin, isTeamMember, dateFilter])
+  }, [isAdmin, isTeamMember, dateFilter])
+
+  useEffect(() => {
+    void reloadLeads()
+  }, [reloadLeads])
 
   // Real-time lead updates via Socket.IO — no page refresh needed
   const [isLiveConnected, setIsLiveConnected] = useState(false)
@@ -169,11 +227,11 @@ export default function LeadsPage() {
   useEffect(() => {
     async function fetchMembers() {
       try {
-        if (isAdmin || isLeadAdmin) {
-          const res = await authFetch('/admin/team-leaders')
+        if (isAdmin) {
+          const res = await authFetch('/admin/team-leaders?salesOnly=true')
           const data = await res.json()
-          if (Array.isArray(data)) setTeamMembers(data.map((tl: any) => ({ id: tl.id, name: tl.name, email: tl.email, role: 'TEAM_LEADER' })))
-          else if (data.success && data.teamLeaders) setTeamMembers(data.teamLeaders.map((tl: any) => ({ id: tl.id, name: tl.name, email: tl.email, role: 'TEAM_LEADER' })))
+          if (Array.isArray(data)) setTeamMembers(data.map((tl: any) => ({ id: tl.id, name: `${tl.name}${tl.teamName ? ` (${tl.teamName})` : ''}`, email: tl.email, role: 'TEAM_LEADER' })))
+          else if (data.success && data.teamLeaders) setTeamMembers(data.teamLeaders.map((tl: any) => ({ id: tl.id, name: `${tl.name}${tl.teamName ? ` (${tl.teamName})` : ''}`, email: tl.email, role: 'TEAM_LEADER' })))
         } else if (isTeamLead) {
           const res = await authFetch('/team-leader/team-members')
           const data = await res.json()
@@ -185,24 +243,52 @@ export default function LeadsPage() {
       }
     }
     fetchMembers()
-  }, [isAdmin, isLeadAdmin, isTeamLead])
+  }, [isAdmin, isTeamLead])
+
+  const leadGenOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const l of leads) {
+      const code = l.leadGen?.code || l.referralCode
+      if (code) {
+        map.set(code.toUpperCase(), l.leadGen?.name ? `${l.leadGen.name} (${code.toUpperCase()})` : code.toUpperCase())
+      }
+    }
+    return Array.from(map.entries()).map(([code, label]) => ({ code, label })).sort((a, b) => a.label.localeCompare(b.label))
+  }, [leads])
 
   const filteredLeads = useMemo(() => {
     const filtered = leads.filter(lead => {
-      const matchesSearch = searchQuery === '' ||
-        lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (lead.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        lead.mobile.includes(searchQuery)
+      if (slaOnly && lead.slaStatus !== 'BREACHED' && lead.slaStatus !== 'AT_RISK') return false
+      const q = searchQuery.trim().toLowerCase()
+      const matchesSearch = q === '' ||
+        lead.name.toLowerCase().includes(q) ||
+        (lead.email || '').toLowerCase().includes(q) ||
+        lead.mobile.toLowerCase().includes(q) ||
+        (lead.collegeName || '').toLowerCase().includes(q) ||
+        (lead.referralCode || '').toLowerCase().includes(q) ||
+        (lead.leadGen?.name || '').toLowerCase().includes(q)
       const matchesStatus = statusFilter === 'all' || lead.status === statusFilter
-      return matchesSearch && matchesStatus
+      let matchesLeadGen = true
+      if (leadGenFilter === '__direct__') {
+        matchesLeadGen = !lead.referralCode && !lead.leadGen
+      } else if (leadGenFilter !== 'all') {
+        const code = (lead.leadGen?.code || lead.referralCode || '').toUpperCase()
+        matchesLeadGen = code === leadGenFilter.toUpperCase()
+      }
+      return matchesSearch && matchesStatus && matchesLeadGen
     })
-    // Sort: unassigned leads first, assigned leads last
-    return filtered.sort((a, b) => {
+    // Sort: unassigned (or still "With Me" for Sales TL) first, already forwarded last
+    return [...filtered].sort((a, b) => {
+      if (isTeamLead) {
+        const aForwarded = a.assignedTo && a.assignedTo.id !== currentUserId ? 1 : 0
+        const bForwarded = b.assignedTo && b.assignedTo.id !== currentUserId ? 1 : 0
+        return aForwarded - bForwarded
+      }
       const aAssigned = a.assignedTo ? 1 : 0
       const bAssigned = b.assignedTo ? 1 : 0
       return aAssigned - bAssigned
     })
-  }, [leads, searchQuery, statusFilter])
+  }, [leads, searchQuery, statusFilter, leadGenFilter, isTeamLead, currentUserId, slaOnly])
 
   // Pagination
   const [leadsPage, setLeadsPage] = useState(1)
@@ -214,7 +300,7 @@ export default function LeadsPage() {
   }, [filteredLeads, leadsPage])
 
   // Reset page when filters change
-  useEffect(() => { setLeadsPage(1) }, [searchQuery, statusFilter])
+  useEffect(() => { setLeadsPage(1) }, [searchQuery, statusFilter, leadGenFilter])
 
   // Parse text content (CSV/TSV/TXT) to lead data
   function parseTextContent(text: string) {
@@ -289,7 +375,7 @@ export default function LeadsPage() {
     try {
       const parsed = await parseFile(selfFileData)
       if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setUploadingSelf(false); return }
-      const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : '/team-leader/leads'
+      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
       const data = await res.json()
       if (data.success) {
@@ -312,14 +398,14 @@ export default function LeadsPage() {
       const parsed = await parseFile(directFileData)
       if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setSendingDirect(false); return }
       // Create leads
-      const endpoint = (isAdmin || isLeadAdmin) ? '/admin/leads' : '/team-leader/leads'
+      const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
       const data = await res.json()
       if (data.success && data.leads?.length > 0) {
         // Assign them immediately
         const leadIds = data.leads.map((l: any) => l.id)
-        const assignEndpoint = (isAdmin || isLeadAdmin) ? '/admin/leads/assign' : '/team-leader/leads/assign'
-        const assignBody = (isAdmin || isLeadAdmin) ? { leadIds, teamLeaderId: directTarget } : { leadIds, memberId: directTarget }
+        const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
+        const assignBody = isAdmin ? { leadIds, teamLeaderId: directTarget } : { leadIds, memberId: directTarget }
         await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
         const member = teamMembers.find(m => m.id === directTarget)
         const withAssignee = data.leads.map((l: any) => ({ ...l, assignedTo: member ? { id: member.id, name: member.name } : null }))
@@ -342,7 +428,7 @@ export default function LeadsPage() {
       // Admin: distribute truly unassigned leads
       // Team Leader: distribute leads that are still held by them (assignedTo = self), not yet forwarded to a member
       const available = isTeamLead
-        ? leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId)
+        ? leads.filter(l => !l.assignedTo || l.assignedTo.id === currentUserId)
         : leads.filter(l => !l.assignedTo)
 
       const toAssign = available.slice(0, count)
@@ -354,8 +440,8 @@ export default function LeadsPage() {
         return
       }
       const leadIds = toAssign.map(l => l.id)
-      const assignEndpoint = (isAdmin || isLeadAdmin) ? '/admin/leads/assign' : '/team-leader/leads/assign'
-      const assignBody = (isAdmin || isLeadAdmin) ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
+      const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
+      const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
       const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
       const data = await res.json()
       if (data.success) {
@@ -372,8 +458,59 @@ export default function LeadsPage() {
     finally { setDistributing(false) }
   }
 
+  function toggleSelectLead(id: string) {
+    setSelectedLeadIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectPage() {
+    const pageIds = paginatedLeads.map(l => l.id)
+    const allSelected = pageIds.length > 0 && pageIds.every(id => selectedLeadIds.has(id))
+    setSelectedLeadIds(prev => {
+      const next = new Set(prev)
+      if (allSelected) {
+        pageIds.forEach(id => next.delete(id))
+      } else {
+        pageIds.forEach(id => next.add(id))
+      }
+      return next
+    })
+  }
+
+  async function handleAssignSpecificLeads(leadIds: string[], targetId: string) {
+    if (!leadIds.length || !targetId) return false
+    setAssigningSelected(true)
+    try {
+      const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
+      const assignBody = isAdmin ? { leadIds, teamLeaderId: targetId } : { leadIds, memberId: targetId }
+      const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        alert(data.message || 'Failed to assign leads')
+        return false
+      }
+      const member = teamMembers.find(m => m.id === targetId)
+      setLeads(prev => prev.map(l =>
+        leadIds.includes(l.id) ? { ...l, assignedTo: member ? { id: member.id, name: member.name } : l.assignedTo } : l
+      ))
+      setAssignNotice(`Assigned ${data.updatedCount ?? leadIds.length} lead(s) to ${member?.name || 'selected assignee'}.`)
+      setTimeout(() => setAssignNotice(''), 4000)
+      return true
+    } catch (err) {
+      console.error('Assign specific leads failed:', err)
+      alert('Failed to assign leads. Please try again.')
+      return false
+    } finally {
+      setAssigningSelected(false)
+    }
+  }
+
   async function handleDeleteLead(id: string) {
-    if (!isAdmin && !isLeadAdmin) return
+    if (!isAdmin) return
     if (!confirm('Are you sure you want to delete this lead?')) return
     try {
       await authFetch(`/admin/leads/${id}`, { method: 'DELETE' })
@@ -413,7 +550,7 @@ export default function LeadsPage() {
     // For team leader: "With Me" = leads still held by them, not forwarded to a member yet
     // For admin: "Unassigned" = leads not assigned to anyone
     ...(isTeamLead ? [
-      { label: 'With Me', value: leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
+      { label: 'With Me', value: leads.filter(l => !l.assignedTo || l.assignedTo.id === currentUserId).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
       { label: 'Sent to Members', value: leads.filter(l => l.assignedTo && l.assignedTo.id !== currentUserId).length, icon: UserPlus, color: 'text-purple-600 bg-purple-100 dark:bg-purple-900/40' },
     ] : [
       { label: 'Unassigned', value: leads.filter(l => !l.assignedTo).length, icon: Plus, color: 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/40' },
@@ -429,9 +566,20 @@ export default function LeadsPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Lead Management</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            {(isAdmin || isLeadAdmin) ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
+            {isAdmin ? 'Upload and distribute leads to Team Leaders' : isTeamMember ? 'View and manage your assigned leads' : 'Manage and distribute leads to Team Members'}
           </p>
         </div>
+        {isAdmin && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowDuplicatesModal(true)}
+            className="gap-2 rounded-xl self-start sm:self-auto"
+          >
+            <GitMerge className="w-4 h-4 text-purple-600" />
+            Duplicate Detector
+          </Button>
+        )}
       </div>
 
       {/* Stats */}
@@ -449,8 +597,8 @@ export default function LeadsPage() {
         ))}
       </div>
 
-      {/* Action Cards — Two main features (Admin & Team Lead & Lead Admin only) */}
-      {(!isTeamMember || isLeadAdmin) && (
+      {/* Action Cards — Two main features (Admin & Team Lead only) */}
+      {!isTeamMember && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Card 1: Upload leads to own portal */}
         <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-6 shadow-sm flex flex-col">
@@ -487,7 +635,7 @@ export default function LeadsPage() {
             </div>
             <div className="flex-1 min-w-0">
               <h3 className="text-base font-bold text-gray-900 dark:text-white">
-                Send Leads to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
+                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Upload a file → select who to send → done</p>
             </div>
@@ -503,15 +651,15 @@ export default function LeadsPage() {
               onClick={() => setShowSendDirect(true)}
             >
               <Upload className="h-4 w-4" />
-              Upload & Send to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
+              Upload & Send to {isAdmin ? 'Team Leader' : 'Team Member'}
             </Button>
           </div>
         </div>
       </div>
       )}
 
-      {/* Distribute section — send N leads from existing pool (Admin & Team Lead & Lead Admin only) */}
-      {(!isTeamMember || isLeadAdmin) && leads.length > 0 && (
+      {/* Distribute section — send N leads from existing pool (Admin & Team Lead only) */}
+      {!isTeamMember && leads.length > 0 && (
         <div className="bg-gradient-to-r from-purple-50 to-indigo-50 dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200 dark:border-purple-800/50 rounded-2xl p-6 shadow-sm">
           <div className="flex flex-col lg:flex-row lg:items-center gap-5">
             <div className="flex items-center gap-4 flex-1">
@@ -522,7 +670,7 @@ export default function LeadsPage() {
                 <h3 className="text-base font-bold text-gray-900 dark:text-white">Distribute Existing Leads</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                   {isTeamLead
-                    ? `Send leads from your pool to a Team Member (${leads.filter(l => l.assignedTo && l.assignedTo.id === currentUserId).length} available with you)`
+                    ? `Send leads from your pool to a Team Member (${leads.filter(l => !l.assignedTo || l.assignedTo.id === currentUserId).length} available with you)`
                     : `Send a specific number of leads from your portal to a Team Leader`}
                 </p>
               </div>
@@ -541,7 +689,7 @@ export default function LeadsPage() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
-                  {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
+                  {isAdmin ? 'Team Leader' : 'Team Member'}
                 </label>
                 <select
                   value={distributeTarget}
@@ -581,7 +729,7 @@ export default function LeadsPage() {
             className="pl-11 h-11 bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl text-sm"
           />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <input
             type="date"
             value={dateFilter}
@@ -592,6 +740,17 @@ export default function LeadsPage() {
           {dateFilter && (
             <button onClick={() => { setDateFilter(''); setLoading(true) }} className="text-xs text-orange-500 font-semibold hover:text-orange-700">Clear</button>
           )}
+          <select
+            value={leadGenFilter}
+            onChange={(e) => setLeadGenFilter(e.target.value)}
+            className="h-11 px-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm text-gray-700 dark:text-gray-300"
+          >
+            <option value="all">All Sources / Lead Gen</option>
+            <option value="__direct__">Direct / Without Referral Code</option>
+            {leadGenOptions.map(opt => (
+              <option key={opt.code} value={opt.code}>{opt.label}</option>
+            ))}
+          </select>
         </div>
         <div className="flex flex-wrap gap-2">
           {['all', 'NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (
@@ -608,8 +767,72 @@ export default function LeadsPage() {
               {s === 'all' ? 'All' : (STATUS_CONFIG[s]?.label || s)}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setSlaOnly(v => !v)}
+            className={cn(
+              "px-4 py-2 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 border",
+              slaOnly
+                ? "bg-red-600 text-white border-red-600"
+                : "bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800"
+            )}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            SLA Alerts ({leads.filter(l => l.slaStatus === 'BREACHED' || l.slaStatus === 'AT_RISK').length})
+          </button>
         </div>
       </div>
+
+      {assignNotice && (
+        <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+          <span>{assignNotice}</span>
+          <button onClick={() => setAssignNotice('')} className="hover:underline ml-3">Dismiss</button>
+        </div>
+      )}
+
+      {/* Floating Bulk Selection Bar for Admin / Sales TL */}
+      {canAssignLeads && selectedLeadIds.size > 0 && (
+        <div className="sticky top-4 z-20 bg-gray-900 text-white px-5 py-3 rounded-2xl shadow-xl flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-full bg-orange-500 text-white flex items-center justify-center text-xs font-bold">
+              {selectedLeadIds.size}
+            </span>
+            <span className="text-sm font-medium">lead(s) selected</span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={bulkAssignTarget}
+              onChange={(e) => setBulkAssignTarget(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl bg-gray-800 border border-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+            >
+              <option value="">Choose {isAdmin ? 'Sales Team Leader' : 'Sales Employee'}...</option>
+              {teamMembers.map(m => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              className="bg-orange-500 hover:bg-orange-600 text-white text-xs rounded-xl"
+              disabled={assigningSelected || !bulkAssignTarget}
+              onClick={async () => {
+                const ok = await handleAssignSpecificLeads(Array.from(selectedLeadIds), bulkAssignTarget)
+                if (ok) {
+                  setSelectedLeadIds(new Set())
+                  setBulkAssignTarget('')
+                }
+              }}
+            >
+              {assigningSelected ? 'Assigning...' : 'Assign Selected'}
+            </Button>
+            <button
+              onClick={() => { setSelectedLeadIds(new Set()); setBulkAssignTarget('') }}
+              className="text-xs text-gray-400 hover:text-white px-2 py-1"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Leads table */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden shadow-sm">
@@ -636,9 +859,20 @@ export default function LeadsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
+                  {canAssignLeads && (
+                    <th className="px-3 py-3 text-center w-10">
+                      <input
+                        type="checkbox"
+                        checked={paginatedLeads.length > 0 && paginatedLeads.every(l => selectedLeadIds.has(l.id))}
+                        onChange={toggleSelectPage}
+                        className="rounded border-gray-300 text-orange-500 focus:ring-orange-500"
+                        title="Select all leads on this page"
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Name</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Contact</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Source</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Source / Lead Gen</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned To</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned By</th>
@@ -649,17 +883,59 @@ export default function LeadsPage() {
               <tbody>
                 {paginatedLeads.map(lead => {
                   const st = STATUS_CONFIG[lead.status] || STATUS_CONFIG.NEW
+                  const isChecked = selectedLeadIds.has(lead.id)
                   return (
-                    <tr key={lead.id} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{lead.name}</td>
+                    <tr key={lead.id} className={cn("border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors", isChecked && "bg-orange-50/40 dark:bg-orange-950/10")}>
+                      {canAssignLeads && (
+                        <td className="px-3 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectLead(lead.id)}
+                            className="rounded border-gray-300 text-orange-500 focus:ring-orange-500"
+                          />
+                        </td>
+                      )}
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-gray-900 dark:text-white">{lead.name}</div>
+                        {(lead.collegeName || lead.courseInterested?.name) && (
+                          <div className="text-[11px] text-gray-400 flex items-center gap-1 mt-0.5 truncate max-w-[200px]">
+                            {lead.collegeName && <><Building2 className="h-3 w-3 flex-shrink-0" /><span>{lead.collegeName}</span></>}
+                            {lead.collegeName && lead.courseInterested?.name && <span>·</span>}
+                            {lead.courseInterested?.name && <span>{lead.courseInterested.name}</span>}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <div className="text-xs text-gray-600 dark:text-gray-400">
                           {lead.mobile && <div className="flex items-center gap-1"><Phone className="h-3 w-3" />{lead.mobile}</div>}
                           {lead.email && <div className="flex items-center gap-1 mt-0.5"><Mail className="h-3 w-3" />{lead.email}</div>}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{formatLeadSource(lead.source)}</td>
-                      <td className="px-4 py-3"><Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge></td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="text-gray-600 dark:text-gray-300 font-medium">{formatLeadSource(lead.source)}</div>
+                        {(lead.leadGen || lead.referralCode) && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 text-[10px] font-semibold">
+                            <UserCheck className="h-2.5 w-2.5" />
+                            {lead.leadGen?.name || lead.referralCode}
+                            {(lead.leadGen?.code || lead.referralCode) ? ` (${lead.leadGen?.code || lead.referralCode})` : ''}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge className={cn("text-[10px] border-0", st.color)}>{st.label}</Badge>
+                          {(() => {
+                            const sla = getSlaBadgeConfig(lead.slaStatus, lead.slaReason)
+                            return sla ? (
+                              <span className={cn("px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-flex items-center gap-1", sla.className)}>
+                                <Clock className="w-2.5 h-2.5" />
+                                {sla.label}
+                              </span>
+                            ) : null
+                          })()}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
                         {lead.assignedTo ? (
                           <span className={cn(
@@ -696,10 +972,18 @@ export default function LeadsPage() {
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-36">
+                          <DropdownMenuContent align="end" className="w-52">
                             <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
-                            {(!isTeamMember || isLeadAdmin) && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
-                            {(isAdmin || isLeadAdmin) && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
+                            <DropdownMenuItem onClick={() => setTimelineLead(lead)}><History className="mr-2 h-4 w-4 text-orange-500" />Timeline &amp; Call Notes</DropdownMenuItem>
+                            {canAssignLeads && (
+                              <DropdownMenuItem onClick={() => { setAssignLeadModal(lead); setSingleAssignTarget(lead.assignedTo?.id || '') }}>
+                                <UserPlus className="mr-2 h-4 w-4 text-purple-600" />
+                                {isAdmin ? 'Assign to Team Leader' : 'Assign to Sales Employee'}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onClick={() => openCallbackModal(lead)}><CalendarClock className="mr-2 h-4 w-4 text-orange-500" />Schedule Callback</DropdownMenuItem>
+                            {!isTeamMember && <DropdownMenuItem onClick={() => openEdit(lead)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>}
+                            {isAdmin && <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteLead(lead.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -781,7 +1065,7 @@ export default function LeadsPage() {
           <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-                Send Leads to {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
+                Send Leads to {isAdmin ? 'Team Leader' : 'Team Member'}
               </h3>
               <button onClick={() => setShowSendDirect(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
                 <X className="h-5 w-5" />
@@ -812,14 +1096,14 @@ export default function LeadsPage() {
 
             {/* Step 2: Select who to send */}
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-              Step 2: Select {(isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member'}
+              Step 2: Select {isAdmin ? 'Team Leader' : 'Team Member'}
             </p>
             <select
               value={directTarget}
               onChange={(e) => setDirectTarget(e.target.value)}
               className="w-full h-10 px-3 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white mb-5"
             >
-              <option value="">— {(isAdmin || isLeadAdmin) ? 'Choose Team Leader' : 'Choose Team Member'} —</option>
+              <option value="">— {isAdmin ? 'Choose Team Leader' : 'Choose Team Member'} —</option>
               {teamMembers.map(m => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
@@ -833,7 +1117,7 @@ export default function LeadsPage() {
                 disabled={sendingDirect || !directFileData || !directTarget}
               >
                 {sendingDirect ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="h-4 w-4" />}
-                {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || ((isAdmin || isLeadAdmin) ? 'Team Leader' : 'Team Member')}`}
+                {sendingDirect ? 'Sending...' : `Send to ${teamMembers.find(m => m.id === directTarget)?.name || (isAdmin ? 'Team Leader' : 'Team Member')}`}
               </Button>
             </div>
           </div>
@@ -874,6 +1158,18 @@ export default function LeadsPage() {
                 <div>
                   <p className="text-[10px] font-semibold text-gray-400 uppercase">Source</p>
                   <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">{formatLeadSource(viewLead.source)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">Generated By (Lead Gen)</p>
+                  <p className="text-sm text-purple-600 font-medium mt-0.5">
+                    {viewLead.leadGen?.name ? `${viewLead.leadGen.name} (${viewLead.leadGen.code})` : (viewLead.referralCode || '—')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase">College / Branch</p>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-0.5">
+                    {[viewLead.collegeName, viewLead.branchDepartment, viewLead.yearOfStudy].filter(Boolean).join(' · ') || '—'}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-gray-400 uppercase">Course Interested</p>
@@ -944,6 +1240,111 @@ export default function LeadsPage() {
           </div>
         </div>
       )}
+
+      {/* Single Lead Assignment Modal */}
+      {assignLeadModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setAssignLeadModal(null)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                {isAdmin ? 'Assign Lead to Team Leader' : 'Assign Lead to Sales Employee'}
+              </h3>
+              <button onClick={() => setAssignLeadModal(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 mb-4">
+              Student: <strong className="text-gray-900 dark:text-white">{assignLeadModal.name}</strong> ({assignLeadModal.mobile})
+            </p>
+            <label className="text-[10px] font-semibold text-gray-500 uppercase">
+              Select {isAdmin ? 'Sales Team Leader' : 'Sales Employee'}
+            </label>
+            <select
+              value={singleAssignTarget}
+              onChange={(e) => setSingleAssignTarget(e.target.value)}
+              className="w-full mt-1.5 h-10 px-3 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white mb-5"
+            >
+              <option value="">— Select Assignee —</option>
+              {teamMembers.map(m => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setAssignLeadModal(null)}>Cancel</Button>
+              <Button
+                className="bg-orange-500 hover:bg-orange-600 text-white"
+                disabled={assigningSelected || !singleAssignTarget}
+                onClick={async () => {
+                  const ok = await handleAssignSpecificLeads([assignLeadModal.id], singleAssignTarget)
+                  if (ok) {
+                    setAssignLeadModal(null)
+                    setSingleAssignTarget('')
+                  }
+                }}
+              >
+                {assigningSelected ? 'Assigning...' : 'Assign Lead'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Schedule Callback Modal */}
+      {callbackLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setCallbackLead(null)} />
+          <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <CalendarClock className="h-5 w-5 text-orange-500" />
+                Schedule Callback
+              </h3>
+              <button onClick={() => setCallbackLead(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+              Lead: <span className="font-semibold text-gray-900 dark:text-white">{callbackLead.name}</span> ({callbackLead.mobile})
+            </p>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase">Date</label>
+                  <input type="date" value={callbackDate} onChange={e => setCallbackDate(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase">Time</label>
+                  <input type="time" value={callbackTime} onChange={e => setCallbackTime(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-gray-500 uppercase">Note (optional)</label>
+                <textarea rows={3} value={callbackNote} onChange={e => setCallbackNote(e.target.value)} placeholder="e.g. Call back after 5 PM regarding Data Science fee" className="w-full mt-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white resize-none" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <Button variant="outline" onClick={() => setCallbackLead(null)}>Cancel</Button>
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white" disabled={callbackSaving} onClick={handleSaveCallback}>
+                {callbackSaving ? 'Saving...' : 'Schedule Callback'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      <LeadTimelineModal
+        leadId={timelineLead?.id || null}
+        leadName={timelineLead?.name}
+        open={Boolean(timelineLead)}
+        onClose={() => setTimelineLead(null)}
+        onUpdated={() => { void reloadLeads() }}
+      />
+
+      <DuplicateLeadsModal
+        open={showDuplicatesModal}
+        onClose={() => setShowDuplicatesModal(false)}
+        onMerged={() => { void reloadLeads() }}
+      />
     </div>
   )
 }

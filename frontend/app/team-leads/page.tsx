@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
+import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,11 +16,12 @@ import {
   Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
   BookOpen, Activity, ChevronRight, RefreshCw, Download, FileSpreadsheet,
-  BarChart3,
+  BarChart3, Sparkles,
 } from 'lucide-react'
 import { TL_PROFILE } from '@/data/team-lead-data'
 import { useProfile } from '@/lib/use-profile'
 import { authFetch, getAuthRole, getAuthUserId } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { saveProfile } from '@/lib/profile-store'
 import { formatCurrency, cn } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -2061,6 +2063,31 @@ function TeamLeadDashboard() {
 
   return (
     <div className="min-h-screen space-y-6 bg-gray-50 p-4 sm:p-6">
+      {/* Lead Generation Dedicated Banner for Hemant Raj & Lead Gen Team */}
+      {isLeadGenAccount({ ...profile, role: getAuthRole() || undefined }) && (
+        <div className="rounded-2xl bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-600 p-5 text-white shadow-xl shadow-purple-500/15 border border-purple-400/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center flex-shrink-0">
+              <Sparkles className="w-6 h-6 text-yellow-300" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded-full">Lead Gen Leader</span>
+                <h3 className="text-lg font-bold">You are managing the Lead Generation Team!</h3>
+              </div>
+              <p className="text-xs text-purple-100 mt-0.5">
+                Track all 11 specialists, today&apos;s 50 leads/specialist targets (550 team goal), and live Google Form captures.
+              </p>
+            </div>
+          </div>
+          <Link href="/lead-gen/dashboard">
+            <Button className="bg-white text-purple-700 hover:bg-purple-50 font-bold px-5 py-2.5 shadow-md flex items-center gap-2 whitespace-nowrap">
+              Open Lead Gen Dashboard
+              <ArrowLeft className="w-4 h-4 rotate-180" />
+            </Button>
+          </Link>
+        </div>
+      )}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">Team Dashboard</h1>

@@ -89,14 +89,28 @@ async function getAuthenticatedActor(prisma, req) {
   const email = String(decoded.email || '').trim().toLowerCase()
   if (!email) throw authError('Authenticated user email is unavailable', 401)
 
+  const isDevMockAllowed = process.env.NODE_ENV !== 'production'
   const tokenRole = String(decoded.role || '').toUpperCase()
   if (tokenRole === 'TECH' || tokenRole === 'TECH_LEAD') {
     try {
-      const dbUser = await prisma.user.findUnique({ where: { email } })
-      // Fail closed: the account MUST exist and be active in the database.
-      // We never trust token claims alone to grant access.
-      if (!dbUser) throw authError('This account is inactive or unavailable', 403)
-      if (!dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
+      let dbUser = null
+      let dbErr = null
+      try {
+        dbUser = await prisma.user.findUnique({ where: { email } })
+      } catch (err) {
+        dbErr = err
+      }
+      if (!dbUser && dbErr && isDevMockAllowed) {
+        console.warn('[auth-service] DB error during tech auth, using dev mock:', dbErr.message)
+        const { findMockUserByEmail } = require('./mock-store')
+        const mock = findMockUserByEmail(email)
+        if (mock && mock.isActive) {
+          dbUser = mock
+        }
+      } else if (dbErr) {
+        throw dbErr
+      }
+      if (!dbUser || !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
       return {
         id: dbUser.id,
         name: dbUser.name || decoded.name || email.split('@')[0],
@@ -110,31 +124,40 @@ async function getAuthenticatedActor(prisma, req) {
       }
     } catch (err) {
       if (err.statusCode) throw err
-      // DB genuinely unreachable — fail closed with 503, do NOT grant access on token alone.
       console.error('[auth-service] DB error during tech auth:', err.message)
       throw authError('Database connection error. Please try again in a moment.', 503)
     }
   }
 
   try {
-    let actor = await prisma.user.findFirst({
-      where: decoded.id ? { id: decoded.id } : { email },
-      include: {
-        internAssignments: {
-          where: { status: 'ACTIVE' },
-          take: 1,
+    let actor = null
+    let dbErr = null
+    try {
+      actor = await prisma.user.findFirst({
+        where: decoded.id ? { id: decoded.id } : { email },
+        include: {
+          internAssignments: {
+            where: { status: 'ACTIVE' },
+            take: 1,
+          },
         },
-      },
-    })
-    if (!actor) {
+      })
+    } catch (err) {
+      dbErr = err
+    }
+
+    if (!actor && dbErr && isDevMockAllowed) {
+      console.warn('[auth-service] DB unavailable in dev, using mock fallback for:', email)
       const { findMockUserByEmail } = require('./mock-store')
       const mock = findMockUserByEmail(email)
-      if (mock) {
+      if (mock && mock.isActive) {
         return mock
       }
-      throw authError('This account is inactive or unavailable', 403)
+    } else if (dbErr) {
+      throw dbErr
     }
-    if (!actor.isActive) throw authError('This account is inactive or unavailable', 403)
+
+    if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
 
     // Temporary intern account expiration & revocation check
     if (actor.isTemporary) {
@@ -156,16 +179,10 @@ async function getAuthenticatedActor(prisma, req) {
       }
       actor.activeAssignmentId = assignment.id
     }
-
     return actor
   } catch (err) {
     if (err.statusCode) throw err
-    console.warn('[auth-service] DB unavailable, checking mock fallback for:', email)
-    const { findMockUserByEmail } = require('./mock-store')
-    const mock = findMockUserByEmail(email)
-    if (mock) {
-      return mock
-    }
+    console.error('[auth-service] DB error resolving actor:', err.message)
     throw authError('Database connection error. Please try again in a moment.', 503)
   }
 }
@@ -182,6 +199,9 @@ async function requireAuthenticatedActor(prisma, req, allowedRoles) {
 
 async function activateNewSession(prisma, userId) {
   const sessionId = crypto.randomBytes(24).toString('hex')
+  if (String(userId || '').startsWith('mock-')) {
+    return sessionId
+  }
   try {
     await prisma.user.update({
       where: { id: userId },

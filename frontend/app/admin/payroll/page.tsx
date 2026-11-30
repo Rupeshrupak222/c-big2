@@ -7,11 +7,12 @@ import {
   ChevronLeft, ChevronRight, Users, Calculator, Calendar,
   FileText, CheckCircle2, IndianRupee, TrendingUp,
   AlertTriangle, Printer, Eye, RefreshCw, Pencil, CalendarDays,
-  FileSpreadsheet, AlertCircle, Mail,
+  FileSpreadsheet, AlertCircle, Mail, Settings2,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { ConfirmDeleteModal } from '@/components/ui/confirm-delete-modal';
+import { SalesPayrollRulesModal } from '@/components/payroll/sales-payroll-rules-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,8 +35,31 @@ interface Employee {
   pfDeduction: number; profTax: number;
   weekOff: string; isActive: boolean;
 }
-interface EarningsBreakdown { basic: { master: number; amount: number }; hra: { master: number; amount: number }; conveyance: { master: number; amount: number }; specialAllow: { master: number; amount: number }; performPay: { master: number; amount: number }; total: number; }
+interface EarningsBreakdown {
+  basic: { master: number; amount: number };
+  hra: { master: number; amount: number };
+  conveyance: { master: number; amount: number };
+  specialAllow: { master: number; amount: number };
+  performPay: { master: number; amount: number };
+  salesCommission?: { master: number; amount: number };
+  milestoneBonus?: { master: number; amount: number };
+  total: number;
+}
 interface DeductionsBreakdown { pf: number; profTax: number; tds: number; lopDeduction: number; total: number; }
+interface SalesPayrollBreakdown {
+  ruleApplied: boolean;
+  ruleName: string | null;
+  verifiedRevenue: number;
+  targetAmount: number;
+  targetAchievementPct: number;
+  matchedTierLabel: string | null;
+  commissionPct: number;
+  salesCommission: number;
+  milestoneBonus: number;
+  totalSalesIncentive: number;
+  baseFactorPct: number;
+  salesCount: number;
+}
 interface SalaryData {
   employeeId: string; employeeName: string; employeeNo: string;
   designation: string; department: string; joiningDate: string;
@@ -45,6 +69,7 @@ interface SalaryData {
   presentDays: number; absentDays: number; halfDays: number; lateDays: number; weekOffs: number;
   lopDays: number; perDaySalary: number; lopDeduction: number;
   earnings: EarningsBreakdown; deductions: DeductionsBreakdown;
+  salesPayroll?: SalesPayrollBreakdown;
   netSalary: number;
 }
 interface AttendanceEntry { id: string; userId: string; employeeId?: string; date: string; status: string; checkIn?: string | null; checkOut?: string | null; workMinutes?: number; notes?: string | null; employeeName?: string; employeeCode?: string; }
@@ -328,6 +353,7 @@ export default function SalaryPage() {
   const [payslipEmp, setPayslipEmp] = useState<SalaryData | null>(null);
   const [sendEmailEmp, setSendEmailEmp] = useState<SalaryData | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showRulesModal, setShowRulesModal] = useState(false);
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -427,8 +453,22 @@ export default function SalaryPage() {
   // CSV Export
   const exportCSV = () => {
     if (activeTab === 'payslips' || activeTab === 'dashboard') {
-      const headers = ['Employee', 'Base Salary', 'Present Days', 'Absent Days', 'Week Offs', 'LOP Days', 'Per Day', 'LOP Deduction', 'Net Salary', 'Status'];
-      const rows = salaryData.map(s => [s.employeeName, s.baseSalary, s.presentDays, s.absentDays, s.weekOffs, s.lopDays, s.perDaySalary, s.lopDeduction, s.netSalary, 'Calculated']);
+      const headers = ['Employee', 'Base Salary', 'Verified Sales', 'Target %', 'Sales Incentive', 'Present Days', 'Absent Days', 'Week Offs', 'LOP Days', 'Per Day', 'LOP Deduction', 'Net Salary', 'Status'];
+      const rows = salaryData.map(s => [
+        s.employeeName,
+        s.baseSalary,
+        s.salesPayroll?.verifiedRevenue ?? 0,
+        s.salesPayroll?.targetAmount ? `${s.salesPayroll.targetAchievementPct.toFixed(1)}%` : '0%',
+        s.salesPayroll?.totalSalesIncentive ?? 0,
+        s.presentDays,
+        s.absentDays,
+        s.weekOffs,
+        s.lopDays,
+        s.perDaySalary,
+        s.lopDeduction,
+        s.netSalary,
+        'Calculated',
+      ]);
       downloadCSV(headers, rows, `payroll-${MONTHS[month - 1]}-${year}.csv`);
     } else if (activeTab === 'employees') {
       const headers = ['Name', 'Email', 'Phone', 'Base Salary', 'Week Off', 'Active'];
@@ -466,6 +506,9 @@ export default function SalaryPage() {
           <p className="text-sm text-gray-500">Employee attendance, salary calculation &amp; payslip generation</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <Button variant="outline" size="sm" onClick={() => setShowRulesModal(true)}>
+            <Settings2 size={16} className="mr-2 text-orange-500" /> Sales Payroll Rules
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
             <FileSpreadsheet size={16} className="mr-2" /> Import Excel/CSV
           </Button>
@@ -524,6 +567,7 @@ export default function SalaryPage() {
       }} />}
       {payslipEmp && <PayslipModal data={payslipEmp} month={month} year={year} onClose={() => setPayslipEmp(null)} onSendEmail={(s) => { setPayslipEmp(null); setSendEmailEmp(s); }} />}
       {sendEmailEmp && <SendPayslipEmailModal data={sendEmailEmp} month={month} year={year} onClose={() => setSendEmailEmp(null)} employeeEmail={employees.find(e => e.id === sendEmailEmp.employeeId)?.email || ''} />}
+      <SalesPayrollRulesModal open={showRulesModal} onClose={() => setShowRulesModal(false)} onUpdated={() => { void fetchSalary(); }} />
       <ConfirmDeleteModal isOpen={!!deleteId} title="Delete Employee" message="This will permanently delete the employee and all their attendance records." onConfirm={handleDeleteEmployee} onCancel={() => setDeleteId(null)} />
     </div>
   );
@@ -667,6 +711,9 @@ function PayrollDashboard({ employees, salaryData, totalPayroll, totalDeductions
                     <th className="pb-3 text-xs font-medium text-gray-500">#</th>
                     <th className="pb-3 text-xs font-medium text-gray-500">Employee</th>
                     <th className="pb-3 text-xs font-medium text-gray-500">Base</th>
+                    <th className="pb-3 text-xs font-medium text-gray-500">Sales Rev</th>
+                    <th className="pb-3 text-xs font-medium text-gray-500">Target %</th>
+                    <th className="pb-3 text-xs font-medium text-gray-500">Incentive</th>
                     <th className="pb-3 text-xs font-medium text-gray-500">Days Worked</th>
                     <th className="pb-3 text-xs font-medium text-gray-500">LOP</th>
                     <th className="pb-3 text-xs font-medium text-gray-500">Deduction</th>
@@ -680,6 +727,9 @@ function PayrollDashboard({ employees, salaryData, totalPayroll, totalDeductions
                       <td className="py-3 text-gray-500">{idx + 1}</td>
                       <td className="py-3 font-medium">{s.employeeName}</td>
                       <td className="py-3">{formatCurrency(s.baseSalary)}</td>
+                      <td className="py-3">{formatCurrency(s.salesPayroll?.verifiedRevenue ?? 0)}</td>
+                      <td className="py-3 text-xs font-semibold text-orange-600">{s.salesPayroll?.targetAmount ? `${s.salesPayroll.targetAchievementPct.toFixed(0)}%` : '—'}</td>
+                      <td className="py-3 font-medium text-emerald-600">{(s.salesPayroll?.totalSalesIncentive ?? 0) > 0 ? `+${formatCurrency(s.salesPayroll!.totalSalesIncentive)}` : '—'}</td>
                       <td className="py-3"><span className="text-green-600 font-medium">{s.presentDays}</span>/{s.totalDays}</td>
                       <td className="py-3">{s.lopDays > 0 ? <span className="text-red-500 font-medium">{s.lopDays} days</span> : <span className="text-green-600">0</span>}</td>
                       <td className="py-3 text-red-500">{s.lopDeduction > 0 ? `-${formatCurrency(s.lopDeduction)}` : '—'}</td>
@@ -1553,6 +1603,9 @@ function PayslipsView({ data, month, year, onViewPayslip, onSendEmail }: { data:
                   <th className="pb-3 text-xs font-medium text-gray-500">#</th>
                   <th className="pb-3 text-xs font-medium text-gray-500">Employee</th>
                   <th className="pb-3 text-xs font-medium text-gray-500">Base Salary</th>
+                  <th className="pb-3 text-xs font-medium text-gray-500">Verified Sales</th>
+                  <th className="pb-3 text-xs font-medium text-gray-500 text-center">Target %</th>
+                  <th className="pb-3 text-xs font-medium text-gray-500">Incentive</th>
                   <th className="pb-3 text-xs font-medium text-gray-500 text-center">Total Days</th>
                   <th className="pb-3 text-xs font-medium text-gray-500 text-center">Working</th>
                   <th className="pb-3 text-xs font-medium text-gray-500 text-center">Present</th>
@@ -1574,6 +1627,13 @@ function PayslipsView({ data, month, year, onViewPayslip, onSendEmail }: { data:
                       {s.employeeNo && <p className="text-[10px] text-gray-500">{s.employeeNo}</p>}
                     </td>
                     <td className="py-3 font-medium">{formatCurrency(s.baseSalary)}</td>
+                    <td className="py-3">{formatCurrency(s.salesPayroll?.verifiedRevenue ?? 0)}</td>
+                    <td className="py-3 text-center text-xs font-semibold text-orange-600">
+                      {s.salesPayroll?.targetAmount ? `${s.salesPayroll.targetAchievementPct.toFixed(0)}%` : '—'}
+                    </td>
+                    <td className="py-3 font-medium text-emerald-600">
+                      {(s.salesPayroll?.totalSalesIncentive ?? 0) > 0 ? `+${formatCurrency(s.salesPayroll!.totalSalesIncentive)}` : '—'}
+                    </td>
                     <td className="py-3 text-center text-gray-500">{s.totalDays}</td>
                     <td className="py-3 text-center font-medium">{s.effectiveDays}</td>
                     <td className="py-3 text-center">
@@ -1619,6 +1679,24 @@ function PayslipsView({ data, month, year, onViewPayslip, onSendEmail }: { data:
     </Card>
   );
 }
+
+function buildSalaryEarningsRows(e: EarningsBreakdown) {
+  const rows = [
+    { label: 'BASIC SALARY', master: e.basic.master, amount: e.basic.amount },
+    { label: 'PERFORMANCE PAY', master: e.performPay.master, amount: e.performPay.amount },
+    { label: 'HOUSE RENT ALLOW.', master: e.hra.master, amount: e.hra.amount },
+    { label: 'CONVEYANCE ALLOW.', master: e.conveyance.master, amount: e.conveyance.amount },
+    { label: 'SPECIAL ALLOWANCE', master: e.specialAllow.master, amount: e.specialAllow.amount },
+  ];
+  if ((e.salesCommission?.amount ?? 0) > 0) {
+    rows.push({ label: 'SALES COMMISSION', master: e.salesCommission!.master, amount: e.salesCommission!.amount });
+  }
+  if ((e.milestoneBonus?.amount ?? 0) > 0) {
+    rows.push({ label: 'MILESTONE BONUS', master: e.milestoneBonus!.master, amount: e.milestoneBonus!.amount });
+  }
+  return rows;
+}
+
 function PayslipModal({ data, month, year, onClose, onSendEmail }: { data: SalaryData; month: number; year: number; onClose: () => void; onSendEmail?: (s: SalaryData) => void }) {
   const numberToWords = (n: number): string => {
     if (n === 0) return 'Zero Only';
@@ -1763,13 +1841,7 @@ function PayslipModal({ data, month, year, onClose, onSendEmail }: { data: Salar
   const isIntern = (d.tds || 0) > 0;
 
   // Earnings rows — no arrears clutter, clean layout
-  const earningsRows = [
-    { label: 'BASIC SALARY', master: e.basic.master, amount: e.basic.amount },
-    { label: 'PERFORMANCE PAY', master: e.performPay.master, amount: e.performPay.amount },
-    { label: 'HOUSE RENT ALLOW.', master: e.hra.master, amount: e.hra.amount },
-    { label: 'CONVEYANCE ALLOW.', master: e.conveyance.master, amount: e.conveyance.amount },
-    { label: 'SPECIAL ALLOWANCE', master: e.specialAllow.master, amount: e.specialAllow.amount },
-  ];
+  const earningsRows = buildSalaryEarningsRows(e);
 
   // Deduction rows — show all applicable deductions
   const deductionRows = isIntern
@@ -1999,13 +2071,7 @@ function SendPayslipEmailModal({ data, month, year, onClose, employeeEmail }: {
     const d = data.deductions;
     const isIntern = (d.tds || 0) > 0;
 
-    const earningsRows = [
-      { label: 'BASIC SALARY', master: e.basic.master, amount: e.basic.amount },
-      { label: 'PERFORMANCE PAY', master: e.performPay.master, amount: e.performPay.amount },
-      { label: 'HOUSE RENT ALLOW.', master: e.hra.master, amount: e.hra.amount },
-      { label: 'CONVEYANCE ALLOW.', master: e.conveyance.master, amount: e.conveyance.amount },
-      { label: 'SPECIAL ALLOWANCE', master: e.specialAllow.master, amount: e.specialAllow.amount },
-    ];
+    const earningsRows = buildSalaryEarningsRows(e);
     const deductionRows = isIntern
       ? [{ label: 'TDS', amount: d.tds || 0 }, { label: 'LOP DEDUCTION', amount: d.lopDeduction }]
       : [{ label: 'PF', amount: d.pf }, { label: 'PROFESSIONAL TAX', amount: d.profTax }, { label: 'LOP DEDUCTION', amount: d.lopDeduction }];

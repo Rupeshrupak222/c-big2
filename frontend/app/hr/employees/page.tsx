@@ -22,6 +22,7 @@ import {
 } from '@/components/hr/hr-ui'
 import { hrApi, jsonBody } from '@/lib/hr-api'
 import { authFetch } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Employee, EmployeeDocument, TeamOption } from '@/types/hr'
 
@@ -266,7 +267,9 @@ function EmployeesPageInner() {
       probationPeriod: employee.probationPeriod || '',
       dateOfBirth: employee.dateOfBirth?.slice(0, 10) || '',
       gender: employee.gender,
-      role: employee.role,
+      role: (employee.role === 'SALES_MEMBER' && isLeadGenAccount(employee))
+        ? 'LEAD_GEN_EMPLOYEE'
+        : employee.role,
       teamId: employee.teamId || '',
       teamName: employee.teamName,
       employmentType: employee.employmentType,
@@ -442,7 +445,7 @@ function EmployeesPageInner() {
                     </div>
                   </div>
                 </HRTd>
-                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.role === 'TECH' ? 'Tech Member' : 'Inside Sales Specialist')}</p></HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : employee.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(employee) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')}</p></HRTd>
                 <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : employee.role === 'TECH' ? 'Tech Team' : 'No manager')}</p></HRTd>
                 <HRTd>{formatDate(employee.joiningDate)}</HRTd>
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
@@ -482,7 +485,7 @@ function EmployeesPageInner() {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
-                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
+                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(viewing) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -521,7 +524,7 @@ function EmployeesPageInner() {
               <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
                 <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
                 <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
-                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : viewing.designation || 'Inside Sales Specialist'} />
+                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : viewing.designation || (isLeadGenAccount(viewing) ? 'Lead Gen Employee' : 'Inside Sales Specialist')} />
               </Section>
 
               {/* Personal */}
@@ -618,20 +621,32 @@ function EmployeesPageInner() {
               <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Role"><select value={form.role} onChange={event => {
-                update('role', event.target.value)
-                if (event.target.value === 'TECH') {
+                const nextRole = event.target.value
+                update('role', nextRole)
+                if (nextRole === 'TECH') {
                   update('department', 'Tech')
+                } else if (nextRole === 'SALES_MEMBER') {
+                  if (!form.department || form.department === 'Lead Generation') update('department', 'Sales')
+                  if (form.designation === 'Lead Gen Specialist' || form.designation === 'Lead Gen Team Leader') update('designation', 'Inside Sales Specialist')
+                  if (form.specialization.toLowerCase().includes('lead gen')) update('specialization', '')
+                } else if (nextRole === 'LEAD_GEN_EMPLOYEE') {
+                  if (!form.department || form.department === 'Tech' || form.department === 'Sales') update('department', 'Lead Generation')
+                  if (!form.designation || form.designation === 'Inside Sales Specialist' || form.designation === 'Lead Gen Team Leader') update('designation', 'Lead Gen Specialist')
+                } else if (nextRole === 'LEAD_GEN_TEAM_LEADER') {
+                  if (!form.department || form.department === 'Tech') update('department', 'Lead Generation')
+                  if (!form.designation) update('designation', 'Lead Gen Team Leader')
+                  if (!form.teamName) update('teamName', 'Lead Generation')
                 }
-              }} className={hrInputClass}><option value="SALES_MEMBER">Sales Member</option><option value="TEAM_LEADER">Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
+              }} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option><option value="TEAM_LEADER">Team Leader</option><option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
-              {form.role === 'TEAM_LEADER' && !editing ? (
+              {(form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER') && !editing ? (
                 <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
               ) : form.role === 'TECH' ? (
                 <HRField label="Team"><select value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
               ) : (
-                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
+                <HRField label="Team"><select disabled={editing?.role === 'TEAM_LEADER' || editing?.role === 'LEAD_GEN_TEAM_LEADER'} value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Select team...</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
               )}
               <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={event => update('joiningDate', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Onboarding date"><input type="date" value={form.onboardingDate} onChange={event => update('onboardingDate', event.target.value)} className={hrInputClass} /></HRField>

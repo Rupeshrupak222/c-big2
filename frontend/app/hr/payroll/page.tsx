@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Calendar, Download, IndianRupee, RefreshCw, Users } from 'lucide-react'
+import { Calendar, Download, IndianRupee, RefreshCw, Settings2, Users, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -11,11 +11,26 @@ import {
   hrInputClass,
   hrTextareaClass,
 } from '@/components/hr/hr-ui'
+import { SalesPayrollRulesModal } from '@/components/payroll/sales-payroll-rules-modal'
 import { hrApi, jsonBody } from '@/lib/hr-api'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Employee, PayrollRecord } from '@/types/hr'
 
-type PayrollPayload = { success: boolean; payroll: PayrollRecord[] }
+type SalesSummaryRow = {
+  ruleApplied: boolean
+  ruleName: string | null
+  verifiedRevenue: number
+  targetAmount: number
+  targetAchievementPct: number
+  matchedTierLabel: string | null
+  commissionPct: number
+  salesCommission: number
+  milestoneBonus: number
+  totalSalesIncentive: number
+  baseFactorPct: number
+  salesCount: number
+}
+type PayrollPayload = { success: boolean; payroll: PayrollRecord[]; salesSummaryByUser?: Record<string, SalesSummaryRow> }
 type EmployeesPayload = { success: boolean; employees: Employee[] }
 type AttendancePayload = { success: boolean; attendance: Array<{ userId: string; status: string }> }
 
@@ -72,6 +87,9 @@ export default function PayrollPage() {
   const employeesData = useHrData<EmployeesPayload>('/employees', { success: true, employees: [] })
   const attendanceData = useHrData<AttendancePayload>(`/attendance?month=${month}`, { success: true, attendance: [] })
   const [open, setOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncMessage, setSyncMessage] = useState('')
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
@@ -102,13 +120,27 @@ export default function PayrollPage() {
     return summary
   }, [activeEmployees, attendanceData.data.attendance])
 
-  // Build merged table rows: use payroll data if available, else use employee base salary
+  // Build merged table rows: use payroll data + dynamic verified sales metrics
   const tableRows = useMemo(() => {
     const payrollMap = new Map(data.payroll.map(p => [p.userId, p]))
     return activeEmployees.map(emp => {
-      const payroll = payrollMap.get(emp.id)
+      const payroll: any = payrollMap.get(emp.id)
+      const salesSummary = data.salesSummaryByUser?.[emp.id] || null
       const att = attendanceSummary[emp.id] || { present: 0, absent: 0, late: 0 }
-      const salary = payroll ? payroll.baseSalary + payroll.bonus : emp.baseSalary
+      const verifiedSalesRevenue = Number(payroll?.verifiedSalesRevenue ?? salesSummary?.verifiedRevenue ?? 0)
+      const targetAmount = Number(payroll?.targetAmount ?? salesSummary?.targetAmount ?? 0)
+      const targetPct = salesSummary
+        ? Number(salesSummary.targetAchievementPct || 0)
+        : targetAmount > 0
+          ? (verifiedSalesRevenue / targetAmount) * 100
+          : 0
+      const salesIncentive = payroll
+        ? Number(payroll.bonus || 0)
+        : Number(salesSummary?.totalSalesIncentive || 0)
+      const adjustedBase = payroll
+        ? Number(payroll.baseSalary || 0)
+        : Math.round(emp.baseSalary * (Number(salesSummary?.baseFactorPct ?? 100) / 100))
+      const salary = adjustedBase + salesIncentive
       const deductions = payroll ? payroll.deductions : 0
       const netPayable = salary - deductions
       return {
@@ -120,22 +152,29 @@ export default function PayrollPage() {
         present: att.present,
         absent: att.absent,
         late: att.late,
+        verifiedSalesRevenue,
+        targetAmount,
+        targetPct,
+        salesIncentive,
+        salesCount: Number(payroll?.salesCount ?? salesSummary?.salesCount ?? 0),
         salary,
         deductions,
         netPayable,
         payroll,
       }
     })
-  }, [activeEmployees, data.payroll, attendanceSummary])
+  }, [activeEmployees, data.payroll, data.salesSummaryByUser, attendanceSummary])
 
   const totals = useMemo(() => tableRows.reduce((acc, row) => ({
     present: acc.present + row.present,
     absent: acc.absent + row.absent,
     late: acc.late + row.late,
+    verifiedSales: acc.verifiedSales + row.verifiedSalesRevenue,
+    salesIncentive: acc.salesIncentive + row.salesIncentive,
     salary: acc.salary + row.salary,
     deductions: acc.deductions + row.deductions,
     netPayable: acc.netPayable + row.netPayable,
-  }), { present: 0, absent: 0, late: 0, salary: 0, deductions: 0, netPayable: 0 }), [tableRows])
+  }), { present: 0, absent: 0, late: 0, verifiedSales: 0, salesIncentive: 0, salary: 0, deductions: 0, netPayable: 0 }), [tableRows])
 
   function openCreate() {
     setForm({ ...emptyForm, payrollMonth: month })
@@ -145,7 +184,32 @@ export default function PayrollPage() {
 
   function selectEmployee(userId: string) {
     const employee = employeesData.data.employees.find(item => item.id === userId)
-    setForm(current => ({ ...current, userId, baseSalary: String(employee?.baseSalary || 0) }))
+    const salesSummary = data.salesSummaryByUser?.[userId]
+    const adjustedBase = Math.round((employee?.baseSalary || 0) * (Number(salesSummary?.baseFactorPct ?? 100) / 100))
+    setForm(current => ({
+      ...current,
+      userId,
+      baseSalary: String(adjustedBase),
+      bonus: String(salesSummary?.totalSalesIncentive ?? 0),
+    }))
+  }
+
+  async function handleSyncSales() {
+    setSyncing(true)
+    setSyncMessage('')
+    try {
+      const res = await hrApi<{ success: boolean; synced?: number; syncedCount?: number }>('/payroll/sync-sales', {
+        method: 'POST',
+        body: jsonBody({ month }),
+      })
+      const count = res.synced ?? res.syncedCount ?? 0
+      setSyncMessage(`Synced verified sales incentives for ${count} employee(s).`)
+      await reload()
+    } catch (err) {
+      setSyncMessage(err instanceof Error ? err.message : 'Failed to sync sales payroll')
+    } finally {
+      setSyncing(false)
+    }
   }
 
   async function save(event: React.FormEvent) {
@@ -165,8 +229,8 @@ export default function PayrollPage() {
   }
 
   function exportCSV() {
-    const header = ['#', 'Employee', 'Email', 'Designation', 'Present Days', 'Absent Days', 'Late Days', 'Salary (Monthly)', 'Deductions', 'Net Payable']
-    const rows = tableRows.map((row, i) => [i + 1, row.name, row.email, row.designation, row.present, row.absent, row.late, row.salary, row.deductions, row.netPayable])
+    const header = ['#', 'Employee', 'Email', 'Designation', 'Present Days', 'Absent Days', 'Late Days', 'Verified Sales', 'Target %', 'Sales Incentive', 'Salary (Monthly)', 'Deductions', 'Net Payable']
+    const rows = tableRows.map((row, i) => [i + 1, row.name, row.email, row.designation, row.present, row.absent, row.late, row.verifiedSalesRevenue, `${row.targetPct.toFixed(1)}%`, row.salesIncentive, row.salary, row.deductions, row.netPayable])
     const csv = [header, ...rows].map(r => r.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -191,16 +255,18 @@ export default function PayrollPage() {
       `  Designation:    ${row.designation}`,
       '',
       '───────────────────────────────────────────────────',
-      '  ATTENDANCE SUMMARY',
+      '  ATTENDANCE & SALES SUMMARY',
       '───────────────────────────────────────────────────',
       `  Working Days:   ${daysInMonth}`,
       `  Present Days:   ${row.present}`,
       `  Absent Days:    ${row.absent}`,
       `  Late Days:      ${row.late}`,
+      `  Verified Sales: ₹${row.verifiedSalesRevenue.toLocaleString('en-IN')} (${row.salesCount} sales, ${row.targetPct.toFixed(1)}% target)`,
       '',
       '───────────────────────────────────────────────────',
       '  EARNINGS & DEDUCTIONS',
       '───────────────────────────────────────────────────',
+      `  Sales Incentive:       ₹${row.salesIncentive.toLocaleString('en-IN')}`,
       `  Gross Salary:          ₹${row.salary.toLocaleString('en-IN')}`,
       `  Deductions:          - ₹${row.deductions.toLocaleString('en-IN')}`,
       '                         ─────────────────',
@@ -230,9 +296,18 @@ export default function PayrollPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Attendance &amp; Payroll – Everyone</h1>
-          <p className="mt-1 text-sm text-gray-500">View attendance summary and payment details for all employees for {getMonthLabel(month)}.</p>
+          <p className="mt-1 text-sm text-gray-500">View attendance summary, verified sales incentives, and payment details for {getMonthLabel(month)}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setRulesOpen(true)} className="gap-2">
+            <Settings2 className="h-3.5 w-3.5 text-orange-500" /> Sales Payroll Rules
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleSyncSales} disabled={syncing} className="gap-2">
+            <Zap className={`h-3.5 w-3.5 text-emerald-600 ${syncing ? 'animate-pulse' : ''}`} /> {syncing ? 'Syncing...' : 'Sync Sales Incentives'}
+          </Button>
+          <Button size="sm" onClick={openCreate} className="gap-2 bg-orange-500 text-white hover:bg-orange-600">
+            Record Payroll
+          </Button>
           <Button variant="outline" size="sm" onClick={reload} className="gap-2">
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
@@ -250,6 +325,12 @@ export default function PayrollPage() {
         </div>
       </div>
 
+      {syncMessage && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
+          {syncMessage}
+        </div>
+      )}
+
       {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
@@ -260,9 +341,9 @@ export default function PayrollPage() {
         <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Present Days</p>
-              <p className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">{totals.present}</p>
-              <p className="mt-1 text-xs text-gray-400">Total (All Employees)</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Verified Sales</p>
+              <p className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">{formatCurrency(totals.verifiedSales)}</p>
+              <p className="mt-1 text-xs text-gray-400">Incentive: {formatCurrency(totals.salesIncentive)}</p>
             </div>
             <div className="rounded-lg bg-green-50 p-2 dark:bg-green-900/20"><Calendar className="h-4 w-4 text-green-500" /></div>
           </div>
@@ -272,7 +353,7 @@ export default function PayrollPage() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Absent Days</p>
               <p className="mt-2 text-3xl font-bold text-red-500">{totals.absent}</p>
-              <p className="mt-1 text-xs text-gray-400">Total (All Employees)</p>
+              <p className="mt-1 text-xs text-gray-400">Present: {totals.present}</p>
             </div>
             <div className="rounded-lg bg-red-50 p-2 dark:bg-red-900/20"><Calendar className="h-4 w-4 text-red-500" /></div>
           </div>
@@ -301,6 +382,9 @@ export default function PayrollPage() {
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-400">Present Days</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-400">Absent Days</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-400">Late Days</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-400">Verified Sales</th>
+                <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-400">Target %</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-400">Sales Incentive</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-400">Salary (Monthly)</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-400">Deductions</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-400">Net Payable</th>
@@ -331,6 +415,9 @@ export default function PayrollPage() {
                     <span className={`text-sm font-medium ${row.absent > 0 ? 'text-red-500' : 'text-gray-500'}`}>{row.absent}</span>
                   </td>
                   <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-300">{row.late}</td>
+                  <td className="px-4 py-3 text-right text-sm text-gray-700 dark:text-gray-200">{formatCurrency(row.verifiedSalesRevenue)}</td>
+                  <td className="px-4 py-3 text-center text-xs font-semibold text-orange-600">{row.targetAmount > 0 ? `${row.targetPct.toFixed(0)}%` : '—'}</td>
+                  <td className="px-4 py-3 text-right text-sm font-semibold text-emerald-600">{formatCurrency(row.salesIncentive)}</td>
                   <td className="px-4 py-3 text-right text-sm text-gray-700 dark:text-gray-200">{formatCurrency(row.salary)}</td>
                   <td className="px-4 py-3 text-right text-sm text-gray-700 dark:text-gray-200">{formatCurrency(row.deductions)}</td>
                   <td className="px-4 py-3 text-right text-sm font-bold text-green-600">{formatCurrency(row.netPayable)}</td>
@@ -358,6 +445,9 @@ export default function PayrollPage() {
                   </td>
                   <td className="px-4 py-3 text-center text-sm font-bold text-red-500">{totals.absent}</td>
                   <td className="px-4 py-3 text-center text-sm font-bold text-gray-700 dark:text-gray-200">{totals.late}</td>
+                  <td className="px-4 py-3 text-right text-sm font-bold text-gray-700 dark:text-gray-200">{formatCurrency(totals.verifiedSales)}</td>
+                  <td className="px-4 py-3" />
+                  <td className="px-4 py-3 text-right text-sm font-bold text-emerald-600">{formatCurrency(totals.salesIncentive)}</td>
                   <td className="px-4 py-3 text-right text-sm font-bold text-gray-700 dark:text-gray-200">{formatCurrency(totals.salary)}</td>
                   <td className="px-4 py-3 text-right text-sm font-bold text-gray-700 dark:text-gray-200">{formatCurrency(totals.deductions)}</td>
                   <td className="px-4 py-3 text-right text-sm font-bold text-green-600">{formatCurrency(totals.netPayable)}</td>
@@ -386,7 +476,7 @@ export default function PayrollPage() {
           </HRField>
           <div className="grid gap-4 sm:grid-cols-3">
             <HRField label="Base salary"><input required type="number" min="0" value={form.baseSalary} onChange={e => setForm(c => ({ ...c, baseSalary: e.target.value }))} className={hrInputClass} /></HRField>
-            <HRField label="Bonus"><input type="number" min="0" value={form.bonus} onChange={e => setForm(c => ({ ...c, bonus: e.target.value }))} className={hrInputClass} /></HRField>
+            <HRField label="Bonus / Sales Incentive"><input type="number" min="0" value={form.bonus} onChange={e => setForm(c => ({ ...c, bonus: e.target.value }))} className={hrInputClass} /></HRField>
             <HRField label="Deductions"><input type="number" min="0" value={form.deductions} onChange={e => setForm(c => ({ ...c, deductions: e.target.value }))} className={hrInputClass} /></HRField>
           </div>
           <div className="rounded-xl bg-orange-50 p-4 dark:bg-orange-950/30">
@@ -407,6 +497,8 @@ export default function PayrollPage() {
           </div>
         </form>
       </Modal>
+
+      <SalesPayrollRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onUpdated={() => void reload()} />
     </div>
   )
 }

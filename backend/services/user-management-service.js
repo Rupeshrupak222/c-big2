@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const { isLeadGenUser } = require('./lead-gen-directory')
 
 const credentialsPath = path.resolve(__dirname, '..', 'data', 'employee-login-credentials.credentials.local.csv')
 
@@ -98,6 +99,7 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
   // Map DB role enum → Supabase app_metadata role string (retained for backward compatibility structure)
   const roleMap = {
     TEAM_LEADER: 'teamlead',
+    LEAD_GEN_TEAM_LEADER: 'teamlead',
     SALES_MEMBER: 'sales_member',
     HR: 'hr',
     HR_MANAGER: 'hr',
@@ -167,6 +169,7 @@ async function listTeamLeaders(prisma) {
       name: leader.name,
       email: leader.email,
       mobile: leader.mobile,
+      role: leader.role,
       employeeId: leader.employeeId,
       designation: leader.designation,
       specialization: leader.specialization,
@@ -483,7 +486,7 @@ async function findUserById(prisma, userIdInput) {
   const id = requireString(userIdInput, 'userId')
   const user = await prisma.user.findUnique({
     where: { id },
-    include: { team: true, leadingTeam: true },
+    include: { team: true, leadingTeam: true, EmployeeProfile: true },
   })
 
   if (!user) {
@@ -502,7 +505,9 @@ async function findUserById(prisma, userIdInput) {
       employeeId: user.employeeId,
       designation: user.designation,
       specialization: user.specialization,
+      department: user.EmployeeProfile?.department || null,
       role: user.role,
+      isLeadGen: isLeadGenUser(user),
       teamId: user.leadingTeam?.id || user.teamId,
       teamName: user.leadingTeam?.name || user.team?.name || '',
       isActive: user.isActive,

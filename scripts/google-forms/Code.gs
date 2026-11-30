@@ -29,8 +29,11 @@
  * Quick Test Function — Click 'Run' to test sending a lead directly to CRM
  */
 function testSendToCrm() {
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
-  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
+  if (!webhookUrl || !apiKey) {
+    throw new Error('CRM_WEBHOOK_URL and CRM_API_KEY must be configured in Script Properties.');
+  }
   var testPayload = {
     apiKey: apiKey,
     source: 'google_form',
@@ -55,8 +58,11 @@ function testSendToCrm() {
 function syncAllExistingResponses() {
   var form = FormApp.getActiveForm();
   var responses = form.getResponses();
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
-  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
+  if (!webhookUrl || !apiKey) {
+    throw new Error('CRM_WEBHOOK_URL and CRM_API_KEY must be configured in Script Properties.');
+  }
 
   Logger.log('Found ' + responses.length + ' existing responses. Starting sync...');
   var synced = 0;
@@ -104,8 +110,8 @@ function onFormSubmit(e) {
     return;
   }
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
-  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
 
   if (!webhookUrl || !apiKey) {
     console.error('[onFormSubmit] CRM_WEBHOOK_URL or CRM_API_KEY not set in Script Properties');
@@ -551,8 +557,8 @@ function retryFailed() {
   var sheet = getRetrySheet();
   if (!sheet) return;
 
-  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL') || 'https://adyapancrm.in/api/webhooks/google-forms';
-  var apiKey = getScriptProperty('CRM_API_KEY') || 'dev-only-google-forms-secret-replace-in-production';
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
 
   if (!webhookUrl || !apiKey) {
     console.warn('[retryFailed] CRM_WEBHOOK_URL or CRM_API_KEY not configured — skipping retry cycle');
@@ -744,9 +750,12 @@ function installTriggers() {
  * Run this once to configure the script and activate automatic submissions.
  */
 function setup() {
-  // Live production webhook:
-  setScriptProperty('CRM_WEBHOOK_URL', 'https://adyapancrm.in/api/webhooks/google-forms');
-  setScriptProperty('CRM_API_KEY', 'dev-only-google-forms-secret-replace-in-production');
+  // Replace with your deployed CRM webhook URL and GOOGLE_FORMS_WEBHOOK_SECRET before running setup():
+  var webhookUrl = getScriptProperty('CRM_WEBHOOK_URL');
+  var apiKey = getScriptProperty('CRM_API_KEY');
+  if (!webhookUrl || !apiKey) {
+    throw new Error('Set CRM_WEBHOOK_URL and CRM_API_KEY in Project Settings -> Script Properties first.');
+  }
 
   // Automatically activate the live submit trigger
   installTriggers();

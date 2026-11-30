@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
@@ -14,25 +14,30 @@ import {
 } from '@/components/ui/dropdown-menu'
 import {
   Search, Filter, Download, CreditCard, Clock, AlertTriangle, CheckCircle,
-  MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp
+  MoreHorizontal, Eye, Send, Phone, Calendar, TrendingUp, Plus
 } from 'lucide-react'
 import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
+import { AddPaymentModal } from '@/components/payments/add-payment-modal'
+import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
 import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import type { Payment } from '@/types'
 
 const statusColors = { paid: 'success', pending: 'warning', overdue: 'error', failed: 'destructive' } as const
 const statusIcons = { paid: CheckCircle, pending: Clock, overdue: AlertTriangle, failed: AlertTriangle }
 
+import { useRouter } from 'next/navigation'
 import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLPayments } from '@/components/tl'
 
 export default function PaymentsPage() {
+  const router = useRouter()
   const role = getAuthRole()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('')
   const [payments, setPayments] = useState<Payment[]>([])
   const [viewOpen, setViewOpen] = useState(false)
+  const [addPaymentOpen, setAddPaymentOpen] = useState(false)
   const [selected, setSelected] = useState<Payment | null>(null)
   const { toasts, addToast, removeToast } = useToast()
 
@@ -40,40 +45,56 @@ export default function PaymentsPage() {
   const [summaryStats, setSummaryStats] = useState({ totalCollected: 0, pendingPayments: 0, overdueAmount: 0 })
 
   useEffect(() => {
-    async function fetchPayments() {
-      try {
-        const monthQuery = monthFilter ? `?month=${monthFilter}` : ''
-        const res = await authFetch(`/admin/payments${monthQuery}`)
-        const data = await res.json()
-        if (data.success && data.payments) {
-          setPayments(data.payments.map((p: any) => ({
-            id: p.id,
-            transactionId: p.razorpayPaymentId || p.cashfreePaymentId || p.id?.slice(0, 8) || '',
-            student: { id: p.studentId || '', name: p.studentName || 'Unknown', email: '' },
-            course: { id: p.courseId || '', title: p.courseName || 'Unknown' },
-            amount: Number(p.amountPaid || 0),
-            status: (p.paymentStatus || 'PENDING').toLowerCase(),
-            dueDate: p.dueDate ? new Date(p.dueDate) : new Date(),
-            paidDate: p.paidAt ? new Date(p.paidAt) : null,
-            paymentMethod: p.paymentMode || '',
-            salesPerson: p.salespersonName || '',
-          })))
-        }
-        // Fetch summary from dashboard for pending/overdue
-        const dashRes = await authFetch(`/admin/dashboard${monthQuery}`)
-        const dashData = await dashRes.json()
-        if (dashData.success && dashData.summary) {
-          setSummaryStats({
-            totalCollected: Number(dashData.summary.paidAmount || 0),
-            pendingPayments: Number(dashData.summary.pendingAmount || 0),
-            overdueAmount: Number(dashData.summary.overdueAmount || 0),
-          })
-        }
-      } catch (err) { console.error('Failed to load payments:', err) }
+    if (role === 'teammember') {
+      router.replace('/employee-dashboard')
+      return
     }
-    fetchPayments()
-  }, [monthFilter])
+    if (role === 'manager') {
+      router.replace('/manager/payments')
+      return
+    }
+  }, [role, router])
 
+  async function fetchPayments() {
+    if (role === 'teammember' || role === 'manager') return
+    try {
+      const monthQuery = monthFilter ? `?month=${monthFilter}` : ''
+      const res = await authFetch(`/payments${monthQuery}`)
+      const data = await res.json()
+      if (data.success && data.payments) {
+        setPayments(data.payments.map((p: any) => ({
+          id: p.id,
+          transactionId: p.razorpayPaymentId || p.cashfreePaymentId || p.id?.slice(0, 8) || '',
+          student: { id: p.studentId || '', name: p.studentName || 'Unknown', email: p.studentEmail || '' },
+          course: { id: p.courseId || '', title: p.courseName || 'Unknown', category: p.courseCategory || '' },
+          amount: Number(p.paymentStatus === 'PAID' ? (p.amountPaid || p.totalCourseFee || 0) : (p.dueAmount || p.amountPaid || p.totalCourseFee || 0)),
+          status: (p.paymentStatus || 'PENDING').toLowerCase() === 'paid' && Number(p.dueAmount || 0) <= 0 ? 'paid' : 'pending',
+          dueDate: p.dueDate ? new Date(p.dueDate) : new Date(),
+          paidDate: p.paidAt ? new Date(p.paidAt) : null,
+          paymentMethod: p.paymentMode || '',
+          salesPerson: p.salespersonName || '',
+        })))
+      }
+      if (data.summary) {
+        setSummaryStats({
+          totalCollected: Number(data.summary.collected || 0),
+          pendingPayments: Number(data.summary.pending || 0),
+          overdueAmount: Number(data.summary.overdue || 0),
+        })
+      }
+    } catch (err) { console.error('Failed to load payments:', err) }
+  }
+
+  useEffect(() => {
+    void fetchPayments()
+  }, [monthFilter, role])
+
+  // Pagination
+  const [paymentsPage, setPaymentsPage] = useState(1)
+  const PAYMENTS_PER_PAGE = 25
+  useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
+
+  if (role === 'teammember' || role === 'manager') return null
   if (role === 'teamlead') return <TLPayments />
 
   const filtered = payments.filter(p => {
@@ -84,13 +105,8 @@ export default function PaymentsPage() {
     return matchSearch && matchStatus
   })
 
-  // Pagination
-  const [paymentsPage, setPaymentsPage] = useState(1)
-  const PAYMENTS_PER_PAGE = 25
   const paymentsPageCount = Math.ceil(filtered.length / PAYMENTS_PER_PAGE)
   const paginatedPayments = filtered.slice((paymentsPage - 1) * PAYMENTS_PER_PAGE, paymentsPage * PAYMENTS_PER_PAGE)
-
-  useEffect(() => { setPaymentsPage(1) }, [searchQuery, statusFilter])
 
   const totalPaid = summaryStats.totalCollected
   const totalPending = summaryStats.pendingPayments
@@ -120,9 +136,21 @@ export default function PaymentsPage() {
     addToast({ title: 'Reminders Sent', description: `Sent reminders to ${overduePayments.length} students.`, type: 'success' })
   }
 
-  function handleMarkPaid(p: Payment) {
-    setPayments(prev => prev.map(x => x.id === p.id ? { ...x, status: 'paid' as const, paidDate: new Date() } : x))
-    addToast({ title: 'Payment Marked Paid', description: `${p.transactionId} marked as completed.`, type: 'success' })
+  async function handleMarkPaid(p: Payment) {
+    try {
+      const res = await authFetch(`/payments/${p.id}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ paymentMode: p.paymentMethod || 'CASH' }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || 'Failed to complete payment')
+      }
+      addToast({ title: 'Payment Marked Paid', description: `${p.student.name} verified and saved.`, type: 'success' })
+      await fetchPayments()
+    } catch (err) {
+      addToast({ title: 'Error', description: err instanceof Error ? err.message : 'Unable to mark payment paid', type: 'error' })
+    }
   }
 
   function handleSendReminder(p: Payment) {
@@ -154,6 +182,10 @@ export default function PaymentsPage() {
             <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
             {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
           </div>
+          <Button size="sm" variant="outline" onClick={() => setAddPaymentOpen(true)}>
+            <Plus className="h-4 w-4 sm:mr-1.5" />
+            <span>Add Payment</span>
+          </Button>
           <AnimatedDownloadButton onClick={handleExport} label="Export" size="sm" variant="outline" />
           <Button size="sm" className="bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSendReminders}><Send className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Send Reminders</span></Button>
         </div>
@@ -177,6 +209,8 @@ export default function PaymentsPage() {
           </motion.div>
         ))}
       </div>
+
+      <DiscountApprovalsPanel onDecision={fetchPayments} />
 
       <Card className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
         <CardHeader className="border-b border-gray-200">
@@ -304,6 +338,13 @@ export default function PaymentsPage() {
           </div>
         )}
       </Modal>
+
+      <AddPaymentModal
+        open={addPaymentOpen}
+        onClose={() => setAddPaymentOpen(false)}
+        onSuccess={() => { void fetchPayments() }}
+        endpointBase="/payments"
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

@@ -13,12 +13,12 @@
  */
 
 const crypto = require('crypto')
-const { resolveLeadGen } = require('./lead-gen-directory')
+const { isLeadGenUser, getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
+const { recordLeadActivity, handleDuplicateInquiryOnLead, normalizePhone10 } = require('./lead-governance-service')
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const SOURCE = 'google_form'
-const DEFAULT_WEBHOOK_SECRET = 'dev-only-google-forms-secret-replace-in-production'
 
 // Processing status values stored in GoogleFormsLeadLog.processingStatus
 const STATUS = {
@@ -188,7 +188,7 @@ async function upsertLog(prisma, entry) {
  */
 async function processGoogleFormsWebhook(prisma, { body, secret }) {
   // ── 1. Authenticate with API secret ────────────────────────────────────────
-  const expectedSecret = process.env.GOOGLE_FORMS_WEBHOOK_SECRET || DEFAULT_WEBHOOK_SECRET
+  const expectedSecret = process.env.GOOGLE_FORMS_WEBHOOK_SECRET || ''
 
   if (!expectedSecret) {
     console.error('[google-forms] GOOGLE_FORMS_WEBHOOK_SECRET is not configured')
@@ -232,7 +232,37 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   const crName = (leadData.crName || leadData.cr_name || '').trim() || null
   const crNumber = normalizePhone(leadData.crNumber || leadData.cr_number || leadData.crMobile || leadData.crPhone)
   const rawReferralCode = (leadData.referralCode || leadData.referral_code || leadData.referral || '').trim() || null
-  const leadGenInfo = rawReferralCode ? resolveLeadGen(rawReferralCode) : null
+  const leadGenEntries = rawReferralCode ? await getLeadGenDirectory(prisma) : []
+  let leadGenInfo = rawReferralCode ? resolveLeadGen(rawReferralCode, leadGenEntries) : null
+  if (rawReferralCode && (!leadGenInfo || leadGenInfo.isUnregistered) && prisma && typeof prisma.user?.findFirst === 'function') {
+    const cleanCode = rawReferralCode.toUpperCase().replace(/\s+/g, '')
+    const matchedDbEmp = await prisma.user.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { employeeId: { equals: cleanCode, mode: 'insensitive' } },
+          { email: { equals: rawReferralCode, mode: 'insensitive' } },
+          { name: { equals: rawReferralCode, mode: 'insensitive' } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        employeeId: true,
+        team: { select: { teamLeader: { select: { name: true, employeeId: true } } } },
+      },
+    }).catch(() => null)
+    if (matchedDbEmp) {
+      leadGenInfo = {
+        code: (matchedDbEmp.employeeId || cleanCode).toUpperCase(),
+        name: matchedDbEmp.name,
+        email: matchedDbEmp.email,
+        teamLeader: matchedDbEmp.team?.teamLeader?.name || null,
+        teamLeaderCode: matchedDbEmp.team?.teamLeader?.employeeId || null,
+      }
+    }
+  }
   const referralCode = leadGenInfo ? leadGenInfo.code : rawReferralCode
 
   // Validate mandatory fields
@@ -329,33 +359,47 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     }
   }
 
-  // ── 4. Level 2: Phone duplicate check ─────────────────────────────────────────
-  // Look for an existing lead with the same phone number created in the last 30 days.
-  // This catches repeat enquiries from the same customer without blocking legitimate
-  // long-term re-engagement.
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-  const existingByPhone = await prisma.lead.findFirst({
+  // ── 4. Level 2: Phone / email duplicate check ─────────────────────────────────
+  // Look for an existing lead with the same phone number (or email) created within window.
+  const duplicateWindowDays = Math.max(1, Number(process.env.GOOGLE_FORMS_DUPLICATE_DAYS) || 30)
+  const duplicateCutoff = new Date(Date.now() - duplicateWindowDays * 24 * 60 * 60 * 1000)
+  const cleanPhone10 = normalizePhone10(phone)
+
+  let existingByPhone = await prisma.lead.findFirst({
     where: {
       mobile: phone,
-      createdAt: { gte: thirtyDaysAgo },
+      createdAt: { gte: duplicateCutoff },
     },
     orderBy: { createdAt: 'desc' },
   }).catch(() => null)
 
-  if (existingByPhone) {
-    // If existing lead had an incorrect name or missing college name, update it!
-    if (name && name !== 'Unknown') {
-      const updateData = {}
-      if (existingByPhone.name !== name) updateData.name = name
-      if (collegeName && existingByPhone.collegeName !== collegeName) updateData.collegeName = collegeName
-      if (Object.keys(updateData).length > 0) {
-        await prisma.lead.update({
-          where: { id: existingByPhone.id },
-          data: updateData,
-        }).catch(() => {})
-        Object.assign(existingByPhone, updateData)
-      }
+  if (!existingByPhone) {
+    const dupOrMatchers = []
+    if (cleanPhone10 && cleanPhone10 !== phone) dupOrMatchers.push({ mobile: cleanPhone10 })
+    if (cleanPhone10) dupOrMatchers.push({ mobile: { endsWith: cleanPhone10 } })
+    if (email) dupOrMatchers.push({ email: { equals: email, mode: 'insensitive' } })
+    if (dupOrMatchers.length > 0) {
+      existingByPhone = await prisma.lead.findFirst({
+        where: {
+          createdAt: { gte: duplicateCutoff },
+          OR: dupOrMatchers,
+        },
+        orderBy: { createdAt: 'desc' },
+      }).catch(() => null)
     }
+  }
+
+  if (existingByPhone) {
+    const mergedLead = await handleDuplicateInquiryOnLead(prisma, null, existingByPhone, {
+      name,
+      email,
+      mobile: phone,
+      collegeName,
+      branchDepartment,
+      yearOfStudy,
+      courseName: course,
+      source,
+    })
 
     // This is a repeat enquiry — don't create a duplicate, return the existing lead
     await upsertLog(prisma, {
@@ -364,7 +408,7 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       leadId: existingByPhone.id,
       processingStatus: STATUS.DUPLICATE_PHONE,
       httpStatus: 200,
-      errorMessage: `Duplicate phone number — existing lead found (created ${existingByPhone.createdAt.toISOString()})`,
+      errorMessage: `Duplicate phone/email — existing lead found (created ${existingByPhone.createdAt.toISOString()})`,
       retryCount: 0,
     }).catch((e) => console.error('[google-forms] Failed to log phone duplicate:', e.message))
 
@@ -372,11 +416,11 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       statusCode: 200,
       body: {
         success: true,
-        message: 'A lead with this phone number already exists',
+        message: 'A lead with this phone number already exists (repeat enquiry logged)',
         duplicate: true,
         duplicateType: 'phone',
         leadId: existingByPhone.id,
-        lead: existingByPhone,
+        lead: mergedLead || existingByPhone,
       },
     }
   }
@@ -400,17 +444,28 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     }
   }
 
-  // Resolve assigned employee if employee/counselor email is provided in payload
+  // Only assign immediately when an explicit non-Lead-Gen sales executive email is provided
+  // (never auto-assign from Google Form script owner `submittedBy` or Lead Gen team members,
+  // so Lead Gen submissions stay in Manager's Unassigned Pool for Sales TL distribution).
   let assignedToId = null
   let teamId = null
-  const employeeEmail = normalizeEmail(body.executiveEmail || body.employeeEmail || body.submittedBy || body.collectedBy)
+  const employeeEmail = normalizeEmail(body.executiveEmail || body.employeeEmail || body.collectedBy)
   if (employeeEmail) {
     const matchedUser = await prisma.user.findUnique({
       where: { email: employeeEmail },
-      select: { id: true, teamId: true },
+      select: {
+        id: true,
+        teamId: true,
+        role: true,
+        email: true,
+        employeeId: true,
+        designation: true,
+        specialization: true,
+        team: { select: { name: true } },
+      },
     }).catch(() => null)
 
-    if (matchedUser) {
+    if (matchedUser && !isLeadGenUser(matchedUser)) {
       assignedToId = matchedUser.id
       teamId = matchedUser.teamId
     }
@@ -463,11 +518,21 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       retryCount: 0,
     })
 
+    await recordLeadActivity(prisma, {
+      leadId: lead.id,
+      type: 'CREATED',
+      title: 'Google Form Lead Received',
+      description: leadGenInfo
+        ? `Attributed to ${leadGenInfo.name} (${leadGenInfo.code})`
+        : 'Direct Google Form submission',
+      metadata: { formId, submissionId, referralCode: referralCode || null },
+    })
+
     console.log(`[google-forms] Lead created: ${lead.id} from form ${formId} submission ${submissionId}${leadGenInfo ? ` (Lead Gen: ${leadGenInfo.name} - ${leadGenInfo.code})` : ''}`)
 
     const enrichedLead = {
       ...lead,
-      leadGen: leadGenInfo || (referralCode ? resolveLeadGen(referralCode) : null),
+      leadGen: leadGenInfo || (referralCode ? resolveLeadGen(referralCode, leadGenEntries) : null),
     }
 
     return {
@@ -509,8 +574,9 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
       }
     }
 
-    // Offline mock dev mode fallback (DB unreachable, connection refused, or IP denied access)
+    // Offline mock dev mode fallback (non-production only)
     if (
+      process.env.NODE_ENV !== 'production' &&
       err.message &&
       (err.message.includes("Can't reach database server") ||
         err.message.includes('connect') ||
@@ -527,16 +593,26 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         source: SOURCE,
         status: 'NEW',
         collegeName,
+        branchDepartment,
+        yearOfStudy,
+        whatsappNumber,
+        googleFormId: formId,
+        googleSubmissionId: submissionId,
+        referralCode,
         courseInterestedId,
       })
-      console.log(`[google-forms] (Fallback Mode) Lead created successfully: ${mockLead.id}`)
+      const enrichedMockLead = {
+        ...mockLead,
+        leadGen: leadGenInfo || mockLead.leadGen || null,
+      }
+      console.log(`[google-forms] (Fallback Mode) Lead created successfully: ${mockLead.id}${enrichedMockLead.leadGen ? ` (Lead Gen: ${enrichedMockLead.leadGen.name} - ${enrichedMockLead.leadGen.code})` : ''}`)
       return {
         statusCode: 201,
         body: {
           success: true,
           message: 'Lead created successfully',
           leadId: mockLead.id,
-          lead: mockLead,
+          lead: enrichedMockLead,
         },
       }
     }

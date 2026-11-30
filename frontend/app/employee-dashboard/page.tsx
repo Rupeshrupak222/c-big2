@@ -1,10 +1,31 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { EmployeeDashboardContent } from '@/components/employee-dashboard/employee-dashboard-content'
 import { ClientOnly } from '@/components/providers/client-only'
+import { isLeadGenAccount } from '@/lib/lead-gen'
+import { getProfile } from '@/lib/profile-store'
 
 export default function EmployeeDashboardPage() {
+  const router = useRouter()
+
+  useEffect(() => {
+    try {
+      const p = getProfile()
+      if (isLeadGenAccount({
+        email: p?.email,
+        employeeId: p?.employeeId,
+        designation: p?.designation,
+        department: p?.department,
+        company: p?.company,
+        isLeadGen: p?.isLeadGen,
+      })) {
+        router.replace('/lead-gen/dashboard')
+      }
+    } catch {}
+  }, [router])
+
   return (
     <ClientOnly fallback={<Skeleton />}>
       <EmployeeDashboardContent />

@@ -9,6 +9,8 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { signInWithPassword, forceSignIn, authFetch } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
+import { getProfile } from '@/lib/profile-store'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -119,8 +121,31 @@ export default function LoginPage() {
     }
   }
 
-  function redirectAfterLogin(activeRole: string) {
-    if (activeRole === 'manager')            router.replace('/manager/dashboard')
+  function redirectAfterLogin(activeRole: string, userEmail = '') {
+    const normEmail = (userEmail || email).trim().toLowerCase()
+    let isLeadGen = activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen'
+
+    if (activeRole === 'teammember' || activeRole === 'teamlead') {
+      try {
+        const p = getProfile()
+        isLeadGen = isLeadGenAccount({
+          role: activeRole,
+          email: p?.email || normEmail,
+          employeeId: p?.employeeId,
+          designation: p?.designation,
+          department: p?.department,
+          company: p?.company,
+          isLeadGen: p?.isLeadGen,
+        })
+      } catch {
+        isLeadGen = isLeadGenAccount({ role: activeRole, email: normEmail })
+      }
+    }
+
+    if (isLeadGen) {
+      router.replace('/lead-gen/dashboard')
+    }
+    else if (activeRole === 'manager')            router.replace('/manager/dashboard')
     else if (activeRole === 'teamlead')      router.replace('/team-leads')
     else if (activeRole === 'teammember')    router.replace('/employee-dashboard')
     else if (activeRole === 'hr')            router.replace('/hr/dashboard')

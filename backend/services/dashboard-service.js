@@ -1,3 +1,6 @@
+const { getSaleGovernanceMap } = require('./crm-governance-service')
+const { enrichLeadWithSla } = require('./lead-governance-service')
+
 function toNumber(value) {
   if (value === null || value === undefined) return 0
   return Number(value)
@@ -66,13 +69,44 @@ async function getAdminDashboard(prisma, month = null) {
       const overdue = rows.filter(e => Number(e.pendingAmount) > 0 && Math.floor((Date.now() - new Date(e.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)) > 10)
       return { count: overdue.length, amount: overdue.reduce((sum, e) => sum + Number(e.pendingAmount), 0) }
     }),
-    prisma.sale.count(),
+    prisma.sale.count({ where: { saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false } } }),
     prisma.enrollment.groupBy({ by: ['studentId'], where: enrollWhere, _count: { id: true } }).then(r => r.length),
     prisma.user.count({ where: { isActive: true, role: { in: ['SALES_MEMBER', 'TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'] }, email: { notIn: ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com'] } } }),
-    prisma.lead.count(),
-    prisma.lead.count({ where: { status: 'CONNECTED' } }),
-    prisma.lead.count({ where: { status: 'CONVERTED' } }),
+    prisma.lead.count({ where: { firebaseId: null } }),
+    prisma.lead.count({ where: { firebaseId: null, status: 'CONNECTED' } }),
+    prisma.lead.count({ where: { firebaseId: null, status: 'CONVERTED' } }),
   ])
+
+  const [unassignedLeadsCount, googleFormsLeadsCount, recentIncomingLeadsRaw] = await Promise.all([
+    prisma.lead.count({ where: { firebaseId: null, teamId: null, assignedToId: null } }),
+    prisma.lead.count({ where: { firebaseId: null, source: 'google_form' } }),
+    prisma.lead.findMany({
+      where: { firebaseId: null },
+      orderBy: { createdAt: 'desc' },
+      take: 8,
+      select: {
+        id: true,
+        name: true,
+        mobile: true,
+        email: true,
+        source: true,
+        status: true,
+        collegeName: true,
+        referralCode: true,
+        createdAt: true,
+        courseInterested: { select: { id: true, name: true } },
+        assignedTo: { select: { id: true, name: true } },
+        team: { select: { id: true, name: true } },
+      },
+    }),
+  ])
+
+  const { getLeadGenDirectory, isLeadGenUser, resolveLeadGen } = require('./lead-gen-directory')
+  const leadGenEntries = await getLeadGenDirectory(prisma)
+  const recentIncomingLeads = recentIncomingLeadsRaw.map(l => ({
+    ...l,
+    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
+  }))
 
   // Batch 2 — groupBys + lookups
   const [
@@ -83,7 +117,13 @@ async function getAdminDashboard(prisma, month = null) {
   ] = await Promise.all([
     prisma.enrollment.groupBy({ by: ['teamId'], where: enrollWhere, _sum: { paidAmount: true, pendingAmount: true }, _count: { id: true } }),
     prisma.enrollment.groupBy({ by: ['courseId'], where: enrollWhere, _count: { id: true }, _sum: { paidAmount: true } }),
-    prisma.team.findMany({ include: { teamLeader: true, _count: { select: { users: true } } } }),
+    prisma.team.findMany({
+      include: {
+        teamLeader: { include: { EmployeeProfile: { select: { department: true } } } },
+        users: { where: { isActive: true }, select: { role: true } },
+        _count: { select: { users: true } },
+      },
+    }),
     prisma.course.findMany({ select: { id: true, name: true, category: true } }),
   ])
 
@@ -118,25 +158,29 @@ async function getAdminDashboard(prisma, month = null) {
   const memberNameMap = new Map(members.map(m => [m.id, m.name]))
   const memberTeamMap = new Map(members.map(m => [m.id, m.teamId]))
 
-  // Teams hidden from the admin dashboard grid. Exact names for system/non-sales teams,
-  // plus lead-gen teams (Anurag, Sharan, Arijit, Hemant, Azad) and Rupesh's tech team.
-  const HIDDEN_TEAM_NAMES = new Set([
-    'hr',
-    'tech team',
-    'team mounika',
-    'demo team',
-    'team anurag',
-    'team sharan',
-    'team arijit',
-    'team hemant',
-    'team azad',
-    'team rupesh',
-    'tech team', // legacy name for Team Rupesh (in case it was not renamed everywhere)
-  ])
+  const NON_SALES_DASHBOARD_ROLES = new Set(['HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'LEAD_GEN_TEAM_LEADER', 'LEAD_GEN_EMPLOYEE'])
   const teamWiseRevenue = teams
     .filter(team => {
-      const name = (team.name || '').trim().toLowerCase()
-      return !HIDDEN_TEAM_NAMES.has(name)
+      const leader = team.teamLeader
+      const leaderRole = String(leader?.role || '').toUpperCase()
+      if (NON_SALES_DASHBOARD_ROLES.has(leaderRole)) return false
+      if (isLeadGenUser({
+        role: leader?.role,
+        email: leader?.email,
+        employeeId: leader?.employeeId,
+        designation: leader?.designation,
+        department: leader?.EmployeeProfile?.department,
+        team: { name: team.name },
+      })) {
+        return false
+      }
+      const dept = String(leader?.EmployeeProfile?.department || leader?.designation || team.name || '').toLowerCase()
+      if (['hr', 'human resources', 'tech', 'operations'].some(k => dept === k || dept.includes('tech team'))) {
+        return false
+      }
+      const hasSalesMember = (team.users || []).some(u => u.role === 'SALES_MEMBER')
+      const te = teamEnrollMap.get(team.id)
+      return hasSalesMember || (te?._count?.id || 0) > 0 || (team.users || []).length > 0
     })
     .map(team => {
     const te = teamEnrollMap.get(team.id)
@@ -189,6 +233,8 @@ async function getAdminDashboard(prisma, month = null) {
       totalLeads:       totalLeadsCount,
       connectedLeads:   connectedLeadsCount,
       convertedLeads:   convertedLeadsCount,
+      unassignedLeads:  unassignedLeadsCount,
+      googleFormsLeads: googleFormsLeadsCount,
     },
     teamWiseRevenue,
     teamWisePendingAmount: teamWiseRevenue.map(t => ({
@@ -196,6 +242,7 @@ async function getAdminDashboard(prisma, month = null) {
     })),
     courseWiseSales,
     recentTransactions: payments.map(formatPayment),
+    recentIncomingLeads,
     topPerformingTeam:        teamWiseRevenue[0] || null,
     topPerformingSalesMembers: topSalesMembers,
   }
@@ -274,13 +321,13 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
       orderBy: { createdAt: 'desc' },
     }),
     prisma.payment.findMany({
-      where: { teamId: team.id },
+      where: { teamId: team.id, paymentStatus: { not: 'FAILED' }, enrollment: { isDraft: false } },
       include: { student: true, course: true, salesperson: true, team: true },
       orderBy: { createdAt: 'desc' },
       take: 20,
     }),
     prisma.sale.findMany({
-      where: { teamId: team.id, ...saleDateFilter },
+      where: { teamId: team.id, saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false }, ...saleDateFilter },
       include: { course: true, salesperson: true, team: true },
     }),
     prisma.revenueTarget?.findUnique
@@ -425,16 +472,34 @@ async function getSalesDashboard(prisma, salespersonId) {
   // Only show records attributed to the current active assignment
   const activeAssignmentId = salesperson.isTemporary ? (salesperson.internAssignments?.[0]?.id || '__none__') : null
 
-  const leadWhere = { assignedToId: salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
-  const enrollmentWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
-  const paymentWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
-  const saleWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
+  const leadWhere = {
+    assignedToId: salespersonId,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const enrollmentWhere = {
+    salespersonId,
+    isDraft: false,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const paymentWhere = {
+    salespersonId,
+    paymentStatus: { not: 'FAILED' },
+    enrollment: { isDraft: false },
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const saleWhere = {
+    salespersonId,
+    saleStatus: { not: 'FAILED' },
+    enrollment: { isDraft: false },
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
 
-  const [leads, enrollments, payments, sales, memberTarget] = await Promise.all([
+  const [leads, enrollments, cancelledCount, payments, sales, memberTarget] = await Promise.all([
     prisma.lead.findMany({ where: leadWhere, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.enrollment.findMany({ where: enrollmentWhere, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.enrollment.count({ where: { salespersonId, isDraft: true, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) } }).catch(() => 0),
     prisma.payment.findMany({ where: paymentWhere, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.sale.findMany({ where: saleWhere, include: { course: true, team: true, salesperson: true }, take: 500 }),
+    prisma.sale.findMany({ where: saleWhere, include: { student: true, course: true, team: true, salesperson: true, enrollment: { include: { payments: { select: { paymentMode: true }, take: 1 } } } }, orderBy: { createdAt: 'desc' }, take: 500 }),
     prisma.revenueTarget?.findUnique
       ? prisma.revenueTarget.findUnique({
           where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
@@ -442,8 +507,35 @@ async function getSalesDashboard(prisma, salespersonId) {
       : Promise.resolve(null),
   ])
 
+  const govMap = await getSaleGovernanceMap(prisma, enrollments.map(e => e.id))
+  const enrichedLeads = leads.map(l => enrichLeadWithSla(l))
+
+  const verifiedSales = sales.filter(s => s.saleStatus === 'SUCCESS')
+  const pendingSales = sales.filter(s => s.saleStatus === 'PARTIAL')
   const ownRevenue = sumDecimal(enrollments, 'paidAmount')
+  const totalDealValue = sumDecimal(sales, 'amount')
   const targetAmount = memberTarget ? Number(memberTarget.amount) : 0
+
+  // Real month-by-month series for the current calendar year (replaces synthetic chart values)
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const monthlySeries = MONTHS.map((label, idx) => ({ month: label, monthIndex: idx + 1, revenue: 0, salesCount: 0 }))
+  for (const sale of verifiedSales) {
+    const dt = new Date(sale.createdAt)
+    if (dt.getFullYear() === currentYear) {
+      const slot = monthlySeries[dt.getMonth()]
+      if (slot) {
+        slot.revenue += toNumber(sale.amount)
+        slot.salesCount += 1
+      }
+    }
+  }
+
+  let payrollPreview = null
+  try {
+    const { computeBulkSalesPayroll } = require('./sales-payroll-service')
+    const map = await computeBulkSalesPayroll(prisma, [salesperson], currentMonth, currentYear)
+    payrollPreview = map.get(salesperson.id) || null
+  } catch { /* non-blocking if rules table unavailable */ }
 
   // Calculate pending accounting for discount: pending = (totalCourseFee - discount) - paidAmount
   const ownPendingPayments = enrollments.reduce((sum, e) => {
@@ -452,6 +544,30 @@ async function getSalesDashboard(prisma, salespersonId) {
     const paid = toNumber(e.paidAmount)
     return sum + Math.max(0, fee - discount - paid)
   }, 0)
+
+  const recentSales = sales.slice(0, 15).map(s => {
+    const gov = govMap.get(s.enrollmentId) || null
+    return {
+      id: s.id,
+      enrollmentId: s.enrollmentId,
+      courseId: s.courseId,
+      studentName: s.student?.name || 'Student',
+      studentMobile: s.student?.mobile || '',
+      studentEmail: s.student?.email || '',
+      courseName: s.course?.name || 'Course',
+      totalCourseFee: toNumber(s.enrollment?.totalCourseFee ?? s.amount),
+      discount: toNumber(s.enrollment?.discount ?? 0),
+      discountPct: gov?.discountPct ?? 0,
+      discountApprovalStatus: gov?.discountApprovalStatus || 'NONE',
+      paymentMode: s.enrollment?.payments?.[0]?.paymentMode || s.enrollment?.courseMode || 'offline',
+      amount: toNumber(s.amount),
+      paidAmount: toNumber(s.enrollment?.paidAmount),
+      pendingAmount: toNumber(s.enrollment?.pendingAmount),
+      saleStatus: s.saleStatus,
+      paymentStatus: s.enrollment?.paymentStatus || 'PENDING',
+      createdAt: s.createdAt,
+    }
+  })
 
   return {
     success: true,
@@ -465,15 +581,22 @@ async function getSalesDashboard(prisma, salespersonId) {
     },
     summary: {
       ownRevenue,
+      totalDealValue,
       ownPendingPayments,
       ownConvertedStudents: new Set(enrollments.map(enrollment => enrollment.studentId)).size,
-      ownLeads: leads.length,
+      ownLeads: enrichedLeads.length,
       ownSales: sales.length,
+      verifiedSalesCount: verifiedSales.length,
+      pendingSalesCount: pendingSales.length,
+      cancelledSalesCount: cancelledCount,
     },
-    leads,
+    leads: enrichedLeads,
     enrolledStudents: enrollments.map(formatEnrollment),
-    courseSales: buildCourseSales(sales),
+    courseSales: buildCourseSales(verifiedSales.length > 0 ? verifiedSales : sales),
+    recentSales,
     recentPayments: payments.map(formatPayment),
+    monthlySeries,
+    payrollPreview,
     targetProgress: {
       revenue: ownRevenue,
       target: targetAmount,
@@ -483,6 +606,7 @@ async function getSalesDashboard(prisma, salespersonId) {
 }
 
 async function getSalesLeads(prisma, salespersonId, dateFilter) {
+  const { getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
   const user = await prisma.user.findUnique({
     where: { id: salespersonId },
     include: {
@@ -498,7 +622,7 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
 
   const dateWhere = dateFilter
     ? { createdAt: { gte: new Date(dateFilter + 'T00:00:00.000Z'), lte: new Date(dateFilter + 'T23:59:59.999Z') } }
-    : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
+    : {}
 
   const whereClause = {
     assignedToId: salespersonId,
@@ -507,12 +631,23 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
     ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
   }
 
-  const leads = await prisma.lead.findMany({
-    where: whereClause,
-    include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
-    orderBy: { createdAt: 'desc' },
-  })
-  return { success: true, leads }
+  const [leads, leadGenEntries] = await Promise.all([
+    prisma.lead.findMany({
+      where: whereClause,
+      take: 300,
+      include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+    getLeadGenDirectory(prisma),
+  ])
+
+  return {
+    success: true,
+    leads: leads.map(l => enrichLeadWithSla({
+      ...l,
+      leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
+    })),
+  }
 }
 
 async function getSalesStudents(prisma, salespersonId, { middleDrop = false, refund = false } = {}) {

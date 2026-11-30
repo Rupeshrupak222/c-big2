@@ -952,6 +952,50 @@ async function sendEmployeeConversionWelcomeEmail({
   }
 }
 
+/**
+ * Generic non-blocking CRM workflow notification email helper.
+ * Respects ENABLE_CRM_EMAIL_ALERTS and logs safely when SMTP is not configured.
+ */
+async function sendCrmNotificationEmail({ toEmail, recipientName, subject, heading, message, actionUrl, actionLabel }) {
+  if (!toEmail || String(process.env.ENABLE_CRM_EMAIL_ALERTS || '').toLowerCase() !== 'true') {
+    return { success: true, skipped: true }
+  }
+  const safeName = escapeHtml(recipientName || 'Team Member')
+  const safeHeading = escapeHtml(heading || subject || 'CRM Notification')
+  const safeMessage = escapeHtml(message || '')
+  const safeActionUrl = actionUrl ? encodeURI(String(actionUrl)) : null
+  const safeActionLabel = escapeHtml(actionLabel || 'Open CRM')
+  const html = `
+    <div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#222;line-height:1.6;">
+      <div style="padding:18px 20px;border-bottom:2px solid #f97316;">
+        <strong style="font-size:18px;color:#f97316;">Adyapan CRM</strong>
+      </div>
+      <div style="padding:24px 20px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">${safeHeading}</h2>
+        <p>Hi <strong>${safeName}</strong>,</p>
+        <p>${safeMessage}</p>
+        ${safeActionUrl ? `<p style="margin-top:20px;"><a href="${safeActionUrl}" style="display:inline-block;padding:10px 18px;background:#f97316;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">${safeActionLabel}</a></p>` : ''}
+      </div>
+    </div>
+  `
+  if (isMockMode) {
+    console.log(`[email-service] MOCK CRM alert -> ${toEmail} | ${subject || heading}`)
+    return { success: true, mock: true }
+  }
+  try {
+    await transporter.sendMail({
+      from: smtpFrom,
+      to: toEmail,
+      subject: subject || heading || 'Adyapan CRM Alert',
+      html,
+    })
+    return { success: true }
+  } catch (err) {
+    console.error(`[email-service] CRM alert failed for ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
 module.exports = {
   sendCertificateEmail,
   sendTargetEmail,
@@ -960,4 +1004,5 @@ module.exports = {
   sendPaymentReminderEmail,
   sendInternWelcomeEmail,
   sendEmployeeConversionWelcomeEmail,
+  sendCrmNotificationEmail,
 }

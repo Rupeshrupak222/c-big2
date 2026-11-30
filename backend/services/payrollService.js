@@ -3,7 +3,7 @@ const prisma = new PrismaClient();
 
 const getDaysInMonth = (month, year) => new Date(year, month, 0).getDate();
 
-function calculateSalaryForEmployee(employee, attendances, month, year) {
+function calculateSalaryForEmployee(employee, attendances, month, year, salesPayroll = null) {
   const daysInMonth = getDaysInMonth(month, year);
   
   // Attendance rules matching prompt:
@@ -77,27 +77,32 @@ function calculateSalaryForEmployee(employee, attendances, month, year) {
   // Wait, if no attendance is provided, does it count?
   // I will only calculate based on the provided attendances.
 
-  // Base calculation
-  const baseSalary = parseFloat(employee.baseSalary || 0);
+  // Base calculation (dynamically respects DB sales base-salary mode when configured)
+  const rawBaseSalary = parseFloat(employee.baseSalary || 0);
+  const baseFactorPct = salesPayroll && salesPayroll.baseFactorPct !== undefined ? Number(salesPayroll.baseFactorPct) : 100;
+  const baseSalary = Math.round((rawBaseSalary * (baseFactorPct / 100) + Number.EPSILON) * 100) / 100;
   const perDaySalary = baseSalary / daysInMonth;
   const lopDeduction = lopDays * perDaySalary;
 
-  // Deductions
+  // Deductions (prefer DB rule internTdsAmount if configured; never keep untracked magic numbers)
   const pf = isIntern ? 0 : parseFloat(employee.pfDeduction || 0);
   const profTax = isIntern ? 0 : parseFloat(employee.profTax || 0);
-  const tds = isIntern ? 400 : 0;
-  
-  // Earnings
+  const defaultInternTds = salesPayroll && salesPayroll.internTdsAmount !== null && salesPayroll.internTdsAmount !== undefined
+    ? Number(salesPayroll.internTdsAmount)
+    : (employee.tdsDeduction !== undefined ? Number(employee.tdsDeduction) : 400);
+  const tds = isIntern ? defaultInternTds : 0;
+
+  // Earnings + Dynamic Sales Commission & Milestone Bonus
   const hra = parseFloat(employee.hra || 0);
   const conveyance = parseFloat(employee.conveyance || 0);
   const specialAllow = parseFloat(employee.specialAllow || 0);
   const performPay = parseFloat(employee.performPay || 0);
+  const salesCommission = Number(salesPayroll?.salesCommission || 0);
+  const milestoneBonus = Number(salesPayroll?.milestoneBonus || 0);
 
-  // We proportionally reduce base by LOP? "Net Salary = Base - (LOP days × per day salary)"
-  // Does LOP apply to allowances? Usually no, but the prompt says Net Salary = Base - (LOP * per day).
   const netBasic = Math.max(0, baseSalary - lopDeduction);
-  
-  const totalEarnings = netBasic + hra + conveyance + specialAllow + performPay;
+
+  const totalEarnings = netBasic + hra + conveyance + specialAllow + performPay + salesCommission + milestoneBonus;
   const totalDeductions = pf + profTax + tds;
   const netSalary = Math.max(0, totalEarnings - totalDeductions);
 
@@ -115,6 +120,7 @@ function calculateSalaryForEmployee(employee, attendances, month, year) {
     pfNo: employee.User?.employeeId || '', // Placeholder
     uan: employee.uanNumber || '',
     baseSalary,
+    masterBaseSalary: rawBaseSalary,
     totalDays: daysInMonth,
     effectiveDays: effectivePresent,
     presentDays,
@@ -125,12 +131,29 @@ function calculateSalaryForEmployee(employee, attendances, month, year) {
     lopDays,
     perDaySalary,
     lopDeduction,
+    salesPayroll: salesPayroll || {
+      ruleApplied: false,
+      ruleName: null,
+      verifiedRevenue: 0,
+      salesCount: 0,
+      pendingSalesCount: 0,
+      targetAmount: 0,
+      targetAchievementPct: 0,
+      matchedTierLabel: null,
+      commissionPct: 0,
+      salesCommission: 0,
+      milestoneBonus: 0,
+      totalSalesIncentive: 0,
+      baseFactorPct: 100,
+    },
     earnings: {
       basic: { master: baseSalary, amount: netBasic },
       hra: { master: hra, amount: hra },
       conveyance: { master: conveyance, amount: conveyance },
       specialAllow: { master: specialAllow, amount: specialAllow },
       performPay: { master: performPay, amount: performPay },
+      salesCommission: { master: salesCommission, amount: salesCommission },
+      milestoneBonus: { master: milestoneBonus, amount: milestoneBonus },
       total: totalEarnings
     },
     deductions: {

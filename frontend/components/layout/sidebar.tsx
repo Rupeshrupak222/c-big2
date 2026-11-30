@@ -7,12 +7,13 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star, CalendarClock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { getAuthRole, logout } from '@/lib/auth'
-import { getProfile } from '@/lib/profile-store'
+import { isLeadGenAccount } from '@/lib/lead-gen'
+import { useProfile } from '@/lib/use-profile'
 
 interface SidebarProps {
   className?: string
@@ -25,6 +26,7 @@ interface SidebarProps {
 const adminMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/admin/dashboard' },
   { icon: Target,          label: 'Leads',         href: '/admin/leads-panel' },
+  { icon: CalendarClock,   label: 'Callbacks',     href: '/callbacks' },
   { icon: GraduationCap,   label: 'Students',      href: '/admin/students' },
   { icon: BookOpen,        label: 'Courses',        href: '/admin/courses' },
   { icon: TrendingUp,      label: 'Sales',         href: '/admin/sales' },
@@ -47,7 +49,9 @@ const adminMenuItems = [
 
 const teamLeadMenuItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/team-leads' },
+  { icon: Target, label: 'Lead Gen Team', href: '/lead-gen/dashboard' },
   { icon: Target, label: 'Leads', href: '/leads' },
+  { icon: CalendarClock, label: 'Callbacks', href: '/callbacks' },
   { icon: GraduationCap, label: 'Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'Sales', href: '/sales' },
@@ -61,11 +65,12 @@ const teamLeadMenuItems = [
 
 const teamMemberMenuItems = [
   { icon: LayoutDashboard, label: 'My Dashboard', href: '/employee-dashboard' },
+  { icon: Target, label: 'Lead Gen Portal', href: '/lead-gen/dashboard' },
   { icon: Target, label: 'My Leads', href: '/leads' },
+  { icon: CalendarClock, label: 'Callbacks', href: '/callbacks' },
   { icon: GraduationCap, label: 'My Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
-  { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
@@ -83,13 +88,28 @@ export function Sidebar({ className, onCollapsedChange, isMobile = false, onClos
   const pathname = usePathname()
   const router = useRouter()
   const role = getAuthRole()
+  const profile = useProfile()
   const isTeamLead = role === 'teamlead'
   const isTeamMember = role === 'teammember'
   const isTech = role === 'tech' || role === 'tech_lead'
-  const teamName = (isTeamLead || isTeamMember) ? getProfile().company : ''
-  const menuItems = useMemo(() =>
-    isTeamMember ? teamMemberMenuItems : isTeamLead ? teamLeadMenuItems : isTech ? techMenuItems : adminMenuItems
-  , [isTeamMember, isTeamLead, isTech])
+  const teamName = (isTeamLead || isTeamMember) ? profile.company : ''
+  const canSeeLeadGen = useMemo(
+    () => isLeadGenAccount({ ...profile, role: role || undefined }),
+    [profile, role],
+  )
+  const menuItems = useMemo(() => {
+    if (isTeamMember) {
+      return canSeeLeadGen
+        ? teamMemberMenuItems
+        : teamMemberMenuItems.filter(item => item.href !== '/lead-gen/dashboard')
+    }
+    if (isTeamLead) {
+      return canSeeLeadGen
+        ? teamLeadMenuItems
+        : teamLeadMenuItems.filter(item => item.href !== '/lead-gen/dashboard')
+    }
+    return isTech ? techMenuItems : adminMenuItems
+  }, [isTeamMember, isTeamLead, isTech, canSeeLeadGen])
 
   const toggleSidebar = () => {
     if (isMobile) {
