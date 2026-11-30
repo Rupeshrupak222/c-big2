@@ -398,7 +398,7 @@ async function listEmployees(prisma) {
       leadingTeam: true,
       sales: true,
       enrollmentsSold: true,
-      Lead: true,
+      assignedLeads: true,
     },
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
   })
@@ -409,11 +409,12 @@ async function listEmployees(prisma) {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
       const revenue = user.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
-      const leadsTotal = user.Lead.length
-      const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
-      const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
-      const leadsConnected = user.Lead.filter(lead => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
-      const leadsPending = user.Lead.filter(lead => lead.status === 'NEW').length
+      const userLeads = user.assignedLeads || []
+      const leadsTotal = userLeads.length
+      const leadsConverted = userLeads.filter(lead => lead.status === 'CONVERTED').length
+      const leadsInterested = userLeads.filter(lead => lead.status === 'INTERESTED').length
+      const leadsConnected = userLeads.filter(lead => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
+      const leadsPending = userLeads.filter(lead => lead.status === 'NEW').length
 
       return {
         id: user.id,
@@ -522,7 +523,11 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         include: {
           sales: true,
           enrollmentsSold: true,
-          Lead: true,
+          assignedLeads: true,
+          internAssignments: {
+            where: { status: 'ACTIVE' },
+            take: 1,
+          },
         },
         orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       },
@@ -530,25 +535,39 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
   })
 
   if (!team) {
-    const error = new Error('Team not found for team leader')
-    error.statusCode = 404
-    throw error
+    return {
+      success: true,
+      teamId: null,
+      teamName: null,
+      teamMembers: [],
+    }
   }
 
   return {
     success: true,
     teamId: team.id,
     teamName: team.name,
-    teamMembers: team.users.map(member => {
+    teamMembers: (team.users || []).map(member => {
       const revenue = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
       const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount || 0), 0)
-      const leadsTotal = member.Lead.length
+      const leadsTotal = (member.assignedLeads || []).length
       const leadsConverted = member.enrollmentsSold.length
       const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0
 
+      const activeInternAssignment = member.isTemporary ? member.internAssignments?.[0] : null
+      const displayName = activeInternAssignment
+        ? `${activeInternAssignment.internName} (${member.internCode || 'Intern'})`
+        : member.name
+
       return {
         id: member.id,
-        name: member.name,
+        name: displayName,
+        rawName: member.name,
+        isTemporary: Boolean(member.isTemporary),
+        internCode: member.internCode || null,
+        collegeName: activeInternAssignment?.collegeName || null,
+        internEmail: activeInternAssignment?.internEmail || null,
+        expiresAt: activeInternAssignment?.expiresAt || null,
         email: member.email,
         mobile: member.mobile,
         employeeId: member.employeeId,

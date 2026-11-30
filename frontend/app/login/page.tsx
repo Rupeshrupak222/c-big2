@@ -8,7 +8,7 @@ import {
   Eye, EyeOff, ArrowLeft, Lock, AlertTriangle,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, forceSignIn } from '@/lib/auth'
+import { signInWithPassword, forceSignIn, authFetch } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
@@ -43,6 +43,15 @@ export default function LoginPage() {
   const [idleLogout, setIdleLogout] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false) // true after user picks a role
   const [showSessionDialog, setShowSessionDialog] = useState(false)
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false)
+  const [tempCurrentPassword, setTempCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [changePassError, setChangePassError] = useState('')
+  const [changePassLoading, setChangePassLoading] = useState(false)
+  const [activeLoggedInRole, setActiveLoggedInRole] = useState('')
+  const [showNewPw, setShowNewPw] = useState(false)
+  const [showConfirmPw, setShowConfirmPw] = useState(false)
   const [forceLoading, setForceLoading] = useState(false)
 
   // Show notices for redirected logouts — do NOT clear session here
@@ -91,7 +100,13 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      await signInWithPassword(trimEmail, trimPass, activeRole)
+      const authResult = await signInWithPassword(trimEmail, trimPass, activeRole)
+      if (authResult?.mustChangePassword) {
+        setTempCurrentPassword(trimPass)
+        setActiveLoggedInRole(activeRole)
+        setShowChangePasswordModal(true)
+        return
+      }
       redirectAfterLogin(activeRole)
     } catch (err: any) {
       if (err?.code === 'ACTIVE_SESSION_EXISTS') {
@@ -122,14 +137,63 @@ export default function LoginPage() {
     setForceLoading(true)
     setError('')
     try {
-      await forceSignIn(trimEmail, trimPass, activeRole)
+      const authResult = await forceSignIn(trimEmail, trimPass, activeRole)
       setShowSessionDialog(false)
+      if (authResult?.mustChangePassword) {
+        setTempCurrentPassword(trimPass)
+        setActiveLoggedInRole(activeRole)
+        setShowChangePasswordModal(true)
+        return
+      }
       redirectAfterLogin(activeRole)
     } catch (err) {
       setShowSessionDialog(false)
       setError(err instanceof Error ? err.message : 'Failed to sign in.')
     } finally {
       setForceLoading(false)
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault()
+    setChangePassError('')
+
+    if (newPassword.length < 8) {
+      setChangePassError('New password must be at least 8 characters')
+      return
+    }
+    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) || !/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(newPassword)) {
+      setChangePassError('Password must contain uppercase, lowercase, number, and special character')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setChangePassError('Passwords do not match')
+      return
+    }
+
+    setChangePassLoading(true)
+    try {
+      const res = await authFetch('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: tempCurrentPassword,
+          newPassword,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update password')
+      }
+      if (data.token) {
+        localStorage.setItem('crm_access_token', data.token)
+        document.cookie = `crm_access_token=${data.token}; path=/; max-age=86400; SameSite=Strict; Secure`
+      }
+      setShowChangePasswordModal(false)
+      redirectAfterLogin(activeLoggedInRole)
+    } catch (err: any) {
+      setChangePassError(err.message || 'Failed to update password')
+    } finally {
+      setChangePassLoading(false)
     }
   }
 
@@ -527,6 +591,123 @@ export default function LoginPage() {
                   )}
                 </button>
               </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {/* Forced First-Time Password Reset Modal (for newly allocated interns) */}
+        {showChangePasswordModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 10 }}
+              className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-gray-100"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChangePasswordModal(false)
+                    setNewPassword('')
+                    setConfirmPassword('')
+                    setChangePassError('')
+                    setShowNewPw(false)
+                    setShowConfirmPw(false)
+                  }}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors flex-shrink-0"
+                  title="Go back to login"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center flex-shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Set New Password</h3>
+                  <p className="text-xs text-gray-500">First-time login security requirement</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 mb-5 leading-relaxed">
+                You are logging in with a temporary assignment password. Please create your personal secure password before accessing the Sales Dashboard.
+              </p>
+
+              {changePassError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  {changePassError}
+                </div>
+              )}
+
+              <form onSubmit={handleChangePassword} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showNewPw ? 'text' : 'password'}
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Min 8 chars, 1 uppercase, 1 symbol"
+                      className="w-full px-4 py-2.5 pr-11 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowNewPw(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
+                    Confirm Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showConfirmPw ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your new password"
+                      className="w-full px-4 py-2.5 pr-11 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowConfirmPw(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={changePassLoading}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 text-white text-sm font-bold shadow-lg shadow-orange-500/25 hover:from-orange-600 hover:to-orange-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {changePassLoading ? (
+                      <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Updating Password…</>
+                    ) : (
+                      'Update Password & Continue'
+                    )}
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </motion.div>
         )}

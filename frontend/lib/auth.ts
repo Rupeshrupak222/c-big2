@@ -305,7 +305,7 @@ export async function forceRefreshProfile(): Promise<void> {
 /**
  * Force login — clears previous session on other device and creates new session.
  */
-export async function forceSignIn(email: string, password: string, role: LoginRole): Promise<void> {
+export async function forceSignIn(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string }> {
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
@@ -357,6 +357,12 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
+  return {
+    mustChangePassword: Boolean(data.mustChangePassword || verified.user?.mustChangePassword),
+    isTemporary: Boolean(data.isTemporary || verified.user?.isTemporary),
+    internCode: data.internCode || verified.user?.internCode || null,
+    tempPassword: password,
+  }
 }
 
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -394,7 +400,7 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
   return response
 }
 
-export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<void> {
+export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string }> {
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
@@ -478,6 +484,12 @@ export async function signInWithPassword(email: string, password: string, role: 
 
   setAuthRole(effectiveRole)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
+  return {
+    mustChangePassword: Boolean(data.mustChangePassword || verified.user?.mustChangePassword),
+    isTemporary: Boolean(data.isTemporary || verified.user?.isTemporary),
+    internCode: data.internCode || verified.user?.internCode || null,
+    tempPassword: password,
+  }
 }
 
 export async function logout(): Promise<void> {

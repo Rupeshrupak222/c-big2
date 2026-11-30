@@ -6,7 +6,7 @@ import {
   AlertCircle, RefreshCw, MoreHorizontal,
   ChevronLeft, ChevronRight, CheckCircle2,
   UserCheck, Phone, Star, Calendar, MessageSquare, XCircle,
-  BookOpen, Target, CreditCard, TrendingUp
+  BookOpen, Target, CreditCard, TrendingUp, Clock
 } from 'lucide-react'
 import { authFetch, getAuthUserId } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
@@ -46,6 +46,16 @@ export function EmployeeDashboardContent() {
   const [data, setData] = useState<EmployeeDashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [internStatus, setInternStatus] = useState<{
+    isTemporary: boolean
+    internCode?: string
+    internName?: string
+    collegeName?: string
+    accessExpiresAt?: string
+    remainingDays?: number
+    remainingHours?: number
+    formattedRemaining?: string
+  } | null>(null)
 
   const fetchDashboard = async () => {
     setLoading(true)
@@ -61,7 +71,17 @@ export function EmployeeDashboardContent() {
     finally { setLoading(false) }
   }
 
-  useEffect(() => { fetchDashboard() }, [])
+  useEffect(() => {
+    fetchDashboard()
+    authFetch('/me/access-status')
+      .then(res => res.json())
+      .then(resData => {
+        if (resData?.isTemporary && !resData?.isExpired) {
+          setInternStatus(resData)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   if (loading) return <DashboardSkeleton />
   if (error) return <ErrorState message={error} onRetry={fetchDashboard} />
@@ -71,6 +91,47 @@ export function EmployeeDashboardContent() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f8f9fb] dark:bg-gray-950">
+      {/* 17-Day Temporary Sales Intern Countdown Banner */}
+      {internStatus && internStatus.isTemporary && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6 rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-orange-500 via-orange-600 to-amber-600 text-white shadow-lg shadow-orange-500/20"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center flex-shrink-0">
+                <Clock className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm tracking-wide">TEMPORARY SALES INTERN</span>
+                  <span className="font-mono text-xs bg-black/25 px-2 py-0.5 rounded-md font-semibold">
+                    {internStatus.internCode}
+                  </span>
+                </div>
+                <p className="text-xs text-orange-100 mt-0.5">
+                  Welcome {internStatus.internName || 'Intern'} {internStatus.collegeName ? `(${internStatus.collegeName})` : ''} • Your 17-day assignment is active.
+                </p>
+                {internStatus.accessExpiresAt && (
+                  <p className="text-[11px] text-orange-200 mt-1">
+                    Valid until: {new Date(internStatus.accessExpiresAt).toLocaleDateString()} {new Date(internStatus.accessExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 self-start md:self-auto">
+              <div className="bg-white/20 backdrop-blur-md px-4 py-2 rounded-xl text-center border border-white/20">
+                <span className="block text-[10px] uppercase tracking-wider text-orange-100 font-semibold">Time Remaining</span>
+                <span className="text-base sm:text-lg font-black font-mono tracking-tight text-white">
+                  {internStatus.formattedRemaining}
+                </span>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 mb-6 sm:mb-8">
         <div>

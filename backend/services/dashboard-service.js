@@ -283,9 +283,11 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
       where: { teamId: team.id, ...saleDateFilter },
       include: { course: true, salesperson: true, team: true },
     }),
-    prisma.revenueTarget.findUnique({
-      where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
-    }).catch(() => null),
+    prisma.revenueTarget?.findUnique
+      ? prisma.revenueTarget.findUnique({
+          where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
+        }).catch(() => null)
+      : Promise.resolve(null),
   ])
 
   const teamRevenue = sumDecimal(enrollments, 'paidAmount')
@@ -402,21 +404,42 @@ async function getTeamLeaderPerformance(prisma, teamLeaderId) {
 }
 
 async function getSalesDashboard(prisma, salespersonId) {
-  const salesperson = await prisma.user.findUnique({ where: { id: salespersonId }, include: { team: true } })
+  const salesperson = await prisma.user.findUnique({
+    where: { id: salespersonId },
+    include: {
+      team: true,
+      internAssignments: {
+        where: { status: 'ACTIVE' },
+        orderBy: { allocatedAt: 'desc' },
+        take: 1,
+      },
+    },
+  })
   if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
 
   const now = new Date()
   const currentMonth = now.getMonth() + 1
   const currentYear = now.getFullYear()
 
+  // Strict data isolation for temporary intern credentials:
+  // Only show records attributed to the current active assignment
+  const activeAssignmentId = salesperson.isTemporary ? (salesperson.internAssignments?.[0]?.id || '__none__') : null
+
+  const leadWhere = { assignedToId: salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
+  const enrollmentWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
+  const paymentWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
+  const saleWhere = { salespersonId, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) }
+
   const [leads, enrollments, payments, sales, memberTarget] = await Promise.all([
-    prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.enrollment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
-    prisma.payment.findMany({ where: { salespersonId }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.sale.findMany({ where: { salespersonId }, include: { course: true, team: true, salesperson: true }, take: 500 }),
-    prisma.revenueTarget.findUnique({
-      where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
-    }).catch(() => null),
+    prisma.lead.findMany({ where: leadWhere, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.enrollment.findMany({ where: enrollmentWhere, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.payment.findMany({ where: paymentWhere, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.sale.findMany({ where: saleWhere, include: { course: true, team: true, salesperson: true }, take: 500 }),
+    prisma.revenueTarget?.findUnique
+      ? prisma.revenueTarget.findUnique({
+          where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
+        }).catch(() => null)
+      : Promise.resolve(null),
   ])
 
   const ownRevenue = sumDecimal(enrollments, 'paidAmount')
@@ -460,11 +483,32 @@ async function getSalesDashboard(prisma, salespersonId) {
 }
 
 async function getSalesLeads(prisma, salespersonId, dateFilter) {
+  const user = await prisma.user.findUnique({
+    where: { id: salespersonId },
+    include: {
+      internAssignments: {
+        where: { status: 'ACTIVE' },
+        orderBy: { allocatedAt: 'desc' },
+        take: 1,
+      },
+    },
+  })
+
+  const activeAssignmentId = user?.isTemporary ? (user.internAssignments?.[0]?.id || '__none__') : null
+
   const dateWhere = dateFilter
     ? { createdAt: { gte: new Date(dateFilter + 'T00:00:00.000Z'), lte: new Date(dateFilter + 'T23:59:59.999Z') } }
     : { createdAt: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
+
+  const whereClause = {
+    assignedToId: salespersonId,
+    firebaseId: null,
+    ...dateWhere,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+
   const leads = await prisma.lead.findMany({
-    where: { assignedToId: salespersonId, firebaseId: null, ...dateWhere },
+    where: whereClause,
     include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
     orderBy: { createdAt: 'desc' },
   })

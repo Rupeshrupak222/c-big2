@@ -1,5 +1,39 @@
-const nodemailer = require('nodemailer')
 const path = require('path')
+require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') })
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') })
+const nodemailer = require('nodemailer')
+
+function getTransporter() {
+  if (process.env.NODE_ENV === 'test') {
+    return null
+  }
+
+  const smtpHost = process.env.SMTP_HOST
+  const smtpPort = Number(process.env.SMTP_PORT || 587)
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465
+  const smtpUser = process.env.SMTP_USER
+  const smtpPass = process.env.SMTP_PASS
+
+  if (!smtpHost || !smtpUser || !smtpPass) {
+    return null
+  }
+
+  return nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecure,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+    tls: {
+      rejectUnauthorized: false,
+    },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 20000,
+  })
+}
 
 const smtpHost = process.env.SMTP_HOST
 const smtpPort = Number(process.env.SMTP_PORT || 587)
@@ -8,20 +42,13 @@ const smtpUser = process.env.SMTP_USER
 const smtpPass = process.env.SMTP_PASS
 const smtpFrom = process.env.SMTP_FROM || `"Adyapan CRM" <${smtpUser || 'noreply@adyapan.com'}>`
 
-const isMockMode = !smtpHost || !smtpUser || !smtpPass
+const isMockMode = process.env.NODE_ENV === 'test' || !smtpHost || !smtpUser || !smtpPass
 
-let transporter = null
-if (!isMockMode) {
+let transporter = getTransporter()
+if (transporter) {
   console.log(`[email-service] SMTP configured: host=${smtpHost}, port=${smtpPort}, user=${smtpUser}`)
-  transporter = nodemailer.createTransport({
-    host: smtpHost,
-    port: smtpPort,
-    secure: smtpSecure,
-    auth: {
-      user: smtpUser,
-      pass: smtpPass,
-    },
-  })
+} else if (process.env.NODE_ENV === 'test') {
+  console.log('[email-service] Test environment detected: running in MOCK mode.')
 } else {
   console.log('[email-service] SMTP environment variables are missing. Running in MOCK/LOGGING mode.')
 }
@@ -610,10 +637,327 @@ async function _sendNDayTargetEmail(toEmail, name, teamName, days) {
   }
 }
 
+// ── Intern Welcome & Credentials Dispatch Email ──────────────────────────────
+async function sendInternWelcomeEmail({
+  toEmail,
+  internName,
+  internCode,
+  loginEmail,
+  temporaryPassword,
+  expiresAt,
+  validityDays = 17,
+  teamLeaderName = null,
+  collegeName = null,
+  portalUrl = null,
+}) {
+  if (!toEmail) {
+    return { success: false, error: 'Recipient email is missing' }
+  }
+
+  const appUrl = (portalUrl || process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  const loginUrl = `${appUrl}/login`
+  const logoUrl = `${appUrl}/logoooo.jpeg`
+  const safeName = escapeHtml(internName || 'Intern')
+  const safeToEmail = escapeHtml(toEmail)
+  const safeLoginEmail = escapeHtml(loginEmail)
+  const safeTempPass = escapeHtml(temporaryPassword)
+  const safeCode = escapeHtml(internCode)
+  const safeCollege = collegeName ? escapeHtml(collegeName) : null
+  const safeTL = teamLeaderName ? escapeHtml(teamLeaderName) : null
+  const formattedExpiry = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '17 days from today'
+
+  const subject = `Welcome to Adyapan – Your Sales Internship Credentials (${safeCode})`
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>${subject}</title>
+    </head>
+    <body style="margin:0;padding:0;background-color:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937;">
+      <div style="max-width:600px;margin:24px auto;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+        <!-- Header -->
+        <div style="background:linear-gradient(135deg, #ff9800 0%, #ff6b00 100%);padding:28px 24px;text-align:center;">
+          <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px;">Adyapan Edutech</h1>
+          <p style="margin:6px 0 0 0;color:#fff3e0;font-size:13px;font-weight:500;">Inside Sales Internship Onboarding</p>
+        </div>
+
+        <!-- Body -->
+        <div style="padding:28px 24px;font-size:15px;line-height:1.65;color:#374151;">
+          <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+          <p>Congratulations and welcome to <strong>SR'S ADYAPAN EDUTECH PVT. LTD.</strong>! We are excited to have you join our team as a Sales Intern${safeCollege ? ` from <strong>${safeCollege}</strong>` : ''}.</p>
+          <p>Your access credentials have been provisioned in the reusable intern pool under slot <strong>${safeCode}</strong> for a <strong>${validityDays}-day</strong> evaluation period (valid until <strong>${formattedExpiry}</strong>).</p>
+
+          <!-- Credentials Card -->
+          <div style="background-color:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:20px;margin:24px 0;">
+            <p style="margin:0 0 14px 0;font-size:13px;font-weight:700;color:#9a3412;text-transform:uppercase;letter-spacing:0.5px;">
+              Your Login Credentials:
+            </p>
+            <table style="width:100%;border-collapse:collapse;font-size:14px;">
+              <tr>
+                <td style="padding:6px 0;color:#78350f;width:150px;">Portal URL:</td>
+                <td style="padding:6px 0;">
+                  <a href="${loginUrl}" style="color:#ff6b00;text-decoration:underline;font-weight:600;">${loginUrl}</a>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#78350f;">Initial Login Email:</td>
+                <td style="padding:6px 0;font-family:Consolas,monospace;font-weight:bold;color:#1e293b;">${safeLoginEmail}</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#78350f;">Temporary Password:</td>
+                <td style="padding:6px 0;">
+                  <span style="font-family:Consolas,monospace;font-weight:bold;background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:1px dashed #f87171;">${safeTempPass}</span>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#78350f;">Assigned Slot:</td>
+                <td style="padding:6px 0;font-weight:600;color:#1e293b;">${safeCode}</td>
+              </tr>
+              ${safeTL ? `
+              <tr>
+                <td style="padding:6px 0;color:#78350f;">Sales Team Leader:</td>
+                <td style="padding:6px 0;font-weight:600;color:#1e293b;">${safeTL}</td>
+              </tr>
+              ` : ''}
+              <tr>
+                <td style="padding:6px 0;color:#78350f;">Access Window:</td>
+                <td style="padding:6px 0;color:#1e293b;">${validityDays} Days (Expires ${formattedExpiry})</td>
+              </tr>
+            </table>
+          </div>
+
+          <!-- Instructions -->
+          <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:20px;">
+            <p style="margin:0 0 10px 0;font-weight:700;font-size:14px;color:#1e293b;">Important First-Time Login Steps:</p>
+            <ol style="margin:0;padding-left:20px;font-size:13.5px;color:#475569;line-height:1.6;">
+              <li style="margin-bottom:6px;">Go to the <a href="${loginUrl}" style="color:#ff6b00;text-decoration:none;font-weight:600;">Adyapan Portal</a> and click on the <strong>Employee</strong> login tab.</li>
+              <li style="margin-bottom:6px;">Enter your <strong>Initial Login Email</strong> and <strong>Temporary Password</strong>.</li>
+              <li style="margin-bottom:6px;">You will be prompted to create your new personal password immediately.</li>
+              <li><strong>Notice:</strong> Your login ID permanently remains <code>${safeLoginEmail}</code> for all future logins.</li>
+            </ol>
+          </div>
+
+          <div style="text-align:center;margin:28px 0;">
+            <a href="${loginUrl}" style="display:inline-block;background:linear-gradient(135deg, #ff9800 0%, #ff6b00 100%);color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;padding:12px 32px;border-radius:10px;box-shadow:0 4px 10px rgba(255,107,0,0.25);">
+              Sign in to Employee Portal &rarr;
+            </a>
+          </div>
+
+          <p style="margin-bottom:4px;">If you have any questions or require assistance during your internship, please reach out to your Team Leader or HR department.</p>
+          <p style="margin-top:20px;color:#64748b;font-size:13.5px;">
+            Best regards,<br>
+            <strong>Adyapan Team</strong><br>
+            SR'S ADYAPAN EDUTECH PVT. LTD.<br>
+            Hyderabad, Telangana
+          </p>
+        </div>
+
+        <!-- Footer -->
+        <div style="background-color:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 24px;text-align:center;font-size:12px;color:#9ca3af;">
+          &copy; ${new Date().getFullYear()} SR'S ADYAPAN EDUTECH PVT. LTD. All rights reserved.<br>
+          This is an automated message containing confidential login credentials. Do not share.
+        </div>
+      </div>
+    </body>
+    </html>
+  `
+
+  const activeTransporter = transporter || getTransporter()
+  const activeUser = process.env.SMTP_USER || smtpUser
+  const activeFrom = process.env.SMTP_FROM || smtpFrom || `"Adyapan CRM" <${activeUser}>`
+
+  if (!activeTransporter) {
+    console.log('\n=========================================')
+    console.log('[MOCK EMAIL] Intern Welcome Credentials Dispatched')
+    console.log(`To:          ${toEmail}`)
+    console.log(`Code:        ${internCode}`)
+    console.log(`Login Email: ${loginEmail}`)
+    console.log(`Password:    ${temporaryPassword}`)
+    console.log(`Expires:     ${formattedExpiry}`)
+    console.log('=========================================\n')
+    return { success: true, mock: true, message: 'Welcome email logged in mock mode (SMTP credentials not configured)' }
+  }
+
+  try {
+    await activeTransporter.sendMail({
+      from: activeFrom,
+      to: toEmail,
+      subject,
+      html,
+    })
+    console.log(`[email-service] Intern welcome email sent successfully to ${toEmail} (${internCode})`)
+    return { success: true, message: `Email delivered to ${toEmail}` }
+  } catch (err) {
+    console.error(`[email-service] Failed to send welcome email to ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
+// ── Employee Promotion & Onboarding Credentials Email ────────────────────────
+async function sendEmployeeConversionWelcomeEmail({
+  toEmail,
+  personalEmail = null,
+  employeeName,
+  employeeId,
+  loginEmail,
+  temporaryPassword,
+  designation = 'Inside Sales Specialist',
+  department = 'Sales',
+  internCode = null,
+  portalUrl = null,
+}) {
+  if (!toEmail) {
+    return { success: false, error: 'Recipient email is missing' }
+  }
+
+  const appUrl = (portalUrl || process.env.FRONTEND_PUBLIC_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  const loginUrl = `${appUrl}/login`
+  const safeName = escapeHtml(employeeName || 'Team Member')
+  const safeEmpId = escapeHtml(employeeId || 'Pending')
+  const safeLoginEmail = escapeHtml(loginEmail)
+  const safeTempPass = escapeHtml(temporaryPassword)
+  const safeDesignation = escapeHtml(designation)
+  const safeDepartment = escapeHtml(department)
+  const safeInternCode = internCode ? escapeHtml(internCode) : null
+
+  const subject = `Congratulations ${safeName}! Welcome to Adyapan as Full-Time Employee (${safeEmpId})`
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>${subject}</title>
+    </head>
+    <body style="margin:0;padding:0;background-color:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937;">
+      <div style="max-width:600px;margin:24px auto;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+        <!-- Header -->
+        <div style="background:linear-gradient(135deg, #10b981 0%, #059669 100%);padding:28px 24px;text-align:center;">
+          <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px;">Adyapan Edutech</h1>
+          <p style="margin:6px 0 0 0;color:#d1fae5;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:1px;">Official Appointment & Employee Onboarding</p>
+        </div>
+
+        <!-- Body -->
+        <div style="padding:28px 24px;font-size:15px;line-height:1.65;color:#374151;">
+          <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+          <p>Congratulations! We are delighted to formally welcome you as a permanent full-time employee at <strong>SR'S ADYAPAN EDUTECH PVT. LTD.</strong> following the successful completion of your internship${safeInternCode ? ` under slot <strong>${safeInternCode}</strong>` : ''}.</p>
+          
+          <p>Your permanent employee account has been activated with the following role and corporate credentials:</p>
+
+          <!-- Credentials Card -->
+          <div style="background-color:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:20px;margin:24px 0;">
+            <p style="margin:0 0 14px 0;font-size:13px;font-weight:700;color:#065f46;text-transform:uppercase;letter-spacing:0.5px;">
+              Your Official Employee Account Details:
+            </p>
+            <table style="width:100%;border-collapse:collapse;font-size:14px;">
+              <tr>
+                <td style="padding:6px 0;color:#065f46;width:150px;">Employee ID:</td>
+                <td style="padding:6px 0;font-weight:bold;color:#1e293b;">${safeEmpId}</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#065f46;">Designation:</td>
+                <td style="padding:6px 0;font-weight:600;color:#1e293b;">${safeDesignation}</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#065f46;">Department:</td>
+                <td style="padding:6px 0;color:#1e293b;">${safeDepartment}</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#065f46;">Official Login Email:</td>
+                <td style="padding:6px 0;font-family:Consolas,monospace;font-weight:bold;color:#1e293b;">${safeLoginEmail}</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 0;color:#065f46;">Temporary Password:</td>
+                <td style="padding:6px 0;">
+                  <span style="font-family:Consolas,monospace;font-weight:bold;background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:1px dashed #f87171;">${safeTempPass}</span>
+                </td>
+              </tr>
+            </table>
+          </div>
+
+          <!-- Login Instructions -->
+          <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:20px;">
+            <p style="margin:0 0 10px 0;font-weight:700;font-size:14px;color:#1e293b;">Getting Started:</p>
+            <ol style="margin:0;padding-left:20px;font-size:13.5px;color:#475569;line-height:1.6;">
+              <li style="margin-bottom:6px;">Go to the <a href="${loginUrl}" style="color:#059669;text-decoration:none;font-weight:600;">Adyapan Employee Portal</a>.</li>
+              <li style="margin-bottom:6px;">Sign in using your <strong>Official Login Email</strong> and <strong>Temporary Password</strong>.</li>
+              <li style="margin-bottom:6px;">Create your personal secure password when prompted.</li>
+              <li>Your previous internship leads and records have been seamlessly linked to your new employee account.</li>
+            </ol>
+          </div>
+
+          <div style="text-align:center;margin:28px 0;">
+            <a href="${loginUrl}" style="display:inline-block;background:linear-gradient(135deg, #10b981 0%, #059669 100%);color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;padding:12px 32px;border-radius:10px;box-shadow:0 4px 10px rgba(16,185,129,0.25);">
+              Access Employee Portal &rarr;
+            </a>
+          </div>
+
+          <p style="margin-bottom:4px;">We wish you tremendous success in your career journey with Adyapan!</p>
+          <p style="margin-top:20px;color:#64748b;font-size:13.5px;">
+            Warm regards,<br>
+            <strong>Management & HR Team</strong><br>
+            SR'S ADYAPAN EDUTECH PVT. LTD.<br>
+            Hyderabad, Telangana
+          </p>
+        </div>
+
+        <!-- Footer -->
+        <div style="background-color:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 24px;text-align:center;font-size:12px;color:#9ca3af;">
+          &copy; ${new Date().getFullYear()} SR'S ADYAPAN EDUTECH PVT. LTD. All rights reserved.<br>
+          Confidential appointment information intended exclusively for the named recipient.
+        </div>
+      </div>
+    </body>
+    </html>
+  `
+
+  const activeTransporter = transporter || getTransporter()
+  const activeUser = process.env.SMTP_USER || smtpUser
+  const activeFrom = process.env.SMTP_FROM || smtpFrom || `"Adyapan HR" <${activeUser}>`
+
+  if (!activeTransporter) {
+    console.log('\n=========================================')
+    console.log('[MOCK EMAIL] Employee Conversion Welcome Dispatched')
+    console.log(`To:          ${toEmail}`)
+    console.log(`Name:        ${employeeName}`)
+    console.log(`Employee ID: ${employeeId}`)
+    console.log(`Login Email: ${loginEmail}`)
+    console.log(`Password:    ${temporaryPassword}`)
+    console.log('=========================================\n')
+    return { success: true, mock: true, message: 'Welcome email logged in mock mode (SMTP credentials not configured)' }
+  }
+
+  try {
+    const recipients = [toEmail]
+    if (personalEmail && personalEmail !== toEmail) {
+      recipients.push(personalEmail)
+    }
+    await activeTransporter.sendMail({
+      from: activeFrom,
+      to: recipients.join(', '),
+      subject,
+      html,
+    })
+    console.log(`[email-service] Employee conversion email sent successfully to ${toEmail} (${employeeId})`)
+    return { success: true, message: `Email delivered to ${toEmail}` }
+  } catch (err) {
+    console.error(`[email-service] Failed to send conversion email to ${toEmail}:`, err.message)
+    return { success: false, error: err.message }
+  }
+}
+
 module.exports = {
   sendCertificateEmail,
   sendTargetEmail,
   sendSalesTenDayTargetEmail,
   sendSalesFifteenDayTargetEmail,
   sendPaymentReminderEmail,
+  sendInternWelcomeEmail,
+  sendEmployeeConversionWelcomeEmail,
 }

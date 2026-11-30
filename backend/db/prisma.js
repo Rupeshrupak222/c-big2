@@ -18,10 +18,9 @@ const databaseUrl = (() => {
 
   const url = new URL(rawUrl)
 
-  // In production, prefer port 6543 (transaction mode pooler) which supports many more
-  // concurrent connections than port 5432 (session mode, limited to 15).
-  if (process.env.NODE_ENV === 'production' && url.port === '5432' && url.hostname.includes('pooler.supabase.com')) {
-    url.port = '6543'
+  // Use configured port from DATABASE_URL
+  if (!url.port) {
+    url.port = '5432'
   }
 
   // Transaction mode (6543) requires pgbouncer=true for Prisma compatibility

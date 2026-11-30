@@ -55,6 +55,25 @@ const {
   deleteTechTeamMember,
   listTechTeamMembers,
 } = require('./services/user-management-service')
+const {
+  initializePool,
+  getPoolSummary,
+  listPoolCredentials,
+  allocateCredential,
+  bulkValidateCredentials,
+  bulkAllocateCredentials,
+  reclaimCredential,
+  revokeAssignment,
+  bulkRevokeAssignments,
+  bulkReclaimCredentials,
+  extendAssignment,
+  resetInternPassword,
+  getAssignmentHistory,
+  getInternAccessStatus,
+  getSystemEmailForCode,
+  convertInternToEmployee,
+  createAdditionalSlots,
+} = require('./services/intern-pool-service')
 const { requireAuthenticatedActor, activateNewSession, getSessionId } = require('./services/auth-service')
 const { requireFirebaseActor } = require('./services/firebase-auth-service')
 const {
@@ -807,7 +826,7 @@ async function routeRequest(req, res) {
   }
 
   // HR can read team-leader and employee data (view-only access to specific admin endpoints)
-  if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER']
+  if (req.method === 'GET' && /^\/api\/admin\/team-leaders(\/[^/]+\/members)?$/.test(path)) allowedRoles = ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (req.method === 'GET' && /^\/api\/admin\/team-leaders\/[^/]+\/call-report$/.test(path)) allowedRoles = ['ADMIN', 'HR']
   else if (req.method === 'GET' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
   else if (req.method === 'POST' && path === '/api/admin/managers') allowedRoles = ['ADMIN']
@@ -815,6 +834,7 @@ async function routeRequest(req, res) {
   else if (req.method === 'DELETE' && /^\/api\/admin\/managers\/[^/]+$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'PUT' && /^\/api\/admin\/teams\/[^/]+\/assign-manager$/.test(path)) allowedRoles = ['ADMIN']
   else if (req.method === 'GET' && path === '/api/admin/employees') allowedRoles = ['ADMIN', 'HR']
+  else if (path.startsWith('/api/admin/intern-pool')) allowedRoles = ['ADMIN', 'HR', 'MANAGER', 'SUPER_ADMIN']
   else if (path.startsWith('/api/admin/leads')) allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/admin')) allowedRoles = ['ADMIN']
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
@@ -830,6 +850,7 @@ async function routeRequest(req, res) {
   else if (path === '/api/auth/change-password') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/upload-avatar') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path === '/api/auth/logout') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
+  else if (path === '/api/me/access-status') allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/terms')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER']
   else if (path.startsWith('/api/feedback')) allowedRoles = ['ADMIN', 'HR', 'TEAM_LEADER', 'SALES_MEMBER', 'OPERATIONAL_HEAD']
   else if (path === '/api/razorpay/create-order') allowedRoles = ['ADMIN', 'TEAM_LEADER', 'SALES_MEMBER']
@@ -935,11 +956,12 @@ async function routeRequest(req, res) {
       }
 
       const body = await readJsonBody(req)
-      const email = String(body.email || '').trim().toLowerCase()
+      const rawInput = String(body.email || '').trim()
+      const email = rawInput.toLowerCase()
       const password = String(body.password || '').trim()
 
-      if (!email || !password) {
-        sendJson(res, 400, { success: false, message: 'Email and password are required' })
+      if (!rawInput || !password) {
+        sendJson(res, 400, { success: false, message: 'Email or Credential ID and password are required' })
         return
       }
 
@@ -953,7 +975,31 @@ async function routeRequest(req, res) {
       let user = null
       let isMockUser = false
       try {
-        user = await prisma.user.findUnique({ where: { email } })
+        const candidateSystemEmail = getSystemEmailForCode(rawInput)
+        user = await prisma.user.findFirst({
+          where: {
+            OR: [
+              { email },
+              ...(candidateSystemEmail ? [{ email: candidateSystemEmail }] : []),
+              { internCode: rawInput.toUpperCase() },
+              {
+                internAssignments: {
+                  some: {
+                    internEmail: email.toLowerCase(),
+                    status: 'ACTIVE',
+                  },
+                },
+              },
+            ],
+          },
+          include: {
+            internAssignments: {
+              where: { status: 'ACTIVE' },
+              orderBy: { allocatedAt: 'desc' },
+              take: 1,
+            },
+          },
+        })
       } catch (dbErr) {
         console.warn('[auth/login] Database unavailable, falling back to mock user store:', dbErr.message)
       }
@@ -964,6 +1010,25 @@ async function routeRequest(req, res) {
         if (mock && isValidMockPassword(email, password)) {
           user = mock
           isMockUser = true
+        }
+      }
+
+      // Intern expiration & revocation check
+      if (user && user.isTemporary) {
+        if (!user.isActive) {
+          sendJson(res, 401, { success: false, message: 'This intern credential is not currently active. Please contact HR or administrator.' })
+          return
+        }
+        const assignment = user.internAssignments?.[0]
+        if (!assignment || assignment.status === 'REVOKED') {
+          sendJson(res, 403, { success: false, message: 'Your intern access has been revoked or is inactive. Please contact HR or administrator.' })
+          return
+        }
+        if (assignment.status === 'EXPIRED' || (assignment.expiresAt && new Date(assignment.expiresAt) <= new Date())) {
+          prisma.internAssignment.update({ where: { id: assignment.id }, data: { status: 'EXPIRED' } }).catch(() => {})
+          prisma.user.update({ where: { id: user.id }, data: { isActive: false, activeSessionId: null } }).catch(() => {})
+          sendJson(res, 403, { success: false, message: 'Your 17-day intern access has expired. Please contact HR or administrator.' })
+          return
         }
       }
 
@@ -1013,6 +1078,9 @@ async function routeRequest(req, res) {
         success: true,
         token,
         sessionId,
+        mustChangePassword: Boolean(user.mustChangePassword),
+        isTemporary: Boolean(user.isTemporary),
+        internCode: user.internCode || null,
         user: {
           id: user.id,
           name: user.name,
@@ -1021,6 +1089,9 @@ async function routeRequest(req, res) {
           role: user.role,
           isActive: user.isActive,
           employeeId: user.employeeId,
+          internCode: user.internCode || null,
+          isTemporary: Boolean(user.isTemporary),
+          mustChangePassword: Boolean(user.mustChangePassword),
           designation: user.designation,
           specialization: user.specialization,
           avatarUrl: user.avatarUrl || null,
@@ -1747,7 +1818,13 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/manager/dashboard') {
     const { getManagerDashboard } = require('./services/manager-service')
     const month = url.searchParams.get('month') || null
-    sendJson(res, 200, await getManagerDashboard(prisma, actor.id, month))
+    try {
+      const data = await getManagerDashboard(prisma, actor.id, month)
+      sendJson(res, 200, data)
+    } catch (err) {
+      console.error('[GET /api/manager/dashboard]', err)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch manager dashboard' })
+    }
     return
   }
 
@@ -1785,14 +1862,26 @@ async function routeRequest(req, res) {
 
   if (req.method === 'GET' && path === '/api/manager/team-leaders') {
     const { getManagerTeamLeaders } = require('./services/manager-service')
-    sendJson(res, 200, await getManagerTeamLeaders(prisma, actor))
+    try {
+      const data = await getManagerTeamLeaders(prisma, actor)
+      sendJson(res, 200, data)
+    } catch (err) {
+      console.error('[GET /api/manager/team-leaders]', err)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch team leaders' })
+    }
     return
   }
 
   const managerTLDetailMatch = path.match(/^\/api\/manager\/team-leaders\/([^/]+)$/)
   if (req.method === 'GET' && managerTLDetailMatch) {
     const { getManagerTeamLeaderDetail } = require('./services/manager-service')
-    sendJson(res, 200, await getManagerTeamLeaderDetail(prisma, actor.id, managerTLDetailMatch[1]))
+    try {
+      const data = await getManagerTeamLeaderDetail(prisma, actor.id, managerTLDetailMatch[1])
+      sendJson(res, 200, data)
+    } catch (err) {
+      console.error('[GET /api/manager/team-leaders/:id]', err)
+      sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch team leader detail' })
+    }
     return
   }
 
@@ -1868,6 +1957,10 @@ async function routeRequest(req, res) {
         `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i+1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
         ...teamIds, ...teamIds
       )).map(u => u.id)
+      if (!prisma.revenueTarget) {
+        sendJson(res, 200, { success: true, targets: [] })
+        return
+      }
       const targets = await prisma.revenueTarget.findMany({
         where: { month, year, userId: { in: userIds } },
       })
@@ -1905,6 +1998,10 @@ async function routeRequest(req, res) {
         return
       }
       // Upsert target
+      if (!prisma.revenueTarget) {
+        sendJson(res, 400, { success: false, message: 'Revenue targets table not configured' })
+        return
+      }
       const existing = await prisma.revenueTarget.findFirst({ where: { userId, month, year } })
       let target
       if (existing) {
@@ -4225,6 +4322,227 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Reusable Sales Intern Credential Pool API ──────────────────────────────
+  // POST /api/admin/intern-pool/initialize — Initialize 50 pool slots idempotently
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/initialize') {
+    try {
+      const result = await initializePool(prisma)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/create-slots — Create additional intern slots beyond 50
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/create-slots') {
+    try {
+      const body = await readJsonBody(req)
+      const count = Number(body?.count) || 10
+      const result = await createAdditionalSlots(prisma, count)
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message, error: err.message })
+    }
+    return
+  }
+
+  // GET /api/admin/intern-pool/summary — Pool metrics (total, active, available, etc.)
+  if (req.method === 'GET' && path === '/api/admin/intern-pool/summary') {
+    try {
+      const result = await getPoolSummary(prisma)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/admin/intern-pool — List all 50 credentials with live assignment status
+  if (req.method === 'GET' && path === '/api/admin/intern-pool') {
+    try {
+      const statusParam = url.searchParams.get('status')
+      const searchParam = url.searchParams.get('search')
+      const result = await listPoolCredentials(prisma, { status: statusParam, search: searchParam })
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/allocate — Allocate a credential for 15 days
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/allocate') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await allocateCredential(prisma, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/bulk-validate — Validate batch of interns before allocation
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/bulk-validate') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await bulkValidateCredentials(prisma, body)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/bulk-allocate — Bulk allocate credentials from validated Excel rows
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/bulk-allocate') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await bulkAllocateCredentials(prisma, body)
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/:id/reclaim — Reclaim credential & rotate password
+  const reclaimMatch = path.match(/^\/api\/admin\/intern-pool\/([^/]+)\/reclaim$/)
+  if (req.method === 'POST' && reclaimMatch) {
+    try {
+      const result = await reclaimCredential(prisma, reclaimMatch[1])
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/bulk-revoke — Bulk revoke active intern assignments
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/bulk-revoke') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await bulkRevokeAssignments(prisma, body || {})
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/bulk-reclaim — Bulk reclaim slots back to AVAILABLE
+  if (req.method === 'POST' && path === '/api/admin/intern-pool/bulk-reclaim') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await bulkReclaimCredentials(prisma, body || {})
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/assignments/:id/revoke — Revoke active intern access
+  const revokeMatch = path.match(/^\/api\/admin\/intern-pool\/assignments\/([^/]+)\/revoke$/)
+  if (req.method === 'POST' && revokeMatch) {
+    try {
+      const body = await readJsonBody(req)
+      const result = await revokeAssignment(prisma, revokeMatch[1], body?.reason)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/assignments/:id/extend — Extend access duration
+  const extendMatch = path.match(/^\/api\/admin\/intern-pool\/assignments\/([^/]+)\/extend$/)
+  if (req.method === 'POST' && extendMatch) {
+    try {
+      const body = await readJsonBody(req)
+      const daysToAdd = body?.additionalDays ?? body?.extensionDays ?? body?.days
+      const result = await extendAssignment(prisma, extendMatch[1], daysToAdd)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/:id/reset-password — Reset temporary password
+  const resetPassMatch = path.match(/^\/api\/admin\/intern-pool\/([^/]+)\/reset-password$/)
+  if (req.method === 'POST' && resetPassMatch) {
+    try {
+      const result = await resetInternPassword(prisma, resetPassMatch[1])
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/admin/intern-pool/:id/history — Historical assignments for this credential
+  const historyMatch = path.match(/^\/api\/admin\/intern-pool\/([^/]+)\/history$/)
+  if (req.method === 'GET' && historyMatch) {
+    try {
+      const result = await getAssignmentHistory(prisma, historyMatch[1])
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/assignments/:id/convert-to-employee — Convert intern to full-time employee
+  const convertAssignmentMatch = path.match(/^\/api\/admin\/intern-pool\/assignments\/([^/]+)\/convert-to-employee$/)
+  if (req.method === 'POST' && convertAssignmentMatch) {
+    try {
+      const assignmentId = convertAssignmentMatch[1]
+      const body = await readJsonBody(req)
+      const result = await convertInternToEmployee(prisma, {
+        assignmentId,
+        employeeData: body?.employeeData || body,
+        transferLeads: body?.transferLeads !== false,
+      })
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message, error: err.message })
+    }
+    return
+  }
+
+  // POST /api/admin/intern-pool/:id/convert-to-employee — Convert intern by credentialId or internCode
+  const convertSlotMatch = path.match(/^\/api\/admin\/intern-pool\/([^/]+)\/convert-to-employee$/)
+  if (req.method === 'POST' && convertSlotMatch) {
+    try {
+      const slotId = convertSlotMatch[1]
+      const body = await readJsonBody(req)
+      const result = await convertInternToEmployee(prisma, {
+        credentialId: slotId,
+        internCode: slotId.startsWith('INT-') ? slotId : undefined,
+        assignmentId: body?.assignmentId,
+        employeeData: body?.employeeData || body,
+        transferLeads: body?.transferLeads !== false,
+      })
+      sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message, error: err.message })
+    }
+    return
+  }
+
+  // GET /api/me/access-status — Current logged-in intern live countdown
+  if (req.method === 'GET' && path === '/api/me/access-status') {
+    try {
+      const result = await getInternAccessStatus(prisma, actor.id)
+      sendJson(res, 200, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   if (req.method === 'GET' && path === '/api/certificates/templates') {
     sendJson(res, 200, await listTemplates(prisma, Object.fromEntries(url.searchParams.entries())))
     return
@@ -5372,7 +5690,60 @@ async function routeRequest(req, res) {
       return
     }
 
+    // Temporary intern credential password change
+    if (actor.isTemporary) {
+      const bcrypt = require('bcryptjs')
+      const isMatch = await bcrypt.compare(currentPassword, actor.passwordHash)
+      if (!isMatch) {
+        sendJson(res, 401, { success: false, message: 'Current password is incorrect' })
+        return
+      }
+      const newHash = await bcrypt.hash(newPassword, 10)
+
+      // Intern login ID remains permanently in the format internXXX@adyapan.com
+      const systemEmail = getSystemEmailForCode(actor.internCode) || actor.email
+
+      const updatedUser = await prisma.user.update({
+        where: { id: actor.id },
+        data: {
+          email: systemEmail,
+          passwordHash: newHash,
+          mustChangePassword: false,
+        },
+      })
+
+      // Issue fresh JWT token reflecting the updated personal email
+      const jwt = require('jsonwebtoken')
+      const freshToken = jwt.sign(
+        { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role, name: updatedUser.name },
+        process.env.JWT_SECRET,
+        { expiresIn: '24h' }
+      )
+
+      const isProduction = process.env.NODE_ENV === 'production'
+      const cookieFlags = `Path=/; Max-Age=86400; SameSite=Strict;${isProduction ? ' Secure;' : ''} HttpOnly`
+      res.setHeader('Set-Cookie', `crm_access_token=${freshToken}; ${cookieFlags}`)
+
+      sendJson(res, 200, {
+        success: true,
+        token: freshToken,
+        message: 'Password updated successfully.',
+        newEmail: systemEmail,
+        user: {
+          id: updatedUser.id,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          role: updatedUser.role,
+        },
+      })
+      return
+    }
+
     const result = await changePasswordFromCRM(actor.email, currentPassword, newPassword)
+    await prisma.user.update({
+      where: { id: actor.id },
+      data: { mustChangePassword: false },
+    }).catch(() => {})
     sendJson(res, 200, { success: true, message: 'Password updated in both CRM and mobile app', details: result })
     return
   }
@@ -5480,6 +5851,10 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/admin/revenue-targets') {
     const month = Number(url.searchParams.get('month')) || (new Date().getMonth() + 1)
     const year = Number(url.searchParams.get('year')) || new Date().getFullYear()
+    if (!prisma.revenueTarget) {
+      sendJson(res, 200, { success: true, targets: [], month, year })
+      return
+    }
     const targets = await prisma.revenueTarget.findMany({
       where: { month, year },
       orderBy: { createdAt: 'desc' },
@@ -5517,6 +5892,11 @@ async function routeRequest(req, res) {
     }
     if (month < 1 || month > 12) {
       sendJson(res, 400, { success: false, message: 'month must be between 1 and 12' })
+      return
+    }
+
+    if (!prisma.revenueTarget) {
+      sendJson(res, 400, { success: false, message: 'Revenue targets table not configured' })
       return
     }
 
@@ -5559,6 +5939,10 @@ async function routeRequest(req, res) {
   // DELETE /api/admin/revenue-targets/:id
   const adminTargetDeleteMatch = path.match(/^\/api\/admin\/revenue-targets\/([^/]+)$/)
   if (req.method === 'DELETE' && adminTargetDeleteMatch) {
+    if (!prisma.revenueTarget) {
+      sendJson(res, 200, { success: true, deleted: true })
+      return
+    }
     await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => {})
     sendJson(res, 200, { success: true, deleted: true })
     return
@@ -5744,11 +6128,16 @@ async function routeRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/api/team-leader/team-members') {
-    const result = await listTeamMembersForLeader(prisma, actor.id)
-    if (result.teamMembers) {
-      result.teamMembers = result.teamMembers.filter(m => !DEMO_EMAILS.includes(m.email))
+    try {
+      const result = await listTeamMembersForLeader(prisma, actor.id)
+      if (result.teamMembers) {
+        result.teamMembers = result.teamMembers.filter(m => !DEMO_EMAILS.includes(m.email))
+      }
+      sendJson(res, result.statusCode || 200, result)
+    } catch (err) {
+      console.error('[team-members] Error:', err.message)
+      sendJson(res, err.statusCode || 200, { success: true, teamMembers: [], message: err.message })
     }
-    sendJson(res, result.statusCode || 200, result)
     return
   }
 
@@ -6663,9 +7052,21 @@ async function routeRequest(req, res) {
       sendJson(res, 403, { success: false, message: 'One or more leads do not belong to your team' })
       return
     }
+    let internAssignmentId = null
+    if (member.isTemporary) {
+      const activeAssignment = await prisma.internAssignment.findFirst({
+        where: { userId: member.id, status: 'ACTIVE' },
+        orderBy: { allocatedAt: 'desc' },
+      })
+      internAssignmentId = activeAssignment?.id || null
+    }
+
     const updated = await prisma.lead.updateMany({
       where: leadScope,
-      data: { assignedToId: memberId },
+      data: {
+        assignedToId: memberId,
+        ...(member.isTemporary && { internAssignmentId }),
+      },
     })
     sendJson(res, 200, { success: true, updatedCount: updated.count })
     return
