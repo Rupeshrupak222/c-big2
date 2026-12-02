@@ -23,6 +23,8 @@ import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
 import { createLeadSocket } from '@/lib/socket-client'
+import { toast } from '@/components/ui/toast'
+import { sanitizeErrorMessage } from '@/lib/api-error'
 
 interface LeadData {
   id: string
@@ -129,10 +131,13 @@ export default function LeadsPage() {
   }
 
   async function handleSaveCallback() {
-    if (!callbackLead || !callbackDate || !callbackTime) return
+    if (!callbackLead || !callbackDate || !callbackTime) {
+      toast.warning('Please select a date and time for the callback.')
+      return
+    }
     const parsed = new Date(`${callbackDate}T${callbackTime}:00`)
     if (isNaN(parsed.getTime())) {
-      alert('Please enter a valid date and time')
+      toast.warning('Please enter a valid date and time.')
       return
     }
     setCallbackSaving(true)
@@ -147,11 +152,12 @@ export default function LeadsPage() {
         }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.message || 'Failed to schedule callback')
+      if (!res.ok) throw new Error(sanitizeErrorMessage(json.message, 'Failed to schedule callback.'))
       window.dispatchEvent(new Event('callbacks-updated'))
       setCallbackLead(null)
+      toast.success('Callback reminder scheduled.')
     } catch (err: any) {
-      alert(err?.message || 'Failed to schedule callback')
+      toast.error(sanitizeErrorMessage(err, 'Failed to schedule callback.'))
     } finally {
       setCallbackSaving(false)
     }
@@ -374,19 +380,27 @@ export default function LeadsPage() {
     setUploadingSelf(true)
     try {
       const parsed = await parseFile(selfFileData)
-      if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setUploadingSelf(false); return }
+      if (parsed.length === 0) {
+        toast.warning('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.')
+        setUploadingSelf(false)
+        return
+      }
       const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (data.success) {
         setLeads(prev => [...(data.leads || []), ...prev])
         setShowUploadSelf(false)
         setSelfFileData(null)
         setSelfFileName('')
+        toast.success(`Uploaded ${(data.leads || []).length} lead(s) successfully.`)
       } else {
-        alert(data.message || 'Upload failed. Please try again.')
+        toast.error(sanitizeErrorMessage(data.message, 'Upload failed. Please try again.'))
       }
-    } catch (err) { console.error('Upload failed:', err); alert('Upload failed. Check your connection.') }
+    } catch (err) {
+      console.error('Upload failed:', err)
+      toast.error(sanitizeErrorMessage(err, 'Upload failed. Check your connection.'))
+    }
     finally { setUploadingSelf(false) }
   }
 
@@ -396,11 +410,15 @@ export default function LeadsPage() {
     setSendingDirect(true)
     try {
       const parsed = await parseFile(directFileData)
-      if (parsed.length === 0) { alert('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.'); setSendingDirect(false); return }
+      if (parsed.length === 0) {
+        toast.warning('No valid leads found in file. Make sure it has columns like Name, Mobile/Phone.')
+        setSendingDirect(false)
+        return
+      }
       // Create leads
       const endpoint = isAdmin ? '/admin/leads' : '/team-leader/leads'
       const res = await authFetch(endpoint, { method: 'POST', body: JSON.stringify({ leads: parsed }) })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (data.success && data.leads?.length > 0) {
         // Assign them immediately
         const leadIds = data.leads.map((l: any) => l.id)
@@ -414,8 +432,14 @@ export default function LeadsPage() {
         setDirectFileData(null)
         setDirectFileName('')
         setDirectTarget('')
+        toast.success(`Uploaded and assigned ${data.leads.length} lead(s).`)
+      } else {
+        toast.error(sanitizeErrorMessage(data.message, 'Failed to upload leads.'))
       }
-    } catch (err) { console.error('Send failed:', err) }
+    } catch (err) {
+      console.error('Send failed:', err)
+      toast.error(sanitizeErrorMessage(err, 'Failed to send leads. Check your connection.'))
+    }
     finally { setSendingDirect(false) }
   }
 
@@ -433,7 +457,7 @@ export default function LeadsPage() {
 
       const toAssign = available.slice(0, count)
       if (toAssign.length === 0) {
-        alert(isTeamLead
+        toast.warning(isTeamLead
           ? 'No leads available to distribute. All your leads are already assigned to team members.'
           : 'No unassigned leads available to distribute. All leads are already assigned.')
         setDistributing(false)
@@ -443,7 +467,7 @@ export default function LeadsPage() {
       const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
       const assignBody = isAdmin ? { leadIds, teamLeaderId: distributeTarget } : { leadIds, memberId: distributeTarget }
       const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (data.success) {
         const member = teamMembers.find(m => m.id === distributeTarget)
         setLeads(prev => prev.map(l =>
@@ -451,10 +475,14 @@ export default function LeadsPage() {
         ))
         setDistributeCount('')
         setDistributeTarget('')
+        toast.success(`Distributed ${leadIds.length} lead(s) to ${member?.name || 'assignee'}.`)
       } else {
-        alert(data.message || 'Failed to distribute leads')
+        toast.error(sanitizeErrorMessage(data.message, 'Failed to distribute leads.'))
       }
-    } catch (err) { console.error('Distribute failed:', err) }
+    } catch (err) {
+      console.error('Distribute failed:', err)
+      toast.error(sanitizeErrorMessage(err, 'Failed to distribute leads.'))
+    }
     finally { setDistributing(false) }
   }
 
@@ -488,21 +516,23 @@ export default function LeadsPage() {
       const assignEndpoint = isAdmin ? '/admin/leads/assign' : '/team-leader/leads/assign'
       const assignBody = isAdmin ? { leadIds, teamLeaderId: targetId } : { leadIds, memberId: targetId }
       const res = await authFetch(assignEndpoint, { method: 'POST', body: JSON.stringify(assignBody) })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.success) {
-        alert(data.message || 'Failed to assign leads')
+        toast.error(sanitizeErrorMessage(data.message, 'Failed to assign leads.'))
         return false
       }
       const member = teamMembers.find(m => m.id === targetId)
       setLeads(prev => prev.map(l =>
         leadIds.includes(l.id) ? { ...l, assignedTo: member ? { id: member.id, name: member.name } : l.assignedTo } : l
       ))
-      setAssignNotice(`Assigned ${data.updatedCount ?? leadIds.length} lead(s) to ${member?.name || 'selected assignee'}.`)
+      const notice = `Assigned ${data.updatedCount ?? leadIds.length} lead(s) to ${member?.name || 'selected assignee'}.`
+      setAssignNotice(notice)
+      toast.success(notice)
       setTimeout(() => setAssignNotice(''), 4000)
       return true
     } catch (err) {
       console.error('Assign specific leads failed:', err)
-      alert('Failed to assign leads. Please try again.')
+      toast.error(sanitizeErrorMessage(err, 'Failed to assign leads. Please try again.'))
       return false
     } finally {
       setAssigningSelected(false)
@@ -535,14 +565,18 @@ export default function LeadsPage() {
         method: 'PATCH',
         body: JSON.stringify({ name: editForm.name, mobile: editForm.mobile, email: editForm.email || null, status: editForm.status, source: editForm.source }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (data.success) {
         setLeads(prev => prev.map(l => l.id === editLead.id ? { ...l, ...data.lead, name: editForm.name, mobile: editForm.mobile, email: editForm.email || null, status: editForm.status, source: editForm.source } : l))
         setEditLead(null)
+        toast.success('Lead updated successfully.')
       } else {
-        alert(data.message || 'Failed to update lead')
+        toast.error(sanitizeErrorMessage(data.message, 'Failed to update lead.'))
       }
-    } catch (err) { console.error('Edit failed:', err); alert('Failed to update. Check connection.') }
+    } catch (err) {
+      console.error('Edit failed:', err)
+      toast.error(sanitizeErrorMessage(err, 'Failed to update lead. Check connection.'))
+    }
   }
 
   const stats = [

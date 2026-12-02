@@ -120,23 +120,45 @@ export function HRTd({ children, className }: { children: React.ReactNode; class
 
 export function HRField({
   label,
+  error,
+  required,
+  hint,
+  field,
   children,
   className,
 }: {
   label: string
+  error?: string
+  required?: boolean
+  hint?: string
+  field?: string
   children: React.ReactNode
   className?: string
 }) {
   return (
-    <label className={cn('block space-y-1.5', className)}>
-      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</span>
+    <label data-field={field} className={cn('block space-y-1.5', className)}>
+      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        {label}
+        {required && <span className="ml-0.5 text-red-500">*</span>}
+      </span>
       {children}
+      {error ? (
+        <span role="alert" className="mt-1 flex items-start gap-1 text-xs font-medium text-red-600 dark:text-red-400">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+          <span>{error}</span>
+        </span>
+      ) : hint ? (
+        <span className="block text-[11px] text-gray-400 dark:text-gray-500">{hint}</span>
+      ) : null}
     </label>
   )
 }
 
 export const hrInputClass =
   'h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none transition focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-orange-950'
+
+export const hrInputErrorClass =
+  'border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-red-500/70 dark:bg-red-950/20 dark:focus:ring-red-950'
 
 export const hrTextareaClass =
   'min-h-24 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-orange-950'

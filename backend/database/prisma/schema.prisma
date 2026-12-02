@@ -26,6 +26,11 @@ model User {
   activeSessionId String?
   passwordHash    String?
   deletedAt       DateTime?
+  // ── Reusable Intern Credential Pool ───────────────────────────────────────
+  isTemporary          Boolean               @default(false)
+  internCode           String?               @unique
+  mustChangePassword   Boolean               @default(false)
+  internAssignments    InternAssignment[]
 
   team        Team? @relation("User_teamIdToTeam", fields: [teamId], references: [id])
   leadingTeam Team? @relation("Team_teamLeaderIdToUser")
@@ -34,7 +39,7 @@ model User {
   Announcement        Announcement[]
   AttendanceRecord    AttendanceRecord[]
   EmployeeDocument    EmployeeDocument[]
-  EmployeeProfile     EmployeeProfile?
+  employeeProfile     EmployeeProfile?
   enrollmentsSold     Enrollment[]
   JobOpening          JobOpening[]
   Lead                Lead[]
@@ -58,6 +63,8 @@ model User {
   @@index([employeeId])
   @@index([role])
   @@index([teamId])
+  @@index([isTemporary])
+  @@index([internCode])
 }
 
 model Student {
@@ -104,6 +111,7 @@ model Enrollment {
   studentId          String
   courseId           String
   salespersonId      String
+  internAssignmentId String?
   teamId             String?
   totalCourseFee     Decimal                 @db.Decimal(12, 2)
   paidAmount         Decimal                 @db.Decimal(12, 2)
@@ -125,6 +133,7 @@ model Enrollment {
 
   course       Course        @relation(fields: [courseId], references: [id])
   salesperson  User          @relation(fields: [salespersonId], references: [id])
+  internAssignment   InternAssignment? @relation(fields: [internAssignmentId], references: [id])
   student      Student       @relation(fields: [studentId], references: [id])
   team         Team?         @relation(fields: [teamId], references: [id])
   payments     Payment[]
@@ -135,6 +144,7 @@ model Enrollment {
   @@index([createdAt])
   @@index([paymentStatus])
   @@index([salespersonId])
+  @@index([internAssignmentId])
   @@index([studentId])
   @@index([teamId])
 }
@@ -149,6 +159,7 @@ model Lead {
   status               LeadStatus @default(NEW)
   callDuration         Int? // call duration in seconds (from mobile app)
   assignedToId         String?
+  internAssignmentId   String?
   teamId               String?
   courseInterestedId   String?
   // Google Forms integration — optional, only set for leads from Google Forms
@@ -173,6 +184,7 @@ model Lead {
   updatedAt            DateTime   @updatedAt
 
   assignedTo       User?    @relation(fields: [assignedToId], references: [id])
+  internAssignment     InternAssignment?  @relation(fields: [internAssignmentId], references: [id])
   courseInterested Course?  @relation(fields: [courseInterestedId], references: [id])
   team             Team?    @relation(fields: [teamId], references: [id])
   Student          Student?
@@ -180,6 +192,7 @@ model Lead {
   callbackReminders CallbackReminder[]
 
   @@index([assignedToId])
+  @@index([internAssignmentId])
   @@index([courseInterestedId])
   @@index([createdAt])
   @@index([updatedAt])
@@ -201,6 +214,7 @@ model Sale {
   studentId     String
   courseId      String
   salespersonId String
+  internAssignmentId String?
   teamId        String?
   amount        Decimal    @db.Decimal(12, 2)
   saleStatus    SaleStatus @default(SUCCESS)
@@ -212,6 +226,7 @@ model Sale {
   enrollment  Enrollment @relation(fields: [enrollmentId], references: [id])
   payment     Payment    @relation(fields: [paymentId], references: [id])
   salesperson User       @relation(fields: [salespersonId], references: [id])
+  internAssignment InternAssignment? @relation(fields: [internAssignmentId], references: [id])
   student     Student    @relation(fields: [studentId], references: [id])
   team        Team?      @relation(fields: [teamId], references: [id])
 
@@ -220,6 +235,7 @@ model Sale {
   @@index([enrollmentId])
   @@index([saleStatus])
   @@index([salespersonId])
+  @@index([internAssignmentId])
   @@index([studentId])
   @@index([teamId])
 }
@@ -230,6 +246,7 @@ model Payment {
   studentId         String
   courseId          String
   salespersonId     String
+  internAssignmentId String?
   teamId            String?
   amountPaid        Decimal       @db.Decimal(12, 2)
   paymentMode       PaymentMode
@@ -249,6 +266,7 @@ model Payment {
   course      Course     @relation(fields: [courseId], references: [id])
   enrollment  Enrollment @relation(fields: [enrollmentId], references: [id])
   salesperson User       @relation(fields: [salespersonId], references: [id])
+  internAssignment  InternAssignment? @relation(fields: [internAssignmentId], references: [id])
   student     Student    @relation(fields: [studentId], references: [id])
   team        Team?      @relation(fields: [teamId], references: [id])
   Sale        Sale?
@@ -258,6 +276,7 @@ model Payment {
   @@index([enrollmentId])
   @@index([paymentStatus])
   @@index([salespersonId])
+  @@index([internAssignmentId])
   @@index([studentId])
   @@index([teamId])
 }
@@ -273,6 +292,7 @@ model Team {
   teamLeader User   @relation("Team_teamLeaderIdToUser", fields: [teamLeaderId], references: [id])
   manager    User?  @relation("Team_managerIdToUser", fields: [managerId], references: [id])
   users      User[] @relation("User_teamIdToTeam")
+  internAssignments InternAssignment[]
 
   Enrollment Enrollment[]
   Lead       Lead[]
@@ -1109,4 +1129,46 @@ model CrmNotification {
   createdAt DateTime @default(now())
 
   @@index([userId, isRead, createdAt])
+}
+
+// ── Reusable Sales Intern Credential Pool ────────────────────────────────────
+enum InternAssignmentStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  COMPLETED
+}
+
+model InternAssignment {
+  id               String                 @id @default(cuid())
+  userId           String                 // References User.id (the reusable INT-xxx credential)
+  internCode       String                 // e.g. "INT-001"
+  internName       String                 // e.g. "Rahul Sharma"
+  internEmail      String                 // Personal email e.g. "rahul@gmail.com"
+  internMobile     String?
+  collegeName      String?
+  department       String?
+  teamLeaderId     String                 // Assigned Sales Team Leader
+  teamId           String?                // Team Leader's Team
+  status           InternAssignmentStatus @default(ACTIVE)
+  allocatedAt      DateTime               @default(now())
+  expiresAt        DateTime               // allocatedAt + 17 days (UTC)
+  revokedAt        DateTime?
+  revokedReason    String?
+  reclaimedAt      DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  team             Team?                  @relation(fields: [teamId], references: [id])
+  leads            Lead[]
+  enrollments      Enrollment[]
+  sales            Sale[]
+  payments         Payment[]
+
+  @@index([userId])
+  @@index([internCode])
+  @@index([status])
+  @@index([expiresAt])
+  @@index([teamLeaderId])
 }

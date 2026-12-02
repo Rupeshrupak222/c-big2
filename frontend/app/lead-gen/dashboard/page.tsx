@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Target, Users, Zap, Award, Copy, Check, Search, Calendar,
+  Target, Users, Zap, Award, Copy, Check, Search, Calendar, Clock,
   RefreshCw, Phone, Mail, Building2, UserCheck, ArrowRight,
   ExternalLink, Sparkles, TrendingUp, AlertCircle, Share2, Trophy
 } from 'lucide-react'
@@ -122,6 +122,14 @@ export default function LeadGenDashboardPage() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [isLiveConnected, setIsLiveConnected] = useState(false)
   const [liveLeadNotice, setLiveLeadNotice] = useState<string | null>(null)
+  const [internStatus, setInternStatus] = useState<{
+    isTemporary: boolean
+    internCode?: string
+    internName?: string
+    collegeName?: string
+    accessExpiresAt?: string
+    formattedRemaining?: string
+  } | null>(null)
 
   // Fetch Dashboard data
   async function loadDashboard(overrideEmployee?: string) {
@@ -136,8 +144,8 @@ export default function LeadGenDashboardPage() {
 
       if (!empParam) {
         const profile = getProfile()
-        if (profile?.employeeId) {
-          empParam = profile.employeeId
+        if (profile?.employeeId || profile?.internCode) {
+          empParam = profile.employeeId || profile.internCode || ''
         } else if (profile?.email) {
           empParam = profile.email
         }
@@ -146,7 +154,7 @@ export default function LeadGenDashboardPage() {
       if (!empParam) {
         try {
           const auth = await getVerifiedAuth()
-          if (auth?.user?.employeeId) empParam = auth.user.employeeId
+          if (auth?.user?.employeeId || auth?.user?.internCode) empParam = auth.user.employeeId || auth.user.internCode
           else if (auth?.user?.email) empParam = auth.user.email
         } catch {}
       }
@@ -169,6 +177,14 @@ export default function LeadGenDashboardPage() {
 
   useEffect(() => {
     loadDashboard()
+    authFetch('/me/access-status')
+      .then(res => res.json())
+      .then(resData => {
+        if (resData?.isTemporary && !resData?.isExpired) {
+          setInternStatus(resData)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   // Socket.IO real-time lead updates
@@ -355,6 +371,46 @@ export default function LeadGenDashboardPage() {
 
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+        {internStatus && internStatus.isTemporary && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 text-white shadow-lg shadow-purple-500/20"
+          >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center flex-shrink-0">
+                  <Clock className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm tracking-wide">TEMPORARY LEAD GEN INTERN</span>
+                    <span className="font-mono text-xs bg-black/25 px-2 py-0.5 rounded-md font-semibold">
+                      {internStatus.internCode}
+                    </span>
+                  </div>
+                  <p className="text-xs text-purple-100 mt-0.5">
+                    Welcome {internStatus.internName || 'Intern'} {internStatus.collegeName ? `(${internStatus.collegeName})` : ''} • Your 17-day assignment is active.
+                  </p>
+                  {internStatus.accessExpiresAt && (
+                    <p className="text-[11px] text-purple-200 mt-1">
+                      Valid until: {new Date(internStatus.accessExpiresAt).toLocaleDateString()} {new Date(internStatus.accessExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 self-start md:self-auto">
+                <div className="bg-white/20 backdrop-blur-md px-4 py-2 rounded-xl text-center border border-white/20">
+                  <span className="block text-[10px] uppercase tracking-wider text-purple-100 font-semibold">Time Remaining</span>
+                  <span className="text-base sm:text-lg font-black font-mono tracking-tight text-white">
+                    {internStatus.formattedRemaining}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
         {liveLeadNotice && (
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
             <span>{liveLeadNotice}</span>

@@ -241,6 +241,7 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         isActive: true,
         OR: [
           { employeeId: { equals: cleanCode, mode: 'insensitive' } },
+          { internCode: { equals: cleanCode, mode: 'insensitive' } },
           { email: { equals: rawReferralCode, mode: 'insensitive' } },
           { name: { equals: rawReferralCode, mode: 'insensitive' } },
         ],
@@ -250,12 +251,17 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         name: true,
         email: true,
         employeeId: true,
+        internCode: true,
+        isTemporary: true,
         team: { select: { teamLeader: { select: { name: true, employeeId: true } } } },
       },
     }).catch(() => null)
     if (matchedDbEmp) {
       leadGenInfo = {
-        code: (matchedDbEmp.employeeId || cleanCode).toUpperCase(),
+        id: matchedDbEmp.id,
+        code: (matchedDbEmp.employeeId || matchedDbEmp.internCode || cleanCode).toUpperCase(),
+        internCode: matchedDbEmp.internCode || null,
+        isTemporary: Boolean(matchedDbEmp.isTemporary),
         name: matchedDbEmp.name,
         email: matchedDbEmp.email,
         teamLeader: matchedDbEmp.team?.teamLeader?.name || null,
@@ -449,6 +455,7 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
   // so Lead Gen submissions stay in Manager's Unassigned Pool for Sales TL distribution).
   let assignedToId = null
   let teamId = null
+  let internAssignmentId = null
   const employeeEmail = normalizeEmail(body.executiveEmail || body.employeeEmail || body.collectedBy)
   if (employeeEmail) {
     const matchedUser = await prisma.user.findUnique({
@@ -459,6 +466,8 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
         role: true,
         email: true,
         employeeId: true,
+        internCode: true,
+        isTemporary: true,
         designation: true,
         specialization: true,
         team: { select: { name: true } },
@@ -468,6 +477,32 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     if (matchedUser && !isLeadGenUser(matchedUser)) {
       assignedToId = matchedUser.id
       teamId = matchedUser.teamId
+      if (matchedUser.isTemporary && prisma.internAssignment?.findFirst) {
+        const activeSalesAsgn = await prisma.internAssignment.findFirst({
+          where: { userId: matchedUser.id, status: 'ACTIVE', expiresAt: { gt: new Date() } },
+          orderBy: { allocatedAt: 'desc' },
+          select: { id: true },
+        }).catch(() => null)
+        if (activeSalesAsgn) internAssignmentId = activeSalesAsgn.id
+      }
+    }
+  }
+
+  // Attribute Google Form referral leads from temporary Lead Gen interns to their active assignment
+  // so slot reuse isolates leads between consecutive interns.
+  if (!internAssignmentId && (leadGenInfo?.isTemporary || (referralCode && /^INT-\d+$/i.test(String(referralCode).trim()))) && prisma.internAssignment?.findFirst) {
+    const targetInternCode = String(leadGenInfo?.internCode || leadGenInfo?.code || referralCode).trim().toUpperCase()
+    const activeLeadGenAsgn = await prisma.internAssignment.findFirst({
+      where: {
+        internCode: targetInternCode,
+        status: 'ACTIVE',
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { allocatedAt: 'desc' },
+      select: { id: true },
+    }).catch(() => null)
+    if (activeLeadGenAsgn) {
+      internAssignmentId = activeLeadGenAsgn.id
     }
   }
 
@@ -501,6 +536,9 @@ async function processGoogleFormsWebhook(prisma, { body, secret }) {
     }
     if (teamId) {
       leadCreateData.team = { connect: { id: teamId } }
+    }
+    if (internAssignmentId) {
+      leadCreateData.internAssignment = { connect: { id: internAssignmentId } }
     }
 
     const lead = await prisma.lead.create({

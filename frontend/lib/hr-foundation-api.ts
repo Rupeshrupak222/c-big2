@@ -1,9 +1,10 @@
 import { authFetch } from '@/lib/auth'
+import { toApiError } from '@/lib/api-error'
 
 export async function hrFoundationApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await authFetch(`/hr${path.startsWith('/') ? path : `/${path}`}`, init)
   const payload = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(payload.message || `Request failed with HTTP ${response.status}`)
+  if (!response.ok) throw toApiError(payload, response.status)
   return payload as T
 }
 

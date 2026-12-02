@@ -133,7 +133,15 @@ async function getAuthenticatedActor(prisma, req) {
     let actor = null
     let dbErr = null
     try {
-      actor = await prisma.user.findUnique({ where: { email } })
+      actor = await prisma.user.findFirst({
+        where: decoded.id ? { id: decoded.id } : { email },
+        include: {
+          internAssignments: {
+            where: { status: 'ACTIVE' },
+            take: 1,
+          },
+        },
+      })
     } catch (err) {
       dbErr = err
     }
@@ -150,6 +158,27 @@ async function getAuthenticatedActor(prisma, req) {
     }
 
     if (!actor || !actor.isActive || actor.deletedAt) throw authError('This account is inactive or unavailable', 403)
+
+    // Temporary intern account expiration & revocation check
+    if (actor.isTemporary) {
+      const assignment = actor.internAssignments?.[0]
+      if (!assignment || assignment.status === 'REVOKED') {
+        throw authError('Your intern access has been revoked. Please contact HR or administrator.', 403)
+      }
+      if (assignment.status === 'EXPIRED' || (assignment.expiresAt && new Date(assignment.expiresAt) <= new Date())) {
+        // Automatically mark expired and invalidate session
+        prisma.internAssignment.update({
+          where: { id: assignment.id },
+          data: { status: 'EXPIRED' },
+        }).catch(() => {})
+        prisma.user.update({
+          where: { id: actor.id },
+          data: { isActive: false, activeSessionId: null },
+        }).catch(() => {})
+        throw authError('Your 17-day intern access has expired. Please contact HR or administrator.', 403)
+      }
+      actor.activeAssignmentId = assignment.id
+    }
     return actor
   } catch (err) {
     if (err.statusCode) throw err

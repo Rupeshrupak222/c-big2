@@ -93,6 +93,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
         branchDepartment: true,
         yearOfStudy: true,
         referralCode: true,
+        internAssignmentId: true,
         source: true,
         status: true,
         createdAt: true,
@@ -176,17 +177,19 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
 
   // Identify if caller is a specific Lead Gen employee
   const employeeParam = String(options.employee || '').trim()
-  const actorEmployeeId = String(actor?.employeeId || '').toUpperCase().trim()
+  const actorEmployeeId = String(actor?.employeeId || actor?.internCode || '').toUpperCase().trim()
   const actorEmail = String(actor?.email || '').trim().toLowerCase()
+  const isTempIntern = Boolean(actor?.isTemporary)
+  const activeAssignmentId = isTempIntern ? (actor?.activeAssignmentId || '__none__') : null
 
   let matchedMember = null
 
-  // 1. Check by explicit employee query param from frontend (code, email, or name)
-  if (employeeParam && employeeParam.toLowerCase() !== 'all') {
+  // 1. Temporary interns are locked to their own slot/profile (cannot view team or other members via query param)
+  if (!isTempIntern && employeeParam && employeeParam.toLowerCase() !== 'all') {
     matchedMember = resolveLeadGen(employeeParam, allEntries)
   }
 
-  // 2. Check by authenticated actor's employeeId
+  // 2. Check by authenticated actor's employeeId or internCode
   if (!matchedMember && actorEmployeeId) {
     matchedMember = resolveLeadGen(actorEmployeeId, allEntries)
   }
@@ -209,14 +212,26 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
     : (allEntries.find(e => e.isTeamLeader) || null)
   const tlCodeStats = activeTeamLeader ? (codeStats[activeTeamLeader.code] || { today: 0, month: 0, total: 0 }) : { today: 0, month: 0, total: 0 }
 
-  const myStats = currentMember ? (codeStats[currentMember.code] || { today: 0, month: 0, total: 0 }) : null
-  const myRecentLeads = currentMember
+  let myStats = currentMember ? (codeStats[currentMember.code] || { today: 0, month: 0, total: 0 }) : null
+  const myMatchedLeads = currentMember
     ? allLeads.filter(l => {
+        if (activeAssignmentId && l.internAssignmentId !== activeAssignmentId) return false
         if (!l.referralCode) return false
         const r = resolveLeadGen(l.referralCode, allEntries)
         return r && r.code === currentMember.code
-      }).slice(0, 50).map(l => ({ ...l, leadGen: currentMember }))
+      })
     : []
+
+  if (currentMember && activeAssignmentId) {
+    myStats = { today: 0, month: 0, total: myMatchedLeads.length }
+    for (const l of myMatchedLeads) {
+      const createdAt = new Date(l.createdAt)
+      if (createdAt >= todayStart && createdAt <= todayEnd) myStats.today += 1
+      if (createdAt >= monthStart && createdAt <= todayEnd) myStats.month += 1
+    }
+  }
+
+  const myRecentLeads = myMatchedLeads.slice(0, 50).map(l => ({ ...l, leadGen: currentMember }))
 
   return {
     success: true,
@@ -273,20 +288,29 @@ async function getLeadGenLeads(prisma, actor, options = {}) {
   const { allEntries } = await buildUnifiedLeadGenDirectory(prisma)
 
   const andClauses = []
-  const targetCode = employeeCode || employee || ''
-  if (targetCode === '__direct__') {
-    andClauses.push({ source: 'google_form', referralCode: null })
-  } else if (targetCode && targetCode !== 'all') {
-    const resolved = resolveLeadGen(targetCode, allEntries)
-    const codeMatch = resolved?.code || targetCode
-    andClauses.push({ referralCode: { contains: codeMatch, mode: 'insensitive' } })
+  const isTempIntern = Boolean(actor?.isTemporary)
+  if (isTempIntern) {
+    const internCode = String(actor.internCode || actor.employeeId || '').trim()
+    andClauses.push({ internAssignmentId: actor.activeAssignmentId || '__none__' })
+    if (internCode) {
+      andClauses.push({ referralCode: { contains: internCode, mode: 'insensitive' } })
+    }
   } else {
-    andClauses.push({
-      OR: [
-        { referralCode: { not: null } },
-        { source: 'google_form' },
-      ],
-    })
+    const targetCode = employeeCode || employee || ''
+    if (targetCode === '__direct__') {
+      andClauses.push({ source: 'google_form', referralCode: null })
+    } else if (targetCode && targetCode !== 'all') {
+      const resolved = resolveLeadGen(targetCode, allEntries)
+      const codeMatch = resolved?.code || targetCode
+      andClauses.push({ referralCode: { contains: codeMatch, mode: 'insensitive' } })
+    } else {
+      andClauses.push({
+        OR: [
+          { referralCode: { not: null } },
+          { source: 'google_form' },
+        ],
+      })
+    }
   }
 
   const where = { AND: andClauses }

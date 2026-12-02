@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect } from 'react'
+import React, { useEffect, useId } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, title, children, size = 'md', className }: ModalProps) {
+  const titleId = useId()
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     if (open) document.addEventListener('keydown', handleKey)
@@ -31,7 +33,7 @@ export function Modal({ open, onClose, title, children, size = 'md', className }
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overscroll-contain">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -40,29 +42,34 @@ export function Modal({ open, onClose, title, children, size = 'md', className }
             onClick={onClose}
           />
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ type: 'spring', stiffness: 350, damping: 30 }}
             className={cn(
-              'relative w-full rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl z-10 overflow-hidden',
+              'relative w-full flex flex-col rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl z-10 overflow-hidden overscroll-contain',
               'max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)]',
               sizeClasses[size],
               className
             )}
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 dark:border-gray-800 sm:px-6">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h2>
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3.5 border-b border-gray-100 dark:border-gray-800 sm:px-6 sm:py-4">
+              <h2 id={titleId} className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate">{title}</h2>
               <button
+                type="button"
+                aria-label="Close modal"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                className="shrink-0 w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {/* Body */}
-            <div className="max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 sm:p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
               {children}
             </div>
           </motion.div>

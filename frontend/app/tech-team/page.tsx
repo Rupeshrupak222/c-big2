@@ -20,6 +20,8 @@ import { apiUrl } from '@/lib/api-base'
 import { io as socketIO } from 'socket.io-client'
 import { Modal } from '@/components/ui/modal'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
+import { toast } from '@/components/ui/toast'
+import { sanitizeErrorMessage } from '@/lib/api-error'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Reply { by: string; text: string; at: string }
@@ -1159,7 +1161,7 @@ export default function TechTeamPage() {
       }
 
       // Show success message
-      alert(`✅ Project "${deletingProject.name}" has been deleted successfully`)
+      toast.success(`Project "${deletingProject.name}" has been deleted successfully.`)
 
       // Close modals and reset state
       cancelDelete()
@@ -1170,7 +1172,7 @@ export default function TechTeamPage() {
       fetchUpdates()
 
     } catch (e: any) {
-      alert(`❌ Error: ${e?.message || 'Could not delete project. Try again.'}`)
+      toast.error(sanitizeErrorMessage(e, 'Could not delete project. Try again.'))
     } finally {
       setDeletingInProgress(false)
     }

@@ -264,6 +264,15 @@ export default function ManagerDashboardPage() {
           <p className="text-sm text-gray-500 mt-1">Overview of incoming leads, team performance and revenue</p>
         </div>
         <div className="flex items-center gap-3">
+          {/* Quick link to Intern Pool */}
+          <Link
+            href="/manager/intern-pool"
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-gray-800 hover:bg-orange-50 dark:hover:bg-orange-950/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-800/60 rounded-xl text-xs font-bold transition-all shadow-sm"
+          >
+            <UserCheck className="w-4 h-4" />
+            Intern Pool &rarr;
+          </Link>
+
           {/* Quick link to Leads Hub */}
           <Link
             href="/manager/leads"

@@ -3,6 +3,7 @@
  * All requests go through the Next.js proxy → backend /api/salary/*
  */
 import { authFetch } from '@/lib/auth'
+import { toApiError } from '@/lib/api-error'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -13,9 +14,7 @@ async function req<T = any>(
   const res = await authFetch(`/salary${path.startsWith('/') ? path : `/${path}`}`, init)
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const err: any = new Error(data?.message ?? `Request failed ${res.status}`)
-    err.response = { data }
-    throw err
+    throw toApiError(data, res.status)
   }
   return { data }
 }

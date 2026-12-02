@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState, Suspense } from 'react'
+import React, { useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Building2, Calendar, CreditCard, Download, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, Trash2, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -17,6 +17,7 @@ import {
   formatCurrency,
   formatDate,
   hrInputClass,
+  hrInputErrorClass,
   hrTextareaClass,
   initials,
 } from '@/components/hr/hr-ui'
@@ -25,6 +26,19 @@ import { authFetch } from '@/lib/auth'
 import { isLeadGenAccount } from '@/lib/lead-gen'
 import { useHrData } from '@/lib/use-hr-data'
 import type { Employee, EmployeeDocument, TeamOption } from '@/types/hr'
+import { toast } from '@/components/ui/toast'
+import { extractFieldErrors, sanitizeErrorMessage } from '@/lib/api-error'
+import {
+  focusFirstInvalidField,
+  hasFieldErrors,
+  normalizeMobile10,
+  validateEmail,
+  validateMobile,
+  validateNumber,
+  validatePassword,
+  validateRequired,
+} from '@/lib/validation'
+import { cn } from '@/lib/utils'
 
 type EmployeesPayload = { success: boolean; employees: Employee[]; teams: TeamOption[] }
 
@@ -84,6 +98,8 @@ function EmployeesPageInner() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement>(null)
 
   // Month filter for "new this month" — defaults to current month
   const now = new Date()
@@ -158,12 +174,15 @@ function EmployeesPageInner() {
 
   function update(name: string, value: string | boolean) {
     setForm(current => ({ ...current, [name]: value }))
+    setFieldErrors(prev => (prev[name] ? { ...prev, [name]: '' } : prev))
+    setFormError('')
   }
 
   function openCreate() {
     setEditing(null)
     setForm(emptyForm)
     setFormError('')
+    setFieldErrors({})
     setOpen(true)
   }
 
@@ -190,7 +209,7 @@ function EmployeesPageInner() {
       a.remove()
       window.URL.revokeObjectURL(url)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to download profile PDF')
+      toast.error(sanitizeErrorMessage(err, 'Failed to download profile PDF.'), 'Download Failed')
     } finally {
       setProfilePdfLoading(false)
     }
@@ -215,7 +234,7 @@ function EmployeesPageInner() {
       const res = await authFetch(`/hr/employees/list-pdf?${params.toString()}`)
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        alert(body.message || 'Failed to generate PDF')
+        toast.error(sanitizeErrorMessage(body.message, 'Failed to generate PDF.'), 'Download Failed')
         return
       }
       const blob = await res.blob()
@@ -228,7 +247,7 @@ function EmployeesPageInner() {
       a.remove()
       URL.revokeObjectURL(url)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Download failed')
+      toast.error(sanitizeErrorMessage(err, 'PDF download failed.'), 'Download Failed')
     } finally {
       setPdfDownloading(false)
     }
@@ -269,7 +288,9 @@ function EmployeesPageInner() {
       gender: employee.gender,
       role: (employee.role === 'SALES_MEMBER' && isLeadGenAccount(employee))
         ? 'LEAD_GEN_EMPLOYEE'
-        : employee.role,
+        : (employee.role === 'TEAM_LEADER' && isLeadGenAccount(employee))
+          ? 'LEAD_GEN_TEAM_LEADER'
+          : employee.role,
       teamId: employee.teamId || '',
       teamName: employee.teamName,
       employmentType: employee.employmentType,
@@ -290,22 +311,76 @@ function EmployeesPageInner() {
       exitReason: employee.exitReason || '',
     })
     setFormError('')
+    setFieldErrors({})
     setOpen(true)
+  }
+
+  function validateForm(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    const nameErr = validateRequired(form.name, 'Full name')
+    if (nameErr) errors.name = nameErr
+
+    const emailErr = validateEmail(form.email)
+    if (emailErr) errors.email = emailErr
+
+    if (!editing) {
+      const passErr = validatePassword(form.password, { minLength: 8 })
+      if (passErr) errors.password = passErr
+    }
+
+    const mobileErr = validateMobile(form.mobile, { label: 'Mobile number' })
+    if (mobileErr) errors.mobile = mobileErr
+
+    const deptErr = validateRequired(form.department, 'Department')
+    if (deptErr) errors.department = deptErr
+
+    if (!editing && (form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER')) {
+      const teamErr = validateRequired(form.teamName, 'Team name')
+      if (teamErr) errors.teamName = teamErr
+    }
+
+    const salaryErr = validateNumber(form.baseSalary, { label: 'Base salary', min: 0 })
+    if (salaryErr) errors.baseSalary = salaryErr
+
+    return errors
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
-    setSaving(true)
     setFormError('')
+
+    const clientErrors = validateForm()
+    if (hasFieldErrors(clientErrors)) {
+      setFieldErrors(clientErrors)
+      focusFirstInvalidField(clientErrors, formRef.current)
+      toast.warning('Please check the highlighted fields before submitting.', 'Validation Required')
+      return
+    }
+
+    setFieldErrors({})
+    setSaving(true)
     try {
+      const payload = { ...form, mobile: normalizeMobile10(form.mobile) }
       await hrApi(editing ? `/employees/${editing.id}` : '/employees', {
         method: editing ? 'PUT' : 'POST',
-        body: jsonBody(form),
+        body: jsonBody(payload),
       })
       setOpen(false)
+      toast.success(
+        editing ? `Updated ${form.name.trim()}'s profile.` : `Employee account created for ${form.name.trim()}.`,
+        editing ? 'Employee Updated' : 'Employee Created'
+      )
       await reload()
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save employee')
+      const cleanMessage = sanitizeErrorMessage(err, 'Unable to save employee details. Please try again.')
+      const mapped = extractFieldErrors(err)
+      if (hasFieldErrors(mapped)) {
+        setFieldErrors(mapped)
+        focusFirstInvalidField(mapped, formRef.current)
+      } else {
+        setFormError(cleanMessage)
+      }
+      toast.error(cleanMessage, editing ? 'Update Failed' : 'Creation Failed')
     } finally {
       setSaving(false)
     }
@@ -313,8 +388,13 @@ function EmployeesPageInner() {
 
   async function deactivate(employee: Employee) {
     if (!window.confirm(`Deactivate ${employee.name}? Existing CRM history will be preserved.`)) return
-    await hrApi(`/employees/${employee.id}`, { method: 'DELETE' })
-    await reload()
+    try {
+      await hrApi(`/employees/${employee.id}`, { method: 'DELETE' })
+      toast.info(`${employee.name} has been deactivated.`, 'Employee Deactivated')
+      await reload()
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'Could not deactivate employee.'), 'Action Failed')
+    }
   }
 
   async function deleteInactiveEmployee(employee: Employee) {
@@ -451,7 +531,7 @@ function EmployeesPageInner() {
                     </div>
                   </div>
                 </HRTd>
-                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || (employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : employee.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(employee) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')}</p></HRTd>
+                <HRTd><p className="font-medium text-gray-800 dark:text-gray-200">{employee.department}</p><p className="text-xs text-gray-400">{employee.designation || ((employee.role === 'LEAD_GEN_TEAM_LEADER' || (employee.role === 'TEAM_LEADER' && isLeadGenAccount(employee))) ? 'Lead Gen Team Leader' : employee.role === 'TEAM_LEADER' ? 'Team Leader' : employee.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(employee) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')}</p></HRTd>
                 <HRTd><p>{employee.teamName || 'Unassigned'}</p><p className="text-xs text-gray-400">{employee.reportingManager || (employee.role === 'TEAM_LEADER' ? 'Team leader' : employee.role === 'TECH' ? 'Tech Team' : 'No manager')}</p></HRTd>
                 <HRTd>{formatDate(employee.joiningDate)}</HRTd>
                 <HRTd>{formatCurrency(employee.baseSalary)}</HRTd>
@@ -495,7 +575,7 @@ function EmployeesPageInner() {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{viewing.name}</h2>
-                <p className="text-sm text-gray-500">{viewing.designation || (viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(viewing) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
+                <p className="text-sm text-gray-500">{viewing.designation || ((viewing.role === 'LEAD_GEN_TEAM_LEADER' || (viewing.role === 'TEAM_LEADER' && isLeadGenAccount(viewing))) ? 'Lead Gen Team Leader' : viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : isLeadGenAccount(viewing) ? 'Lead Gen Specialist' : 'Inside Sales Specialist')} · {viewing.employeeId || 'No ID'}</p>
                 <div className="mt-1"><HRStatus value={viewing.isActive ? 'ACTIVE' : 'INACTIVE'} /></div>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -534,7 +614,7 @@ function EmployeesPageInner() {
               <Section title="Team" icon={<User className="h-4 w-4 text-purple-500" />}>
                 <DetailRow label="Team" value={viewing.teamName || 'Unassigned'} />
                 <DetailRow label="Reporting Manager" value={viewing.reportingManager || '—'} />
-                <DetailRow label="Role" value={viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'LEAD_GEN_TEAM_LEADER' ? 'Lead Gen Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : viewing.designation || (isLeadGenAccount(viewing) ? 'Lead Gen Employee' : 'Inside Sales Specialist')} />
+                <DetailRow label="Role" value={(viewing.role === 'LEAD_GEN_TEAM_LEADER' || (viewing.role === 'TEAM_LEADER' && isLeadGenAccount(viewing))) ? 'Lead Gen Team Leader' : viewing.role === 'TEAM_LEADER' ? 'Team Leader' : viewing.role === 'TECH' ? 'Tech Member' : viewing.designation || (isLeadGenAccount(viewing) ? 'Lead Gen Employee' : 'Inside Sales Specialist')} />
               </Section>
 
               {/* Personal */}
@@ -621,15 +701,27 @@ function EmployeesPageInner() {
 
       {/* ── Add / Edit Modal ── */}
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Employee' : 'Add Live Employee'} size="xl">
-        <form onSubmit={save} className="space-y-5">
+        <form ref={formRef} onSubmit={save} noValidate className="space-y-5">
           <section>
             <h3 className="mb-3 text-sm font-bold text-gray-900">Account & Employment</h3>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <HRField label="Full name"><input required value={form.name} onChange={event => update('name', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Email"><input required type="email" value={form.email} onChange={event => update('email', event.target.value)} className={hrInputClass} /></HRField>
-              {!editing && <HRField label="Login password"><input required minLength={8} type="password" value={form.password} onChange={event => update('password', event.target.value)} className={hrInputClass} /></HRField>}
-              <HRField label="Mobile"><input required value={form.mobile} onChange={event => update('mobile', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Employee ID"><input value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Full name" required field="name" error={fieldErrors.name}>
+                <input name="name" aria-invalid={Boolean(fieldErrors.name)} value={form.name} onChange={event => update('name', event.target.value)} className={cn(hrInputClass, fieldErrors.name && hrInputErrorClass)} />
+              </HRField>
+              <HRField label="Email" required field="email" error={fieldErrors.email}>
+                <input name="email" type="email" autoComplete="off" aria-invalid={Boolean(fieldErrors.email)} value={form.email} onChange={event => update('email', event.target.value)} className={cn(hrInputClass, fieldErrors.email && hrInputErrorClass)} />
+              </HRField>
+              {!editing && (
+                <HRField label="Login password" required field="password" error={fieldErrors.password}>
+                  <input name="password" type="password" autoComplete="new-password" aria-invalid={Boolean(fieldErrors.password)} value={form.password} onChange={event => update('password', event.target.value)} placeholder="Minimum 8 characters" className={cn(hrInputClass, fieldErrors.password && hrInputErrorClass)} />
+                </HRField>
+              )}
+              <HRField label="Mobile" required field="mobile" error={fieldErrors.mobile}>
+                <input name="mobile" type="tel" inputMode="numeric" aria-invalid={Boolean(fieldErrors.mobile)} value={form.mobile} onChange={event => update('mobile', event.target.value)} placeholder="10-digit mobile number" className={cn(hrInputClass, fieldErrors.mobile && hrInputErrorClass)} />
+              </HRField>
+              <HRField label="Employee ID" field="employeeId" error={fieldErrors.employeeId}>
+                <input name="employeeId" autoComplete="off" aria-invalid={Boolean(fieldErrors.employeeId)} value={form.employeeId} onChange={event => update('employeeId', event.target.value)} className={cn(hrInputClass, fieldErrors.employeeId && hrInputErrorClass)} />
+              </HRField>
               <HRField label="Role"><select value={form.role} onChange={event => {
                 const nextRole = event.target.value
                 update('role', nextRole)
@@ -641,18 +733,26 @@ function EmployeesPageInner() {
                   if (form.specialization.toLowerCase().includes('lead gen')) update('specialization', '')
                 } else if (nextRole === 'LEAD_GEN_EMPLOYEE') {
                   if (!form.department || form.department === 'Tech' || form.department === 'Sales') update('department', 'Lead Generation')
-                  if (!form.designation || form.designation === 'Inside Sales Specialist' || form.designation === 'Lead Gen Team Leader') update('designation', 'Lead Gen Specialist')
+                  if (!form.designation || form.designation === 'Inside Sales Specialist' || form.designation === 'Lead Gen Team Leader' || form.designation === 'Team Leader') update('designation', 'Lead Gen Specialist')
                 } else if (nextRole === 'LEAD_GEN_TEAM_LEADER') {
-                  if (!form.department || form.department === 'Tech') update('department', 'Lead Generation')
-                  if (!form.designation) update('designation', 'Lead Gen Team Leader')
+                  if (!form.department || form.department === 'Tech' || form.department === 'Sales') update('department', 'Lead Generation')
+                  if (!form.designation || form.designation === 'Lead Gen Specialist' || form.designation === 'Inside Sales Specialist' || form.designation === 'Team Leader') update('designation', 'Lead Gen Team Leader')
                   if (!form.teamName) update('teamName', 'Lead Generation')
+                } else if (nextRole === 'TEAM_LEADER') {
+                  if (!form.department || form.department === 'Lead Generation') update('department', 'Sales')
+                  if (form.designation === 'Lead Gen Team Leader' || form.designation === 'Lead Gen Specialist') update('designation', 'Team Leader')
+                  if (form.specialization.toLowerCase().includes('lead gen')) update('specialization', '')
                 }
               }} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option><option value="TEAM_LEADER">Team Leader</option><option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option><option value="TECH">Tech Member</option></select></HRField>
               <HRField label="Designation"><input value={form.designation} onChange={event => update('designation', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Specialization"><input value={form.specialization} onChange={event => update('specialization', event.target.value)} className={hrInputClass} /></HRField>
-              <HRField label="Department"><input required value={form.department} onChange={event => update('department', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Department" required field="department" error={fieldErrors.department}>
+                <input name="department" aria-invalid={Boolean(fieldErrors.department)} value={form.department} onChange={event => update('department', event.target.value)} className={cn(hrInputClass, fieldErrors.department && hrInputErrorClass)} />
+              </HRField>
               {(form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER') && !editing ? (
-                <HRField label="New team name"><input required value={form.teamName} onChange={event => update('teamName', event.target.value)} className={hrInputClass} /></HRField>
+                <HRField label="New team name" required field="teamName" error={fieldErrors.teamName}>
+                  <input name="teamName" aria-invalid={Boolean(fieldErrors.teamName)} value={form.teamName} onChange={event => update('teamName', event.target.value)} className={cn(hrInputClass, fieldErrors.teamName && hrInputErrorClass)} />
+                </HRField>
               ) : form.role === 'TECH' ? (
                 <HRField label="Team"><select value={form.teamId} onChange={event => update('teamId', event.target.value)} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name === 'Tech Team' ? 'Team Rupesh' : t.name}</option>)}</select></HRField>
               ) : (
@@ -701,7 +801,9 @@ function EmployeesPageInner() {
           <section>
             <h3 className="mb-3 text-sm font-bold text-gray-900">Payroll & Statutory</h3>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <HRField label="Base salary"><input type="number" min="0" value={form.baseSalary} onChange={event => update('baseSalary', event.target.value)} className={hrInputClass} /></HRField>
+              <HRField label="Base salary" field="baseSalary" error={fieldErrors.baseSalary}>
+                <input name="baseSalary" type="number" min="0" aria-invalid={Boolean(fieldErrors.baseSalary)} value={form.baseSalary} onChange={event => update('baseSalary', event.target.value)} className={cn(hrInputClass, fieldErrors.baseSalary && hrInputErrorClass)} />
+              </HRField>
               <HRField label="Bank name"><input value={form.bankName} onChange={event => update('bankName', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="Account number"><input value={form.bankAccountNumber} onChange={event => update('bankAccountNumber', event.target.value)} className={hrInputClass} /></HRField>
               <HRField label="IFSC"><input value={form.bankIfsc} onChange={event => update('bankIfsc', event.target.value)} className={hrInputClass} /></HRField>
@@ -712,7 +814,7 @@ function EmployeesPageInner() {
           </section>
 
           {editing && <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" checked={form.isActive} onChange={event => update('isActive', event.target.checked)} className="rounded border-gray-300" /> Employee is active</label>}
-          {formError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{formError}</p>}
+          {formError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{formError}</p>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Employee & Login'}</Button>
