@@ -1,4 +1,5 @@
 import { authFetch } from '@/lib/auth'
+import { toApiError } from '@/lib/api-error'
 
 export interface SaleDeletionRecord {
   id?: string
@@ -80,7 +81,7 @@ async function requestJson(path: string, init: RequestInit = {}) {
   const res = await authFetch(path, init)
   const json = await res.json().catch(() => ({}))
   if (!res.ok || !json.success) {
-    throw new Error(json.message || 'Request failed')
+    throw toApiError(json, res.status, 'Request could not be completed.')
   }
   return json
 }

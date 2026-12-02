@@ -119,7 +119,7 @@ async function getAdminDashboard(prisma, month = null) {
     prisma.enrollment.groupBy({ by: ['courseId'], where: enrollWhere, _count: { id: true }, _sum: { paidAmount: true } }),
     prisma.team.findMany({
       include: {
-        teamLeader: { include: { EmployeeProfile: { select: { department: true } } } },
+        teamLeader: { include: { employeeProfile: { select: { department: true } } } },
         users: { where: { isActive: true }, select: { role: true } },
         _count: { select: { users: true } },
       },
@@ -169,12 +169,12 @@ async function getAdminDashboard(prisma, month = null) {
         email: leader?.email,
         employeeId: leader?.employeeId,
         designation: leader?.designation,
-        department: leader?.EmployeeProfile?.department,
+        department: leader?.employeeProfile?.department || leader?.EmployeeProfile?.department,
         team: { name: team.name },
       })) {
         return false
       }
-      const dept = String(leader?.EmployeeProfile?.department || leader?.designation || team.name || '').toLowerCase()
+      const dept = String(leader?.employeeProfile?.department || leader?.EmployeeProfile?.department || leader?.designation || team.name || '').toLowerCase()
       if (['hr', 'human resources', 'tech', 'operations'].some(k => dept === k || dept.includes('tech team'))) {
         return false
       }
@@ -330,9 +330,11 @@ async function getTeamLeaderDashboard(prisma, teamLeaderId, month = null) {
       where: { teamId: team.id, saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false }, ...saleDateFilter },
       include: { course: true, salesperson: true, team: true },
     }),
-    prisma.revenueTarget.findUnique({
-      where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
-    }).catch(() => null),
+    prisma.revenueTarget?.findUnique
+      ? prisma.revenueTarget.findUnique({
+          where: { userId_month_year: { userId: teamLeaderId, month: currentMonth, year: currentYear } },
+        }).catch(() => null)
+      : Promise.resolve(null),
   ])
 
   const teamRevenue = sumDecimal(enrollments, 'paidAmount')
@@ -449,22 +451,60 @@ async function getTeamLeaderPerformance(prisma, teamLeaderId) {
 }
 
 async function getSalesDashboard(prisma, salespersonId) {
-  const salesperson = await prisma.user.findUnique({ where: { id: salespersonId }, include: { team: true } })
+  const salesperson = await prisma.user.findUnique({
+    where: { id: salespersonId },
+    include: {
+      team: true,
+      internAssignments: {
+        where: { status: 'ACTIVE' },
+        orderBy: { allocatedAt: 'desc' },
+        take: 1,
+      },
+    },
+  })
   if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
 
   const now = new Date()
   const currentMonth = now.getMonth() + 1
   const currentYear = now.getFullYear()
 
+  // Strict data isolation for temporary intern credentials:
+  // Only show records attributed to the current active assignment
+  const activeAssignmentId = salesperson.isTemporary ? (salesperson.internAssignments?.[0]?.id || '__none__') : null
+
+  const leadWhere = {
+    assignedToId: salespersonId,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const enrollmentWhere = {
+    salespersonId,
+    isDraft: false,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const paymentWhere = {
+    salespersonId,
+    paymentStatus: { not: 'FAILED' },
+    enrollment: { isDraft: false },
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+  const saleWhere = {
+    salespersonId,
+    saleStatus: { not: 'FAILED' },
+    enrollment: { isDraft: false },
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+
   const [leads, enrollments, cancelledCount, payments, sales, memberTarget] = await Promise.all([
-    prisma.lead.findMany({ where: { assignedToId: salespersonId }, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.enrollment.findMany({ where: { salespersonId, isDraft: false }, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
-    prisma.enrollment.count({ where: { salespersonId, isDraft: true } }).catch(() => 0),
-    prisma.payment.findMany({ where: { salespersonId, paymentStatus: { not: 'FAILED' }, enrollment: { isDraft: false } }, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-    prisma.sale.findMany({ where: { salespersonId, saleStatus: { not: 'FAILED' }, enrollment: { isDraft: false } }, include: { student: true, course: true, team: true, salesperson: true, enrollment: { include: { payments: { select: { paymentMode: true }, take: 1 } } } }, orderBy: { createdAt: 'desc' }, take: 500 }),
-    prisma.revenueTarget.findUnique({
-      where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
-    }).catch(() => null),
+    prisma.lead.findMany({ where: leadWhere, include: { courseInterested: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.enrollment.findMany({ where: enrollmentWhere, include: { student: true, course: true, team: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.enrollment.count({ where: { salespersonId, isDraft: true, ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }) } }).catch(() => 0),
+    prisma.payment.findMany({ where: paymentWhere, include: { student: true, course: true, team: true, salesperson: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    prisma.sale.findMany({ where: saleWhere, include: { student: true, course: true, team: true, salesperson: true, enrollment: { include: { payments: { select: { paymentMode: true }, take: 1 } } } }, orderBy: { createdAt: 'desc' }, take: 500 }),
+    prisma.revenueTarget?.findUnique
+      ? prisma.revenueTarget.findUnique({
+          where: { userId_month_year: { userId: salespersonId, month: currentMonth, year: currentYear } },
+        }).catch(() => null)
+      : Promise.resolve(null),
   ])
 
   const govMap = await getSaleGovernanceMap(prisma, enrollments.map(e => e.id))
@@ -567,18 +607,40 @@ async function getSalesDashboard(prisma, salespersonId) {
 
 async function getSalesLeads(prisma, salespersonId, dateFilter) {
   const { getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
+  const user = prisma.user?.findUnique ? await prisma.user.findUnique({
+    where: { id: salespersonId },
+    include: {
+      internAssignments: {
+        where: { status: 'ACTIVE' },
+        orderBy: { allocatedAt: 'desc' },
+        take: 1,
+      },
+    },
+  }) : null
+
+  const activeAssignmentId = user?.isTemporary ? (user.internAssignments?.[0]?.id || '__none__') : null
+
   const dateWhere = dateFilter
     ? { createdAt: { gte: new Date(dateFilter + 'T00:00:00.000Z'), lte: new Date(dateFilter + 'T23:59:59.999Z') } }
     : {}
+
+  const whereClause = {
+    assignedToId: salespersonId,
+    firebaseId: null,
+    ...dateWhere,
+    ...(activeAssignmentId && { internAssignmentId: activeAssignmentId }),
+  }
+
   const [leads, leadGenEntries] = await Promise.all([
     prisma.lead.findMany({
-      where: { assignedToId: salespersonId, firebaseId: null, ...dateWhere },
+      where: whereClause,
       take: 300,
       include: { assignedTo: true, courseInterested: true, team: { include: { teamLeader: true } } },
       orderBy: { createdAt: 'desc' },
     }),
     getLeadGenDirectory(prisma),
   ])
+
   return {
     success: true,
     leads: leads.map(l => enrichLeadWithSla({
@@ -797,7 +859,7 @@ function formatEnrollment(enrollment) {
 async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { team: { include: { teamLeader: true } }, EmployeeProfile: true },
+    include: { team: { include: { teamLeader: true } }, employeeProfile: true },
   })
   if (!user) { const e = new Error('Employee not found'); e.statusCode = 404; throw e }
 

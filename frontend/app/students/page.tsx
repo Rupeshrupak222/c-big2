@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
@@ -49,6 +49,9 @@ export default function StudentsPage() {
 
   // Fetch real students from backend
   useEffect(() => {
+    // Only admins fetch all enrollments; team leads and members use their own components/endpoints
+    if (role === 'teamlead' || role === 'teammember') return
+
     async function fetchStudents() {
       try {
         const res = await authFetch('/admin/enrollments')

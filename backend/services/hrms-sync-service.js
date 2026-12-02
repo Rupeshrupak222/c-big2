@@ -119,7 +119,7 @@ function validateHrmsSyncApiKey(req) {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function employeeFullShape(user) {
-  const profile = user.EmployeeProfile
+  const profile = user.employeeProfile || user.EmployeeProfile
   return {
     id: user.id,
     name: user.name,
@@ -211,11 +211,11 @@ async function getHrmsSyncEmployees(prisma, req) {
   const employees = await prisma.user.findMany({
     where,
     include: {
-      EmployeeProfile: true,
-      EmployeeDocument: true,
+      employeeProfile: true,
+      employeeDocuments: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      AttendanceRecord: {
+      attendanceRecords: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -243,11 +243,11 @@ async function getHrmsSyncEmployeeById(prisma, req, employeeId) {
   const user = await prisma.user.findUnique({
     where: { id: employeeId },
     include: {
-      EmployeeProfile: true,
-      EmployeeDocument: true,
+      employeeProfile: true,
+      employeeDocuments: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      AttendanceRecord: {
+      attendanceRecords: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -514,7 +514,7 @@ async function updateHrmsSyncEmployee(prisma, req, employeeId) {
 
   const user = await prisma.user.findUnique({
     where: { id: employeeId },
-    include: { EmployeeProfile: true },
+    include: { employeeProfile: true },
   })
 
   if (!user) {
@@ -568,7 +568,8 @@ async function updateHrmsSyncEmployee(prisma, req, employeeId) {
     await prisma.user.update({ where: { id: employeeId }, data: userData })
   }
 
-  if (Object.keys(profileData).length > 0 && user.EmployeeProfile) {
+  const existingProfile = user.employeeProfile || user.EmployeeProfile
+  if (Object.keys(profileData).length > 0 && existingProfile) {
     profileData.updatedAt = new Date()
     await prisma.employeeProfile.update({
       where: { userId: employeeId },
@@ -581,11 +582,11 @@ async function updateHrmsSyncEmployee(prisma, req, employeeId) {
   const updated = await prisma.user.findUnique({
     where: { id: employeeId },
     include: {
-      EmployeeProfile: true,
-      EmployeeDocument: true,
+      employeeProfile: true,
+      employeeDocuments: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      AttendanceRecord: {
+      attendanceRecords: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -693,7 +694,7 @@ async function createHrmsSyncEmployee(prisma, req) {
       joiningDate: input.joiningDate ? new Date(input.joiningDate) : new Date(),
       role,
       isActive: input.isActive !== false,
-      EmployeeProfile: {
+      employeeProfile: {
         create: {
           id: crypto.randomUUID(),
           department: input.department || input.specialization || input.designation || 'General',
@@ -741,11 +742,11 @@ async function createHrmsSyncEmployee(prisma, req) {
   const created = await prisma.user.findUnique({
     where: { id: user.id },
     include: {
-      EmployeeProfile: true,
-      EmployeeDocument: true,
+      employeeProfile: true,
+      employeeDocuments: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      AttendanceRecord: {
+      attendanceRecords: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },

@@ -9,17 +9,37 @@ function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
     const error = new Error(`${field} is required`)
     error.statusCode = 400
+    error.field = field
+    error.fieldErrors = { [field]: error.message }
     throw error
   }
   return value.trim()
 }
 
 function normalizeEmail(value) {
-  return requireString(value, 'email').toLowerCase()
+  const email = requireString(value, 'email').toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const error = new Error('Please enter a valid email address.')
+    error.statusCode = 400
+    error.field = 'email'
+    error.fieldErrors = { email: error.message }
+    throw error
+  }
+  return email
 }
 
 function normalizePhone(value) {
-  return requireString(value, 'mobile').replace(/\D/g, '')
+  let digits = requireString(value, 'mobile').replace(/\D/g, '')
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
+  else if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2)
+  if (!/^\d{10}$/.test(digits)) {
+    const error = new Error('Please enter a valid 10-digit mobile number.')
+    error.statusCode = 400
+    error.field = 'mobile'
+    error.fieldErrors = { mobile: error.message }
+    throw error
+  }
+  return digits
 }
 
 function parseCsvLine(line) {
@@ -401,7 +421,7 @@ async function listEmployees(prisma) {
       leadingTeam: true,
       sales: true,
       enrollmentsSold: true,
-      Lead: true,
+      assignedLeads: true,
     },
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
   })
@@ -412,11 +432,12 @@ async function listEmployees(prisma) {
       const team = user.leadingTeam || user.team
       const teamLeader = user.role === 'TEAM_LEADER' ? user : user.team?.teamLeader
       const revenue = user.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
-      const leadsTotal = user.Lead.length
-      const leadsConverted = user.Lead.filter(lead => lead.status === 'CONVERTED').length
-      const leadsInterested = user.Lead.filter(lead => lead.status === 'INTERESTED').length
-      const leadsConnected = user.Lead.filter(lead => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
-      const leadsPending = user.Lead.filter(lead => lead.status === 'NEW').length
+      const userLeads = user.assignedLeads || []
+      const leadsTotal = userLeads.length
+      const leadsConverted = userLeads.filter(lead => lead.status === 'CONVERTED').length
+      const leadsInterested = userLeads.filter(lead => lead.status === 'INTERESTED').length
+      const leadsConnected = userLeads.filter(lead => ['CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED'].includes(lead.status)).length
+      const leadsPending = userLeads.filter(lead => lead.status === 'NEW').length
 
       return {
         id: user.id,
@@ -471,6 +492,9 @@ async function findUserByEmail(prisma, emailInput) {
       email: user.email,
       mobile: user.mobile,
       employeeId: user.employeeId,
+      internCode: user.internCode || null,
+      isTemporary: Boolean(user.isTemporary),
+      mustChangePassword: Boolean(user.mustChangePassword),
       designation: user.designation,
       specialization: user.specialization,
       role: user.role,
@@ -485,7 +509,7 @@ async function findUserById(prisma, userIdInput) {
   const id = requireString(userIdInput, 'userId')
   const user = await prisma.user.findUnique({
     where: { id },
-    include: { team: true, leadingTeam: true, EmployeeProfile: true },
+    include: { team: true, leadingTeam: true, employeeProfile: true },
   })
 
   if (!user) {
@@ -502,9 +526,12 @@ async function findUserById(prisma, userIdInput) {
       email: user.email,
       mobile: user.mobile,
       employeeId: user.employeeId,
+      internCode: user.internCode || null,
+      isTemporary: Boolean(user.isTemporary),
+      mustChangePassword: Boolean(user.mustChangePassword),
       designation: user.designation,
       specialization: user.specialization,
-      department: user.EmployeeProfile?.department || null,
+      department: user.employeeProfile?.department || user.EmployeeProfile?.department || null,
       role: user.role,
       isLeadGen: isLeadGenUser(user),
       teamId: user.leadingTeam?.id || user.teamId,
@@ -527,7 +554,11 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
         include: {
           sales: true,
           enrollmentsSold: true,
-          Lead: true,
+          assignedLeads: true,
+          internAssignments: {
+            where: { status: 'ACTIVE' },
+            take: 1,
+          },
         },
         orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       },
@@ -535,25 +566,39 @@ async function listTeamMembersForLeader(prisma, teamLeaderId) {
   })
 
   if (!team) {
-    const error = new Error('Team not found for team leader')
-    error.statusCode = 404
-    throw error
+    return {
+      success: true,
+      teamId: null,
+      teamName: null,
+      teamMembers: [],
+    }
   }
 
   return {
     success: true,
     teamId: team.id,
     teamName: team.name,
-    teamMembers: team.users.map(member => {
+    teamMembers: (team.users || []).map(member => {
       const revenue = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.paidAmount || 0), 0)
       const pendingAmount = member.enrollmentsSold.reduce((sum, e) => sum + Number(e.pendingAmount || 0), 0)
-      const leadsTotal = member.Lead.length
+      const leadsTotal = (member.assignedLeads || []).length
       const leadsConverted = member.enrollmentsSold.length
       const conversionRate = leadsTotal > 0 ? Math.round((leadsConverted / leadsTotal) * 100) : 0
 
+      const activeInternAssignment = member.isTemporary ? member.internAssignments?.[0] : null
+      const displayName = activeInternAssignment
+        ? `${activeInternAssignment.internName} (${member.internCode || 'Intern'})`
+        : member.name
+
       return {
         id: member.id,
-        name: member.name,
+        name: displayName,
+        rawName: member.name,
+        isTemporary: Boolean(member.isTemporary),
+        internCode: member.internCode || null,
+        collegeName: activeInternAssignment?.collegeName || null,
+        internEmail: activeInternAssignment?.internEmail || null,
+        expiresAt: activeInternAssignment?.expiresAt || null,
         email: member.email,
         mobile: member.mobile,
         employeeId: member.employeeId,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { hrFoundationApi } from '@/lib/hr-foundation-api'
+import { sanitizeErrorMessage } from '@/lib/api-error'
 
 export function useHrFoundationData<T>(path: string, initialData: T) {
   const [data, setData] = useState(initialData)
@@ -14,7 +15,7 @@ export function useHrFoundationData<T>(path: string, initialData: T) {
     try {
       setData(await hrFoundationApi<T>(path))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load HR data')
+      setError(sanitizeErrorMessage(err, 'Unable to load HR data. Please try again.'))
     } finally {
       setLoading(false)
     }

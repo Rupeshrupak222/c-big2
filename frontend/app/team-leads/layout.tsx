@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getAuthRole, getVerifiedAuth, logout, ensureInactivityWatcher } from '@/lib/auth'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 import { TermsModal, useTermsAccepted } from '@/components/ui/terms-modal'
 
 export default function TeamLeadsLayout({
@@ -23,6 +24,9 @@ export default function TeamLeadsLayout({
       if (!active) return
       if (!verified || !['teamlead', 'admin', 'superadmin'].includes(verified.role)) {
         await logout(); router.replace('/login'); return
+      }
+      if (verified.role === 'teamlead' && isLeadGenAccount(verified.user)) {
+        router.replace('/lead-gen/dashboard'); return
       }
       ensureInactivityWatcher()
       // Show T&C only for team leaders, not admins

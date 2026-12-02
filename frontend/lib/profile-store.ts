@@ -17,6 +17,8 @@ export interface ProfileData {
   company: string
   avatarUrl: string
   employeeId?: string
+  internCode?: string | null
+  isTemporary?: boolean
   designation?: string
   department?: string
   isLeadGen?: boolean

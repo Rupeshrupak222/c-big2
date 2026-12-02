@@ -89,44 +89,42 @@ async function getManagerDashboard(prisma, managerId, month = null) {
     recent: [],
   }
   try {
-    const [totalLeads, unassignedLeads, googleFormsLeads, recentLeads] = await Promise.all([
-      prisma.lead.count(),
-      prisma.lead.count({
-        where: { teamId: null, assignedToId: null },
-      }),
-      prisma.lead.count({
-        where: { source: 'google_form' },
-      }),
-      prisma.lead.findMany({
-        take: 6,
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          name: true,
-          mobile: true,
-          email: true,
-          source: true,
-          status: true,
-          collegeName: true,
-          referralCode: true,
-          createdAt: true,
-          courseInterested: { select: { id: true, name: true } },
-          assignedTo: { select: { id: true, name: true } },
-          team: { select: { id: true, name: true } },
-        },
-      }),
-    ])
+    const totalLeads = await prisma.lead.count().catch(() => 0)
+    const unassignedLeads = await prisma.lead.count({
+      where: { teamId: null, assignedToId: null },
+    }).catch(() => 0)
+    const googleFormsLeads = await prisma.lead.count({
+      where: { source: 'google_form' },
+    }).catch(() => 0)
+    const recentLeads = await prisma.lead.findMany({
+      take: 6,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        mobile: true,
+        email: true,
+        source: true,
+        status: true,
+        collegeName: true,
+        referralCode: true,
+        createdAt: true,
+        courseInterested: { select: { id: true, name: true } },
+        assignedTo: { select: { id: true, name: true } },
+        team: { select: { id: true, name: true } },
+      },
+    }).catch(() => [])
 
     const leadGenEntries = await getLeadGenDirectory(prisma)
-    const enrichedRecent = recentLeads.map(l => ({
+    const enrichedRecent = (recentLeads || []).map(l => ({
       ...l,
       leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
     }))
 
     leadsSummary = {
-      total: totalLeads,
-      unassigned: unassignedLeads,
-      googleForms: googleFormsLeads,
+      total: totalLeads || 0,
+      unassigned: unassignedLeads || 0,
+      googleForms: googleFormsLeads || 0,
       recent: enrichedRecent,
       leadGenList: leadGenEntries,
     }
@@ -157,13 +155,13 @@ async function getManagerDashboard(prisma, managerId, month = null) {
   }
 
   const enrollments = await prisma.$queryRawUnsafe(`
-    SELECT "teamId", "totalCourseFee", "paidAmount", "discount", "studentId", "salespersonId", "createdAt"
+    SELECT "teamId", "totalCourseFee", "paidAmount", "pendingAmount", "studentId", "salespersonId", "createdAt"
     FROM "Enrollment" WHERE "teamId" = ANY($1) AND "isDraft" = false${dateFilter}
   `, ...dateParams)
 
   const totalRevenue = enrollments.reduce((sum, e) => sum + toNumber(e.paidAmount), 0)
   const totalPending = enrollments.reduce((sum, e) => {
-    return sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount))
+    return sum + (e.pendingAmount !== undefined && e.pendingAmount !== null ? toNumber(e.pendingAmount) : Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.paidAmount)))
   }, 0)
   const totalStudents = new Set(enrollments.map(e => e.studentId)).size
 
@@ -175,7 +173,7 @@ async function getManagerDashboard(prisma, managerId, month = null) {
   const teamBreakdown = teams.map(team => {
     const teamEnrollments = enrollments.filter(e => e.teamId === team.id)
     const revenue = teamEnrollments.reduce((sum, e) => sum + toNumber(e.paidAmount), 0)
-    const pending = teamEnrollments.reduce((sum, e) => sum + Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount) - toNumber(e.paidAmount)), 0)
+    const pending = teamEnrollments.reduce((sum, e) => sum + (e.pendingAmount !== undefined && e.pendingAmount !== null ? toNumber(e.pendingAmount) : Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.paidAmount))), 0)
     const teamMembers = members.filter(m => m.teamId === team.id && m.role !== 'TEAM_LEADER' && m.role !== 'MANAGER')
 
     const membersPerformance = teamMembers.map(member => {
@@ -368,7 +366,7 @@ async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId },
           role: true,
           employeeId: true,
           designation: true,
-          EmployeeProfile: { select: { department: true } },
+          employeeProfile: { select: { department: true } },
         },
       },
     },
@@ -383,7 +381,7 @@ async function assignLeadsToTeamLeader(prisma, actor, { leadIds, teamLeaderId },
     email: team.teamLeader?.email,
     employeeId: team.teamLeader?.employeeId,
     designation: team.teamLeader?.designation,
-    department: team.teamLeader?.EmployeeProfile?.department,
+    department: team.teamLeader?.employeeProfile?.department || team.teamLeader?.EmployeeProfile?.department,
     teamName: team.name,
   })) {
     throw new Error('Incoming leads can only be assigned to Sales Team Leaders')

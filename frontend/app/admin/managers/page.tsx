@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   UserCog, Plus, Search, RefreshCw, Mail, Phone, Calendar,
@@ -11,6 +11,19 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { authFetch } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { toast } from '@/components/ui/toast'
+import { FieldError } from '@/components/ui/form-field'
+import { extractFieldErrors, sanitizeErrorMessage, toApiError } from '@/lib/api-error'
+import {
+  focusFirstInvalidField,
+  hasFieldErrors,
+  inputErrorClass,
+  normalizeMobile10,
+  validateEmail,
+  validateMobile,
+  validatePassword,
+  validateRequired,
+} from '@/lib/validation'
 
 type Manager = {
   id: string
@@ -65,19 +78,26 @@ function Modal({ open, onClose, title, children }: { open: boolean; onClose: () 
   )
 }
 
-function FormField({ label, value, onChange, type = 'text', placeholder }: {
-  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string
+function FormField({ label, value, onChange, type = 'text', placeholder, error, field, autoComplete, required }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; error?: string; field?: string; autoComplete?: string; required?: boolean
 }) {
   return (
-    <div>
-      <label className="mb-1 block text-sm font-semibold text-gray-700 dark:text-gray-300">{label}</label>
+    <div data-field={field}>
+      <label className="mb-1 block text-sm font-semibold text-gray-700 dark:text-gray-300">
+        {label}
+        {required && <span className="ml-0.5 text-red-500">*</span>}
+      </label>
       <input
+        name={field}
         type={type}
+        autoComplete={autoComplete}
+        aria-invalid={Boolean(error)}
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400"
+        className={cn('w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400', inputErrorClass(Boolean(error)))}
       />
+      <FieldError message={error} />
     </div>
   )
 }
@@ -95,6 +115,8 @@ export default function AdminManagersPage() {
   const [form, setForm] = useState(emptyForm)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
     loadManagers()
@@ -146,33 +168,62 @@ export default function AdminManagersPage() {
     }
   }
 
-  async function handleAddManager() {
-    if (!form.name.trim() || !form.email.trim()) {
-      setError('Name and email are required.')
+  async function handleAddManager(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    setError('')
+    const errs: Record<string, string> = {}
+    const nameErr = validateRequired(form.name, 'Full name')
+    if (nameErr) errs.name = nameErr
+    const emailErr = validateEmail(form.email)
+    if (emailErr) errs.email = emailErr
+    if (form.phone.trim()) {
+      const phoneErr = validateMobile(form.phone, { required: false, label: 'Phone number' })
+      if (phoneErr) errs.phone = phoneErr
+    }
+    if (form.password.trim()) {
+      const passErr = validatePassword(form.password, { required: false, minLength: 8 })
+      if (passErr) errs.password = passErr
+    }
+
+    if (hasFieldErrors(errs)) {
+      setFieldErrors(errs)
+      focusFirstInvalidField(errs, formRef.current)
+      toast.warning('Please correct the highlighted fields.', 'Validation Required')
       return
     }
+
+    setFieldErrors({})
     setSubmitting(true)
-    setError('')
     try {
       const res = await authFetch('/admin/managers', {
         method: 'POST',
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
-          mobile: form.phone.trim(),
+          mobile: form.phone.trim() ? normalizeMobile10(form.phone) : '',
           employeeId: form.employeeId.trim() || null,
           designation: form.designation.trim() || 'Manager',
           joiningDate: form.joiningDate || null,
           password: form.password.trim() || undefined,
         }),
       })
-      const json = await res.json()
-      if (!res.ok || !json.success) throw new Error(json.message || 'Failed to add manager')
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) throw toApiError(json, res.status, 'Failed to add manager.')
       await loadManagers()
+      toast.success(`Manager account created for ${form.name.trim()}.`, 'Manager Added')
       setForm(emptyForm)
       setAddOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add manager')
+      const clean = sanitizeErrorMessage(err, 'Failed to add manager.')
+      const mapped = extractFieldErrors(err)
+      if (mapped.mobile && !mapped.phone) mapped.phone = mapped.mobile
+      if (hasFieldErrors(mapped)) {
+        setFieldErrors(mapped)
+        focusFirstInvalidField(mapped, formRef.current)
+      } else {
+        setError(clean)
+      }
+      toast.error(clean, 'Creation Failed')
     } finally {
       setSubmitting(false)
     }
@@ -182,13 +233,16 @@ export default function AdminManagersPage() {
     if (!selectedManager) return
     try {
       const res = await authFetch(`/admin/managers/${selectedManager.id}`, { method: 'DELETE' })
-      const json = await res.json()
-      if (!res.ok || !json.success) throw new Error(json.message || 'Failed to remove manager')
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) throw toApiError(json, res.status, 'Failed to remove manager.')
       await loadManagers()
+      toast.info(`${selectedManager.name} has been deactivated.`, 'Manager Removed')
       setDeleteOpen(false)
       setSelectedManager(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove manager')
+      const clean = sanitizeErrorMessage(err, 'Failed to remove manager.')
+      setError(clean)
+      toast.error(clean, 'Action Failed')
     }
   }
 
@@ -228,7 +282,7 @@ export default function AdminManagersPage() {
             </Button>
             <Button
               className="bg-orange-500 text-white hover:bg-orange-600"
-              onClick={() => { setForm(emptyForm); setError(''); setAddOpen(true) }}
+              onClick={() => { setForm(emptyForm); setError(''); setFieldErrors({}); setAddOpen(true) }}
             >
               <Plus className="mr-2 h-4 w-4" />
               Add Manager
@@ -341,32 +395,32 @@ export default function AdminManagersPage() {
 
       {/* Add Manager Modal */}
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Manager">
-        <div className="space-y-4">
+        <form ref={formRef} onSubmit={handleAddManager} noValidate className="space-y-4">
           {error && addOpen && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
               {error}
             </div>
           )}
-          <FormField label="Full Name" value={form.name} onChange={v => setForm(prev => ({ ...prev, name: v }))} placeholder="Enter full name" />
-          <FormField label="Email" type="email" value={form.email} onChange={v => setForm(prev => ({ ...prev, email: v }))} placeholder="manager@adyapan.com" />
-          <FormField label="Phone" type="tel" value={form.phone} onChange={v => setForm(prev => ({ ...prev, phone: v }))} placeholder="9876543210" />
-          <FormField label="Employee ID" value={form.employeeId} onChange={v => setForm(prev => ({ ...prev, employeeId: v }))} placeholder="Optional" />
-          <FormField label="Designation" value={form.designation} onChange={v => setForm(prev => ({ ...prev, designation: v }))} placeholder="Manager" />
-          <FormField label="Joining Date" type="date" value={form.joiningDate} onChange={v => setForm(prev => ({ ...prev, joiningDate: v }))} />
-          <FormField label="Password" type="password" value={form.password} onChange={v => setForm(prev => ({ ...prev, password: v }))} placeholder="Leave empty for auto-generated" />
+          <FormField field="name" required label="Full Name" value={form.name} onChange={v => { setForm(prev => ({ ...prev, name: v })); setFieldErrors(p => ({ ...p, name: '' })) }} error={fieldErrors.name} placeholder="Enter full name" />
+          <FormField field="email" required label="Email" type="email" autoComplete="off" value={form.email} onChange={v => { setForm(prev => ({ ...prev, email: v })); setFieldErrors(p => ({ ...p, email: '' })) }} error={fieldErrors.email} placeholder="manager@adyapan.com" />
+          <FormField field="phone" label="Phone" type="tel" value={form.phone} onChange={v => { setForm(prev => ({ ...prev, phone: v })); setFieldErrors(p => ({ ...p, phone: '' })) }} error={fieldErrors.phone} placeholder="10-digit mobile number" />
+          <FormField field="employeeId" label="Employee ID" autoComplete="off" value={form.employeeId} onChange={v => { setForm(prev => ({ ...prev, employeeId: v })); setFieldErrors(p => ({ ...p, employeeId: '' })) }} error={fieldErrors.employeeId} placeholder="Optional" />
+          <FormField field="designation" label="Designation" value={form.designation} onChange={v => setForm(prev => ({ ...prev, designation: v }))} placeholder="Manager" />
+          <FormField field="joiningDate" label="Joining Date" type="date" value={form.joiningDate} onChange={v => setForm(prev => ({ ...prev, joiningDate: v }))} />
+          <FormField field="password" label="Password" type="password" autoComplete="new-password" value={form.password} onChange={v => { setForm(prev => ({ ...prev, password: v })); setFieldErrors(p => ({ ...p, password: '' })) }} error={fieldErrors.password} placeholder="Min 8 chars (or leave empty for auto-generated)" />
           <div className="flex gap-3 pt-2">
             <Button
+              type="submit"
               className="flex-1 bg-orange-500 text-white hover:bg-orange-600"
-              onClick={handleAddManager}
               disabled={submitting}
             >
               {submitting ? 'Adding...' : 'Add Manager'}
             </Button>
-            <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>
+            <Button type="button" variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Delete Confirmation Modal */}

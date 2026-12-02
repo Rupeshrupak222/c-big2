@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import {
@@ -8,10 +8,14 @@ import {
   Eye, EyeOff, ArrowLeft, Lock, AlertTriangle,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { signInWithPassword, forceSignIn } from '@/lib/auth'
+import { signInWithPassword, forceSignIn, authFetch } from '@/lib/auth'
 import { isLeadGenAccount } from '@/lib/lead-gen'
 import { getProfile } from '@/lib/profile-store'
 import { cn } from '@/lib/utils'
+import { FieldError } from '@/components/ui/form-field'
+import { toast } from '@/components/ui/toast'
+import { sanitizeErrorMessage, toApiError, extractFieldErrors } from '@/lib/api-error'
+import { focusFirstInvalidField, hasFieldErrors, validateEmail, validatePassword, validateRequired } from '@/lib/validation'
 
 type Mode = null | 'admin' | 'teamlead' | 'teammember' | 'hr' | 'tech'
 type TeamleadSubRole = 'teamlead' | 'manager'
@@ -45,6 +49,20 @@ export default function LoginPage() {
   const [idleLogout, setIdleLogout] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false) // true after user picks a role
   const [showSessionDialog, setShowSessionDialog] = useState(false)
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false)
+  const [tempCurrentPassword, setTempCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [changePassError, setChangePassError] = useState('')
+  const [changePassLoading, setChangePassLoading] = useState(false)
+  const [loginErrors, setLoginErrors] = useState<Record<string, string>>({})
+  const [changePassErrors, setChangePassErrors] = useState<Record<string, string>>({})
+  const loginFormRef = useRef<HTMLFormElement | null>(null)
+  const changePassFormRef = useRef<HTMLFormElement | null>(null)
+  const [activeLoggedInRole, setActiveLoggedInRole] = useState('')
+  const [activeLoggedInUser, setActiveLoggedInUser] = useState<any>(null)
+  const [showNewPw, setShowNewPw] = useState(false)
+  const [showConfirmPw, setShowConfirmPw] = useState(false)
   const [forceLoading, setForceLoading] = useState(false)
 
   // Show notices for redirected logouts — do NOT clear session here
@@ -64,6 +82,7 @@ export default function LoginPage() {
     setEmail('')
     setPassword('')
     setError('')
+    setLoginErrors({})
     setShowPw(false)
     setHasInteracted(true)
   }
@@ -73,6 +92,7 @@ export default function LoginPage() {
     setEmail('')
     setPassword('')
     setError('')
+    setLoginErrors({})
     setLoading(false)
   }
 
@@ -84,8 +104,18 @@ export default function LoginPage() {
     const trimEmail = email.trim().toLowerCase()
     const trimPass  = password.trim()
 
-    if (!trimEmail || !trimPass) {
-      setError('Please fill in both fields.')
+    const errors: Record<string, string> = {}
+    const emailErr = validateEmail(trimEmail, { required: true })
+    if (emailErr) errors.email = emailErr
+    const passErr = validateRequired(trimPass, 'Password')
+    if (passErr) errors.password = passErr
+
+    setLoginErrors(errors)
+    if (hasFieldErrors(errors)) {
+      const firstMsg = Object.values(errors)[0] || 'Please fill in valid credentials.'
+      setError(firstMsg)
+      toast.warning(firstMsg)
+      focusFirstInvalidField(errors, loginFormRef.current)
       return
     }
 
@@ -93,33 +123,46 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      await signInWithPassword(trimEmail, trimPass, activeRole)
-      redirectAfterLogin(activeRole)
+      const authResult = await signInWithPassword(trimEmail, trimPass, activeRole)
+      if (authResult?.mustChangePassword) {
+        setTempCurrentPassword(trimPass)
+        setActiveLoggedInRole(activeRole)
+        setActiveLoggedInUser(authResult?.user || null)
+        setShowChangePasswordModal(true)
+        toast.info('Please set a new personal password to continue.')
+        return
+      }
+      toast.success('Signed in successfully.')
+      redirectAfterLogin(activeRole, trimEmail, authResult?.user)
     } catch (err: any) {
       if (err?.code === 'ACTIVE_SESSION_EXISTS') {
         setShowSessionDialog(true)
+        toast.warning('An active session was detected on another device.')
       } else {
-        setError(err instanceof Error ? err.message : 'Invalid email or password.')
+        const msg = sanitizeErrorMessage(err, 'Invalid email or password.')
+        setError(msg)
+        toast.error(msg)
       }
     } finally {
       setLoading(false)
     }
   }
 
-  function redirectAfterLogin(activeRole: string, userEmail = '') {
+  function redirectAfterLogin(activeRole: string, userEmail = '', userProfile: any = null) {
     const normEmail = (userEmail || email).trim().toLowerCase()
     let isLeadGen = activeRole === 'lead_gen_team_leader' || activeRole === 'lead_gen'
 
     if (activeRole === 'teammember' || activeRole === 'teamlead') {
       try {
-        const p = getProfile()
+        const p = userProfile || getProfile()
         isLeadGen = isLeadGenAccount({
-          role: activeRole,
+          role: userProfile?.role || activeRole,
           email: p?.email || normEmail,
           employeeId: p?.employeeId,
           designation: p?.designation,
           department: p?.department,
-          company: p?.company,
+          company: p?.company || p?.teamName,
+          teamName: p?.teamName || p?.company,
           isLeadGen: p?.isLeadGen,
         })
       } catch {
@@ -147,14 +190,82 @@ export default function LoginPage() {
     setForceLoading(true)
     setError('')
     try {
-      await forceSignIn(trimEmail, trimPass, activeRole)
+      const authResult = await forceSignIn(trimEmail, trimPass, activeRole)
       setShowSessionDialog(false)
-      redirectAfterLogin(activeRole)
+      if (authResult?.mustChangePassword) {
+        setTempCurrentPassword(trimPass)
+        setActiveLoggedInRole(activeRole)
+        setActiveLoggedInUser(authResult?.user || null)
+        setShowChangePasswordModal(true)
+        toast.info('Please set a new personal password to continue.')
+        return
+      }
+      toast.success('Signed in successfully.')
+      redirectAfterLogin(activeRole, trimEmail, authResult?.user)
     } catch (err) {
       setShowSessionDialog(false)
-      setError(err instanceof Error ? err.message : 'Failed to sign in.')
+      const msg = sanitizeErrorMessage(err, 'Failed to sign in.')
+      setError(msg)
+      toast.error(msg)
     } finally {
       setForceLoading(false)
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault()
+    setChangePassError('')
+
+    const nextErrors: Record<string, string> = {}
+    const pwErr = validatePassword(newPassword, { required: true, minLength: 8, requireComplexity: true })
+    if (pwErr) nextErrors.newPassword = pwErr
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your new password.'
+    } else if (newPassword !== confirmPassword) {
+      nextErrors.confirmPassword = 'Passwords do not match.'
+    }
+    setChangePassErrors(nextErrors)
+    if (hasFieldErrors(nextErrors)) {
+      const firstMsg = Object.values(nextErrors)[0] || 'Please fix the highlighted password fields.'
+      setChangePassError(firstMsg)
+      toast.warning(firstMsg)
+      focusFirstInvalidField(nextErrors, changePassFormRef.current)
+      return
+    }
+
+    setChangePassLoading(true)
+    try {
+      const res = await authFetch('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: tempCurrentPassword,
+          newPassword,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) {
+        throw toApiError(data, res.status, 'Failed to update password.')
+      }
+      if (data.token) {
+        const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+        localStorage.setItem('crm_access_token', data.token)
+        document.cookie = `crm_access_token=${data.token}; path=/; max-age=86400; SameSite=Strict${isHttps ? '; Secure' : ''}`
+      }
+      setShowChangePasswordModal(false)
+      setChangePassErrors({})
+      toast.success('Password updated successfully.')
+      redirectAfterLogin(activeLoggedInRole, email, activeLoggedInUser)
+    } catch (err: any) {
+      const apiFields = extractFieldErrors(err)
+      if (Object.keys(apiFields).length > 0) {
+        setChangePassErrors(apiFields)
+        focusFirstInvalidField(apiFields, changePassFormRef.current)
+      }
+      const msg = sanitizeErrorMessage(err, 'Failed to update password.')
+      setChangePassError(msg)
+      toast.error(msg)
+    } finally {
+      setChangePassLoading(false)
     }
   }
 
@@ -423,38 +534,58 @@ export default function LoginPage() {
                   </div>
                 )}
 
-                <form onSubmit={handleLogin} noValidate className="space-y-4">
+                <form ref={loginFormRef} onSubmit={handleLogin} noValidate className="space-y-4">
 
                   {/* Email */}
                   <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Email</label>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Email <span className="text-red-500">*</span></label>
                     <input
+                      data-field="email"
+                      aria-invalid={Boolean(loginErrors.email)}
                       type="email"
                       value={email}
-                      onChange={e => setEmail(e.target.value)}
+                      onChange={e => {
+                        setEmail(e.target.value)
+                        if (loginErrors.email) setLoginErrors(prev => { const next = { ...prev }; delete next.email; return next })
+                      }}
                       placeholder="Enter your email"
                       autoComplete="email"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400"
+                      className={`w-full bg-gray-50 border rounded-xl px-4 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:bg-white transition-all placeholder:text-gray-400 ${
+                        loginErrors.email
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                          : 'border-gray-200 focus:ring-orange-400 focus:border-transparent'
+                      }`}
                     />
+                    <FieldError message={loginErrors.email} />
                   </div>
 
                   {/* Password */}
                   <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password <span className="text-red-500">*</span></label>
                     <div className="relative">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
                       <input
+                        data-field="password"
+                        aria-invalid={Boolean(loginErrors.password)}
                         type={showPw ? 'text' : 'password'}
                         value={password}
-                        onChange={e => setPassword(e.target.value)}
+                        onChange={e => {
+                          setPassword(e.target.value)
+                          if (loginErrors.password) setLoginErrors(prev => { const next = { ...prev }; delete next.password; return next })
+                        }}
                         placeholder="Enter your password"
                         autoComplete="current-password"
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-11 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent focus:bg-white transition-all placeholder:text-gray-400"
+                        className={`w-full bg-gray-50 border rounded-xl pl-10 pr-11 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:bg-white transition-all placeholder:text-gray-400 ${
+                          loginErrors.password
+                            ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                            : 'border-gray-200 focus:ring-orange-400 focus:border-transparent'
+                        }`}
                       />
                       <button type="button" tabIndex={-1} onClick={() => setShowPw(v => !v)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-300 hover:text-gray-500 transition-colors">
                         {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
+                    <FieldError message={loginErrors.password} />
                   </div>
 
                   {/* Error */}
@@ -470,7 +601,7 @@ export default function LoginPage() {
                   {/* Submit */}
                   <button
                     type="submit"
-                    disabled={loading || !email || !password}
+                    disabled={loading}
                     className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl text-sm transition-all shadow-lg shadow-orange-500/25 hover:shadow-orange-500/40 flex items-center justify-center gap-2"
                   >
                     {loading ? (
@@ -552,6 +683,141 @@ export default function LoginPage() {
                   )}
                 </button>
               </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {/* Forced First-Time Password Reset Modal (for newly allocated interns) */}
+        {showChangePasswordModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 10 }}
+              className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-gray-100"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChangePasswordModal(false)
+                    setNewPassword('')
+                    setConfirmPassword('')
+                    setChangePassError('')
+                    setShowNewPw(false)
+                    setShowConfirmPw(false)
+                  }}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors flex-shrink-0"
+                  title="Go back to login"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center flex-shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Set New Password</h3>
+                  <p className="text-xs text-gray-500">First-time login security requirement</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 mb-5 leading-relaxed">
+                You are logging in with a temporary assignment password. Please create your personal secure password before accessing your CRM Dashboard.
+              </p>
+
+              {changePassError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  {changePassError}
+                </div>
+              )}
+
+              <form ref={changePassFormRef} onSubmit={handleChangePassword} noValidate className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
+                    New Password <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      data-field="newPassword"
+                      aria-invalid={Boolean(changePassErrors.newPassword)}
+                      type={showNewPw ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value)
+                        if (changePassErrors.newPassword) setChangePassErrors(prev => { const next = { ...prev }; delete next.newPassword; return next })
+                      }}
+                      placeholder="Min 8 chars, 1 uppercase, 1 symbol"
+                      className={`w-full px-4 py-2.5 pr-11 rounded-xl border text-sm focus:outline-none focus:ring-2 ${
+                        changePassErrors.newPassword
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                          : 'border-gray-200 focus:ring-orange-500'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowNewPw(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <FieldError message={changePassErrors.newPassword} />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
+                    Confirm Password <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      data-field="confirmPassword"
+                      aria-invalid={Boolean(changePassErrors.confirmPassword)}
+                      type={showConfirmPw ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value)
+                        if (changePassErrors.confirmPassword) setChangePassErrors(prev => { const next = { ...prev }; delete next.confirmPassword; return next })
+                      }}
+                      placeholder="Re-enter your new password"
+                      className={`w-full px-4 py-2.5 pr-11 rounded-xl border text-sm focus:outline-none focus:ring-2 ${
+                        changePassErrors.confirmPassword
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+                          : 'border-gray-200 focus:ring-orange-500'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowConfirmPw(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <FieldError message={changePassErrors.confirmPassword} />
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={changePassLoading}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 text-white text-sm font-bold shadow-lg shadow-orange-500/25 hover:from-orange-600 hover:to-orange-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {changePassLoading ? (
+                      <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Updating Password…</>
+                    ) : (
+                      'Update Password & Continue'
+                    )}
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </motion.div>
         )}
