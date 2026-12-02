@@ -84,7 +84,7 @@ export default function LeadGenLeadsPage() {
       }
       const profile = getProfile()
       const role = getAuthRole()
-      const code = profile?.employeeId || ''
+      const code = profile?.employeeId || profile?.internCode || ''
       if (code && role === 'teammember' && isLeadGenAccount({ ...profile, role })) {
         setEmployeeFilter(code)
       }

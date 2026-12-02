@@ -648,6 +648,7 @@ async function sendInternWelcomeEmail({
   validityDays = 17,
   teamLeaderName = null,
   collegeName = null,
+  internRole = 'SALES',
   portalUrl = null,
 }) {
   if (!toEmail) {
@@ -664,11 +665,16 @@ async function sendInternWelcomeEmail({
   const safeCode = escapeHtml(internCode)
   const safeCollege = collegeName ? escapeHtml(collegeName) : null
   const safeTL = teamLeaderName ? escapeHtml(teamLeaderName) : null
+  const isLeadGen = String(internRole || '').toUpperCase().includes('LEAD_GEN') || String(internRole || '').toLowerCase().includes('lead gen')
+  const trackTitle = isLeadGen ? 'Lead Generation' : 'Sales'
+  const onboardingSubtitle = isLeadGen ? 'Lead Generation Internship Onboarding' : 'Inside Sales Internship Onboarding'
+  const roleLabel = isLeadGen ? 'Lead Gen Intern' : 'Sales Intern'
+  const tlLabel = isLeadGen ? 'Lead Gen Team Leader:' : 'Sales Team Leader:'
   const formattedExpiry = expiresAt
     ? new Date(expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
     : '17 days from today'
 
-  const subject = `Welcome to Adyapan – Your Sales Internship Credentials (${safeCode})`
+  const subject = `Welcome to Adyapan – Your ${trackTitle} Internship Credentials (${safeCode})`
 
   const html = `
     <!DOCTYPE html>
@@ -683,13 +689,13 @@ async function sendInternWelcomeEmail({
         <!-- Header -->
         <div style="background:linear-gradient(135deg, #ff9800 0%, #ff6b00 100%);padding:28px 24px;text-align:center;">
           <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px;">Adyapan Edutech</h1>
-          <p style="margin:6px 0 0 0;color:#fff3e0;font-size:13px;font-weight:500;">Inside Sales Internship Onboarding</p>
+          <p style="margin:6px 0 0 0;color:#fff3e0;font-size:13px;font-weight:500;">${onboardingSubtitle}</p>
         </div>
 
         <!-- Body -->
         <div style="padding:28px 24px;font-size:15px;line-height:1.65;color:#374151;">
           <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
-          <p>Congratulations and welcome to <strong>SR'S ADYAPAN EDUTECH PVT. LTD.</strong>! We are excited to have you join our team as a Sales Intern${safeCollege ? ` from <strong>${safeCollege}</strong>` : ''}.</p>
+          <p>Congratulations and welcome to <strong>SR'S ADYAPAN EDUTECH PVT. LTD.</strong>! We are excited to have you join our team as a ${roleLabel}${safeCollege ? ` from <strong>${safeCollege}</strong>` : ''}.</p>
           <p>Your access credentials have been provisioned in the reusable intern pool under slot <strong>${safeCode}</strong> for a <strong>${validityDays}-day</strong> evaluation period (valid until <strong>${formattedExpiry}</strong>).</p>
 
           <!-- Credentials Card -->
@@ -720,7 +726,7 @@ async function sendInternWelcomeEmail({
               </tr>
               ${safeTL ? `
               <tr>
-                <td style="padding:6px 0;color:#78350f;">Sales Team Leader:</td>
+                <td style="padding:6px 0;color:#78350f;">${tlLabel}</td>
                 <td style="padding:6px 0;font-weight:600;color:#1e293b;">${safeTL}</td>
               </tr>
               ` : ''}

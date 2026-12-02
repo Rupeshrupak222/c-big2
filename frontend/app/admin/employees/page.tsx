@@ -1,14 +1,27 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, Eye, Pencil, UserMinus, Plus } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
-import { HRDataState, HRField, HRPageHeader, HRStatus, HRTd, HRTable, HRTh, formatDate, hrInputClass, hrTextareaClass, initials } from '@/components/hr/hr-ui'
+import { HRDataState, HRField, HRPageHeader, HRStatus, HRTd, HRTable, HRTh, formatDate, hrInputClass, hrInputErrorClass, hrTextareaClass, initials } from '@/components/hr/hr-ui'
 import { useHrFoundationData } from '@/lib/use-hr-foundation-data'
 import { hrFoundationApi, hrJson } from '@/lib/hr-foundation-api'
 import { isLeadGenAccount } from '@/lib/lead-gen'
+import { toast } from '@/components/ui/toast'
+import { extractFieldErrors, sanitizeErrorMessage } from '@/lib/api-error'
+import {
+  focusFirstInvalidField,
+  hasFieldErrors,
+  normalizeMobile10,
+  validateEmail,
+  validateMobile,
+  validateNumber,
+  validatePassword,
+  validateRequired,
+} from '@/lib/validation'
+import { cn } from '@/lib/utils'
 
 type Employee = {
   id: string; name: string; email: string; mobile: string; employeeId?: string
@@ -44,6 +57,9 @@ function roleLabel(role: string, employee?: LeadGenCheckEmployee) {
   if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
     return 'Lead Gen Employee'
   }
+  if (employee && role === 'TEAM_LEADER' && isLeadGenRecord(employee)) {
+    return 'Lead Gen Team Leader'
+  }
   const map: Record<string, string> = {
     ADMIN: 'Admin',
     SUPER_ADMIN: 'Super Admin',
@@ -61,6 +77,9 @@ function roleLabel(role: string, employee?: LeadGenCheckEmployee) {
 function roleBadgeColor(role: string, employee?: LeadGenCheckEmployee) {
   if (employee && role === 'SALES_MEMBER' && isLeadGenRecord(employee)) {
     return 'bg-purple-50 text-purple-700 border-purple-200'
+  }
+  if (employee && role === 'TEAM_LEADER' && isLeadGenRecord(employee)) {
+    return 'bg-indigo-50 text-indigo-700 border-indigo-200'
   }
   const colors: Record<string, string> = {
     SALES_MEMBER: 'bg-red-50 text-red-700 border-red-200',
@@ -86,6 +105,8 @@ export default function AdminEmployeesPage() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement>(null)
 
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 25
@@ -103,7 +124,11 @@ export default function AdminEmployeesPage() {
         ? (e.role === 'SALES_MEMBER' && isLeadGenRecord(e))
         : roleFilter === 'SALES_MEMBER'
           ? (e.role === 'SALES_MEMBER' && !isLeadGenRecord(e))
-          : e.role === roleFilter)
+          : roleFilter === 'LEAD_GEN_TEAM_LEADER'
+            ? (e.role === 'LEAD_GEN_TEAM_LEADER' || (e.role === 'TEAM_LEADER' && isLeadGenRecord(e)))
+            : roleFilter === 'TEAM_LEADER'
+              ? (e.role === 'TEAM_LEADER' && !isLeadGenRecord(e))
+              : e.role === roleFilter)
     return q && r
   }), [data.employees, query, roleFilter])
 
@@ -111,31 +136,103 @@ export default function AdminEmployeesPage() {
 
   const paginatedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
-  function openCreate() { setEditing(null); setForm(emptyForm); setFormError(''); setOpen(true) }
+  function openCreate() { setEditing(null); setForm(emptyForm); setFormError(''); setFieldErrors({}); setOpen(true) }
   function openEdit(e: Employee) {
     setEditing(e)
-    const editRole = (e.role === 'SALES_MEMBER' && isLeadGenRecord(e)) ? 'LEAD_GEN_EMPLOYEE' : e.role
+    const editRole = (e.role === 'SALES_MEMBER' && isLeadGenRecord(e))
+      ? 'LEAD_GEN_EMPLOYEE'
+      : (e.role === 'TEAM_LEADER' && isLeadGenRecord(e))
+        ? 'LEAD_GEN_TEAM_LEADER'
+        : e.role
     setForm({ ...emptyForm, name: e.name, email: e.email, mobile: e.mobile, employeeId: e.employeeId || '', designation: e.designation || '', specialization: e.specialization || '', department: e.department, role: editRole, joiningDate: e.joiningDate?.slice(0, 10) || '', employmentType: e.employmentType || 'FULL_TIME', baseSalary: String(e.baseSalary ?? ''), gender: e.gender || '', dateOfBirth: e.dateOfBirth?.slice(0, 10) || '', address: e.address || '', emergencyContactName: e.emergencyContactName || '', emergencyContactPhone: e.emergencyContactPhone || '', bankName: e.bankName || '', bankAccountNumber: e.bankAccountNumber || '', bankIfsc: e.bankIfsc || '', panNumber: e.panNumber || '', uanNumber: e.uanNumber || '', notes: e.notes || '', password: '', teamId: '', teamName: e.teamName || '' })
-    setFormError(''); setOpen(true)
+    setFormError(''); setFieldErrors({}); setOpen(true)
+  }
+
+  function validateForm(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    const nameErr = validateRequired(form.name, 'Full name')
+    if (nameErr) errors.name = nameErr
+
+    if (!editing) {
+      const emailErr = validateEmail(form.email)
+      if (emailErr) errors.email = emailErr
+    }
+
+    const mobileErr = validateMobile(form.mobile, { label: 'Mobile number' })
+    if (mobileErr) errors.mobile = mobileErr
+
+    if (!editing) {
+      const passErr = validatePassword(form.password, { minLength: 8 })
+      if (passErr) errors.password = passErr
+    }
+
+    if (!editing && (form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER')) {
+      const teamErr = validateRequired(form.teamName, 'Team name')
+      if (teamErr) errors.teamName = teamErr
+    }
+
+    const deptErr = validateRequired(form.department, 'Department')
+    if (deptErr) errors.department = deptErr
+
+    const salaryErr = validateNumber(form.baseSalary, { label: 'Base salary', min: 0 })
+    if (salaryErr) errors.baseSalary = salaryErr
+
+    return errors
   }
 
   async function save(ev: React.FormEvent) {
-    ev.preventDefault(); setSaving(true); setFormError('')
+    ev.preventDefault()
+    setFormError('')
+
+    const clientErrors = validateForm()
+    if (hasFieldErrors(clientErrors)) {
+      setFieldErrors(clientErrors)
+      focusFirstInvalidField(clientErrors, formRef.current)
+      toast.warning('Please check the highlighted fields before submitting.', 'Validation Required')
+      return
+    }
+
+    setFieldErrors({})
+    setSaving(true)
     try {
-      await hrFoundationApi(editing ? `/employees/${editing.id}` : '/employees', { method: editing ? 'PUT' : 'POST', body: hrJson(form) })
-      setOpen(false); await reload()
-    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed') }
-    finally { setSaving(false) }
+      const payload = { ...form, mobile: normalizeMobile10(form.mobile) }
+      await hrFoundationApi(editing ? `/employees/${editing.id}` : '/employees', { method: editing ? 'PUT' : 'POST', body: hrJson(payload) })
+      setOpen(false)
+      toast.success(
+        editing ? `Updated ${form.name.trim()}'s profile.` : `Employee account created for ${form.name.trim()}.`,
+        editing ? 'Employee Updated' : 'Employee Created'
+      )
+      await reload()
+    } catch (err) {
+      const cleanMessage = sanitizeErrorMessage(err, 'Unable to save employee details. Please check your entries.')
+      const mapped = extractFieldErrors(err)
+      if (hasFieldErrors(mapped)) {
+        setFieldErrors(mapped)
+        focusFirstInvalidField(mapped, formRef.current)
+      } else {
+        setFormError(cleanMessage)
+      }
+      toast.error(cleanMessage, editing ? 'Update Failed' : 'Creation Failed')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function deactivate(e: Employee) {
     if (!confirm(`Deactivate ${e.name}?`)) return
-    await hrFoundationApi(`/employees/${e.id}`, { method: 'DELETE' })
-    await reload()
+    try {
+      await hrFoundationApi(`/employees/${e.id}`, { method: 'DELETE' })
+      toast.info(`${e.name} has been deactivated.`, 'Employee Deactivated')
+      await reload()
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'Could not deactivate employee.'), 'Action Failed')
+    }
   }
 
   const f = (k: keyof typeof emptyForm) => (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const val = ev.target.value
+    setFieldErrors(prev => (prev[k] ? { ...prev, [k]: '' } : prev))
+    setFormError('')
     setForm(p => {
       const next = { ...p, [k]: val }
       if (k === 'role') {
@@ -143,9 +240,13 @@ export default function AdminEmployeesPage() {
           if (!p.department || p.department === 'Tech' || p.department === 'Sales') next.department = 'Lead Generation'
           if (!p.designation || p.designation === 'Lead Gen Team Leader' || p.designation === 'Inside Sales Specialist') next.designation = 'Lead Gen Specialist'
         } else if (val === 'LEAD_GEN_TEAM_LEADER') {
-          if (!p.department || p.department === 'Tech') next.department = 'Lead Generation'
-          if (!p.designation || p.designation === 'Lead Gen Specialist') next.designation = 'Lead Gen Team Leader'
+          if (!p.department || p.department === 'Tech' || p.department === 'Sales') next.department = 'Lead Generation'
+          if (!p.designation || p.designation === 'Lead Gen Specialist' || p.designation === 'Team Leader' || p.designation === 'Inside Sales Specialist') next.designation = 'Lead Gen Team Leader'
           if (!p.teamName) next.teamName = 'Lead Generation'
+        } else if (val === 'TEAM_LEADER') {
+          if (!p.department || p.department === 'Lead Generation') next.department = 'Sales'
+          if (p.designation === 'Lead Gen Team Leader' || p.designation === 'Lead Gen Specialist') next.designation = 'Team Leader'
+          if (p.specialization.toLowerCase().includes('lead gen')) next.specialization = ''
         } else if (val === 'SALES_MEMBER') {
           if (!p.department || p.department === 'Lead Generation') next.department = 'Sales'
           if (p.designation === 'Lead Gen Specialist' || p.designation === 'Lead Gen Team Leader') next.designation = 'Inside Sales Specialist'
@@ -227,28 +328,154 @@ export default function AdminEmployeesPage() {
 
       {/* Add/Edit Modal */}
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Employee' : 'Add Employee'} size="lg">
-        <form onSubmit={save} className="space-y-4">
+        <form ref={formRef} onSubmit={save} noValidate className="space-y-4">
           <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">Basic Info</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <HRField label="Full name"><input required value={form.name} onChange={f('name')} className={hrInputClass} /></HRField>
-            <HRField label="Employee ID"><input value={form.employeeId} onChange={f('employeeId')} placeholder={form.role === 'LEAD_GEN_EMPLOYEE' ? 'e.g. ADP1601' : ''} className={hrInputClass} /></HRField>
-            <HRField label="Email"><input required type="email" disabled={Boolean(editing)} value={form.email} onChange={f('email')} className={hrInputClass} /></HRField>
-            <HRField label="Mobile"><input required value={form.mobile} onChange={f('mobile')} className={hrInputClass} /></HRField>
-            {!editing && <HRField label="Password"><input required minLength={8} type="password" value={form.password} onChange={f('password')} className={hrInputClass} /></HRField>}
-            <HRField label="Role"><select value={form.role} onChange={f('role')} className={hrInputClass}><option value="SALES_MEMBER">Inside Sales Specialist</option><option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option><option value="TEAM_LEADER">Team Leader</option><option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option><option value="HR">HR</option><option value="TECH">Tech Member</option><option value="TECH_LEAD">Tech Team Leader</option><option value="ADMIN">Admin</option></select></HRField>
-            {!editing && (form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER') && <HRField label="Team name"><input required value={form.teamName} onChange={f('teamName')} className={hrInputClass} /></HRField>}
-            {!editing && (form.role === 'SALES_MEMBER' || form.role === 'LEAD_GEN_EMPLOYEE') && <HRField label="Team"><select value={form.teamId} onChange={f('teamId')} className={hrInputClass}><option value="">Unassigned</option>{data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></HRField>}
+            <HRField label="Full name" required field="name" error={fieldErrors.name}>
+              <input
+                name="name"
+                aria-invalid={Boolean(fieldErrors.name)}
+                value={form.name}
+                onChange={f('name')}
+                placeholder="e.g. Aarav Reddy"
+                className={cn(hrInputClass, fieldErrors.name && hrInputErrorClass)}
+              />
+            </HRField>
+            <HRField label="Employee ID" field="employeeId" error={fieldErrors.employeeId}>
+              <input
+                name="employeeId"
+                autoComplete="off"
+                aria-invalid={Boolean(fieldErrors.employeeId)}
+                value={form.employeeId}
+                onChange={f('employeeId')}
+                placeholder={form.role === 'LEAD_GEN_EMPLOYEE' ? 'e.g. ADP1601' : 'e.g. ADY001'}
+                className={cn(hrInputClass, fieldErrors.employeeId && hrInputErrorClass)}
+              />
+            </HRField>
+            <HRField label="Email" required field="email" error={fieldErrors.email}>
+              <input
+                name="email"
+                type="email"
+                autoComplete="off"
+                aria-invalid={Boolean(fieldErrors.email)}
+                disabled={Boolean(editing)}
+                value={form.email}
+                onChange={f('email')}
+                placeholder="name@adyapan.com"
+                className={cn(hrInputClass, fieldErrors.email && hrInputErrorClass)}
+              />
+            </HRField>
+            <HRField label="Mobile" required field="mobile" error={fieldErrors.mobile}>
+              <input
+                name="mobile"
+                type="tel"
+                inputMode="numeric"
+                aria-invalid={Boolean(fieldErrors.mobile)}
+                value={form.mobile}
+                onChange={f('mobile')}
+                placeholder="10-digit mobile number"
+                className={cn(hrInputClass, fieldErrors.mobile && hrInputErrorClass)}
+              />
+            </HRField>
+            {!editing && (
+              <HRField label="Password" required field="password" error={fieldErrors.password}>
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  value={form.password}
+                  onChange={f('password')}
+                  placeholder="Minimum 8 characters"
+                  className={cn(hrInputClass, fieldErrors.password && hrInputErrorClass)}
+                />
+              </HRField>
+            )}
+            <HRField label="Role" field="role" error={fieldErrors.role}>
+              <select name="role" value={form.role} onChange={f('role')} className={hrInputClass}>
+                <option value="SALES_MEMBER">Inside Sales Specialist</option>
+                <option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee</option>
+                <option value="TEAM_LEADER">Team Leader</option>
+                <option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option>
+                <option value="HR">HR</option>
+                <option value="TECH">Tech Member</option>
+                <option value="TECH_LEAD">Tech Team Leader</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+            </HRField>
+            {!editing && (form.role === 'TEAM_LEADER' || form.role === 'LEAD_GEN_TEAM_LEADER') && (
+              <HRField label="Team name" required field="teamName" error={fieldErrors.teamName}>
+                <input
+                  name="teamName"
+                  aria-invalid={Boolean(fieldErrors.teamName)}
+                  value={form.teamName}
+                  onChange={f('teamName')}
+                  placeholder="e.g. Sales Alpha or Lead Generation"
+                  className={cn(hrInputClass, fieldErrors.teamName && hrInputErrorClass)}
+                />
+              </HRField>
+            )}
+            {!editing && (form.role === 'SALES_MEMBER' || form.role === 'LEAD_GEN_EMPLOYEE') && (
+              <HRField label="Team" field="teamId">
+                <select name="teamId" value={form.teamId} onChange={f('teamId')} className={hrInputClass}>
+                  <option value="">Unassigned</option>
+                  {data.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </HRField>
+            )}
           </div>
           <p className="text-xs font-bold text-gray-400 uppercase tracking-wide pt-2">Work Details</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <HRField label="Department"><input required value={form.department} onChange={f('department')} className={hrInputClass} /></HRField>
-            <HRField label="Designation"><input value={form.designation} onChange={f('designation')} className={hrInputClass} /></HRField>
-            <HRField label="Joining date"><input type="date" value={form.joiningDate} onChange={f('joiningDate')} className={hrInputClass} /></HRField>
-            <HRField label="Employment type"><select value={form.employmentType} onChange={f('employmentType')} className={hrInputClass}><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option><option value="CONTRACT">Contract</option><option value="INTERN">Intern</option></select></HRField>
-            <HRField label="Base salary (₹)"><input type="number" value={form.baseSalary} onChange={f('baseSalary')} className={hrInputClass} /></HRField>
-            <HRField label="Gender"><select value={form.gender} onChange={f('gender')} className={hrInputClass}><option value="">Select</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></HRField>
+            <HRField label="Department" required field="department" error={fieldErrors.department}>
+              <input
+                name="department"
+                aria-invalid={Boolean(fieldErrors.department)}
+                value={form.department}
+                onChange={f('department')}
+                placeholder="e.g. Sales or Lead Generation"
+                className={cn(hrInputClass, fieldErrors.department && hrInputErrorClass)}
+              />
+            </HRField>
+            <HRField label="Designation" field="designation" error={fieldErrors.designation}>
+              <input
+                name="designation"
+                value={form.designation}
+                onChange={f('designation')}
+                className={hrInputClass}
+              />
+            </HRField>
+            <HRField label="Joining date" field="joiningDate">
+              <input name="joiningDate" type="date" value={form.joiningDate} onChange={f('joiningDate')} className={hrInputClass} />
+            </HRField>
+            <HRField label="Employment type" field="employmentType">
+              <select name="employmentType" value={form.employmentType} onChange={f('employmentType')} className={hrInputClass}>
+                <option value="FULL_TIME">Full Time</option>
+                <option value="PART_TIME">Part Time</option>
+                <option value="CONTRACT">Contract</option>
+                <option value="INTERN">Intern</option>
+              </select>
+            </HRField>
+            <HRField label="Base salary (₹)" field="baseSalary" error={fieldErrors.baseSalary}>
+              <input
+                name="baseSalary"
+                type="number"
+                min="0"
+                aria-invalid={Boolean(fieldErrors.baseSalary)}
+                value={form.baseSalary}
+                onChange={f('baseSalary')}
+                className={cn(hrInputClass, fieldErrors.baseSalary && hrInputErrorClass)}
+              />
+            </HRField>
+            <HRField label="Gender" field="gender">
+              <select name="gender" value={form.gender} onChange={f('gender')} className={hrInputClass}>
+                <option value="">Select</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </HRField>
           </div>
-          {formError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{formError}</p>}
+          {formError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{formError}</p>}
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600">{saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Employee'}</Button></div>
         </form>
       </Modal>

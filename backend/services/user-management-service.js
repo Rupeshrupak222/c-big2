@@ -9,17 +9,37 @@ function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
     const error = new Error(`${field} is required`)
     error.statusCode = 400
+    error.field = field
+    error.fieldErrors = { [field]: error.message }
     throw error
   }
   return value.trim()
 }
 
 function normalizeEmail(value) {
-  return requireString(value, 'email').toLowerCase()
+  const email = requireString(value, 'email').toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const error = new Error('Please enter a valid email address.')
+    error.statusCode = 400
+    error.field = 'email'
+    error.fieldErrors = { email: error.message }
+    throw error
+  }
+  return email
 }
 
 function normalizePhone(value) {
-  return requireString(value, 'mobile').replace(/\D/g, '')
+  let digits = requireString(value, 'mobile').replace(/\D/g, '')
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
+  else if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2)
+  if (!/^\d{10}$/.test(digits)) {
+    const error = new Error('Please enter a valid 10-digit mobile number.')
+    error.statusCode = 400
+    error.field = 'mobile'
+    error.fieldErrors = { mobile: error.message }
+    throw error
+  }
+  return digits
 }
 
 function parseCsvLine(line) {
@@ -472,6 +492,9 @@ async function findUserByEmail(prisma, emailInput) {
       email: user.email,
       mobile: user.mobile,
       employeeId: user.employeeId,
+      internCode: user.internCode || null,
+      isTemporary: Boolean(user.isTemporary),
+      mustChangePassword: Boolean(user.mustChangePassword),
       designation: user.designation,
       specialization: user.specialization,
       role: user.role,
@@ -486,7 +509,7 @@ async function findUserById(prisma, userIdInput) {
   const id = requireString(userIdInput, 'userId')
   const user = await prisma.user.findUnique({
     where: { id },
-    include: { team: true, leadingTeam: true, EmployeeProfile: true },
+    include: { team: true, leadingTeam: true, employeeProfile: true },
   })
 
   if (!user) {
@@ -503,9 +526,12 @@ async function findUserById(prisma, userIdInput) {
       email: user.email,
       mobile: user.mobile,
       employeeId: user.employeeId,
+      internCode: user.internCode || null,
+      isTemporary: Boolean(user.isTemporary),
+      mustChangePassword: Boolean(user.mustChangePassword),
       designation: user.designation,
       specialization: user.specialization,
-      department: user.EmployeeProfile?.department || null,
+      department: user.employeeProfile?.department || user.EmployeeProfile?.department || null,
       role: user.role,
       isLeadGen: isLeadGenUser(user),
       teamId: user.leadingTeam?.id || user.teamId,

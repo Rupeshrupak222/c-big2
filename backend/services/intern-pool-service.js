@@ -1,9 +1,151 @@
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
+const { isLeadGenUser } = require('./lead-gen-directory')
 
 const TOTAL_POOL_SIZE = 50
 const ASSIGNMENT_DURATION_DAYS = 17
 const STANDARD_POOL_CODES = Array.from({ length: TOTAL_POOL_SIZE }, (_, i) => `INT-${String(i + 1).padStart(3, '0')}`)
+
+/**
+ * Normalize an intern's CRM track ('SALES' vs 'LEAD_GEN') from explicit role/track input
+ * or fallback to the assigned Team / Team Leader department.
+ */
+function resolveInternTrack({ internRole = null, track = null, crmDepartment = null, role = null, team = null, teamLeader = null } = {}) {
+  const explicit = String(internRole || track || crmDepartment || role || '').trim().toLowerCase()
+  let leadGen = false
+  if (explicit) {
+    leadGen = explicit.includes('lead_gen') || explicit.includes('lead gen') || explicit === 'leadgen'
+  } else {
+    leadGen = isLeadGenUser(teamLeader) || isLeadGenUser(team ? { team: { name: team.name } } : null)
+  }
+
+  if (leadGen) {
+    return {
+      track: 'LEAD_GEN',
+      label: 'Lead Gen Intern',
+      designation: 'Lead Gen Intern',
+      specializationPrefix: 'Lead Gen Intern',
+      defaultSpecialization: 'Lead Generation',
+      isLeadGen: true,
+    }
+  }
+  return {
+    track: 'SALES',
+    label: 'Sales Intern',
+    designation: 'Sales Intern',
+    specializationPrefix: 'Inside Sales Intern',
+    defaultSpecialization: 'Inside Sales Intern',
+    isLeadGen: false,
+  }
+}
+
+/**
+ * Parse an explicit Role / Track string from single allocation or Excel upload.
+ * Returns 'LEAD_GEN', 'SALES', null (empty), or 'INVALID' (unrecognized non-empty value).
+ */
+function parseExplicitInternRole(rawValue) {
+  const raw = String(rawValue || '').trim().toLowerCase()
+  if (!raw) return null
+  const compact = raw.replace(/[^a-z]/g, '')
+  if (
+    compact.includes('leadgen') ||
+    raw.includes('lead gen') ||
+    raw.includes('lead_gen') ||
+    compact === 'lg'
+  ) {
+    return 'LEAD_GEN'
+  }
+  if (
+    compact === 'sales' ||
+    compact === 'salesintern' ||
+    compact === 'salesmember' ||
+    compact === 'insidesales' ||
+    raw === 'sales' ||
+    raw === 'sales_member'
+  ) {
+    return 'SALES'
+  }
+  return 'INVALID'
+}
+
+/**
+ * Build canonical locked-state fields when reclaiming or releasing a reusable pool slot.
+ */
+function buildResetSlotUserData(internCode, lockedHash) {
+  return {
+    name: `Intern Slot ${internCode}`,
+    email: getSystemEmailForCode(internCode),
+    isActive: false,
+    activeSessionId: null,
+    mustChangePassword: false,
+    passwordHash: lockedHash,
+    teamId: null,
+    designation: 'Sales Intern',
+    specialization: 'Inside Sales',
+  }
+}
+
+/**
+ * Load teams + their Team Leaders once for fast bulk validation / allocation.
+ */
+async function loadTeamsWithLeaders(prisma) {
+  if (!prisma?.team?.findMany) return []
+  try {
+    return await prisma.team.findMany({
+      include: {
+        teamLeader: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            employeeId: true,
+            role: true,
+            isActive: true,
+            designation: true,
+            specialization: true,
+            employeeProfile: { select: { department: true } },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Match a Team + Team Leader from either a Team Leader ID or an Excel reference string
+ * (name, email, employee ID, or team name).
+ */
+function matchTeamByRef(teams, ref) {
+  const needle = String(ref || '').trim()
+  if (!needle || !Array.isArray(teams) || teams.length === 0) return null
+  const lower = needle.toLowerCase()
+  const upper = needle.toUpperCase()
+
+  return (
+    teams.find(t => t.teamLeader?.id === needle || t.teamLeaderId === needle) ||
+    teams.find(t => t.teamLeader?.email && t.teamLeader.email.toLowerCase() === lower) ||
+    teams.find(t => t.teamLeader?.employeeId && t.teamLeader.employeeId.toUpperCase() === upper) ||
+    teams.find(t => t.teamLeader?.name && t.teamLeader.name.toLowerCase() === lower) ||
+    teams.find(t => t.name && t.name.toLowerCase() === lower) ||
+    teams.find(t => t.teamLeader?.name && t.teamLeader.name.toLowerCase().includes(lower)) ||
+    null
+  )
+}
+
+function isTeamLeadGen(team) {
+  if (!team) return false
+  return isLeadGenUser(team.teamLeader) || isLeadGenUser({ team: { name: team.name } })
+}
+
+function findDefaultTeamForTrack(teams, isLeadGen) {
+  if (!Array.isArray(teams) || teams.length === 0) return null
+  const activeTeams = teams.filter(t => t.teamLeader && t.teamLeader.isActive !== false)
+  const pool = activeTeams.length > 0 ? activeTeams : teams
+  return pool.find(t => isTeamLeadGen(t) === Boolean(isLeadGen)) || pool[0] || null
+}
 
 /**
  * Dynamically discover all standard sequential pool codes (INT-001, INT-002, INT-051, etc.)
@@ -349,6 +491,15 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
       }
     }
 
+    const slotTrack = resolveInternTrack({
+      designation: u.designation,
+      specialization: u.specialization,
+      role: u.designation,
+      team: u.team,
+      teamLeader: u.team?.teamLeader,
+    })
+    const isSlotLeadGen = Boolean(u.designation?.toLowerCase().includes('lead gen') || u.specialization?.toLowerCase().includes('lead gen') || isLeadGenUser(u))
+
     return {
       id: u.id,
       name: u.name,
@@ -356,6 +507,11 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
       email: u.email,
       systemEmail: u.email,
       isActive: u.isActive,
+      designation: u.designation || null,
+      specialization: u.specialization || null,
+      internRole: isSlotLeadGen ? 'LEAD_GEN' : 'SALES',
+      internRoleLabel: isSlotLeadGen ? 'Lead Gen Intern' : 'Sales Intern',
+      isLeadGen: isSlotLeadGen,
       poolStatus: status,
       computedStatus: status,
       daysRemaining: timeRemaining?.remainingDays ?? 0,
@@ -370,6 +526,9 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
         college: assignment.collegeName,
         collegeName: assignment.collegeName,
         department: assignment.department,
+        internRole: isSlotLeadGen ? 'LEAD_GEN' : 'SALES',
+        internRoleLabel: isSlotLeadGen ? 'Lead Gen Intern' : 'Sales Intern',
+        isLeadGen: isSlotLeadGen,
         teamLeaderId: assignment.teamLeaderId,
         teamName: u.team?.name || null,
         teamLeaderName: u.team?.teamLeader?.name || null,
@@ -422,6 +581,7 @@ async function allocateCredential(prisma, data) {
   const collegeName = data.collegeName || data.college || ''
   const department = data.department || ''
   const teamLeaderId = data.teamLeaderId
+  const explicitTrackInput = data.internRole || data.track || data.crmDepartment || data.role || null
 
   if ((!credentialId && !internCode) || !internName || !internEmail) {
     const err = new Error('Credential ID (or intern code), intern name, and email are required')
@@ -455,16 +615,65 @@ async function allocateCredential(prisma, data) {
 
   // Validate team leader and their team if provided
   let team = null
+  let selectedTeamLeader = null
   if (teamLeaderId) {
     team = await prisma.team.findFirst({
       where: { teamLeaderId },
+      include: {
+        teamLeader: {
+          select: {
+            id: true, name: true, email: true, role: true, designation: true, specialization: true,
+            employeeProfile: { select: { department: true } },
+          },
+        },
+      },
     })
+    if (!team && prisma.user?.findUnique) {
+      selectedTeamLeader = await prisma.user.findUnique({
+        where: { id: teamLeaderId },
+        select: {
+          id: true, name: true, email: true, role: true, designation: true, specialization: true,
+          teamId: true, team: { select: { id: true, name: true } },
+          employeeProfile: { select: { department: true } },
+        },
+      }).catch(() => null)
+    }
   }
+  const initialTrack = resolveInternTrack({
+    internRole: explicitTrackInput,
+    team,
+    teamLeader: team?.teamLeader || selectedTeamLeader,
+  })
   if (!team) {
+    const allTeams = await loadTeamsWithLeaders(prisma)
+    team = findDefaultTeamForTrack(allTeams, initialTrack.isLeadGen)
+  }
+  if (!team && prisma.team?.findFirst) {
+    team = await prisma.team.findFirst({
+      where: initialTrack.isLeadGen
+        ? { OR: [{ name: { contains: 'Lead Gen', mode: 'insensitive' } }, { teamLeader: { designation: { contains: 'Lead Gen', mode: 'insensitive' } } }] }
+        : undefined,
+      include: {
+        teamLeader: {
+          select: {
+            id: true, name: true, email: true, role: true, designation: true, specialization: true,
+            employeeProfile: { select: { department: true } },
+          },
+        },
+      },
+    }).catch(() => prisma.team.findFirst())
+  }
+  if (!team && prisma.team?.findFirst) {
     team = await prisma.team.findFirst()
   }
 
-  // Compute 15-day expiry in UTC backend clock
+  const trackInfo = resolveInternTrack({
+    internRole: explicitTrackInput,
+    team,
+    teamLeader: team?.teamLeader || selectedTeamLeader,
+  })
+
+  // Compute 17-day expiry in UTC backend clock
   const allocatedAt = new Date()
   const expiresAt = new Date(allocatedAt.getTime() + ASSIGNMENT_DURATION_DAYS * 24 * 60 * 60 * 1000)
 
@@ -498,7 +707,7 @@ async function allocateCredential(prisma, data) {
       },
     })
 
-    // 3. Update User credential record with fresh credentials & activate
+    // 3. Update User credential record with fresh credentials, track designation & activate
     const systemEmail = getSystemEmailForCode(credential.internCode)
     const updatedUser = await tx.user.update({
       where: { id: credential.id },
@@ -510,8 +719,8 @@ async function allocateCredential(prisma, data) {
         mustChangePassword: true, // Forces password change on first login
         passwordHash,
         activeSessionId: null, // Clear any prior sessions
-        designation: 'Sales Intern',
-        specialization: collegeName ? `Intern - ${collegeName.trim()}` : 'Inside Sales Intern',
+        designation: trackInfo.designation,
+        specialization: collegeName ? `${trackInfo.specializationPrefix} - ${collegeName.trim()}` : trackInfo.defaultSpecialization,
       },
     })
 
@@ -530,6 +739,9 @@ async function allocateCredential(prisma, data) {
     loginEmail: systemEmail,
     internName,
     internEmail,
+    internRole: trackInfo.track,
+    internRoleLabel: trackInfo.label,
+    isLeadGen: trackInfo.isLeadGen,
     college: collegeName,
     teamId: team ? team.id : null,
     allocatedAt,
@@ -551,8 +763,9 @@ async function allocateCredential(prisma, data) {
       temporaryPassword: tempPassword,
       expiresAt,
       validityDays: ASSIGNMENT_DURATION_DAYS,
-      teamLeaderName: team?.teamLeader?.name || null,
+      teamLeaderName: team?.teamLeader?.name || selectedTeamLeader?.name || null,
       collegeName,
+      internRole: trackInfo.track,
     })
     emailDelivery = { sent: Boolean(mailRes.success), message: mailRes.message || mailRes.error, mock: Boolean(mailRes.mock) }
   } catch (mailErr) {
@@ -572,15 +785,18 @@ async function allocateCredential(prisma, data) {
 /**
  * Validate an array of intern records before bulk allocation (Dry-Run / Preview)
  */
-async function bulkValidateCredentials(prisma, { interns }) {
+async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = null, defaultInternRole = null }) {
   if (!Array.isArray(interns) || interns.length === 0) {
     const err = new Error('Interns array must not be empty')
     err.statusCode = 400
     throw err
   }
 
-  // Fetch all pool slots with latest assignment
-  const poolCodes = await getStandardPoolCodes(prisma)
+  // Fetch all pool slots + active teams/TLs in parallel
+  const [poolCodes, teams] = await Promise.all([
+    getStandardPoolCodes(prisma),
+    loadTeamsWithLeaders(prisma),
+  ])
   const users = await prisma.user.findMany({
     where: { isTemporary: true, internCode: { in: poolCodes } },
     include: {
@@ -591,6 +807,10 @@ async function bulkValidateCredentials(prisma, { interns }) {
     },
     orderBy: { internCode: 'asc' },
   })
+
+  const defaultTeam = defaultTeamLeaderId
+    ? (matchTeamByRef(teams, defaultTeamLeaderId) || null)
+    : null
 
   const now = Date.now()
   const availableSlots = users.filter(u => {
@@ -624,6 +844,8 @@ async function bulkValidateCredentials(prisma, { interns }) {
     const phone = item.internPhone || item.internMobile || item.phone || item.mobile || ''
     const college = String(item.collegeName || item.college || '').trim()
     const department = String(item.department || '').trim()
+    const rawRowRole = String(item.internRole || item.role || item.track || item.crmDepartment || '').trim()
+    const rawRowTL = String(item.teamLeaderId || item.teamLeader || item.teamLeaderName || item.teamLeaderEmail || '').trim()
 
     const errors = []
 
@@ -646,6 +868,34 @@ async function bulkValidateCredentials(prisma, { interns }) {
     if (!college) {
       errors.push('College / University is required')
     }
+
+    const parsedRole = parseExplicitInternRole(rawRowRole)
+    if (parsedRole === 'INVALID') {
+      errors.push(`Invalid Role "${rawRowRole}" (use Sales or Lead Gen)`)
+    }
+
+    let matchedTeam = null
+    if (rawRowTL && teams.length > 0) {
+      matchedTeam = matchTeamByRef(teams, rawRowTL)
+      if (!matchedTeam || matchedTeam.teamLeader?.isActive === false) {
+        errors.push(`Team Leader "${rawRowTL}" not found or inactive`)
+      } else if (parsedRole === 'SALES' || parsedRole === 'LEAD_GEN') {
+        const tlLeadGen = isTeamLeadGen(matchedTeam)
+        if ((parsedRole === 'LEAD_GEN' && !tlLeadGen) || (parsedRole === 'SALES' && tlLeadGen)) {
+          errors.push(`Team Leader "${matchedTeam.teamLeader?.name}" belongs to ${tlLeadGen ? 'Lead Gen' : 'Sales'}, which conflicts with Role "${parsedRole === 'LEAD_GEN' ? 'Lead Gen' : 'Sales'}"`)
+        }
+      }
+    }
+
+    const effectiveTrack = resolveInternTrack({
+      internRole: parsedRole && parsedRole !== 'INVALID' ? parsedRole : defaultInternRole,
+      team: matchedTeam || defaultTeam,
+      teamLeader: (matchedTeam || defaultTeam)?.teamLeader,
+    })
+
+    const effectiveTeam = matchedTeam ||
+      (defaultTeam && (!parsedRole || parsedRole === 'INVALID' || isTeamLeadGen(defaultTeam) === effectiveTrack.isLeadGen) ? defaultTeam : null) ||
+      findDefaultTeamForTrack(teams, effectiveTrack.isLeadGen)
 
     let projectedSlot = null
     const isValid = errors.length === 0
@@ -670,6 +920,15 @@ async function bulkValidateCredentials(prisma, { interns }) {
       internPhone: phone ? String(phone).trim() : '',
       collegeName: college,
       department,
+      internRole: effectiveTrack.track,
+      internRoleLabel: effectiveTrack.label,
+      isLeadGen: effectiveTrack.isLeadGen,
+      rawRole: rawRowRole,
+      rawTeamLeader: rawRowTL,
+      teamLeaderId: effectiveTeam?.teamLeaderId || effectiveTeam?.teamLeader?.id || (item.teamLeaderId || null),
+      teamLeaderName: effectiveTeam?.teamLeader?.name || rawRowTL || null,
+      teamId: effectiveTeam?.id || null,
+      teamName: effectiveTeam?.name || null,
       projectedSlot,
       valid: errors.length === 0,
       errors,
@@ -691,15 +950,18 @@ async function bulkValidateCredentials(prisma, { interns }) {
 /**
  * Bulk allocate credentials from validated intern records
  */
-async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId }) {
+async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, defaultInternRole = null }) {
   if (!Array.isArray(interns) || interns.length === 0) {
     const err = new Error('Interns array must not be empty')
     err.statusCode = 400
     throw err
   }
 
-  // 1. Fetch available pool slots
-  const poolCodes = await getStandardPoolCodes(prisma)
+  // 1. Fetch available pool slots & active teams with Team Leaders
+  const [poolCodes, teams] = await Promise.all([
+    getStandardPoolCodes(prisma),
+    loadTeamsWithLeaders(prisma),
+  ])
   const users = await prisma.user.findMany({
     where: { isTemporary: true, internCode: { in: poolCodes } },
     include: {
@@ -743,13 +1005,23 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
     throw err
   }
 
-  // 3. Resolve team
-  let team = null
-  if (defaultTeamLeaderId) {
-    team = await prisma.team.findFirst({ where: { teamLeaderId: defaultTeamLeaderId } })
+  // 3. Resolve fallback team (supports mocked prisma without findMany)
+  let fallbackTeam = defaultTeamLeaderId ? matchTeamByRef(teams, defaultTeamLeaderId) : null
+  if (!fallbackTeam && defaultTeamLeaderId && prisma.team?.findFirst) {
+    fallbackTeam = await prisma.team.findFirst({
+      where: { teamLeaderId: defaultTeamLeaderId },
+      include: {
+        teamLeader: {
+          select: {
+            id: true, name: true, email: true, role: true, designation: true, specialization: true,
+            employeeProfile: { select: { department: true } },
+          },
+        },
+      },
+    }).catch(() => null)
   }
-  if (!team) {
-    team = await prisma.team.findFirst()
+  if (!fallbackTeam && teams.length === 0 && prisma.team?.findFirst) {
+    fallbackTeam = await prisma.team.findFirst().catch(() => null)
   }
 
   const allocatedAt = new Date()
@@ -764,12 +1036,44 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
       if (!internName || !internEmail) {
         throw new Error(`Row ${i + 1}: Name and Email are required.`)
       }
+
+      const parsedRowRole = parseExplicitInternRole(item.internRole || item.role || item.track || item.crmDepartment)
+      if (parsedRowRole === 'INVALID') {
+        const err = new Error(`Row ${i + 1}: Invalid Role "${item.internRole || item.role}" (must be Sales or Lead Gen).`)
+        err.statusCode = 400
+        throw err
+      }
+
+      const rawTL = String(item.teamLeaderId || item.teamLeader || item.teamLeaderName || item.teamLeaderEmail || '').trim()
+      let rowTeam = rawTL && teams.length > 0 ? matchTeamByRef(teams, rawTL) : null
+      if (rawTL && teams.length > 0 && (!rowTeam || rowTeam.teamLeader?.isActive === false)) {
+        const err = new Error(`Row ${i + 1}: Team Leader "${rawTL}" not found or inactive.`)
+        err.statusCode = 400
+        throw err
+      }
+
+      const rowTrack = resolveInternTrack({
+        internRole: parsedRowRole || defaultInternRole,
+        team: rowTeam || fallbackTeam,
+        teamLeader: (rowTeam || fallbackTeam)?.teamLeader,
+      })
+
+      if (!rowTeam) {
+        if (fallbackTeam && (!parsedRowRole || isTeamLeadGen(fallbackTeam) === rowTrack.isLeadGen)) {
+          rowTeam = fallbackTeam
+        } else {
+          rowTeam = findDefaultTeamForTrack(teams, rowTrack.isLeadGen) || fallbackTeam
+        }
+      }
+
       const tempPassword = generateTemporaryPassword()
       const passwordHash = await bcrypt.hash(tempPassword, 10)
       return {
         item,
         internName,
         internEmail,
+        rowTeam,
+        rowTrack,
         tempPassword,
         passwordHash,
       }
@@ -789,12 +1093,13 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
     const allocated = []
 
     for (let i = 0; i < preparedInterns.length; i++) {
-      const { item, internName, internEmail, tempPassword, passwordHash } = preparedInterns[i]
+      const { item, internName, internEmail, rowTeam, rowTrack, tempPassword, passwordHash } = preparedInterns[i]
       const slot = availableSlots[i]
       const internMobile = item.internPhone || item.internMobile || item.phone || item.mobile || null
       const collegeName = item.collegeName || item.college || 'Unspecified'
       const department = item.department || null
       const systemEmail = getSystemEmailForCode(slot.internCode)
+      const resolvedTeamLeaderId = rowTeam?.teamLeaderId || rowTeam?.teamLeader?.id || item.teamLeaderId || defaultTeamLeaderId || slot.id
 
       // Create new assignment
       const assignment = await tx.internAssignment.create({
@@ -806,8 +1111,8 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
           internMobile: internMobile ? String(internMobile).trim() : null,
           collegeName: collegeName ? String(collegeName).trim() : null,
           department: department ? String(department).trim() : null,
-          teamLeaderId: item.teamLeaderId || (team ? team.teamLeaderId : slot.id),
-          teamId: team ? team.id : null,
+          teamLeaderId: resolvedTeamLeaderId,
+          teamId: rowTeam ? rowTeam.id : null,
           status: 'ACTIVE',
           allocatedAt,
           expiresAt,
@@ -820,13 +1125,15 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
         data: {
           email: systemEmail,
           name: `${internName} (${slot.internCode})`,
-          teamId: team ? team.id : null,
+          teamId: rowTeam ? rowTeam.id : null,
           isActive: true,
           mustChangePassword: true,
           passwordHash,
           activeSessionId: null,
-          designation: 'Sales Intern',
-          specialization: collegeName ? `Intern - ${collegeName}` : 'Inside Sales Intern',
+          designation: rowTrack.designation,
+          specialization: collegeName && collegeName !== 'Unspecified'
+            ? `${rowTrack.specializationPrefix} - ${collegeName}`
+            : rowTrack.defaultSpecialization,
         },
       })
 
@@ -841,6 +1148,13 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
         internEmail,
         internMobile: internMobile ? String(internMobile).trim() : '',
         college: collegeName,
+        internRole: rowTrack.track,
+        internRoleLabel: rowTrack.label,
+        isLeadGen: rowTrack.isLeadGen,
+        teamId: rowTeam ? rowTeam.id : null,
+        teamName: rowTeam?.name || null,
+        teamLeaderId: resolvedTeamLeaderId,
+        teamLeaderName: rowTeam?.teamLeader?.name || null,
         allocatedAt,
         expiresAt,
         validityDays: ASSIGNMENT_DURATION_DAYS,
@@ -866,7 +1180,9 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId })
           temporaryPassword: c.temporaryPassword,
           expiresAt: c.expiresAt,
           validityDays: c.validityDays,
+          teamLeaderName: c.teamLeaderName || null,
           collegeName: c.college,
+          internRole: c.internRole,
         })
         c.emailDelivery = { sent: Boolean(mailRes.success), message: mailRes.message || mailRes.error, mock: Boolean(mailRes.mock) }
       } catch (mErr) {
@@ -951,19 +1267,11 @@ async function reclaimCredential(prisma, credentialId) {
       }
     }
 
-    // 3. Rotate password to locked state, deactivate user, and reset email back to pool template
+    // 3. Rotate password to locked state, deactivate user, and reset slot defaults
     const lockedHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10)
     await tx.user.update({
       where: { id: credential.id },
-      data: {
-        name: `Intern Slot ${credential.internCode}`,
-        email: getSystemEmailForCode(credential.internCode),
-        isActive: false,
-        activeSessionId: null,
-        mustChangePassword: false,
-        passwordHash: lockedHash,
-        teamId: null,
-      },
+      data: buildResetSlotUserData(credential.internCode, lockedHash),
     })
   }, {
     maxWait: 20000,
@@ -1385,13 +1693,17 @@ async function convertInternToEmployee(prisma, {
   if (!name) {
     const err = new Error('Employee name is required.')
     err.statusCode = 400
+    err.field = 'name'
+    err.fieldErrors = { name: err.message }
     throw err
   }
 
   const email = (employeeData.email !== undefined ? String(employeeData.email) : String(assignment.internEmail || '')).trim().toLowerCase()
-  if (!email || !email.includes('@')) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     const err = new Error('A valid employee email address is required.')
     err.statusCode = 400
+    err.field = 'email'
+    err.fieldErrors = { email: err.message }
     throw err
   }
 
@@ -1399,16 +1711,20 @@ async function convertInternToEmployee(prisma, {
   if (prisma.user?.findUnique) {
     const existingUserWithEmail = await prisma.user.findUnique({ where: { email } })
     if (existingUserWithEmail && existingUserWithEmail.id !== poolUser.id) {
-      const err = new Error(`A user with email "${email}" already exists. Please choose a different work email.`)
+      const err = new Error(`An account with email "${email}" already exists. Please choose a different work email.`)
       err.statusCode = 409
+      err.field = 'email'
+      err.fieldErrors = { email: err.message }
       throw err
     }
   }
 
   const rawPhone = String(employeeData.mobile || employeeData.phone || assignment.internMobile || '').replace(/\D/g, '')
   if (!rawPhone || rawPhone.length < 10) {
-    const err = new Error('A valid 10-digit mobile number is mandatory to create an employee account.')
+    const err = new Error('A valid 10-digit mobile number is mandatory.')
     err.statusCode = 400
+    err.field = 'mobile'
+    err.fieldErrors = { mobile: err.message }
     throw err
   }
   const mobile = rawPhone.slice(-10)
@@ -1417,15 +1733,30 @@ async function convertInternToEmployee(prisma, {
   if (prisma.user?.findUnique) {
     const existingUserWithMobile = await prisma.user.findUnique({ where: { mobile } })
     if (existingUserWithMobile) {
-      const err = new Error(`A user with phone number "${mobile}" already exists in the system. Please use a unique contact number.`)
+      const err = new Error(`An account with mobile number "${mobile}" already exists in the system. Please use a unique contact number.`)
       err.statusCode = 409
+      err.field = 'mobile'
+      err.fieldErrors = { mobile: err.message }
       throw err
     }
   }
 
-  const role = employeeData.role || 'SALES_MEMBER'
-  const designation = employeeData.designation || 'Inside Sales Specialist'
-  const department = employeeData.department || assignment.department || 'Sales'
+  const rawRole = String(employeeData.role || 'SALES_MEMBER').trim().toUpperCase()
+  const isLeadGenEmp = rawRole === 'LEAD_GEN_EMPLOYEE'
+  const isLeadGenTl = rawRole === 'LEAD_GEN_TEAM_LEADER'
+  const role = isLeadGenEmp || rawRole === 'EMPLOYEE'
+    ? 'SALES_MEMBER'
+    : isLeadGenTl
+      ? 'TEAM_LEADER'
+      : rawRole
+  const designation = employeeData.designation || (
+    isLeadGenTl ? 'Lead Gen Team Leader'
+      : isLeadGenEmp ? 'Lead Gen Specialist'
+        : 'Inside Sales Specialist'
+  )
+  const department = employeeData.department || (
+    (isLeadGenEmp || isLeadGenTl) ? 'Lead Generation' : (assignment.department || 'Sales')
+  )
   const specialization = employeeData.specialization || designation || department
   const employeeId = String(employeeData.employeeId || `ADY${Date.now().toString().slice(-6)}`).trim()
 
@@ -1433,9 +1764,10 @@ async function convertInternToEmployee(prisma, {
   const baseSalary = typeof employeeData.baseSalary !== 'undefined' && employeeData.baseSalary !== '' ? Number(employeeData.baseSalary) : 0
   const employmentType = employeeData.employmentType || 'FULL_TIME'
 
-  // Resolve team
-  let teamId = employeeData.teamId || assignment.teamId || null
-  if (!teamId && assignment.teamLeaderId && prisma.team?.findFirst) {
+  // Resolve team (Team Leaders get their own leadingTeam inside the transaction)
+  const isPromotedTeamLeader = role === 'TEAM_LEADER'
+  let teamId = isPromotedTeamLeader ? null : (employeeData.teamId || assignment.teamId || null)
+  if (!isPromotedTeamLeader && !teamId && assignment.teamLeaderId && prisma.team?.findFirst) {
     const tlTeam = await prisma.team.findFirst({ where: { teamLeaderId: assignment.teamLeaderId } })
     if (tlTeam) teamId = tlTeam.id
   }
@@ -1468,6 +1800,31 @@ async function convertInternToEmployee(prisma, {
       },
     })
 
+    // A2. If promoted to Team Leader (Sales or Lead Gen), provision their own Team so they appear in TL directories
+    if (isPromotedTeamLeader && tx.team?.create) {
+      const ownTeamName = String(
+        employeeData.teamName ||
+        (isLeadGenTl || isLeadGenUser({ role, designation, specialization, department })
+          ? `${name} - Lead Generation`
+          : `${name}'s Team`)
+      ).trim()
+      const ownTeam = await tx.team.create({
+        data: {
+          id: crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(12).toString('hex'),
+          name: ownTeamName,
+          teamLeaderId: createdUser.id,
+          updatedAt: new Date(),
+        },
+      })
+      teamId = ownTeam.id
+      if (tx.user?.update) {
+        createdUser = await tx.user.update({
+          where: { id: createdUser.id },
+          data: { teamId: ownTeam.id },
+        })
+      }
+    }
+
     // B. Create EmployeeProfile
     if (tx.employeeProfile?.create) {
       await tx.employeeProfile.create({
@@ -1483,32 +1840,163 @@ async function convertInternToEmployee(prisma, {
       })
     }
 
-    // C. Re-assign open leads if requested
-    if (tx.lead?.updateMany) {
-      if (transferLeads) {
+    // C. Re-assign ALL internship records attributed to this assignment to the new employee
+    if (transferLeads) {
+      // 1. All Leads (open, converted, and lost) assigned to this intern assignment
+      if (tx.lead?.updateMany) {
         await tx.lead.updateMany({
           where: {
             internAssignmentId: assignment.id,
             assignedToId: poolUser.id,
-            status: { in: ['NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED'] },
           },
           data: {
             assignedToId: createdUser.id,
           },
         })
-      } else if (assignment.teamLeaderId) {
-        await tx.lead.updateMany({
+
+        // Re-attribute Lead Gen Google Form / referral leads from INT-xxx to the new Employee ID
+        const isLeadGenConversion =
+          isLeadGenEmp ||
+          isLeadGenTl ||
+          isLeadGenUser({ role, designation, specialization, department }) ||
+          isLeadGenUser({
+            designation: poolUser.designation,
+            specialization: poolUser.specialization,
+            department: assignment.department,
+          })
+        if (isLeadGenConversion && assignment.internCode) {
+          await tx.lead.updateMany({
+            where: {
+              internAssignmentId: assignment.id,
+              referralCode: assignment.internCode,
+            },
+            data: {
+              referralCode: employeeId,
+            },
+          })
+        }
+      }
+
+      // 2. Enrollments, Sales, and Payments scoped by internAssignmentId
+      if (tx.enrollment?.updateMany) {
+        await tx.enrollment.updateMany({
           where: {
             internAssignmentId: assignment.id,
-            assignedToId: poolUser.id,
-            status: { in: ['NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED'] },
+            salespersonId: poolUser.id,
           },
           data: {
-            assignedToId: assignment.teamLeaderId,
-            internAssignmentId: null,
+            salespersonId: createdUser.id,
+            ...(teamId ? { teamId } : {}),
           },
         })
       }
+
+      if (tx.sale?.updateMany) {
+        await tx.sale.updateMany({
+          where: {
+            internAssignmentId: assignment.id,
+            salespersonId: poolUser.id,
+          },
+          data: {
+            salespersonId: createdUser.id,
+            ...(teamId ? { teamId } : {}),
+          },
+        })
+      }
+
+      if (tx.payment?.updateMany) {
+        await tx.payment.updateMany({
+          where: {
+            internAssignmentId: assignment.id,
+            salespersonId: poolUser.id,
+          },
+          data: {
+            salespersonId: createdUser.id,
+            ...(teamId ? { teamId } : {}),
+          },
+        })
+      }
+
+      // 3. PaymentLinks & SaleGovernance tied to the assignment's enrollments
+      if (tx.enrollment?.findMany && (tx.paymentLink?.updateMany || tx.saleGovernance?.updateMany)) {
+        const assignmentEnrollments = await tx.enrollment.findMany({
+          where: { internAssignmentId: assignment.id },
+          select: { id: true },
+        })
+        const enrollmentIds = assignmentEnrollments.map(e => e.id).filter(Boolean)
+        if (enrollmentIds.length > 0) {
+          if (tx.paymentLink?.updateMany) {
+            await tx.paymentLink.updateMany({
+              where: {
+                salespersonId: poolUser.id,
+                enrollmentId: { in: enrollmentIds },
+              },
+              data: {
+                salespersonId: createdUser.id,
+              },
+            })
+          }
+          if (tx.saleGovernance?.updateMany) {
+            await tx.saleGovernance.updateMany({
+              where: {
+                salespersonId: poolUser.id,
+                enrollmentId: { in: enrollmentIds },
+              },
+              data: {
+                salespersonId: createdUser.id,
+              },
+            })
+          }
+        }
+      }
+
+      // 4. CallbackReminders for leads in this intern assignment
+      if (tx.callbackReminder?.updateMany) {
+        let assignmentLeadIds = []
+        if (tx.lead?.findMany) {
+          const assignmentLeads = await tx.lead.findMany({
+            where: { internAssignmentId: assignment.id },
+            select: { id: true },
+          })
+          assignmentLeadIds = assignmentLeads.map(l => l.id).filter(Boolean)
+        }
+        if (assignmentLeadIds.length > 0) {
+          await tx.callbackReminder.updateMany({
+            where: {
+              assignedToId: poolUser.id,
+              leadId: { in: assignmentLeadIds },
+            },
+            data: {
+              assignedToId: createdUser.id,
+            },
+          })
+        }
+      }
+
+      // 5. Attendance records from this assignment period
+      if (tx.attendanceRecord?.updateMany && assignment.allocatedAt) {
+        await tx.attendanceRecord.updateMany({
+          where: {
+            userId: poolUser.id,
+            date: { gte: assignment.allocatedAt },
+          },
+          data: {
+            userId: createdUser.id,
+          },
+        })
+      }
+    } else if (assignment.teamLeaderId && tx.lead?.updateMany) {
+      await tx.lead.updateMany({
+        where: {
+          internAssignmentId: assignment.id,
+          assignedToId: poolUser.id,
+          status: { in: ['NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED'] },
+        },
+        data: {
+          assignedToId: assignment.teamLeaderId,
+          internAssignmentId: null,
+        },
+      })
     }
 
     // D. Mark assignment COMPLETED
@@ -1527,15 +2015,7 @@ async function convertInternToEmployee(prisma, {
     const lockedHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10)
     await tx.user.update({
       where: { id: poolUser.id },
-      data: {
-        name: `Intern Slot ${poolUser.internCode}`,
-        email: getSystemEmailForCode(poolUser.internCode),
-        isActive: false,
-        activeSessionId: null,
-        mustChangePassword: false,
-        passwordHash: lockedHash,
-        teamId: null,
-      },
+      data: buildResetSlotUserData(poolUser.internCode, lockedHash),
     })
   }, { maxWait: 15000, timeout: 60000 })
 

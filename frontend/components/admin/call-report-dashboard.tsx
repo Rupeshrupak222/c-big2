@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, Download, RefreshCw, Phone, TrendingUp, Users, Clock, BarChart3, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { toast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -241,7 +242,7 @@ export function TeamCallReportDashboard({
       pdf.save(`Adyapan-Call-Report-${teamName.replace(/\s+/g, '-')}-${fileRangeLabel}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch (e) {
       console.error('PDF generation failed:', e)
-      alert('PDF download failed. Please try again.')
+      toast.error('PDF download failed. Please try again.')
     } finally {
       setDownloading(false)
     }
@@ -637,7 +638,7 @@ export function MemberCallAnalytics({ memberId, memberName }: { memberId: string
       pdf.save(`Adyapan-Call-Report-${memberName.replace(/\s+/g, '-')}-${range}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch (e) {
       console.error('PDF failed:', e)
-      alert('PDF download failed. Please try again.')
+      toast.error('PDF download failed. Please try again.')
     } finally {
       setDownloading(false)
     }

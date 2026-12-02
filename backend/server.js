@@ -302,14 +302,101 @@ async function generateStudentCode(prisma) {
   return `ADY${String(count + 1).padStart(3, '0')}`
 }
 
+function formatFriendlyError(error, fallbackStatus = 500) {
+  const msg = String(error?.message || '')
+  const code = error?.code || ''
+
+  // Handle Prisma P2002 / Unique constraint errors gracefully across all endpoints
+  if (code === 'P2002' || /Unique constraint failed on the fields:/i.test(msg)) {
+    const rawTarget = Array.isArray(error?.meta?.target)
+      ? error.meta.target.join(',')
+      : (msg.match(/Unique constraint failed on the fields:\s*\(([^)]+)\)/i)?.[1] || '')
+    const target = rawTarget.replace(/[`'"]/g, '').toLowerCase()
+
+    if (target.includes('email')) {
+      const m = 'An account with this email address already exists. Please use a different email.'
+      return { statusCode: 409, field: 'email', fieldErrors: { email: m }, message: m }
+    }
+    if (target.includes('mobile') || target.includes('phone')) {
+      const m = 'An account with this mobile number already exists. Please use a different mobile number.'
+      return { statusCode: 409, field: 'mobile', fieldErrors: { mobile: m }, message: m }
+    }
+    if (target.includes('employeeid') || target.includes('employeecode')) {
+      const m = 'An employee with this Employee ID already exists. Please use a unique Employee ID.'
+      return { statusCode: 409, field: 'employeeId', fieldErrors: { employeeId: m }, message: m }
+    }
+    if (target.includes('interncode')) {
+      const m = 'This intern slot code already exists.'
+      return { statusCode: 409, field: 'internCode', fieldErrors: { internCode: m }, message: m }
+    }
+    if (target.includes('teamleaderid')) {
+      const m = 'This user is already assigned as a Team Leader for another team.'
+      return { statusCode: 409, field: 'teamName', fieldErrors: { teamName: m }, message: m }
+    }
+    if (target.includes('razorpay') || target.includes('orderid') || target.includes('paymentid')) {
+      return { statusCode: 409, message: 'This payment reference has already been recorded.' }
+    }
+    return { statusCode: 409, message: 'A record with these details already exists. Please check for duplicates and try again.' }
+  }
+
+  // Handle Prisma P2025 / Record not found
+  if (code === 'P2025' || /Record to update not found|An operation failed because it depends on one or more records/i.test(msg)) {
+    return { statusCode: 404, message: 'The requested record could not be found.' }
+  }
+
+  // Handle Prisma P2003 / Foreign key violation
+  if (code === 'P2003' || /Foreign key constraint/i.test(msg)) {
+    return { statusCode: 400, message: 'This action cannot be completed because a referenced record does not exist or is currently linked.' }
+  }
+
+  // Handle Prisma P2000 / Value too long
+  if (code === 'P2000' || /value too long/i.test(msg)) {
+    return { statusCode: 400, message: 'One of the entered fields exceeds the maximum allowed length.' }
+  }
+
+  // Handle Prisma database connectivity errors
+  if (
+    ['P1001', 'P1002', 'P1008', 'P1017'].includes(code) ||
+    /Can't reach database server|ECONNREFUSED|ETIMEDOUT|Connection terminated unexpectedly/i.test(msg)
+  ) {
+    return { statusCode: 503, message: 'Database connection is temporarily unavailable. Please try again in a moment.' }
+  }
+
+  // Handle PostgreSQL / Prisma invalid enum or missing column errors cleanly
+  if (code === '22P02' || /invalid input value for enum/i.test(msg)) {
+    return { statusCode: 400, message: 'One of the selected options is not supported by the database configuration. Please choose a different option.' }
+  }
+  if (code === 'P2022' || /column .* does not exist/i.test(msg)) {
+    return { statusCode: 500, message: 'A database schema update is pending. Please contact the system administrator.' }
+  }
+
+  // Scrub raw Prisma invocation / stack text so internals never leak to UI
+  if (/Invalid `[^`]+` invocation|PrismaClient|ConnectorError|PostgresError|Unknown field `|Unknown argument `/i.test(msg)) {
+    return { statusCode: fallbackStatus >= 400 && fallbackStatus < 500 ? fallbackStatus : 400, message: 'Unable to save record due to invalid or conflicting data. Please check your entries and try again.' }
+  }
+
+  return null
+}
+
 function sendJson(res, statusCode, data, reqHeaders = {}) {
-  // In production, never leak raw internal/DB error text to clients on 5xx responses.
-  // Handlers throughout the app pass `{ success:false, message: err.message }`; scrub it here
-  // centrally so a single point enforces the policy without touching every handler.
-  if (process.env.NODE_ENV === 'production' && statusCode >= 500 && data && typeof data === 'object' && data.success === false) {
-    if (data.message && data.message !== 'Internal server error') {
+  // Translate raw Prisma/DB errors centrally so no route ever leaks raw stack snippets to the UI
+  if (statusCode >= 400 && data && typeof data === 'object' && data.success === false && typeof data.message === 'string') {
+    const friendly = formatFriendlyError({ message: data.message, code: data.code, meta: data.meta }, statusCode)
+    if (friendly) {
+      console.error('[server-error-scrubbed]', statusCode, data.message)
+      statusCode = friendly.statusCode
+      data = {
+        ...data,
+        message: friendly.message,
+        ...(friendly.field && !data.field ? { field: friendly.field } : {}),
+        ...(friendly.fieldErrors && !data.fieldErrors ? { fieldErrors: friendly.fieldErrors } : {}),
+      }
+    } else if (statusCode >= 500 && data.message !== 'Internal server error' && /\/|\\\\|at\s+\w+\s+\(|Error:/i.test(data.message)) {
       console.error('[server-error]', statusCode, data.message)
-      data = { ...data, message: 'Internal server error' }
+      data = { ...data, message: 'Something went wrong while processing your request. Please try again.' }
+    } else if (process.env.NODE_ENV === 'production' && statusCode >= 500 && data.message !== 'Internal server error') {
+      console.error('[server-error]', statusCode, data.message)
+      data = { ...data, message: 'Something went wrong on our end. Please try again shortly.' }
     }
   }
   const corsOrigin = getCorsOrigin(reqHeaders)
@@ -362,6 +449,18 @@ function sanitizeObject(obj) {
 }
 
 function sendError(res, error, reqHeaders = {}) {
+  const friendly = formatFriendlyError(error, error.statusCode || error.status || 500)
+  if (friendly) {
+    console.error('[server-error-translated]', friendly.statusCode, error?.code || '', error?.message || '')
+    sendJson(res, friendly.statusCode, {
+      success: false,
+      message: friendly.message,
+      ...(friendly.field ? { field: friendly.field } : {}),
+      ...(friendly.fieldErrors ? { fieldErrors: friendly.fieldErrors } : {}),
+    }, reqHeaders)
+    return
+  }
+
   const statusCode = error.statusCode || error.status || 500
   // Intentional client errors (4xx set by our own authError/validation) carry a safe,
   // user-facing message. Unexpected server errors (5xx) must not leak internals to clients.
@@ -372,11 +471,14 @@ function sendError(res, error, reqHeaders = {}) {
   } else {
     // Log the real error server-side; return a generic message to the client.
     console.error('[server-error]', statusCode, error?.message, error?.stack || '')
-    message = process.env.NODE_ENV === 'production'
-      ? 'Internal server error'
-      : (error.message || 'Internal server error')
+    message = 'Something went wrong while processing your request. Please try again.'
   }
-  sendJson(res, statusCode, { success: false, message }, reqHeaders)
+  sendJson(res, statusCode, {
+    success: false,
+    message,
+    ...(error?.field ? { field: error.field } : {}),
+    ...(error?.fieldErrors ? { fieldErrors: error.fieldErrors } : {}),
+  }, reqHeaders)
 }
 
 // ── Payment security audit logging ───────────────────────────────────────────
@@ -1080,6 +1182,9 @@ async function routeRequest(req, res) {
             ],
           },
           include: {
+            team: { select: { id: true, name: true } },
+            leadingTeam: { select: { name: true } },
+            employeeProfile: { select: { department: true } },
             internAssignments: {
               where: { status: 'ACTIVE' },
               orderBy: { allocatedAt: 'desc' },
@@ -1162,6 +1267,9 @@ async function routeRequest(req, res) {
       const cookieFlags = `Path=/; Max-Age=86400; SameSite=Strict;${isProduction ? ' Secure;' : ''} HttpOnly`
       res.setHeader('Set-Cookie', `crm_access_token=${token}; ${cookieFlags}`)
 
+      const { isLeadGenUser } = require('./services/lead-gen-directory')
+      const computedIsLeadGen = Boolean(user.isLeadGen) || isLeadGenUser(user)
+
       sendJson(res, 200, {
         success: true,
         token,
@@ -1182,6 +1290,10 @@ async function routeRequest(req, res) {
           mustChangePassword: Boolean(user.mustChangePassword),
           designation: user.designation,
           specialization: user.specialization,
+          department: user.employeeProfile?.department || null,
+          teamId: user.teamId || null,
+          teamName: user.team?.name || user.leadingTeam?.name || null,
+          isLeadGen: computedIsLeadGen,
           avatarUrl: user.avatarUrl || null,
         }
       })
@@ -4457,15 +4569,27 @@ async function routeRequest(req, res) {
     try {
       const result = await listTeamLeaders(prisma)
       if (result.teamLeaders) {
-        result.teamLeaders = result.teamLeaders.filter(tl => {
-          if (DEMO_EMAILS.includes(tl.email)) return false
-          if (salesOnly) {
-            const role = String(tl.role || '').toUpperCase()
-            if (['LEAD_GEN_TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'].includes(role)) return false
-            if (isLeadGenUser({ role, email: tl.email, employeeId: tl.employeeId, designation: tl.designation, team: { name: tl.teamName } })) return false
-          }
-          return true
-        })
+        result.teamLeaders = result.teamLeaders
+          .filter(tl => {
+            if (DEMO_EMAILS.includes(tl.email)) return false
+            if (salesOnly) {
+              const role = String(tl.role || '').toUpperCase()
+              if (['LEAD_GEN_TEAM_LEADER', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD'].includes(role)) return false
+              if (isLeadGenUser({ role, email: tl.email, employeeId: tl.employeeId, designation: tl.designation, team: { name: tl.teamName } })) return false
+            }
+            return true
+          })
+          .map(tl => ({
+            ...tl,
+            isLeadGen: isLeadGenUser({
+              role: tl.role,
+              email: tl.email,
+              employeeId: tl.employeeId,
+              designation: tl.designation,
+              specialization: tl.specialization,
+              team: { name: tl.teamName },
+            }),
+          }))
       }
       sendJson(res, 200, result)
     } catch {
@@ -6219,8 +6343,12 @@ async function routeRequest(req, res) {
       return
     }
 
-    // Temporary intern credential password change
-    if (actor.isTemporary) {
+    // Local PostgreSQL password change (temporary interns, converted employees, and local-auth staff)
+    if (actor.isTemporary || actor.passwordHash) {
+      if (!actor.passwordHash) {
+        sendJson(res, 400, { success: false, message: 'No password set. Please contact your administrator.' })
+        return
+      }
       const bcrypt = require('bcryptjs')
       const isMatch = await bcrypt.compare(currentPassword, actor.passwordHash)
       if (!isMatch) {
@@ -6229,19 +6357,26 @@ async function routeRequest(req, res) {
       }
       const newHash = await bcrypt.hash(newPassword, 10)
 
-      // Intern login ID remains permanently in the format internXXX@adyapan.com
-      const systemEmail = getSystemEmailForCode(actor.internCode) || actor.email
+      // Temporary intern login ID remains internXXX@adyapan.com; permanent employees keep their work email
+      const targetEmail = actor.isTemporary
+        ? (getSystemEmailForCode(actor.internCode) || actor.email)
+        : actor.email
 
       const updatedUser = await prisma.user.update({
         where: { id: actor.id },
         data: {
-          email: systemEmail,
+          ...(actor.isTemporary ? { email: targetEmail } : {}),
           passwordHash: newHash,
           mustChangePassword: false,
         },
       })
 
-      // Issue fresh JWT token reflecting the updated personal email
+      // Non-blocking sync to Firebase/Supabase for permanent accounts when external auth is configured
+      if (!actor.isTemporary) {
+        syncPassword(updatedUser.email, newPassword, 'crm').catch(() => {})
+      }
+
+      // Issue fresh JWT token reflecting updated user state
       const jwt = require('jsonwebtoken')
       const freshToken = jwt.sign(
         { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role, name: updatedUser.name },
@@ -6257,7 +6392,7 @@ async function routeRequest(req, res) {
         success: true,
         token: freshToken,
         message: 'Password updated successfully.',
-        newEmail: systemEmail,
+        newEmail: targetEmail,
         user: {
           id: updatedUser.id,
           name: updatedUser.name,
@@ -6268,10 +6403,13 @@ async function routeRequest(req, res) {
       return
     }
 
+    // Legacy external-auth fallback (accounts without a local passwordHash)
     const result = await changePasswordFromCRM(actor.email, currentPassword, newPassword)
+    const bcrypt = require('bcryptjs')
+    const newHash = await bcrypt.hash(newPassword, 10)
     await prisma.user.update({
       where: { id: actor.id },
-      data: { mustChangePassword: false },
+      data: { passwordHash: newHash, mustChangePassword: false },
     }).catch(() => {})
     sendJson(res, 200, { success: true, message: 'Password updated in both CRM and mobile app', details: result })
     return

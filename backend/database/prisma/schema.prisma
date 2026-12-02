@@ -38,7 +38,7 @@ model User {
   Announcement        Announcement[]
   AttendanceRecord    AttendanceRecord[]
   EmployeeDocument    EmployeeDocument[]
-  EmployeeProfile     EmployeeProfile?
+  employeeProfile     EmployeeProfile?
   enrollmentsSold     Enrollment[]
   JobOpening          JobOpening[]
   Lead                Lead[]

@@ -15,9 +15,23 @@ const DOCUMENT_STATUSES = ['ACTIVE', 'EXPIRED', 'PENDING_REVIEW']
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
 const EMPLOYMENT_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN']
 
-function badRequest(message) {
+function badRequest(message, field = null) {
   const error = new Error(message)
   error.statusCode = 400
+  if (field) {
+    error.field = field
+    error.fieldErrors = { [field]: message }
+  }
+  throw error
+}
+
+function conflict(message, field = null) {
+  const error = new Error(message)
+  error.statusCode = 409
+  if (field) {
+    error.field = field
+    error.fieldErrors = { [field]: message }
+  }
   throw error
 }
 
@@ -28,8 +42,30 @@ function notFound(message) {
 }
 
 function required(value, field) {
-  if (typeof value !== 'string' || !value.trim()) badRequest(`${field} is required`)
+  if (typeof value !== 'string' || !value.trim()) badRequest(`${field} is required`, field)
   return value.trim()
+}
+
+function normalizePhone10(value, field = 'mobile') {
+  const raw = required(String(value || ''), field).replace(/\D/g, '')
+  let normalized = raw
+  if (normalized.length === 11 && normalized.startsWith('0')) {
+    normalized = normalized.slice(1)
+  } else if (normalized.length === 12 && normalized.startsWith('91')) {
+    normalized = normalized.slice(2)
+  }
+  if (!/^\d{10}$/.test(normalized)) {
+    badRequest('Please enter a valid 10-digit mobile number.', field)
+  }
+  return normalized
+}
+
+function validateEmailAddress(value, field = 'email') {
+  const cleaned = required(value, field).toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+    badRequest('Please enter a valid email address.', field)
+  }
+  return cleaned
 }
 
 function optional(value) {
@@ -40,54 +76,57 @@ function optional(value) {
 function numberValue(value, field, fallback = 0) {
   if (value === undefined || value === null || value === '') return fallback
   const parsed = Number(value)
-  if (!Number.isFinite(parsed)) badRequest(`${field} must be a valid number`)
+  if (!Number.isFinite(parsed)) badRequest(`${field} must be a valid number`, field)
   return parsed
 }
 
 function integerValue(value, field, fallback = 0) {
   const parsed = numberValue(value, field, fallback)
-  if (!Number.isInteger(parsed)) badRequest(`${field} must be a whole number`)
+  if (!Number.isInteger(parsed)) badRequest(`${field} must be a whole number`, field)
   return parsed
 }
 
 function dateValue(value, field, nullable = false) {
   if (!value) {
     if (nullable) return null
-    badRequest(`${field} is required`)
+    badRequest(`${field} is required`, field)
   }
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) badRequest(`${field} must be a valid date`)
+  if (Number.isNaN(date.getTime())) badRequest(`${field} must be a valid date`, field)
   return date
 }
 
 function calendarDate(value, field = 'date') {
   const raw = required(String(value || ''), field)
   const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  if (!match) badRequest(`${field} must use YYYY-MM-DD format`)
+  if (!match) badRequest(`${field} must use YYYY-MM-DD format`, field)
   return new Date(`${match[1]}-${match[2]}-${match[3]}T00:00:00.000Z`)
 }
 
 function monthDate(value) {
   const raw = required(String(value || ''), 'payrollMonth')
   const match = raw.match(/^(\d{4})-(\d{2})/)
-  if (!match) badRequest('payrollMonth must use YYYY-MM format')
+  if (!match) badRequest('payrollMonth must use YYYY-MM format', 'payrollMonth')
   return new Date(`${match[1]}-${match[2]}-01T00:00:00.000Z`)
 }
 
 function enumValue(value, allowed, field, fallback) {
   const normalized = String(value || fallback || '').trim().toUpperCase()
-  if (!allowed.includes(normalized)) badRequest(`${field} is invalid`)
+  if (!allowed.includes(normalized)) badRequest(`${field} is invalid`, field)
   return normalized
 }
 
 // Demo/test account emails — hidden from all views
 const DEMO_EMAILS = ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demohr@gmail.com', 'demomanager@gmail.com', 'demooperation@gmail.com']
 
-function employeeWhere() {
+function employeeWhere(includeLeadGenTl = true) {
   // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
   // not staff members, and should not appear in HR/employee views.
   // Also exclude demo/test accounts.
-  return { role: { in: ['HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
+  const roles = includeLeadGenTl
+    ? ['HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
+    : ['HR', 'TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD']
+  return { role: { in: roles }, email: { notIn: DEMO_EMAILS } }
 }
 
 function normalizeEmployeeInput(input) {
@@ -113,19 +152,31 @@ function normalizeEmployeeInput(input) {
     }
   }
   if (rawRole === 'LEAD_GEN_TEAM_LEADER') {
+    const dept = optional(input.department) || 'Lead Generation'
+    const desig = optional(input.designation) || 'Lead Gen Team Leader'
+    const spec = optional(input.specialization)
+    const hasLeadGenTag = `${dept} ${desig} ${spec || ''}`.toLowerCase().includes('lead gen')
     return {
       ...input,
-      role: 'LEAD_GEN_TEAM_LEADER',
-      designation: optional(input.designation) || 'Lead Gen Team Leader',
-      department: optional(input.department) || 'Lead Generation',
+      role: 'TEAM_LEADER',
+      designation: desig,
+      department: dept,
+      specialization: hasLeadGenTag ? spec : (spec || 'Lead Generation'),
       teamName: optional(input.teamName) || 'Lead Generation',
+    }
+  }
+  if (rawRole === 'TEAM_LEADER') {
+    const spec = optional(input.specialization)
+    return {
+      ...input,
+      specialization: spec && spec.toLowerCase().includes('lead gen') ? null : spec,
     }
   }
   return input
 }
 
 function employeeShape(user) {
-  const profile = user.EmployeeProfile
+  const profile = user.employeeProfile || user.EmployeeProfile
   return {
     id: user.id,
     name: user.name,
@@ -167,15 +218,30 @@ function employeeShape(user) {
 }
 
 async function listEmployeeRows(prisma) {
-  return prisma.user.findMany({
-    where: employeeWhere(),
-    include: {
-      EmployeeProfile: true,
-      leadingTeam: true,
-      team: { include: { teamLeader: true } },
-    },
-    orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-  })
+  try {
+    return await prisma.user.findMany({
+      where: employeeWhere(true),
+      include: {
+        employeeProfile: true,
+        leadingTeam: true,
+        team: { include: { teamLeader: true } },
+      },
+      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+    })
+  } catch (err) {
+    if (String(err?.message || '').includes('LEAD_GEN_TEAM_LEADER') || String(err?.message || '').includes('22P02')) {
+      return await prisma.user.findMany({
+        where: employeeWhere(false),
+        include: {
+          employeeProfile: true,
+          leadingTeam: true,
+          team: { include: { teamLeader: true } },
+        },
+        orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+      })
+    }
+    throw err
+  }
 }
 
 async function getEmployees(prisma) {
@@ -208,13 +274,33 @@ async function getEmployees(prisma) {
 async function createEmployee(prisma, rawInput) {
   const input = normalizeEmployeeInput(rawInput)
   const name = required(input.name, 'name')
-  const email = required(input.email, 'email').toLowerCase()
-  const mobile = required(input.mobile, 'mobile').replace(/\D/g, '')
+  const email = validateEmailAddress(input.email, 'email')
+  const mobile = normalizePhone10(input.mobile, 'mobile')
   const password = required(input.password, 'password')
   const role = enumValue(input.role, EMPLOYEE_ROLES, 'role', 'SALES_MEMBER')
   const employmentType = enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME')
+  const employeeId = optional(input.employeeId)
+  const baseSalary = numberValue(input.baseSalary, 'baseSalary')
 
-  if (password.length < 8) badRequest('password must contain at least 8 characters')
+  if (password.length < 8) badRequest('Password must contain at least 8 characters.', 'password')
+  if (baseSalary < 0) badRequest('Base salary cannot be negative.', 'baseSalary')
+  if ((role === 'TEAM_LEADER' || role === 'LEAD_GEN_TEAM_LEADER') && !optional(input.teamName)) {
+    badRequest('Team name is required for Team Leaders.', 'teamName')
+  }
+
+  // Pre-check duplicates cleanly so users receive immediate field-specific feedback
+  if (prisma.user?.findFirst) {
+    const existingEmail = await prisma.user.findFirst({ where: { email }, select: { id: true } })
+    if (existingEmail) conflict('An account with this email address already exists. Please use a different email.', 'email')
+
+    const existingMobile = await prisma.user.findFirst({ where: { mobile }, select: { id: true } })
+    if (existingMobile) conflict('An account with this mobile number already exists. Please use a different mobile number.', 'mobile')
+
+    if (employeeId) {
+      const existingEmpId = await prisma.user.findFirst({ where: { employeeId }, select: { id: true } })
+      if (existingEmpId) conflict('An employee with this Employee ID already exists. Please use a unique Employee ID.', 'employeeId')
+    }
+  }
 
   const result = await prisma.$transaction(async tx => {
     let user = await tx.user.create({
@@ -222,14 +308,14 @@ async function createEmployee(prisma, rawInput) {
         name,
         email,
         mobile,
-        employeeId: optional(input.employeeId),
+        employeeId,
         designation: optional(input.designation),
         specialization: optional(input.specialization),
         joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : new Date(),
         role,
         teamId: (role === 'SALES_MEMBER' || role === 'TECH') ? optional(input.teamId) : null,
         isActive: input.isActive !== false,
-        EmployeeProfile: {
+        employeeProfile: {
           create: {
             id: crypto.randomUUID(),
             department: required(input.department || input.specialization || input.designation || 'General', 'department'),
@@ -241,7 +327,7 @@ async function createEmployee(prisma, rawInput) {
             emergencyContactName: optional(input.emergencyContactName),
             emergencyContactPhone: optional(input.emergencyContactPhone),
             employmentType,
-            baseSalary: numberValue(input.baseSalary, 'baseSalary'),
+            baseSalary,
             bankName: optional(input.bankName),
             bankAccountNumber: optional(input.bankAccountNumber),
             bankIfsc: optional(input.bankIfsc),
@@ -272,7 +358,7 @@ async function createEmployee(prisma, rawInput) {
     user = await tx.user.findUnique({
       where: { id: user.id },
       include: {
-        EmployeeProfile: true,
+        employeeProfile: true,
         leadingTeam: true,
         team: { include: { teamLeader: true } },
       },
@@ -322,6 +408,9 @@ async function updateEmployee(prisma, id, rawInput) {
   const existing = await prisma.user.findUnique({ where: { id } })
   if (!existing || !EMPLOYEE_ROLES.includes(existing.role)) notFound('Employee not found')
 
+  const baseSalary = numberValue(input.baseSalary, 'baseSalary')
+  if (baseSalary < 0) badRequest('Base salary cannot be negative.', 'baseSalary')
+
   const profileData = {
     department: required(input.department || input.specialization || input.designation || 'General', 'department'),
     dateOfBirth: input.dateOfBirth ? dateValue(input.dateOfBirth, 'dateOfBirth') : null,
@@ -332,7 +421,7 @@ async function updateEmployee(prisma, id, rawInput) {
     emergencyContactName: optional(input.emergencyContactName),
     emergencyContactPhone: optional(input.emergencyContactPhone),
     employmentType: enumValue(input.employmentType, EMPLOYMENT_TYPES, 'employmentType', 'FULL_TIME'),
-    baseSalary: numberValue(input.baseSalary, 'baseSalary'),
+    baseSalary,
     bankName: optional(input.bankName),
     bankAccountNumber: optional(input.bankAccountNumber),
     bankIfsc: optional(input.bankIfsc),
@@ -345,10 +434,22 @@ async function updateEmployee(prisma, id, rawInput) {
   // and reject if another user already owns it.
   let emailUpdate = {}
   if (input.email && String(input.email).trim().toLowerCase() !== existing.email) {
-    const newEmail = String(input.email).trim().toLowerCase()
-    const clash = await prisma.user.findUnique({ where: { email: newEmail } })
-    if (clash && clash.id !== id) badRequest('Another account already uses this email')
+    const newEmail = validateEmailAddress(input.email, 'email')
+    const clash = prisma.user?.findFirst ? await prisma.user.findFirst({ where: { email: newEmail }, select: { id: true } }) : null
+    if (clash && clash.id !== id) conflict('An account with this email address already exists. Please use a different email.', 'email')
     emailUpdate = { email: newEmail }
+  }
+
+  const nextMobile = normalizePhone10(input.mobile || existing.mobile, 'mobile')
+  if (nextMobile !== existing.mobile && prisma.user?.findFirst) {
+    const mobileClash = await prisma.user.findFirst({ where: { mobile: nextMobile }, select: { id: true } })
+    if (mobileClash && mobileClash.id !== id) conflict('An account with this mobile number already exists. Please use a different mobile number.', 'mobile')
+  }
+
+  const nextEmployeeId = optional(input.employeeId)
+  if (nextEmployeeId && nextEmployeeId !== existing.employeeId && prisma.user?.findFirst) {
+    const empIdClash = await prisma.user.findFirst({ where: { employeeId: nextEmployeeId }, select: { id: true } })
+    if (empIdClash && empIdClash.id !== id) conflict('An employee with this Employee ID already exists. Please use a unique Employee ID.', 'employeeId')
   }
 
   const user = await prisma.user.update({
@@ -356,15 +457,15 @@ async function updateEmployee(prisma, id, rawInput) {
     data: {
       ...emailUpdate,
       name: required(input.name || existing.name, 'name'),
-      mobile: required(input.mobile || existing.mobile, 'mobile').replace(/\D/g, ''),
-      employeeId: optional(input.employeeId),
+      mobile: nextMobile,
+      employeeId: nextEmployeeId,
       designation: optional(input.designation),
       specialization: optional(input.specialization),
       joiningDate: input.joiningDate ? dateValue(input.joiningDate, 'joiningDate') : existing.joiningDate,
       teamId: input.teamId !== undefined ? (input.teamId || null) : existing.teamId,
       isActive: input.isActive !== false,
       ...(input.role && input.role !== existing.role && EMPLOYEE_ROLES.includes(input.role) ? { role: input.role } : {}),
-      EmployeeProfile: {
+      employeeProfile: {
         upsert: {
           create: { id: crypto.randomUUID(), ...profileData, updatedAt: new Date() },
           update: profileData,
@@ -372,14 +473,15 @@ async function updateEmployee(prisma, id, rawInput) {
       },
     },
     include: {
-      EmployeeProfile: true,
+      employeeProfile: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
     },
   })
 
   // Update training & probation fields via raw SQL (these columns may not be in generated Prisma client yet)
-  if (user.EmployeeProfile) {
+  const userProfile = user.employeeProfile || user.EmployeeProfile
+  if (userProfile) {
     await prisma.$executeRawUnsafe(
       `UPDATE "EmployeeProfile" SET "onboardingDate" = $1, "ojtStartDate" = $2, "ojtEndDate" = $3, "trainingStartDate" = $4, "trainingEndDate" = $5, "probationPeriod" = $6 WHERE "id" = $7`,
       input.onboardingDate ? dateValue(input.onboardingDate, 'onboardingDate') : null,
@@ -388,7 +490,7 @@ async function updateEmployee(prisma, id, rawInput) {
       input.trainingStartDate ? dateValue(input.trainingStartDate, 'trainingStartDate') : null,
       input.trainingEndDate ? dateValue(input.trainingEndDate, 'trainingEndDate') : null,
       optional(input.probationPeriod) || null,
-      user.EmployeeProfile.id,
+      userProfile.id,
     )
   }
 
@@ -396,7 +498,7 @@ async function updateEmployee(prisma, id, rawInput) {
   const updated = await prisma.user.findUnique({
     where: { id },
     include: {
-      EmployeeProfile: true,
+      employeeProfile: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
     },
@@ -477,7 +579,7 @@ async function getDashboard(prisma) {
       select: { dateOfBirth: true },
     }),
     prisma.performanceReview.findMany({
-      include: { user: { include: { EmployeeProfile: true } } },
+      include: { user: { include: { employeeProfile: true } } },
       orderBy: [{ overallScore: 'desc' }, { createdAt: 'desc' }],
       take: 5,
     }),
@@ -490,7 +592,7 @@ async function getDashboard(prisma) {
     prisma.user.findMany({
       where: employeeWhere(),
       include: {
-        EmployeeProfile: true,
+        employeeProfile: true,
         leadingTeam: true,
         team: { include: { teamLeader: true } },
       },
@@ -531,7 +633,7 @@ async function getDashboard(prisma) {
       id: review.id,
       employeeId: review.userId,
       name: review.user.name,
-      department: review.user.EmployeeProfile?.department || review.user.specialization || 'General',
+      department: review.user.employeeProfile?.department || review.user.EmployeeProfile?.department || review.user.specialization || 'General',
       overallScore: review.overallScore,
       reviewPeriod: review.reviewPeriod,
     })),
@@ -559,7 +661,7 @@ async function getAttendance(prisma, query) {
       ...(date ? { date } : {}),
       ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
     },
-    include: { User: { include: { EmployeeProfile: true } } },
+    include: { User: { include: { employeeProfile: true } } },
     orderBy: [{ date: 'desc' }, { User: { name: 'asc' } }],
   })
   return {
@@ -569,7 +671,7 @@ async function getAttendance(prisma, query) {
       employeeName: row.User.name,
       employeeCode: row.User.employeeId,
       firebaseUid: row.User.firebaseUid,
-      department: row.User.EmployeeProfile?.department || row.User.specialization || 'General',
+      department: row.User.employeeProfile?.department || row.User.EmployeeProfile?.department || row.User.specialization || 'General',
     })),
   }
 }
@@ -589,7 +691,7 @@ async function saveAttendance(prisma, input) {
     where: { userId_date: { userId, date } },
     create: { id: crypto.randomUUID(), userId, date, status, checkIn, checkOut, workMinutes, notes: optional(input.notes), updatedAt: new Date() },
     update: { status, checkIn, checkOut, workMinutes, notes: optional(input.notes) },
-    include: { User: { include: { EmployeeProfile: true } } },
+    include: { User: { include: { employeeProfile: true } } },
   })
 
   // Mirror the change to Firebase so the mobile app stays in sync.
@@ -615,7 +717,7 @@ async function saveAttendance(prisma, input) {
       employeeName: record.User.name,
       employeeCode: record.User.employeeId,
       firebaseUid: record.User.firebaseUid,
-      department: record.User.EmployeeProfile?.department || record.User.specialization || 'General',
+      department: record.User.employeeProfile?.department || record.User.EmployeeProfile?.department || record.User.specialization || 'General',
     },
   }
 }
@@ -923,7 +1025,7 @@ async function getPayroll(prisma, query) {
   const [rows, users] = await Promise.all([
     prisma.payrollRecord.findMany({
       where: month ? { payrollMonth: month } : {},
-      include: { User: { include: { EmployeeProfile: true } } },
+      include: { User: { include: { employeeProfile: true } } },
       orderBy: [{ payrollMonth: 'desc' }, { User: { name: 'asc' } }],
     }),
     query.month ? listEmployeeRows(prisma) : Promise.resolve([]),
@@ -955,7 +1057,7 @@ async function getPayroll(prisma, query) {
       salesMilestoneBonus: Number(row.salesMilestoneBonus || 0),
       employeeName: row.User.name,
       employeeCode: row.User.employeeId,
-      department: row.User.EmployeeProfile?.department || row.User.specialization || 'General',
+      department: row.User.employeeProfile?.department || row.User.EmployeeProfile?.department || row.User.specialization || 'General',
     })),
     salesSummaryByUser: Object.fromEntries(salesMetricsByUser.entries()),
   }
@@ -967,10 +1069,10 @@ async function savePayroll(prisma, input) {
   const payrollMonth = monthDate(input.payrollMonth)
   const employee = await prisma.user.findFirst({
     where: { id: userId, role: { in: EMPLOYEE_ROLES } },
-    include: { EmployeeProfile: true },
+    include: { employeeProfile: true },
   })
   if (!employee) notFound('Employee not found')
-  const baseSalary = numberValue(input.baseSalary, 'baseSalary', Number(employee.EmployeeProfile?.baseSalary || 0))
+  const baseSalary = numberValue(input.baseSalary, 'baseSalary', Number(employee.employeeProfile?.baseSalary || employee.EmployeeProfile?.baseSalary || 0))
   const bonus = numberValue(input.bonus, 'bonus')
   const deductions = numberValue(input.deductions, 'deductions')
   const netSalary = baseSalary + bonus - deductions
@@ -1010,7 +1112,7 @@ async function syncSalesPayroll(prisma, monthStr) {
   const users = await prisma.user.findMany({
     where: { ...employeeWhere(), isActive: true },
     include: {
-      EmployeeProfile: true,
+      employeeProfile: true,
       AttendanceRecord: { where: { date: { gte: monthStart, lte: monthEnd } } },
     },
   })
@@ -1027,11 +1129,12 @@ async function syncSalesPayroll(prisma, monthStr) {
     if (existing && (existing.status === 'PAID' || existing.status === 'PROCESSING')) continue
 
     const salesMetrics = salesMetricsByUser.get(user.id) || null
+    const profileData = user.employeeProfile || user.EmployeeProfile || {}
     const profileInput = {
-      ...(user.EmployeeProfile || {}),
-      baseSalary: user.EmployeeProfile?.baseSalary || 0,
-      gender: user.EmployeeProfile?.gender || 'Male',
-      employmentType: user.EmployeeProfile?.employmentType || 'FULL_TIME',
+      ...profileData,
+      baseSalary: profileData.baseSalary || 0,
+      gender: profileData.gender || 'Male',
+      employmentType: profileData.employmentType || 'FULL_TIME',
       User: user,
       userId: user.id,
     }
@@ -1156,7 +1259,7 @@ async function deleteDocument(prisma, id) {
 
 async function getPerformance(prisma) {
   const rows = await prisma.performanceReview.findMany({
-    include: { user: { include: { EmployeeProfile: true } }, reviewer: true },
+    include: { user: { include: { employeeProfile: true } }, reviewer: true },
     orderBy: [{ reviewPeriod: 'desc' }, { overallScore: 'desc' }],
   })
   return {
@@ -1166,7 +1269,7 @@ async function getPerformance(prisma) {
       managerRating: Number(row.managerRating),
       employeeName: row.user.name,
       employeeCode: row.user.employeeId,
-      department: row.user.EmployeeProfile?.department || row.user.specialization || 'General',
+      department: row.user.employeeProfile?.department || row.user.EmployeeProfile?.department || row.user.specialization || 'General',
       reviewerName: row.reviewer.name,
     })),
   }

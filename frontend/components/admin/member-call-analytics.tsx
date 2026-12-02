@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { X, RefreshCw, Phone, TrendingUp, Users, Clock, BarChart3, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, Legend } from 'recharts'
 type ReportRange = 'daily' | 'weekly' | 'monthly'
@@ -46,7 +47,7 @@ function MemberAnalyticsModal({ memberId, memberName, onClose }: { memberId: str
       else { const sH1 = (availFirst / scaledH) * imgHeight; const s1 = document.createElement('canvas'); s1.width = imgWidth; s1.height = sH1; const c1 = s1.getContext('2d'); if (c1) { c1.drawImage(canvas, 0, 0, imgWidth, sH1, 0, 0, imgWidth, sH1); pdf.addImage(s1.toDataURL('image/png'), 'PNG', margin, contentStartY, contentWidth, availFirst) }; let yOff = sH1; const pgH = pdfHeight - 20; while (yOff < imgHeight) { pdf.addPage(); const sH = Math.min((pgH / scaledH) * imgHeight, imgHeight - yOff); const dH = (sH / imgHeight) * scaledH; const sc = document.createElement('canvas'); sc.width = imgWidth; sc.height = sH; const cx = sc.getContext('2d'); if (cx) { cx.drawImage(canvas, 0, yOff, imgWidth, sH, 0, 0, imgWidth, sH); pdf.addImage(sc.toDataURL('image/png'), 'PNG', margin, 10, contentWidth, dH) }; yOff += sH } }
       const pgCount = pdf.getNumberOfPages(); for (let i = 1; i <= pgCount; i++) { pdf.setPage(i); pdf.setFontSize(7); pdf.setTextColor(156, 163, 175); pdf.text('Adyapan CRM - Confidential', margin, pdfHeight - 4); pdf.text(`Page ${i} of ${pgCount}`, pdfWidth - margin, pdfHeight - 4, { align: 'right' }) }
       pdf.save(`Adyapan-Call-Report-${memberName.replace(/\s+/g, '-')}-${range === 'monthly' ? selectedMonth : range}-${new Date().toISOString().split('T')[0]}.pdf`)
-    } catch (e) { console.error('PDF failed:', e); alert('PDF download failed.') } finally { setDownloading(false) }
+    } catch (e) { console.error('PDF failed:', e); toast.error('PDF download failed. Please try again.') } finally { setDownloading(false) }
   }
   const now = new Date()
   let startDate: Date; let endDate: Date = now

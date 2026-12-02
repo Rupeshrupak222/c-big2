@@ -16,7 +16,7 @@ function isLeadGenUser(user) {
     user.designation,
     user.specialization,
     user.department,
-    user.EmployeeProfile?.department,
+    user.employeeProfile?.department || user.EmployeeProfile?.department,
     user.team?.name,
     user.leadingTeam?.name,
     user.teamName,
@@ -28,11 +28,13 @@ function isLeadGenUser(user) {
  * Map a DB User record to a normalized Lead Gen directory entry.
  */
 function mapUserToLeadGenEntry(u) {
-  const code = String(u.employeeId || u.id || '').trim().toUpperCase()
+  const code = String(u.employeeId || u.internCode || u.id || '').trim().toUpperCase()
   const isTl = u.role === 'TEAM_LEADER' || u.role === 'LEAD_GEN_TEAM_LEADER'
   return {
     id: u.id,
     code,
+    internCode: u.internCode || null,
+    isTemporary: Boolean(u.isTemporary),
     name: u.name,
     email: u.email,
     teamLeader: isTl ? u.name : (u.team?.teamLeader?.name || null),
@@ -58,10 +60,12 @@ async function getLeadGenDirectory(prisma) {
         name: true,
         email: true,
         employeeId: true,
+        internCode: true,
+        isTemporary: true,
         role: true,
         designation: true,
         specialization: true,
-        EmployeeProfile: { select: { department: true } },
+        employeeProfile: { select: { department: true } },
         team: { select: { name: true, teamLeader: { select: { name: true, employeeId: true } } } },
         leadingTeam: { select: { name: true } },
       },
@@ -85,9 +89,16 @@ function resolveLeadGen(input, entries = []) {
   const combined = Array.isArray(entries) ? entries : []
   const normalizedCode = raw.toUpperCase().replace(/\s+/g, '')
 
-  // 1. Direct code lookup (e.g., ADP1212)
+  // 1. Direct code lookup (e.g., ADP1212 or INT-001)
   const byCode = combined.find(e => e.code && e.code.toUpperCase() === normalizedCode)
   if (byCode) return { ...byCode }
+
+  // 1b. Dashless intern code lookup (e.g., INT001 -> INT-001)
+  if (/^INT\d{3,4}$/i.test(normalizedCode)) {
+    const dashedInternCode = `INT-${normalizedCode.slice(3)}`
+    const byInternCode = combined.find(e => e.code && e.code.toUpperCase() === dashedInternCode)
+    if (byInternCode) return { ...byInternCode }
+  }
 
   // 2. Numeric lookup (e.g., "1212" -> "ADP1212", "0988" -> "ADP0988")
   const withPrefix = `ADP${normalizedCode.replace(/^ADP/i, '')}`
@@ -160,7 +171,7 @@ async function canAccessLeadGenPortal(prisma, actor) {
           employeeId: true,
           designation: true,
           specialization: true,
-          EmployeeProfile: { select: { department: true } },
+          employeeProfile: { select: { department: true } },
           team: { select: { name: true } },
           leadingTeam: { select: { name: true } },
         },

@@ -4,6 +4,7 @@ import { Inter } from 'next/font/google'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AppLayout } from '@/components/layout/app-layout'
 import { SplashScreen } from '@/components/splash-screen'
+import { GlobalToastHost } from '@/components/ui/toast'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -32,6 +33,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <SplashScreen />
+          <GlobalToastHost />
           <AppLayout>
             {children}
           </AppLayout>

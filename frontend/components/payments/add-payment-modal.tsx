@@ -1,11 +1,24 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, CreditCard, IndianRupee, Loader2, UserPlus } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/form-field'
+import { toast } from '@/components/ui/toast'
 import { authFetch } from '@/lib/auth'
+import { extractFieldErrors, sanitizeErrorMessage, toApiError } from '@/lib/api-error'
 import { formatCurrency } from '@/lib/utils'
+import {
+  focusFirstInvalidField,
+  hasFieldErrors,
+  inputErrorClass,
+  normalizeMobile10,
+  validateEmail,
+  validateMobile,
+  validateNumber,
+  validateRequired,
+} from '@/lib/validation'
 
 type EnrollmentOption = {
   enrollmentId: string
@@ -56,6 +69,8 @@ export function AddPaymentModal({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement | null>(null)
 
   const [enrollments, setEnrollments] = useState<EnrollmentOption[]>([])
   const [courses, setCourses] = useState<CourseOption[]>([])
@@ -85,12 +100,13 @@ export function AddPaymentModal({
     if (!open) return
     setError('')
     setSuccessMsg('')
+    setFieldErrors({})
     let cancelled = false
     async function load() {
       setLoadingOptions(true)
       try {
         const res = await authFetch(`${endpointBase}/options`)
-        const json = await res.json()
+        const json = await res.json().catch(() => ({}))
         if (!cancelled && res.ok && json.success) {
           const enrollRows: EnrollmentOption[] = json.enrollments || []
           const courseRows: CourseOption[] = json.courses || []
@@ -112,10 +128,16 @@ export function AddPaymentModal({
             setSalespersonId(peopleRows[0].id)
           }
         } else if (!cancelled && !res.ok) {
-          setError(json.message || 'Could not load payment options.')
+          const msg = sanitizeErrorMessage(json.message, 'Could not load payment options.')
+          setError(msg)
+          toast.error(msg)
         }
-      } catch {
-        if (!cancelled) setError('Unable to reach server to load payment options.')
+      } catch (err) {
+        if (!cancelled) {
+          const msg = sanitizeErrorMessage(err, 'Unable to reach server to load payment options.')
+          setError(msg)
+          toast.error(msg)
+        }
       } finally {
         if (!cancelled) setLoadingOptions(false)
       }
@@ -143,8 +165,19 @@ export function AddPaymentModal({
     [enrollments, selectedEnrollmentId],
   )
 
+  function clearFieldError(name: string) {
+    setFieldErrors(prev => {
+      if (!prev[name]) return prev
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+  }
+
   function handleSelectEnrollment(id: string) {
     setSelectedEnrollmentId(id)
+    clearFieldError('selectedEnrollmentId')
+    clearFieldError('existingAmountPaid')
     const found = enrollments.find(e => e.enrollmentId === id)
     if (found) {
       setExistingAmountPaid(String(Math.max(0, Number(found.pendingAmount || 0))))
@@ -154,6 +187,9 @@ export function AddPaymentModal({
 
   function handleCourseChange(nextId: string) {
     setCourseId(nextId)
+    clearFieldError('courseId')
+    clearFieldError('totalCourseFee')
+    clearFieldError('newAmountPaid')
     const found = courses.find(c => c.id === nextId)
     if (found) {
       const price = String(found.price || '')
@@ -164,22 +200,81 @@ export function AddPaymentModal({
     }
   }
 
+  function validateForm(): Record<string, string> {
+    const errors: Record<string, string> = {}
+    if (mode === 'existing') {
+      if (!selectedEnrollmentId) {
+        errors.selectedEnrollmentId = 'Please select a pending student enrollment.'
+      }
+      const paidErr = validateNumber(existingAmountPaid, { label: 'Amount paid', required: true, min: 0 })
+      const discErr = validateNumber(existingDiscount || '0', { label: 'Additional discount', required: false, min: 0 })
+      if (paidErr) {
+        errors.existingAmountPaid = paidErr
+      } else {
+        const paid = Number(existingAmountPaid || 0)
+        const disc = Math.max(0, Number(existingDiscount || 0))
+        if (paid === 0 && disc === 0) {
+          errors.existingAmountPaid = 'Enter an amount paid or discount greater than 0.'
+        }
+      }
+      if (discErr) {
+        errors.existingDiscount = discErr
+      }
+    } else {
+      const nameErr = validateRequired(studentName, 'Student name')
+      if (nameErr) errors.studentName = nameErr
+
+      const mobErr = validateMobile(mobile, { required: true, label: 'Student mobile number' })
+      if (mobErr) errors.mobile = mobErr
+
+      const emailErr = validateEmail(email, { required: false })
+      if (emailErr) errors.email = emailErr
+
+      if (!courseId) {
+        errors.courseId = 'Please select a course from the catalog.'
+      }
+
+      const feeErr = validateNumber(totalCourseFee, { label: 'Total course fee', required: true, min: 1 })
+      if (feeErr) errors.totalCourseFee = feeErr
+
+      const discErr = validateNumber(newDiscount || '0', { label: 'Discount', required: false, min: 0 })
+      if (discErr) errors.newDiscount = discErr
+
+      const paidErr = validateNumber(newAmountPaid, { label: 'Amount paid', required: true, min: 1 })
+      if (paidErr) {
+        errors.newAmountPaid = paidErr
+      } else if (!feeErr && !discErr) {
+        const total = Number(totalCourseFee || 0)
+        const disc = Math.max(0, Number(newDiscount || 0))
+        const paid = Number(newAmountPaid || 0)
+        if (paid + disc > total) {
+          errors.newAmountPaid = 'Amount paid plus discount cannot exceed total course fee.'
+        }
+      }
+    }
+    return errors
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
     setSuccessMsg('')
+
+    const errors = validateForm()
+    setFieldErrors(errors)
+    if (hasFieldErrors(errors)) {
+      const firstMsg = Object.values(errors)[0] || 'Please check the highlighted fields.'
+      toast.warning(firstMsg)
+      focusFirstInvalidField(errors, formRef.current)
+      return
+    }
+
     setSubmitting(true)
     try {
       let payload: Record<string, unknown>
       if (mode === 'existing') {
-        if (!selectedEnrollmentId) {
-          throw new Error('Please select a pending student enrollment.')
-        }
         const paid = Number(existingAmountPaid || 0)
         const disc = Math.max(0, Number(existingDiscount || 0))
-        if (!Number.isFinite(paid) || paid < 0 || (paid === 0 && disc === 0)) {
-          throw new Error('Enter a valid amount paid.')
-        }
         payload = {
           enrollmentId: selectedEnrollmentId,
           amountPaid: paid,
@@ -188,16 +283,10 @@ export function AddPaymentModal({
           paidAt,
         }
       } else {
-        const cleanMobile = mobile.replace(/\D/g, '').slice(-10)
-        if (!studentName.trim()) throw new Error('Student name is required.')
-        if (!/^\d{10}$/.test(cleanMobile)) throw new Error('Enter a valid 10-digit student mobile number.')
-        if (!courseId) throw new Error('Please select a course.')
+        const cleanMobile = normalizeMobile10(mobile)
         const total = Number(totalCourseFee || 0)
         const disc = Math.max(0, Number(newDiscount || 0))
         const paid = Number(newAmountPaid || 0)
-        if (!Number.isFinite(total) || total <= 0) throw new Error('Course fee must be greater than 0.')
-        if (!Number.isFinite(paid) || paid <= 0) throw new Error('Amount paid must be greater than 0.')
-        if (paid + disc > total) throw new Error('Amount paid plus discount cannot exceed total course fee.')
         const courseObj = courses.find(c => c.id === courseId)
         payload = {
           studentName: studentName.trim(),
@@ -220,10 +309,12 @@ export function AddPaymentModal({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.success) {
-        throw new Error(json.message || 'Unable to record payment')
+        throw toApiError(json, res.status, 'Unable to record payment.')
       }
 
-      setSuccessMsg('Payment recorded and verified successfully.')
+      const okMsg = 'Payment recorded and verified successfully.'
+      setSuccessMsg(okMsg)
+      toast.success(okMsg)
       setStudentName('')
       setMobile('')
       setEmail('')
@@ -231,29 +322,46 @@ export function AddPaymentModal({
       setTotalCourseFee('')
       setNewDiscount('0')
       setNewAmountPaid('')
+      setFieldErrors({})
       onSuccess()
       setTimeout(() => {
         onClose()
         setSuccessMsg('')
       }, 700)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save payment')
+      const apiFields = extractFieldErrors(err)
+      if (Object.keys(apiFields).length > 0) {
+        const mapped: Record<string, string> = {}
+        for (const [k, v] of Object.entries(apiFields)) {
+          if (mode === 'existing' && k === 'amountPaid') mapped.existingAmountPaid = v
+          else if (mode === 'existing' && k === 'discount') mapped.existingDiscount = v
+          else if (mode === 'existing' && k === 'enrollmentId') mapped.selectedEnrollmentId = v
+          else if (mode === 'new' && k === 'amountPaid') mapped.newAmountPaid = v
+          else if (mode === 'new' && k === 'discount') mapped.newDiscount = v
+          else mapped[k] = v
+        }
+        setFieldErrors(mapped)
+        focusFirstInvalidField(mapped, formRef.current)
+      }
+      const msg = sanitizeErrorMessage(err, 'Unable to save payment.')
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSubmitting(false)
     }
   }
 
   const inputClass =
-    'h-10 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:focus:ring-orange-950'
+    'h-11 sm:h-10 w-full min-w-0 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-base sm:text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:focus:ring-orange-950'
 
   return (
     <Modal open={open} onClose={onClose} title="Add / Record Payment" size="lg">
-      <div className="max-h-[78vh] overflow-y-auto px-5 py-4 sm:px-6 space-y-4">
+      <div className="space-y-4">
         {/* Mode Switcher */}
-        <div className="flex gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 p-1 w-fit">
+        <div className="flex flex-wrap gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 p-1 w-full sm:w-fit">
           <button
             type="button"
-            onClick={() => { setMode('existing'); setError('') }}
+            onClick={() => { setMode('existing'); setError(''); setFieldErrors({}) }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
               mode === 'existing'
                 ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-sm'
@@ -265,7 +373,7 @@ export function AddPaymentModal({
           </button>
           <button
             type="button"
-            onClick={() => { setMode('new'); setError('') }}
+            onClick={() => { setMode('new'); setError(''); setFieldErrors({}) }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
               mode === 'new'
                 ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-sm'
@@ -277,7 +385,7 @@ export function AddPaymentModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-4">
           {mode === 'existing' ? (
             <>
               <label className="block space-y-1">
@@ -293,10 +401,11 @@ export function AddPaymentModal({
               <label className="block space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Select Enrollment with Pending Due *</span>
                 <select
-                  required
+                  data-field="selectedEnrollmentId"
+                  aria-invalid={Boolean(fieldErrors.selectedEnrollmentId)}
                   value={selectedEnrollmentId}
                   onChange={e => handleSelectEnrollment(e.target.value)}
-                  className={inputClass}
+                  className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.selectedEnrollmentId))}`}
                   disabled={loadingOptions}
                 >
                   <option value="">
@@ -312,6 +421,7 @@ export function AddPaymentModal({
                     </option>
                   ))}
                 </select>
+                <FieldError message={fieldErrors.selectedEnrollmentId} />
               </label>
 
               {selectedEnrollment && (
@@ -337,23 +447,28 @@ export function AddPaymentModal({
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Amount Paid (₹) *</span>
                   <input
-                    required
+                    data-field="existingAmountPaid"
+                    aria-invalid={Boolean(fieldErrors.existingAmountPaid)}
                     type="number"
                     min="0"
                     value={existingAmountPaid}
-                    onChange={e => setExistingAmountPaid(e.target.value)}
-                    className={inputClass}
+                    onChange={e => { setExistingAmountPaid(e.target.value); clearFieldError('existingAmountPaid') }}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.existingAmountPaid))}`}
                   />
+                  <FieldError message={fieldErrors.existingAmountPaid} />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Additional Discount (₹)</span>
                   <input
+                    data-field="existingDiscount"
+                    aria-invalid={Boolean(fieldErrors.existingDiscount)}
                     type="number"
                     min="0"
                     value={existingDiscount}
-                    onChange={e => setExistingDiscount(e.target.value)}
-                    className={inputClass}
+                    onChange={e => { setExistingDiscount(e.target.value); clearFieldError('existingDiscount') }}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.existingDiscount))}`}
                   />
+                  <FieldError message={fieldErrors.existingDiscount} />
                 </label>
               </div>
             </>
@@ -363,22 +478,28 @@ export function AddPaymentModal({
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Student Name *</span>
                   <input
-                    required
+                    data-field="studentName"
+                    aria-invalid={Boolean(fieldErrors.studentName)}
                     value={studentName}
-                    onChange={e => setStudentName(e.target.value)}
+                    onChange={e => { setStudentName(e.target.value); clearFieldError('studentName') }}
                     placeholder="e.g. Rohan Verma"
-                    className={inputClass}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.studentName))}`}
                   />
+                  <FieldError message={fieldErrors.studentName} />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Student Mobile *</span>
                   <input
-                    required
+                    data-field="mobile"
+                    aria-invalid={Boolean(fieldErrors.mobile)}
                     value={mobile}
-                    onChange={e => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onChange={e => { setMobile(normalizeMobile10(e.target.value)); clearFieldError('mobile') }}
                     placeholder="10-digit mobile number"
-                    className={inputClass}
+                    inputMode="numeric"
+                    maxLength={10}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.mobile))}`}
                   />
+                  <FieldError message={fieldErrors.mobile} />
                 </label>
               </div>
 
@@ -386,20 +507,24 @@ export function AddPaymentModal({
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Student Email</span>
                   <input
+                    data-field="email"
+                    aria-invalid={Boolean(fieldErrors.email)}
                     type="email"
                     value={email}
-                    onChange={e => setEmail(e.target.value)}
+                    onChange={e => { setEmail(e.target.value); clearFieldError('email') }}
                     placeholder="student@example.com"
-                    className={inputClass}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.email))}`}
                   />
+                  <FieldError message={fieldErrors.email} />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Course *</span>
                   <select
-                    required
+                    data-field="courseId"
+                    aria-invalid={Boolean(fieldErrors.courseId)}
                     value={courseId}
                     onChange={e => handleCourseChange(e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.courseId))}`}
                     disabled={loadingOptions}
                   >
                     <option value="">{loadingOptions ? 'Loading courses...' : 'Select course from catalog'}</option>
@@ -409,6 +534,7 @@ export function AddPaymentModal({
                       </option>
                     ))}
                   </select>
+                  <FieldError message={fieldErrors.courseId} />
                 </label>
               </div>
 
@@ -429,47 +555,54 @@ export function AddPaymentModal({
                 </label>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Total Fee (₹) *</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4 items-start">
+                <label className="min-w-0 flex flex-col gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Total Fee (₹) *</span>
                   <input
-                    required
+                    data-field="totalCourseFee"
+                    aria-invalid={Boolean(fieldErrors.totalCourseFee)}
                     type="number"
                     min="1"
                     value={totalCourseFee}
-                    onChange={e => setTotalCourseFee(e.target.value)}
-                    className={inputClass}
+                    onChange={e => { setTotalCourseFee(e.target.value); clearFieldError('totalCourseFee') }}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.totalCourseFee))}`}
                   />
+                  <FieldError message={fieldErrors.totalCourseFee} />
                 </label>
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Discount (₹)</span>
+                <label className="min-w-0 flex flex-col gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Discount (₹)</span>
                   <input
+                    data-field="newDiscount"
+                    aria-invalid={Boolean(fieldErrors.newDiscount)}
                     type="number"
                     min="0"
                     value={newDiscount}
-                    onChange={e => setNewDiscount(e.target.value)}
-                    className={inputClass}
+                    onChange={e => { setNewDiscount(e.target.value); clearFieldError('newDiscount'); clearFieldError('newAmountPaid') }}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.newDiscount))}`}
                   />
+                  <FieldError message={fieldErrors.newDiscount} />
                 </label>
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Amount Paid Now (₹) *</span>
+                <label className="min-w-0 flex flex-col gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Amount Paid (₹) *</span>
                   <input
-                    required
+                    data-field="newAmountPaid"
+                    aria-invalid={Boolean(fieldErrors.newAmountPaid)}
                     type="number"
                     min="1"
                     value={newAmountPaid}
-                    onChange={e => setNewAmountPaid(e.target.value)}
-                    className={inputClass}
+                    onChange={e => { setNewAmountPaid(e.target.value); clearFieldError('newAmountPaid') }}
+                    className={`${inputClass} ${inputErrorClass(Boolean(fieldErrors.newAmountPaid))}`}
                   />
+                  <FieldError message={fieldErrors.newAmountPaid} />
                 </label>
               </div>
             </>
           )}
 
           {/* Shared Mode & Paid Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Payment Mode *</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            <label className="min-w-0 flex flex-col gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4">Payment Mode *</span>
               <select
                 value={paymentMode}
                 onChange={e => setPaymentMode(e.target.value)}
@@ -482,8 +615,8 @@ export function AddPaymentModal({
                 <option value="RAZORPAY">Razorpay</option>
               </select>
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Payment Date</span>
+            <label className="min-w-0 flex flex-col gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4">Payment Date</span>
               <input
                 type="date"
                 value={paidAt}
@@ -519,11 +652,11 @@ export function AddPaymentModal({
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting} className="w-full sm:w-auto min-h-[42px] sm:min-h-0">
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting} className="bg-orange-500 hover:bg-orange-600 text-white">
+            <Button type="submit" disabled={submitting} className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-orange-500 hover:bg-orange-600 text-white">
               {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : 'Save Payment'}
             </Button>
           </div>

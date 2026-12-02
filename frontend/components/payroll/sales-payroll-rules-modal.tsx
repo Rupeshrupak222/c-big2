@@ -1,12 +1,15 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, Loader2, Plus, Settings2, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { HRField, hrInputClass } from '@/components/hr/hr-ui'
+import { HRField, hrInputClass, hrInputErrorClass } from '@/components/hr/hr-ui'
+import { toast } from '@/components/ui/toast'
 import { hrApi, jsonBody } from '@/lib/hr-api'
+import { extractFieldErrors, sanitizeErrorMessage } from '@/lib/api-error'
+import { focusFirstInvalidField, hasFieldErrors, validateRequired } from '@/lib/validation'
 import { formatCurrency } from '@/lib/utils'
 
 export type CommissionSlabInput = {
@@ -99,6 +102,8 @@ export function SalesPayrollRulesModal({
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement | null>(null)
   const [form, setForm] = useState<RuleFormState>(createEmptyForm)
 
   async function loadRules() {
@@ -108,7 +113,9 @@ export function SalesPayrollRulesModal({
       const res = await hrApi<{ success: boolean; rules: SalesPayrollRule[] }>('/payroll-rules')
       setRules(res.rules || [])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load payroll rules')
+      const msg = sanitizeErrorMessage(err, 'Unable to load payroll rules.')
+      setError(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -117,12 +124,14 @@ export function SalesPayrollRulesModal({
   useEffect(() => {
     if (!open) return
     setNotice('')
+    setFieldErrors({})
     void loadRules()
   }, [open])
 
   function startEdit(rule: SalesPayrollRule) {
     setError('')
     setNotice('')
+    setFieldErrors({})
     setForm({
       id: rule.id,
       name: rule.name,
@@ -173,10 +182,10 @@ export function SalesPayrollRulesModal({
     setError('')
     setNotice('')
 
-    if (!form.name.trim()) {
-      setError('Rule name is required.')
-      return
-    }
+    const errors: Record<string, string> = {}
+    const nameErr = validateRequired(form.name, 'Rule name')
+    if (nameErr) errors.name = nameErr
+
     const parsedSlabs = form.slabs.map((s, idx) => ({
       id: s.id,
       tierLabel: s.tierLabel.trim() || `Tier ${idx + 1}`,
@@ -187,7 +196,15 @@ export function SalesPayrollRulesModal({
     }))
 
     if (parsedSlabs.some(s => !Number.isFinite(s.minValue) || !Number.isFinite(s.commissionPct) || !Number.isFinite(s.flatBonus))) {
-      setError('Please enter valid numeric values in every commission slab.')
+      errors.slabs = 'Please enter valid numeric values in every commission slab.'
+    }
+
+    setFieldErrors(errors)
+    if (hasFieldErrors(errors)) {
+      const firstMsg = Object.values(errors)[0] || 'Please fix the highlighted fields.'
+      setError(firstMsg)
+      toast.warning(firstMsg)
+      focusFirstInvalidField(errors, formRef.current)
       return
     }
 
@@ -212,12 +229,22 @@ export function SalesPayrollRulesModal({
           slabs: parsedSlabs,
         }),
       })
-      setNotice('Sales payroll rule saved to database.')
+      const okMsg = 'Sales payroll rule saved to database.'
+      setNotice(okMsg)
+      toast.success(okMsg)
       setForm(createEmptyForm())
+      setFieldErrors({})
       await loadRules()
       onUpdated?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save payroll rule')
+      const apiFields = extractFieldErrors(err)
+      if (Object.keys(apiFields).length > 0) {
+        setFieldErrors(apiFields)
+        focusFirstInvalidField(apiFields, formRef.current)
+      }
+      const msg = sanitizeErrorMessage(err, 'Unable to save payroll rule.')
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
@@ -231,10 +258,13 @@ export function SalesPayrollRulesModal({
       await hrApi(`/payroll-rules/${id}`, { method: 'DELETE' })
       if (form.id === id) setForm(createEmptyForm())
       setNotice('Rule deleted.')
+      toast.success('Payroll rule deleted.')
       await loadRules()
       onUpdated?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to delete rule')
+      const msg = sanitizeErrorMessage(err, 'Unable to delete rule.')
+      setError(msg)
+      toast.error(msg)
     } finally {
       setDeletingId(null)
     }
@@ -306,19 +336,23 @@ export function SalesPayrollRulesModal({
         </div>
 
         {/* Rule Form */}
-        <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-gray-200 dark:border-gray-800 p-4 bg-white dark:bg-gray-900">
+        <form ref={formRef} onSubmit={handleSave} noValidate className="space-y-4 rounded-xl border border-gray-200 dark:border-gray-800 p-4 bg-white dark:bg-gray-900">
           <h3 className="text-sm font-bold text-gray-900 dark:text-white">
             {form.id ? 'Edit Payroll Rule' : 'Create Payroll Rule'}
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <HRField label="Rule Name *">
+            <HRField label="Rule Name" required field="name" error={fieldErrors.name}>
               <input
-                required
+                data-field="name"
+                aria-invalid={Boolean(fieldErrors.name)}
                 value={form.name}
-                onChange={e => setForm(c => ({ ...c, name: e.target.value }))}
+                onChange={e => {
+                  setForm(c => ({ ...c, name: e.target.value }))
+                  if (fieldErrors.name) setFieldErrors(prev => { const next = { ...prev }; delete next.name; return next })
+                }}
                 placeholder="e.g. Monthly Sales Commission"
-                className={hrInputClass}
+                className={`${hrInputClass} ${fieldErrors.name ? hrInputErrorClass : ''}`}
               />
             </HRField>
             <HRField label="Applies To Role">

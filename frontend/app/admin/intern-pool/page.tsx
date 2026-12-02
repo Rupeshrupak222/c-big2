@@ -37,6 +37,21 @@ import {
   BulkValidateResult,
 } from '@/lib/admin-api'
 import { authFetch } from '@/lib/auth'
+import { toast } from '@/components/ui/toast'
+import { FieldError } from '@/components/ui/form-field'
+import { extractFieldErrors, sanitizeErrorMessage } from '@/lib/api-error'
+import {
+  focusFirstInvalidField,
+  hasFieldErrors,
+  inputErrorClass,
+  normalizeMobile10,
+  validateEmail,
+  validateMobile,
+  validateNumber,
+  validateRequired,
+} from '@/lib/validation'
+import { cn } from '@/lib/utils'
+import { isLeadGenAccount } from '@/lib/lead-gen'
 
 export default function InternCredentialPoolPage() {
   const [summary, setSummary] = useState<InternPoolSummary>({
@@ -48,7 +63,16 @@ export default function InternCredentialPoolPage() {
     revoked: 0,
   })
   const [credentials, setCredentials] = useState<InternCredentialSlot[]>([])
-  const [teamLeaders, setTeamLeaders] = useState<Array<{ id: string; name: string; email: string; teamName?: string }>>([])
+  const [teamLeaders, setTeamLeaders] = useState<Array<{
+    id: string
+    name: string
+    email: string
+    teamName?: string
+    role?: string
+    designation?: string
+    isLeadGen?: boolean
+    isActive?: boolean
+  }>>([])
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(false)
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
@@ -69,6 +93,9 @@ export default function InternCredentialPoolPage() {
     assignmentCode?: string
     internName: string
     college: string
+    internRole?: 'SALES' | 'LEAD_GEN'
+    internRoleLabel?: string
+    isLeadGen?: boolean
     expiresAt: string
     validityDays: number
   } | null>(null)
@@ -184,6 +211,10 @@ export default function InternCredentialPoolPage() {
     releasedSlot: { internCode: '', status: '' },
   })
   const [convertMobileError, setConvertMobileError] = useState('')
+  const [convertErrors, setConvertErrors] = useState<Record<string, string>>({})
+  const convertFormRef = useRef<HTMLDivElement>(null)
+  const [allocErrors, setAllocErrors] = useState<Record<string, string>>({})
+  const allocFormRef = useRef<HTMLFormElement>(null)
 
   // Create Slots Modal state
   const [createSlotsModal, setCreateSlotsModal] = useState<{
@@ -200,6 +231,7 @@ export default function InternCredentialPoolPage() {
     internPhone: '',
     college: '',
     department: '',
+    internRole: 'SALES',
     teamLeaderId: '',
     notes: '',
   })
@@ -210,11 +242,24 @@ export default function InternCredentialPoolPage() {
   const [bulkFileName, setBulkFileName] = useState('')
   const [bulkValidation, setBulkValidation] = useState<BulkValidateResult | null>(null)
   const [bulkAllocated, setBulkAllocated] = useState<any[] | null>(null)
+  const [bulkDefaultRole, setBulkDefaultRole] = useState<'SALES' | 'LEAD_GEN'>('SALES')
   const [bulkDefaultTL, setBulkDefaultTL] = useState<string>('')
   const [bulkLoading, setBulkLoading] = useState(false)
   const bulkFileInputRef = useRef<HTMLInputElement>(null)
 
+  function getTeamLeadersForRole(role: 'SALES' | 'LEAD_GEN') {
+    const activeTLs = teamLeaders.filter(tl => tl.isActive !== false)
+    const pool = activeTLs.length > 0 ? activeTLs : teamLeaders
+    const matched = pool.filter(tl => {
+      const leadGen = Boolean(tl.isLeadGen) || isLeadGenAccount({ role: tl.role, email: tl.email, designation: tl.designation, teamName: tl.teamName })
+      return role === 'LEAD_GEN' ? leadGen : !leadGen
+    })
+    return matched.length > 0 ? matched : pool
+  }
+
   function downloadBulkTemplate() {
+    const salesTL = getTeamLeadersForRole('SALES')[0]?.name || 'Sales Team Leader'
+    const leadGenTL = getTeamLeadersForRole('LEAD_GEN')[0]?.name || 'Lead Gen Team Leader'
     const templateData = [
       {
         'Intern Full Name': 'Aakash Verma',
@@ -222,13 +267,17 @@ export default function InternCredentialPoolPage() {
         'Mobile Number': '9876543210',
         'College Name': 'IIT Madras',
         'Department': 'Computer Science',
+        'Role': 'Sales',
+        'Team Leader': salesTL,
       },
       {
         'Intern Full Name': 'Priya Sharma',
         'Personal Email': 'priya.sharma@gmail.com',
         'Mobile Number': '9812345678',
         'College Name': 'Delhi University',
-        'Department': 'Sales & Marketing',
+        'Department': 'Marketing & Growth',
+        'Role': 'Lead Gen',
+        'Team Leader': leadGenTL,
       },
     ]
 
@@ -236,9 +285,11 @@ export default function InternCredentialPoolPage() {
     worksheet['!cols'] = [
       { wch: 22 },
       { wch: 30 },
-      { wch: 18 },
-      { wch: 26 },
-      { wch: 22 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 20 },
+      { wch: 14 },
+      { wch: 24 },
     ]
 
     const workbook = XLSX.utils.book_new()
@@ -315,16 +366,27 @@ export default function InternCredentialPoolPage() {
           ),
           department: findVal(
             ['Department', 'Stream', 'Branch', 'Course', 'Domain', 'Specialization', 'Dept'],
-            ['department', 'dept', 'stream', 'branch', 'course', 'specialization', 'domain']
+            ['dept', 'stream', 'branch', 'course', 'specialization']
+          ),
+          internRole: findVal(
+            ['Role', 'Intern Role', 'CRM Role', 'Track', 'CRM Department', 'Allocation Role'],
+            ['internrole', 'crmrole', 'track']
+          ),
+          teamLeader: findVal(
+            ['Team Leader', 'Reporting Team Leader', 'Team Lead', 'Assigned Team Leader', 'Assigned TL', 'TL Name', 'TL Email', 'TL'],
+            ['teamleader', 'teamlead', 'reportingtl']
           ),
         }
       })
 
-      const validationRes = await bulkValidateInternCredentials(mappedRows)
+      const validationRes = await bulkValidateInternCredentials(mappedRows, {
+        defaultTeamLeaderId: bulkDefaultTL || undefined,
+        defaultInternRole: bulkDefaultRole,
+      })
       setBulkValidation(validationRes)
       setBulkStep('preview')
     } catch (err: any) {
-      showMessage('error', err.message || 'Failed to parse Excel file.')
+      showMessage('error', sanitizeErrorMessage(err, 'Failed to parse Excel file.'))
     } finally {
       setBulkLoading(false)
       if (bulkFileInputRef.current) bulkFileInputRef.current.value = ''
@@ -344,11 +406,15 @@ export default function InternCredentialPoolPage() {
           internPhone: r.internPhone,
           collegeName: r.collegeName,
           department: r.department,
+          internRole: r.internRole,
+          teamLeaderId: r.teamLeaderId || undefined,
+          teamLeader: r.rawTeamLeader || undefined,
         }))
 
       const res = await bulkAllocateInternCredentials({
         interns: validInterns,
         defaultTeamLeaderId: bulkDefaultTL || undefined,
+        defaultInternRole: bulkDefaultRole,
       })
 
       setBulkAllocated(res.credentials)
@@ -356,7 +422,7 @@ export default function InternCredentialPoolPage() {
       showMessage('success', `Allocated ${res.allocatedCount} intern credentials successfully!`)
       await loadData()
     } catch (err: any) {
-      showMessage('error', err.message || 'Bulk allocation failed.')
+      showMessage('error', sanitizeErrorMessage(err, 'Bulk allocation failed.'))
     } finally {
       setBulkLoading(false)
     }
@@ -367,6 +433,8 @@ export default function InternCredentialPoolPage() {
 
     const exportRows = bulkAllocated.map(c => ({
       'Slot Code': c.internCode,
+      'Intern Role': c.internRoleLabel || (c.isLeadGen || c.internRole === 'LEAD_GEN' ? 'Lead Gen Intern' : 'Sales Intern'),
+      'Team Leader': c.teamLeaderName || '',
       'Initial Login Email': c.loginEmail || c.systemEmail,
       'Temporary Password': c.temporaryPassword,
       'Intern Name': c.internName,
@@ -383,6 +451,8 @@ export default function InternCredentialPoolPage() {
     const worksheet = XLSX.utils.json_to_sheet(exportRows)
     worksheet['!cols'] = [
       { wch: 14 },
+      { wch: 18 },
+      { wch: 22 },
       { wch: 32 },
       { wch: 18 },
       { wch: 22 },
@@ -391,6 +461,7 @@ export default function InternCredentialPoolPage() {
       { wch: 24 },
       { wch: 15 },
       { wch: 15 },
+      { wch: 28 },
       { wch: 32 },
       { wch: 45 },
     ]
@@ -461,9 +532,16 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
     loadData()
   }, [loadData])
 
-  function showMessage(type: 'success' | 'error', text: string) {
-    setFeedbackMessage({ type, text })
-    setTimeout(() => setFeedbackMessage(null), 6000)
+  function showMessage(type: 'success' | 'error' | 'warning' | 'info', text: string) {
+    const clean = sanitizeErrorMessage(text, text)
+    if (type === 'success') toast.success(clean)
+    else if (type === 'error') toast.error(clean)
+    else if (type === 'warning') toast.warning(clean)
+    else toast.info(clean)
+    if (type === 'success' || type === 'error') {
+      setFeedbackMessage({ type, text: clean })
+      setTimeout(() => setFeedbackMessage(null), 6000)
+    }
   }
 
   function handleCopy(text: string, key: string) {
@@ -643,7 +721,10 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
   // Open Allocate Modal
   function openAllocate(slotCode?: string) {
     const targetCode = slotCode || credentials.find(c => (c.computedStatus || (c as any).poolStatus || 'AVAILABLE') === 'AVAILABLE')?.internCode || 'INT-001'
+    const defaultRole: 'SALES' | 'LEAD_GEN' = 'SALES'
+    const matchingTLs = getTeamLeadersForRole(defaultRole)
     setSelectedSlotForAllocation(targetCode)
+    setAllocErrors({})
     setAllocForm({
       internCode: targetCode,
       internName: '',
@@ -651,7 +732,8 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
       internPhone: '',
       college: '',
       department: '',
-      teamLeaderId: teamLeaders[0]?.id || '',
+      internRole: defaultRole,
+      teamLeaderId: matchingTLs[0]?.id || teamLeaders[0]?.id || '',
       notes: '',
     })
     setAllocateOpen(true)
@@ -660,19 +742,44 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
   // Submit Allocation
   async function submitAllocation(e: React.FormEvent) {
     e.preventDefault()
-    if (!allocForm.internName.trim() || !allocForm.internEmail.trim() || !allocForm.college.trim()) {
-      alert('Please fill in Intern Name, Email, and College.')
+    const errs: Record<string, string> = {}
+    const nameErr = validateRequired(allocForm.internName, 'Intern full name')
+    if (nameErr) errs.internName = nameErr
+    const emailErr = validateEmail(allocForm.internEmail)
+    if (emailErr) errs.internEmail = emailErr
+    if (allocForm.internPhone && allocForm.internPhone.trim()) {
+      const phoneErr = validateMobile(allocForm.internPhone, { required: false, label: 'Mobile number' })
+      if (phoneErr) errs.internPhone = phoneErr
+    }
+    const collegeErr = validateRequired(allocForm.college, 'College / University')
+    if (collegeErr) errs.college = collegeErr
+    if (!allocForm.teamLeaderId) errs.teamLeaderId = 'Please select a Team Leader.'
+
+    if (hasFieldErrors(errs)) {
+      setAllocErrors(errs)
+      focusFirstInvalidField(errs, allocFormRef.current)
+      toast.warning('Please fix the highlighted fields before allocating.', 'Validation Required')
       return
     }
+    setAllocErrors({})
     setActionLoading(true)
     try {
-      const res = await allocateInternCredential(allocForm)
+      const res = await allocateInternCredential({
+        ...allocForm,
+        internPhone: allocForm.internPhone ? normalizeMobile10(allocForm.internPhone) : '',
+      })
       setAllocateOpen(false)
       setAllocationResult(res.credential)
       showMessage('success', `Assigned ${allocForm.internCode} to ${allocForm.internName} for 17 days!`)
       await loadData()
     } catch (err: any) {
-      showMessage('error', err.message || 'Failed to allocate credential')
+      const clean = sanitizeErrorMessage(err, 'Failed to allocate credential.')
+      const mapped = extractFieldErrors(err)
+      if (hasFieldErrors(mapped)) {
+        setAllocErrors(mapped)
+        focusFirstInvalidField(mapped, allocFormRef.current)
+      }
+      showMessage('error', clean)
     } finally {
       setActionLoading(false)
     }
@@ -743,7 +850,20 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
     const cleanName = internName.toLowerCase().replace(/[^a-z0-9]/g, '')
     const suggestedEmail = cleanName ? `${cleanName}@adyapan.com` : personalEmail
 
+    const slotIsLeadGen = Boolean(
+      slot.isLeadGen ||
+      slot.internRole === 'LEAD_GEN' ||
+      assignment.isLeadGen ||
+      assignment.internRole === 'LEAD_GEN' ||
+      isLeadGenAccount({
+        designation: slot.designation,
+        specialization: slot.specialization,
+        teamName: assignment.team?.name || (assignment as any)?.teamName,
+      }),
+    )
+
     setConvertMobileError('')
+    setConvertErrors({})
     setConvertModal({
       open: true,
       assignmentId: assignment.id,
@@ -757,13 +877,13 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
       teamLeaderId: assignment.teamLeaderId || (assignment.teamLeader?.id || ''),
       teamId: assignment.teamId || '',
       teamName: assignment.team?.name || (assignment as any).teamName || '',
-      // Form fields
+      // Form fields prefilled based on intern's CRM track
       name: internName,
       email: suggestedEmail,
       mobile: phone,
-      role: 'SALES_MEMBER',
-      designation: 'Inside Sales Specialist',
-      empDepartment: assignment.department || 'Sales',
+      role: slotIsLeadGen ? 'LEAD_GEN_EMPLOYEE' : 'SALES_MEMBER',
+      designation: slotIsLeadGen ? 'Lead Gen Specialist' : 'Inside Sales Specialist',
+      empDepartment: slotIsLeadGen ? 'Lead Generation' : (assignment.department || 'Sales'),
       employeeId: autoEmpId,
       baseSalary: '25000',
       employmentType: 'FULL_TIME',
@@ -773,22 +893,29 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
   }
 
   async function submitConvertModal() {
-    const cleanedMobile = convertModal.mobile.replace(/\D/g, '')
-    if (!convertModal.name.trim() || !convertModal.email.trim()) {
-      showMessage('error', 'Please provide a valid employee name and official email.')
+    const errs: Record<string, string> = {}
+    const nameErr = validateRequired(convertModal.name, 'Full employee name')
+    if (nameErr) errs.name = nameErr
+    const emailErr = validateEmail(convertModal.email)
+    if (emailErr) errs.email = emailErr
+    const mobileErr = validateMobile(convertModal.mobile, { label: 'Contact Mobile Number' })
+    if (mobileErr) errs.mobile = mobileErr
+    const empIdErr = validateRequired(convertModal.employeeId, 'Employee ID')
+    if (empIdErr) errs.employeeId = empIdErr
+    const salaryErr = validateNumber(convertModal.baseSalary, { label: 'Monthly Base Salary', min: 0 })
+    if (salaryErr) errs.baseSalary = salaryErr
+
+    if (hasFieldErrors(errs)) {
+      setConvertErrors(errs)
+      setConvertMobileError(errs.mobile || '')
+      focusFirstInvalidField(errs, convertFormRef.current)
+      toast.warning('Please correct the highlighted fields before confirming conversion.', 'Validation Required')
       return
     }
-    if (!cleanedMobile) {
-      setConvertMobileError('Contact Mobile Number is mandatory. Please provide a 10-digit number.')
-      showMessage('error', 'Contact Mobile Number is mandatory.')
-      return
-    }
-    if (cleanedMobile.length !== 10) {
-      setConvertMobileError(`Invalid mobile number. Exactly 10 digits required (currently ${cleanedMobile.length}/10).`)
-      showMessage('error', 'Please provide a valid 10-digit phone number.')
-      return
-    }
+
+    const cleanedMobile = normalizeMobile10(convertModal.mobile)
     setConvertMobileError('')
+    setConvertErrors({})
     setActionLoading(true)
     try {
       const res = await convertInternToEmployee(convertModal.assignmentId, {
@@ -817,7 +944,14 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
       showMessage('success', `Successfully converted ${res.employee.name} into full-time Employee (${res.employee.employeeId})! Slot ${res.releasedSlot.internCode} is now Available.`)
       await loadData()
     } catch (err: any) {
-      showMessage('error', err.message || 'Failed to convert intern to employee')
+      const clean = sanitizeErrorMessage(err, 'Failed to convert intern to employee.')
+      const mapped = extractFieldErrors(err)
+      if (hasFieldErrors(mapped)) {
+        setConvertErrors(mapped)
+        if (mapped.mobile) setConvertMobileError(mapped.mobile)
+        focusFirstInvalidField(mapped, convertFormRef.current)
+      }
+      showMessage('error', clean)
     } finally {
       setActionLoading(false)
     }
@@ -1245,7 +1379,20 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
 
                       {/* Status */}
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        {statusBadge(slot.computedStatus || (slot as any).poolStatus || 'AVAILABLE', slot.daysRemaining)}
+                        <div className="flex flex-col items-start gap-1">
+                          {statusBadge(slot.computedStatus || (slot as any).poolStatus || 'AVAILABLE', slot.daysRemaining)}
+                          {assignment && (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                slot.isLeadGen || slot.internRole === 'LEAD_GEN'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                              }`}
+                            >
+                              {slot.internRoleLabel || (slot.isLeadGen || slot.internRole === 'LEAD_GEN' ? 'Lead Gen Intern' : 'Sales Intern')}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Assigned Intern */}
@@ -1477,7 +1624,7 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
         title={`Allocate Reusable Credential (${allocForm.internCode || 'INT-001'})`}
         size="md"
       >
-        <form onSubmit={submitAllocation} className="space-y-4 p-5 sm:p-6">
+        <form ref={allocFormRef} onSubmit={submitAllocation} noValidate className="space-y-4 p-5 sm:p-6">
           <div className="p-3 bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800 rounded-xl text-xs text-orange-800 dark:text-orange-300">
             <p className="font-semibold flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5" /> 17-Day Fixed Access Period
@@ -1487,7 +1634,7 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Select Credential Slot *
@@ -1507,81 +1654,133 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
               </select>
             </div>
 
-            <div>
+            <div data-field="internRole">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                Intern Role *
+              </label>
+              <select
+                name="internRole"
+                value={allocForm.internRole || 'SALES'}
+                onChange={e => {
+                  const nextRole = e.target.value === 'LEAD_GEN' ? 'LEAD_GEN' : 'SALES'
+                  const roleTLs = getTeamLeadersForRole(nextRole)
+                  setAllocForm(prev => ({
+                    ...prev,
+                    internRole: nextRole,
+                    teamLeaderId: roleTLs[0]?.id || '',
+                  }))
+                  setAllocErrors(prev => ({ ...prev, teamLeaderId: '' }))
+                }}
+                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-semibold"
+              >
+                <option value="SALES">Sales Intern</option>
+                <option value="LEAD_GEN">Lead Gen Intern</option>
+              </select>
+            </div>
+
+            <div data-field="teamLeaderId">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Assign Team Leader *
               </label>
               <select
+                name="teamLeaderId"
+                aria-invalid={Boolean(allocErrors.teamLeaderId)}
                 value={allocForm.teamLeaderId}
-                onChange={e => setAllocForm(prev => ({ ...prev, teamLeaderId: e.target.value }))}
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                onChange={e => {
+                  setAllocForm(prev => ({ ...prev, teamLeaderId: e.target.value }))
+                  setAllocErrors(prev => ({ ...prev, teamLeaderId: '' }))
+                }}
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white', inputErrorClass(Boolean(allocErrors.teamLeaderId)))}
               >
                 <option value="">Select Team Leader</option>
-                {teamLeaders.map(tl => (
+                {getTeamLeadersForRole(allocForm.internRole || 'SALES').map(tl => (
                   <option key={tl.id} value={tl.id}>
-                    {tl.name} ({tl.teamName || 'Sales Team'})
+                    {tl.name} ({tl.teamName || (allocForm.internRole === 'LEAD_GEN' ? 'Lead Generation' : 'Sales Team')})
                   </option>
                 ))}
               </select>
+              <FieldError message={allocErrors.teamLeaderId} />
             </div>
           </div>
 
-          <div>
+          <div data-field="internName">
             <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
               Intern Full Name *
             </label>
             <input
+              name="internName"
               type="text"
-              required
+              aria-invalid={Boolean(allocErrors.internName)}
               placeholder="e.g. Rahul Sharma"
               value={allocForm.internName}
-              onChange={e => setAllocForm(prev => ({ ...prev, internName: e.target.value }))}
-              className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+              onChange={e => {
+                setAllocForm(prev => ({ ...prev, internName: e.target.value }))
+                setAllocErrors(prev => ({ ...prev, internName: '' }))
+              }}
+              className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white', inputErrorClass(Boolean(allocErrors.internName)))}
             />
+            <FieldError message={allocErrors.internName} />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div data-field="internEmail">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Personal Email *
               </label>
               <input
+                name="internEmail"
                 type="email"
-                required
+                aria-invalid={Boolean(allocErrors.internEmail)}
                 placeholder="rahul@gmail.com"
                 value={allocForm.internEmail}
-                onChange={e => setAllocForm(prev => ({ ...prev, internEmail: e.target.value }))}
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                onChange={e => {
+                  setAllocForm(prev => ({ ...prev, internEmail: e.target.value }))
+                  setAllocErrors(prev => ({ ...prev, internEmail: '' }))
+                }}
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white', inputErrorClass(Boolean(allocErrors.internEmail)))}
               />
+              <FieldError message={allocErrors.internEmail} />
             </div>
 
-            <div>
+            <div data-field="internPhone">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Mobile Number
               </label>
               <input
+                name="internPhone"
                 type="tel"
+                inputMode="numeric"
+                aria-invalid={Boolean(allocErrors.internPhone)}
                 placeholder="9876543210"
                 value={allocForm.internPhone || ''}
-                onChange={e => setAllocForm(prev => ({ ...prev, internPhone: e.target.value }))}
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                onChange={e => {
+                  setAllocForm(prev => ({ ...prev, internPhone: e.target.value }))
+                  setAllocErrors(prev => ({ ...prev, internPhone: '' }))
+                }}
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white', inputErrorClass(Boolean(allocErrors.internPhone)))}
               />
+              <FieldError message={allocErrors.internPhone} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div data-field="college">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 College / University *
               </label>
               <input
+                name="college"
                 type="text"
-                required
+                aria-invalid={Boolean(allocErrors.college)}
                 placeholder="e.g. IIT Delhi, Christ Univ"
                 value={allocForm.college}
-                onChange={e => setAllocForm(prev => ({ ...prev, college: e.target.value }))}
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                onChange={e => {
+                  setAllocForm(prev => ({ ...prev, college: e.target.value }))
+                  setAllocErrors(prev => ({ ...prev, college: '' }))
+                }}
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white', inputErrorClass(Boolean(allocErrors.college)))}
               />
+              <FieldError message={allocErrors.college} />
             </div>
 
             <div>
@@ -1663,6 +1862,13 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
                     </span>
                     <span className="font-mono text-[10px] text-orange-600 bg-orange-50 dark:bg-orange-950/40 px-1.5 py-0.5 rounded border border-orange-200 dark:border-orange-800">
                       {allocationResult.internCode}
+                    </span>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                      allocationResult.isLeadGen || allocationResult.internRole === 'LEAD_GEN'
+                        ? 'text-purple-700 bg-purple-50 border-purple-200 dark:text-purple-300 dark:bg-purple-950/40 dark:border-purple-800'
+                        : 'text-sky-700 bg-sky-50 border-sky-200 dark:text-sky-300 dark:bg-sky-950/40 dark:border-sky-800'
+                    }`}>
+                      {allocationResult.internRoleLabel || (allocationResult.isLeadGen || allocationResult.internRole === 'LEAD_GEN' ? 'Lead Gen Intern' : 'Sales Intern')}
                     </span>
                   </div>
                   <Button
@@ -1995,7 +2201,7 @@ Important Instructions:
         title={`Convert Intern to Full-Time Employee (${convertModal.internCode})`}
         size="lg"
       >
-        <div className="p-5 space-y-4">
+        <div ref={convertFormRef} className="p-5 space-y-4">
           {/* Banner */}
           <div className="p-3.5 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs text-emerald-900 dark:text-emerald-200">
             <div className="flex items-start gap-3">
@@ -2016,31 +2222,43 @@ Important Instructions:
           {/* Form Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
             {/* Full Name */}
-            <div>
+            <div data-field="name">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Full Employee Name *
               </label>
               <input
+                name="name"
                 type="text"
+                aria-invalid={Boolean(convertErrors.name)}
                 value={convertModal.name}
-                onChange={e => setConvertModal(prev => ({ ...prev, name: e.target.value }))}
+                onChange={e => {
+                  setConvertModal(prev => ({ ...prev, name: e.target.value }))
+                  setConvertErrors(prev => ({ ...prev, name: '' }))
+                }}
                 placeholder="e.g. Aarav Reddy"
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500', inputErrorClass(Boolean(convertErrors.name)))}
               />
+              <FieldError message={convertErrors.name} />
             </div>
 
             {/* Official Work Email */}
-            <div>
+            <div data-field="email">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Official Login Email *
               </label>
               <input
+                name="email"
                 type="email"
+                aria-invalid={Boolean(convertErrors.email)}
                 value={convertModal.email}
-                onChange={e => setConvertModal(prev => ({ ...prev, email: e.target.value }))}
+                onChange={e => {
+                  setConvertModal(prev => ({ ...prev, email: e.target.value }))
+                  setConvertErrors(prev => ({ ...prev, email: '' }))
+                }}
                 placeholder="e.g. aarav.reddy@adyapan.com"
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono"
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono', inputErrorClass(Boolean(convertErrors.email)))}
               />
+              <FieldError message={convertErrors.email} />
               {convertModal.internEmail && (
                 <p className="text-[10px] text-gray-400 mt-1 truncate">
                   Personal email: <span className="font-medium text-gray-600 dark:text-gray-300">{convertModal.internEmail}</span>
@@ -2049,31 +2267,32 @@ Important Instructions:
             </div>
 
             {/* Mobile Number */}
-            <div>
+            <div data-field="mobile">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Contact Mobile Number (10 Digits) *
               </label>
               <input
+                name="mobile"
                 type="tel"
+                inputMode="numeric"
                 maxLength={10}
+                aria-invalid={Boolean(convertErrors.mobile || convertMobileError)}
                 value={convertModal.mobile}
                 onChange={e => {
                   const val = e.target.value.replace(/\D/g, '').slice(0, 10)
                   setConvertModal(prev => ({ ...prev, mobile: val }))
-                  if (val.length === 10) setConvertMobileError('')
+                  if (val.length === 10) {
+                    setConvertMobileError('')
+                    setConvertErrors(prev => ({ ...prev, mobile: '' }))
+                  } else if (convertErrors.mobile) {
+                    setConvertErrors(prev => ({ ...prev, mobile: '' }))
+                  }
                 }}
                 placeholder="e.g. 9876543210"
-                className={`w-full text-xs p-2.5 rounded-xl border ${
-                  convertMobileError
-                    ? 'border-red-500 ring-2 ring-red-200 dark:ring-red-950/60 bg-red-50/20 dark:bg-red-950/20'
-                    : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'
-                } text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono`}
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono', inputErrorClass(Boolean(convertErrors.mobile || convertMobileError)))}
               />
-              {convertMobileError ? (
-                <div className="mt-1.5 p-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
-                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                  <span>{convertMobileError}</span>
-                </div>
+              {(convertErrors.mobile || convertMobileError) ? (
+                <FieldError message={convertErrors.mobile || convertMobileError} />
               ) : convertModal.mobile && convertModal.mobile.replace(/\D/g, '').length !== 10 ? (
                 <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
                   <AlertCircle className="w-3 h-3 flex-shrink-0" />
@@ -2083,17 +2302,24 @@ Important Instructions:
             </div>
 
             {/* Employee ID */}
-            <div>
+            <div data-field="employeeId">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Employee ID *
               </label>
               <input
+                name="employeeId"
                 type="text"
+                autoComplete="off"
+                aria-invalid={Boolean(convertErrors.employeeId)}
                 value={convertModal.employeeId}
-                onChange={e => setConvertModal(prev => ({ ...prev, employeeId: e.target.value }))}
+                onChange={e => {
+                  setConvertModal(prev => ({ ...prev, employeeId: e.target.value }))
+                  setConvertErrors(prev => ({ ...prev, employeeId: '' }))
+                }}
                 placeholder="e.g. ADY-EMP-1042"
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono font-semibold"
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono font-semibold', inputErrorClass(Boolean(convertErrors.employeeId)))}
               />
+              <FieldError message={convertErrors.employeeId} />
             </div>
 
             {/* Role */}
@@ -2103,15 +2329,34 @@ Important Instructions:
               </label>
               <select
                 value={convertModal.role}
-                onChange={e => setConvertModal(prev => ({ ...prev, role: e.target.value }))}
+                onChange={e => {
+                  const nextRole = e.target.value
+                  setConvertModal(prev => ({
+                    ...prev,
+                    role: nextRole,
+                    designation: nextRole === 'LEAD_GEN_EMPLOYEE'
+                      ? 'Lead Gen Specialist'
+                      : nextRole === 'LEAD_GEN_TEAM_LEADER'
+                        ? 'Lead Gen Team Leader'
+                        : nextRole === 'SALES_MEMBER'
+                          ? 'Inside Sales Specialist'
+                          : prev.designation,
+                    empDepartment: nextRole === 'LEAD_GEN_EMPLOYEE' || nextRole === 'LEAD_GEN_TEAM_LEADER'
+                      ? 'Lead Generation'
+                      : nextRole === 'SALES_MEMBER'
+                        ? 'Sales'
+                        : prev.empDepartment,
+                  }))
+                }}
                 className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="SALES_MEMBER">Inside Sales Specialist (SALES_MEMBER)</option>
-                <option value="EMPLOYEE">General Employee (EMPLOYEE)</option>
+                <option value="SALES_MEMBER">Sales Employee (Inside Sales Specialist)</option>
+                <option value="LEAD_GEN_EMPLOYEE">Lead Gen Employee (Lead Gen Specialist)</option>
                 <option value="TECH">Tech Team Member (TECH)</option>
                 <option value="TECH_LEAD">Tech Team Lead (TECH_LEAD)</option>
                 <option value="HR">HR Specialist (HR)</option>
                 <option value="TEAM_LEADER">Sales Team Leader (TEAM_LEADER)</option>
+                <option value="LEAD_GEN_TEAM_LEADER">Lead Gen Team Leader</option>
               </select>
             </div>
 
@@ -2163,17 +2408,24 @@ Important Instructions:
             </div>
 
             {/* Monthly Base Salary */}
-            <div>
+            <div data-field="baseSalary">
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Monthly Base Salary (₹)
               </label>
               <input
+                name="baseSalary"
                 type="number"
+                min="0"
+                aria-invalid={Boolean(convertErrors.baseSalary)}
                 value={convertModal.baseSalary}
-                onChange={e => setConvertModal(prev => ({ ...prev, baseSalary: e.target.value }))}
+                onChange={e => {
+                  setConvertModal(prev => ({ ...prev, baseSalary: e.target.value }))
+                  setConvertErrors(prev => ({ ...prev, baseSalary: '' }))
+                }}
                 placeholder="e.g. 25000"
-                className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono"
+                className={cn('w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 font-mono', inputErrorClass(Boolean(convertErrors.baseSalary)))}
               />
+              <FieldError message={convertErrors.baseSalary} />
             </div>
 
             {/* Joining Date */}
@@ -2666,26 +2918,49 @@ Portal: ${typeof window !== 'undefined' ? window.location.origin : 'http://local
                 )}
               </div>
 
-              {/* Optional Team Leader */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                  Default Reporting Team Leader (Optional)
-                </label>
-                <select
-                  value={bulkDefaultTL}
-                  onChange={e => setBulkDefaultTL(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                >
-                  <option value="">-- Automatically Assign to Default Team --</option>
-                  {teamLeaders.map(tl => (
-                    <option key={tl.id} value={tl.id}>
-                      {tl.name} ({tl.email}) {tl.teamName ? `— Team: ${tl.teamName}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-gray-400 mt-1">
-                  All successfully allocated interns in this batch will be assigned to this team leader.
-                </p>
+              {/* Default Role & Reporting Team Leader (Fallbacks when blank in Excel) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                    Default Intern Role (Fallback)
+                  </label>
+                  <select
+                    value={bulkDefaultRole}
+                    onChange={e => {
+                      const nextRole = e.target.value === 'LEAD_GEN' ? 'LEAD_GEN' : 'SALES'
+                      setBulkDefaultRole(nextRole)
+                      setBulkDefaultTL('')
+                    }}
+                    className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-semibold"
+                  >
+                    <option value="SALES">Sales Intern</option>
+                    <option value="LEAD_GEN">Lead Gen Intern</option>
+                  </select>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Used when a row&apos;s <span className="font-mono">Role</span> column is blank.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                    Default Reporting Team Leader (Fallback)
+                  </label>
+                  <select
+                    value={bulkDefaultTL}
+                    onChange={e => setBulkDefaultTL(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                  >
+                    <option value="">-- Auto-Assign Department Default --</option>
+                    {getTeamLeadersForRole(bulkDefaultRole).map(tl => (
+                      <option key={tl.id} value={tl.id}>
+                        {tl.name} ({tl.email}) {tl.teamName ? `— ${tl.teamName}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Used when a row&apos;s <span className="font-mono">Team Leader</span> column is blank.
+                  </p>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
@@ -2754,6 +3029,8 @@ Portal: ${typeof window !== 'undefined' ? window.location.origin : 'http://local
                         <th className="px-3 py-2">#</th>
                         <th className="px-3 py-2">Intern Name</th>
                         <th className="px-3 py-2">Personal Email</th>
+                        <th className="px-3 py-2">Role</th>
+                        <th className="px-3 py-2">Team Leader</th>
                         <th className="px-3 py-2">College</th>
                         <th className="px-3 py-2">Projected Slot</th>
                         <th className="px-3 py-2">Status</th>
@@ -2771,6 +3048,20 @@ Portal: ${typeof window !== 'undefined' ? window.location.origin : 'http://local
                           </td>
                           <td className="px-3 py-2 font-mono text-gray-600 dark:text-gray-300">
                             {row.internEmail || <span className="text-red-500 italic">Missing</span>}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                row.isLeadGen || row.internRole === 'LEAD_GEN'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                              }`}
+                            >
+                              {row.internRoleLabel || (row.internRole === 'LEAD_GEN' ? 'Lead Gen Intern' : 'Sales Intern')}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-gray-700 dark:text-gray-300 whitespace-nowrap">
+                            {row.teamLeaderName || <span className="text-gray-400">Auto</span>}
                           </td>
                           <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
                             {row.collegeName || '—'}
@@ -2878,6 +3169,7 @@ Portal: ${typeof window !== 'undefined' ? window.location.origin : 'http://local
                     <thead className="bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 uppercase text-[10px] sticky top-0 z-10 font-semibold">
                       <tr>
                         <th className="px-3 py-2">Slot</th>
+                        <th className="px-3 py-2">Role & TL</th>
                         <th className="px-3 py-2">Generated Login Email</th>
                         <th className="px-3 py-2">Temp Password</th>
                         <th className="px-3 py-2">Intern (Personal Email)</th>
@@ -2892,6 +3184,22 @@ Portal: ${typeof window !== 'undefined' ? window.location.origin : 'http://local
                             <span className="font-mono font-bold text-[11px] text-gray-900 dark:text-white bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700">
                               {c.internCode}
                             </span>
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <div className="flex flex-col gap-0.5">
+                              <span
+                                className={`inline-flex w-fit items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                  c.isLeadGen || c.internRole === 'LEAD_GEN'
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800'
+                                    : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                                }`}
+                              >
+                                {c.internRoleLabel || (c.isLeadGen || c.internRole === 'LEAD_GEN' ? 'Lead Gen' : 'Sales')}
+                              </span>
+                              {c.teamLeaderName && (
+                                <span className="text-[10px] text-gray-500">{c.teamLeaderName}</span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-3 py-2 font-mono text-gray-900 dark:text-white font-medium select-all">
                             {c.loginEmail || c.systemEmail}

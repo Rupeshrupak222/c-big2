@@ -119,7 +119,7 @@ async function getAdminDashboard(prisma, month = null) {
     prisma.enrollment.groupBy({ by: ['courseId'], where: enrollWhere, _count: { id: true }, _sum: { paidAmount: true } }),
     prisma.team.findMany({
       include: {
-        teamLeader: { include: { EmployeeProfile: { select: { department: true } } } },
+        teamLeader: { include: { employeeProfile: { select: { department: true } } } },
         users: { where: { isActive: true }, select: { role: true } },
         _count: { select: { users: true } },
       },
@@ -169,12 +169,12 @@ async function getAdminDashboard(prisma, month = null) {
         email: leader?.email,
         employeeId: leader?.employeeId,
         designation: leader?.designation,
-        department: leader?.EmployeeProfile?.department,
+        department: leader?.employeeProfile?.department || leader?.EmployeeProfile?.department,
         team: { name: team.name },
       })) {
         return false
       }
-      const dept = String(leader?.EmployeeProfile?.department || leader?.designation || team.name || '').toLowerCase()
+      const dept = String(leader?.employeeProfile?.department || leader?.EmployeeProfile?.department || leader?.designation || team.name || '').toLowerCase()
       if (['hr', 'human resources', 'tech', 'operations'].some(k => dept === k || dept.includes('tech team'))) {
         return false
       }
@@ -607,7 +607,7 @@ async function getSalesDashboard(prisma, salespersonId) {
 
 async function getSalesLeads(prisma, salespersonId, dateFilter) {
   const { getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
-  const user = await prisma.user.findUnique({
+  const user = prisma.user?.findUnique ? await prisma.user.findUnique({
     where: { id: salespersonId },
     include: {
       internAssignments: {
@@ -616,7 +616,7 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
         take: 1,
       },
     },
-  })
+  }) : null
 
   const activeAssignmentId = user?.isTemporary ? (user.internAssignments?.[0]?.id || '__none__') : null
 
@@ -859,7 +859,7 @@ function formatEnrollment(enrollment) {
 async function getEmployeeAnalytics(prisma, userId, { period = '30d' } = {}) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { team: { include: { teamLeader: true } }, EmployeeProfile: true },
+    include: { team: { include: { teamLeader: true } }, employeeProfile: true },
   })
   if (!user) { const e = new Error('Employee not found'); e.statusCode = 404; throw e }
 

@@ -1033,3 +1033,182 @@ test('resetInternPassword dispatches notification email to active intern when pe
   assert.equal(updatedUser.activeSessionId, null)
 })
 
+test('bulkValidateCredentials & bulkAllocateCredentials resolve per-row Role and Team Leader columns accurately', async () => {
+  const mockPoolUsers = [
+    { id: 'u-1', internCode: 'INT-001', isTemporary: true, internAssignments: [] },
+    { id: 'u-2', internCode: 'INT-002', isTemporary: true, internAssignments: [] },
+  ]
+  const mockTeams = [
+    {
+      id: 'team-sales',
+      name: 'Sales Alpha',
+      teamLeaderId: 'tl-sales',
+      teamLeader: { id: 'tl-sales', name: 'Rohan Sales TL', email: 'rohan.tl@adyapan.com', role: 'TEAM_LEADER', isActive: true, designation: 'Team Leader' },
+    },
+    {
+      id: 'team-lg',
+      name: 'Lead Generation',
+      teamLeaderId: 'tl-lg',
+      teamLeader: { id: 'tl-lg', name: 'Meera Lead Gen TL', email: 'meera.tl@adyapan.com', role: 'TEAM_LEADER', isActive: true, designation: 'Lead Gen Team Leader' },
+    },
+  ]
+
+  const updatedUsers = []
+  const createdAssignments = []
+  const mockPrisma = {
+    user: {
+      findMany: async ({ where }) => {
+        if (where?.isTemporary === false) return []
+        return mockPoolUsers
+      },
+      update: async ({ where, data }) => {
+        updatedUsers.push({ where, data })
+        return { id: where.id, ...data }
+      },
+    },
+    team: {
+      findMany: async () => mockTeams,
+    },
+    internAssignment: {
+      updateMany: async () => ({ count: 0 }),
+      create: async ({ data }) => {
+        createdAssignments.push(data)
+        return { id: `asgn-${createdAssignments.length}`, ...data }
+      },
+    },
+    $transaction: async (fn) => fn(mockPrisma),
+  }
+
+  // Validation catches mismatched Role vs Team Leader & unknown TL while accepting valid rows
+  const valRes = await bulkValidateCredentials(mockPrisma, {
+    interns: [
+      { internName: 'Kiran Sales', internEmail: 'kiran@example.com', collegeName: 'NIT', internRole: 'Sales', teamLeader: 'Rohan Sales TL' },
+      { internName: 'Sneha LG', internEmail: 'sneha@example.com', collegeName: 'DU', internRole: 'Lead Gen', teamLeader: 'meera.tl@adyapan.com' },
+      { internName: 'Mismatch', internEmail: 'bad1@example.com', collegeName: 'DU', internRole: 'Lead Gen', teamLeader: 'Rohan Sales TL' },
+      { internName: 'Missing TL', internEmail: 'bad2@example.com', collegeName: 'DU', internRole: 'Sales', teamLeader: 'Ghost Leader' },
+    ],
+  })
+
+  assert.equal(valRes.validCount, 2)
+  assert.equal(valRes.errorCount, 2)
+  assert.equal(valRes.rows[0].internRole, 'SALES')
+  assert.equal(valRes.rows[0].teamLeaderName, 'Rohan Sales TL')
+  assert.equal(valRes.rows[1].internRole, 'LEAD_GEN')
+  assert.equal(valRes.rows[1].teamLeaderName, 'Meera Lead Gen TL')
+  assert.equal(valRes.rows[2].valid, false)
+  assert.match(valRes.rows[2].error, /conflicts with Role/)
+  assert.equal(valRes.rows[3].valid, false)
+  assert.match(valRes.rows[3].error, /not found/)
+
+  // Allocation persists per-row team, TL, designation & specialization
+  const allocRes = await bulkAllocateCredentials(mockPrisma, {
+    interns: [
+      { internName: 'Kiran Sales', internEmail: 'kiran@example.com', collegeName: 'NIT', internRole: 'Sales', teamLeader: 'Rohan Sales TL' },
+      { internName: 'Sneha LG', internEmail: 'sneha@example.com', collegeName: 'DU', internRole: 'Lead Gen', teamLeader: 'meera.tl@adyapan.com' },
+    ],
+  })
+
+  assert.equal(allocRes.allocatedCount, 2)
+  assert.equal(createdAssignments[0].teamId, 'team-sales')
+  assert.equal(createdAssignments[0].teamLeaderId, 'tl-sales')
+  assert.equal(updatedUsers[0].data.designation, 'Sales Intern')
+
+  assert.equal(createdAssignments[1].teamId, 'team-lg')
+  assert.equal(createdAssignments[1].teamLeaderId, 'tl-lg')
+  assert.equal(updatedUsers[1].data.designation, 'Lead Gen Intern')
+  assert.equal(allocRes.credentials[1].internRole, 'LEAD_GEN')
+})
+
+test('convertInternToEmployee transfers full assignment history (leads, enrollments, sales, payments, callbacks) & re-attributes Lead Gen code', async () => {
+  const poolUser = {
+    id: 'user-int-005',
+    internCode: 'INT-005',
+    isTemporary: true,
+    name: 'Diya LG (INT-005)',
+    email: 'intern005@adyapan.com',
+    mobile: '9000000005',
+    isActive: true,
+  }
+  const assignment = {
+    id: 'asgn-lg-5',
+    userId: poolUser.id,
+    internCode: 'INT-005',
+    internName: 'Diya Patel',
+    internEmail: 'diya@gmail.com',
+    internMobile: '9888877777',
+    department: 'Lead Generation',
+    teamLeaderId: 'tl-lg',
+    teamId: 'team-lg',
+    status: 'ACTIVE',
+    allocatedAt: new Date(Date.now() - 5 * 86400000),
+    user: poolUser,
+  }
+
+  const updates = { lead: [], enrollment: [], sale: [], payment: [], callbackReminder: [] }
+  let createdUserData = null
+
+  const mockPrisma = {
+    internAssignment: {
+      findUnique: async () => assignment,
+      update: async ({ data }) => data,
+    },
+    user: {
+      findUnique: async ({ where }) => (where?.id === poolUser.id ? poolUser : null),
+      create: async ({ data }) => {
+        createdUserData = { id: 'emp-lg-5', ...data }
+        return createdUserData
+      },
+      update: async ({ data }) => data,
+    },
+    employeeProfile: { create: async ({ data }) => data },
+    lead: {
+      updateMany: async (args) => { updates.lead.push(args); return { count: 4 } },
+      findMany: async () => [{ id: 'lead-a' }, { id: 'lead-b' }],
+    },
+    enrollment: {
+      updateMany: async (args) => { updates.enrollment.push(args); return { count: 1 } },
+      findMany: async () => [{ id: 'enr-a' }],
+    },
+    sale: {
+      updateMany: async (args) => { updates.sale.push(args); return { count: 1 } },
+    },
+    payment: {
+      updateMany: async (args) => { updates.payment.push(args); return { count: 1 } },
+    },
+    callbackReminder: {
+      updateMany: async (args) => { updates.callbackReminder.push(args); return { count: 1 } },
+    },
+    team: { findFirst: async () => ({ id: 'team-lg' }) },
+    $transaction: async (fn) => fn(mockPrisma),
+  }
+
+  const res = await convertInternToEmployee(mockPrisma, {
+    assignmentId: 'asgn-lg-5',
+    employeeData: {
+      name: 'Diya Patel',
+      email: 'diya@adyapan.com',
+      mobile: '9888877777',
+      role: 'LEAD_GEN_EMPLOYEE',
+      employeeId: 'ADP2099',
+    },
+    transferLeads: true,
+  })
+
+  assert.equal(res.success, true)
+  // Normalized role for PostgreSQL UserRole enum + Lead Gen designation
+  assert.equal(createdUserData.role, 'SALES_MEMBER')
+  assert.equal(createdUserData.designation, 'Lead Gen Specialist')
+  // Transfers ALL leads regardless of status + re-attributes referralCode INT-005 -> ADP2099
+  assert.equal(updates.lead.length, 2)
+  assert.equal(updates.lead[0].where.status, undefined)
+  assert.equal(updates.lead[0].data.assignedToId, 'emp-lg-5')
+  assert.equal(updates.lead[1].where.referralCode, 'INT-005')
+  assert.equal(updates.lead[1].data.referralCode, 'ADP2099')
+  // Transfers enrollments, sales, payments, and callbacks scoped by internAssignmentId
+  assert.equal(updates.enrollment[0].data.salespersonId, 'emp-lg-5')
+  assert.equal(updates.sale[0].data.salespersonId, 'emp-lg-5')
+  assert.equal(updates.payment[0].data.salespersonId, 'emp-lg-5')
+  assert.equal(updates.callbackReminder[0].data.assignedToId, 'emp-lg-5')
+})
+
+

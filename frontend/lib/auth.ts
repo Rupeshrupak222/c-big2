@@ -169,6 +169,8 @@ function saveDbUserProfile(data: any, fallbackEmail = ''): void {
     phone: data.user.mobile || '',
     company: data.user.teamName || 'Assigned Team',
     employeeId: data.user.employeeId || '',
+    internCode: data.user.internCode || data.internCode || null,
+    isTemporary: Boolean(data.user.isTemporary || data.isTemporary),
     designation: data.user.designation || data.user.specialization || '',
     department: data.user.department || '',
     isLeadGen: typeof data.user.isLeadGen === 'boolean' ? data.user.isLeadGen : undefined,
@@ -307,7 +309,7 @@ export async function forceRefreshProfile(): Promise<void> {
 /**
  * Force login — clears previous session on other device and creates new session.
  */
-export async function forceSignIn(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string }> {
+export async function forceSignIn(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string; user?: any }> {
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
@@ -337,7 +339,6 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
   let verified: VerifiedAuth
   try {
     verified = await fetchCurrentProfile(token, true) // force=true
-    saveDbUserProfile({ user: verified.user }, email)
     _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
     ensureInactivityWatcher()
   } catch (err) {
@@ -351,20 +352,28 @@ export async function forceSignIn(email: string, password: string, role: LoginRo
     !(normalized === 'admin') &&
     !(normalized === 'superadmin') &&
     !(normalized === 'tech_lead' && role === 'tech') &&
-    !(normalized === 'teamlead' && role === 'tech')
+    !(normalized === 'teamlead' && role === 'tech') &&
+    !(normalized === 'teamlead' && role === 'manager') &&
+    !(normalized === 'manager' && role === 'teamlead') &&
+    !(normalized === 'manager' && role === 'manager')
   ) {
     localStorage.removeItem('crm_access_token')
     throw new Error('Role mismatch.')
   }
 
-  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead' : verified.role
+  const effectiveRole = (normalized === 'teamlead' && role === 'tech') ? 'tech_lead'
+    : (normalized === 'manager' && role === 'teamlead') ? 'teamlead'
+    : (normalized === 'teamlead' && role === 'manager') ? 'manager'
+    : verified.role
   setAuthRole(effectiveRole)
+  saveDbUserProfile({ user: verified.user }, email)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
   return {
     mustChangePassword: Boolean(data.mustChangePassword || verified.user?.mustChangePassword),
     isTemporary: Boolean(data.isTemporary || verified.user?.isTemporary),
     internCode: data.internCode || verified.user?.internCode || null,
     tempPassword: password,
+    user: verified.user,
   }
 }
 
@@ -403,7 +412,7 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
   return response
 }
 
-export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string }> {
+export async function signInWithPassword(email: string, password: string, role: LoginRole): Promise<{ mustChangePassword?: boolean; isTemporary?: boolean; internCode?: string; tempPassword?: string; user?: any }> {
   clearLocalSession()
   _inactivityWatcherStarted = false
   if (_heartbeatInterval) { clearInterval(_heartbeatInterval); _heartbeatInterval = null }
@@ -433,7 +442,6 @@ export async function signInWithPassword(email: string, password: string, role: 
   let verified: VerifiedAuth
   try {
     verified = await fetchCurrentProfile(token)
-    saveDbUserProfile({ user: verified.user }, email)
     _authCache = { data: verified, expiry: Date.now() + AUTH_CACHE_TTL }
     ensureInactivityWatcher()
   } catch (err) {
@@ -487,12 +495,14 @@ export async function signInWithPassword(email: string, password: string, role: 
   }
 
   setAuthRole(effectiveRole)
+  saveDbUserProfile({ user: verified.user }, email)
   _authCache = { data: { ...verified, role: effectiveRole }, expiry: Date.now() + AUTH_CACHE_TTL }
   return {
     mustChangePassword: Boolean(data.mustChangePassword || verified.user?.mustChangePassword),
     isTemporary: Boolean(data.isTemporary || verified.user?.isTemporary),
     internCode: data.internCode || verified.user?.internCode || null,
     tempPassword: password,
+    user: verified.user,
   }
 }
 

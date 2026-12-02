@@ -4,12 +4,13 @@
  * This connects the admin dashboard to the real Supabase database.
  */
 import { authFetch } from '@/lib/auth'
+import { toApiError } from '@/lib/api-error'
 
 export async function adminApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const response = await authFetch(`/admin${normalizedPath}`, init)
   const payload = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(payload.message || `Request failed with HTTP ${response.status}`)
+  if (!response.ok) throw toApiError(payload, response.status)
   return payload as T
 }
 
@@ -156,6 +157,9 @@ export interface InternAssignmentRecord {
   internPhone?: string | null
   college: string
   department?: string | null
+  internRole?: 'SALES' | 'LEAD_GEN'
+  internRoleLabel?: string
+  isLeadGen?: boolean
   assignedAt: string
   expiresAt: string
   status: 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'COMPLETED'
@@ -183,6 +187,11 @@ export interface InternCredentialSlot {
   internCode: string
   isActive: boolean
   mustChangePassword: boolean
+  designation?: string | null
+  specialization?: string | null
+  internRole?: 'SALES' | 'LEAD_GEN'
+  internRoleLabel?: string
+  isLeadGen?: boolean
   createdAt: string
   currentAssignment: InternAssignmentRecord | null
   assignmentCount: number
@@ -198,6 +207,7 @@ export interface AllocateInternPayload {
   internPhone?: string
   college: string
   department?: string
+  internRole?: 'SALES' | 'LEAD_GEN'
   teamLeaderId?: string
   notes?: string
 }
@@ -215,6 +225,9 @@ export interface AllocateInternResult {
     assignmentCode?: string
     internName: string
     college: string
+    internRole?: 'SALES' | 'LEAD_GEN'
+    internRoleLabel?: string
+    isLeadGen?: boolean
     expiresAt: string
     validityDays: number
     emailDelivery?: { sent: boolean; message?: string; mock?: boolean }
@@ -227,7 +240,10 @@ export interface BulkInternInputRow {
   internPhone?: string
   collegeName?: string
   department?: string
+  internRole?: string
+  role?: string
   teamLeaderId?: string
+  teamLeader?: string
 }
 
 export interface BulkInternValidatedRow {
@@ -237,6 +253,15 @@ export interface BulkInternValidatedRow {
   internPhone: string
   collegeName: string
   department: string
+  internRole?: 'SALES' | 'LEAD_GEN'
+  internRoleLabel?: string
+  isLeadGen?: boolean
+  rawRole?: string
+  rawTeamLeader?: string
+  teamLeaderId?: string | null
+  teamLeaderName?: string | null
+  teamId?: string | null
+  teamName?: string | null
   projectedSlot: string | null
   valid: boolean
   errors: string[]
@@ -256,6 +281,7 @@ export interface BulkValidateResult {
 export interface BulkAllocatePayload {
   interns: BulkInternInputRow[]
   defaultTeamLeaderId?: string
+  defaultInternRole?: 'SALES' | 'LEAD_GEN'
 }
 
 export interface BulkAllocateResult {
@@ -272,6 +298,13 @@ export interface BulkAllocateResult {
     internEmail: string
     internMobile: string
     college: string
+    internRole?: 'SALES' | 'LEAD_GEN'
+    internRoleLabel?: string
+    isLeadGen?: boolean
+    teamId?: string | null
+    teamName?: string | null
+    teamLeaderId?: string | null
+    teamLeaderName?: string | null
     allocatedAt: string
     expiresAt: string
     validityDays: number
@@ -314,8 +347,18 @@ export function allocateInternCredential(payload: AllocateInternPayload): Promis
   return adminApi('/intern-pool/allocate', { method: 'POST', body: JSON.stringify(payload) })
 }
 
-export function bulkValidateInternCredentials(interns: BulkInternInputRow[]): Promise<BulkValidateResult> {
-  return adminApi('/intern-pool/bulk-validate', { method: 'POST', body: JSON.stringify({ interns }) })
+export function bulkValidateInternCredentials(
+  interns: BulkInternInputRow[],
+  options?: { defaultTeamLeaderId?: string; defaultInternRole?: 'SALES' | 'LEAD_GEN' },
+): Promise<BulkValidateResult> {
+  return adminApi('/intern-pool/bulk-validate', {
+    method: 'POST',
+    body: JSON.stringify({
+      interns,
+      defaultTeamLeaderId: options?.defaultTeamLeaderId,
+      defaultInternRole: options?.defaultInternRole,
+    }),
+  })
 }
 
 export function bulkAllocateInternCredentials(payload: BulkAllocatePayload): Promise<BulkAllocateResult> {
