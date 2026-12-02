@@ -43,6 +43,7 @@ model User {
   avatarUrl            String?
   activeSessionId      String?
   passwordHash         String?
+  deletedAt            DateTime?
   announcements        Announcement[]
   attendanceRecords    AttendanceRecord[]
   certificateAuditLogs CertificateAuditLog[]
@@ -67,6 +68,7 @@ model User {
   @@index([role])
   @@index([employeeId])
   @@index([createdAt])
+  @@index([deletedAt])
 }
 
 model EmployeeProfile {

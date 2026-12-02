@@ -43,9 +43,11 @@ const {
 const {
   createTeamLeader,
   createTeamMember,
+  updateTeamLeader,
   updateTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  ensureUserArchiveSchema,
   findUserById,
   listEmployees,
   listTeamLeaders,
@@ -115,6 +117,7 @@ const {
 } = require('./services/pending-payment-service')
 const { generateInvoicePDF } = require('./services/invoice-pdf-service')
 const {
+  archiveEmployee,
   createAnnouncement,
   createApplication,
   createDocument,
@@ -702,7 +705,7 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
     where: {
       id: studentId,
       OR: [
-        { createdFromLead: leadScope },
+        { Lead: leadScope },
         { enrollments: { some: { salespersonId: salesperson.id } } },
       ],
     },
@@ -1055,7 +1058,7 @@ async function routeRequest(req, res) {
         }
       }
 
-      if (!user || !user.isActive) {
+      if (!user || !user.isActive || user.deletedAt) {
         recordFailedLogin(email)
         sendJson(res, 401, { success: false, message: 'Invalid credentials or inactive account' })
         return
@@ -4541,6 +4544,17 @@ async function routeRequest(req, res) {
     return
   }
 
+  const adminTeamMemberMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members\/([^/]+)$/)
+  if ((req.method === 'PUT' || req.method === 'PATCH') && adminTeamMemberMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTeamMember(prisma, adminTeamMemberMatch[1], adminTeamMemberMatch[2], body))
+    return
+  }
+  if (req.method === 'DELETE' && adminTeamMemberMatch) {
+    sendJson(res, 200, await deleteTeamMember(prisma, adminTeamMemberMatch[1], adminTeamMemberMatch[2]))
+    return
+  }
+
   // Admin: Export call report for a team leader's team members
   const adminTeamCallReportMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/call-report$/)
   if (req.method === 'GET' && adminTeamCallReportMatch) {
@@ -5084,7 +5098,11 @@ async function routeRequest(req, res) {
     return
   }
   if (req.method === 'DELETE' && hrEmployeeMatch) {
-    sendJson(res, 200, await deactivateEmployee(prisma, hrEmployeeMatch[1]))
+    if (url.searchParams.get('remove') === 'true') {
+      sendJson(res, 200, await archiveEmployee(prisma, hrEmployeeMatch[1]))
+    } else {
+      sendJson(res, 200, await deactivateEmployee(prisma, hrEmployeeMatch[1]))
+    }
     return
   }
 
@@ -6013,6 +6031,11 @@ async function routeRequest(req, res) {
   }
 
   const adminTeamLeaderMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)$/)
+  if ((req.method === 'PUT' || req.method === 'PATCH') && adminTeamLeaderMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTeamLeader(prisma, adminTeamLeaderMatch[1], body))
+    return
+  }
   if (req.method === 'DELETE' && adminTeamLeaderMatch) {
     sendJson(res, 200, await deleteTeamLeader(prisma, adminTeamLeaderMatch[1]))
     return
@@ -8895,6 +8918,9 @@ server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
   ensureCrmGovernanceSchema(prisma).catch(err => {
     console.warn('[crm-governance] Deferred schema ensure:', err.message)
+  })
+  ensureUserArchiveSchema(prisma).catch(err => {
+    console.warn('[user-archive] Deferred schema ensure:', err.message)
   })
   startFirebaseAttendanceAutoSync(prisma)
   startRealtimeLeadsListener(prisma)

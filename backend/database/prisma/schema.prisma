@@ -25,6 +25,7 @@ model User {
   avatarUrl       String?
   activeSessionId String?
   passwordHash    String?
+  deletedAt       DateTime?
 
   team        Team? @relation("User_teamIdToTeam", fields: [teamId], references: [id])
   leadingTeam Team? @relation("Team_teamLeaderIdToUser")
@@ -53,6 +54,7 @@ model User {
   PerformanceReview_user     PerformanceReview[] @relation("PerformanceReview_userIdToUser")
 
   @@index([createdAt])
+  @@index([deletedAt])
   @@index([employeeId])
   @@index([role])
   @@index([teamId])

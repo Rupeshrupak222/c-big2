@@ -5,6 +5,78 @@ const { isLeadGenUser } = require('./lead-gen-directory')
 
 const credentialsPath = path.resolve(__dirname, '..', 'data', 'employee-login-credentials.credentials.local.csv')
 
+let userArchiveSchemaPromise = null
+
+async function ensureUserArchiveSchema(prisma) {
+  if (!prisma || typeof prisma.$executeRawUnsafe !== 'function') return
+  if (!userArchiveSchemaPromise) {
+    userArchiveSchemaPromise = (async () => {
+      await prisma.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)')
+      await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "User_deletedAt_idx" ON "User"("deletedAt")')
+    })().catch((err) => {
+      userArchiveSchemaPromise = null
+      throw err
+    })
+  }
+  return userArchiveSchemaPromise
+}
+
+async function hasUserHistory(tx, userId) {
+  const counts = await Promise.all([
+    tx.enrollment.count({ where: { salespersonId: userId } }),
+    tx.sale.count({ where: { salespersonId: userId } }),
+    tx.payment.count({ where: { salespersonId: userId } }),
+    tx.lead.count({ where: { assignedToId: userId } }),
+    tx.announcement.count({ where: { createdById: userId } }),
+    tx.jobOpening.count({ where: { createdById: userId } }),
+    tx.leaveRequest.count({ where: { OR: [{ userId }, { reviewerId: userId }] } }),
+    tx.performanceReview.count({ where: { OR: [{ userId }, { reviewerId: userId }] } }),
+    tx.certificateAuditLog.count({ where: { userId } }),
+    tx.attendanceRecord.count({ where: { userId } }),
+    tx.payrollRecord.count({ where: { userId } }),
+  ])
+  return counts.some(count => count > 0)
+}
+
+async function removeOrArchiveUser(tx, userId) {
+  // Unlink and remove any team led by this user while preserving all payments/sales/enrollments
+  const leadingTeam = await tx.team.findUnique({
+    where: { teamLeaderId: userId },
+    select: { id: true },
+  })
+  if (leadingTeam) {
+    await tx.user.updateMany({ where: { teamId: leadingTeam.id }, data: { teamId: null } })
+    await tx.lead.updateMany({ where: { teamId: leadingTeam.id }, data: { teamId: null } })
+    await tx.enrollment.updateMany({ where: { teamId: leadingTeam.id }, data: { teamId: null } })
+    await tx.payment.updateMany({ where: { teamId: leadingTeam.id }, data: { teamId: null } })
+    await tx.sale.updateMany({ where: { teamId: leadingTeam.id }, data: { teamId: null } })
+    await tx.team.delete({ where: { id: leadingTeam.id } })
+  }
+
+  // Unlink any teams where this user was assigned as manager
+  await tx.team.updateMany({
+    where: { managerId: userId },
+    data: { managerId: null },
+  })
+
+  if (await hasUserHistory(tx, userId)) {
+    // Soft-delete / archive: preserve all payments, sales, enrollments, and audit history
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        isActive: false,
+        deletedAt: new Date(),
+        teamId: null,
+        activeSessionId: null,
+      },
+    })
+    return { archived: true }
+  }
+
+  await tx.user.delete({ where: { id: userId } })
+  return { archived: false }
+}
+
 function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
     const error = new Error(`${field} is required`)
@@ -122,13 +194,14 @@ async function provisionLogin({ email, password, role, employeeId, name, teamNam
 }
 
 async function listTeamLeaders(prisma) {
+  await ensureUserArchiveSchema(prisma).catch(() => {})
   const teams = await prisma.team.findMany({
     include: {
       teamLeader: true,
-      // Total members (any status) and active-only members, so the UI can show
+      // Total members (any non-archived status) and active-only members, so the UI can show
       // the real active size while still indicating past/inactive members.
-      _count: { select: { users: true } },
-      users: { where: { isActive: true }, select: { id: true } },
+      _count: { select: { users: { where: { deletedAt: null } } } },
+      users: { where: { isActive: true, deletedAt: null }, select: { id: true } },
     },
     orderBy: { name: 'asc' },
   })
@@ -160,8 +233,8 @@ async function listTeamLeaders(prisma) {
     teamLeaders: teams
       // Keep inactive/resigned leaders in the list (shown read-only with an
       // "Inactive" stamp on the frontend) so their team + member count stays
-      // visible for historical reference. Only skip teams with no leader at all.
-      .filter(team => team.teamLeader)
+      // visible for historical reference. Skip deleted/archived or missing leaders.
+      .filter(team => team.teamLeader && !team.teamLeader.deletedAt)
       .map(team => {
       const leader = team.teamLeader
       return {
@@ -258,6 +331,28 @@ async function createTeamLeader(prisma, input) {
 
 async function deleteTeamLeader(prisma, teamLeaderId) {
   const id = requireString(teamLeaderId, 'teamLeaderId')
+  await ensureUserArchiveSchema(prisma).catch(() => {})
+
+  return prisma.$transaction(async (tx) => {
+    const leader = await tx.user.findUnique({
+      where: { id },
+      select: { id: true, role: true },
+    })
+
+    if (!leader || !['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(leader.role)) {
+      const error = new Error('Team leader not found')
+      error.statusCode = 404
+      throw error
+    }
+
+    const { archived } = await removeOrArchiveUser(tx, id)
+    return { success: true, deletedId: id, archived }
+  })
+}
+
+async function updateTeamLeader(prisma, teamLeaderId, input) {
+  const id = requireString(teamLeaderId, 'teamLeaderId')
+  await ensureUserArchiveSchema(prisma).catch(() => {})
 
   return prisma.$transaction(async (tx) => {
     const leader = await tx.user.findUnique({
@@ -265,38 +360,60 @@ async function deleteTeamLeader(prisma, teamLeaderId) {
       include: { leadingTeam: true },
     })
 
-    if (!leader || leader.role !== 'TEAM_LEADER') {
+    if (!leader || leader.deletedAt || !['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(leader.role)) {
       const error = new Error('Team leader not found')
       error.statusCode = 404
       throw error
     }
 
-    if (leader.leadingTeam) {
-      await tx.user.updateMany({
-        where: { teamId: leader.leadingTeam.id },
-        data: { teamId: null },
+    const nextIsActive = input.isActive !== undefined ? Boolean(input.isActive) : leader.isActive
+    const nextJoiningDate = input.joiningDate === ''
+      ? null
+      : input.joiningDate !== undefined
+        ? new Date(input.joiningDate)
+        : leader.joiningDate
+
+    const updated = await tx.user.update({
+      where: { id },
+      data: {
+        ...(input.name ? { name: requireString(input.name, 'name') } : {}),
+        ...(input.email ? { email: normalizeEmail(input.email) } : {}),
+        ...(input.mobile || input.phone ? { mobile: normalizePhone(input.mobile || input.phone) } : {}),
+        ...(input.employeeId !== undefined ? { employeeId: input.employeeId ? String(input.employeeId).trim() : null } : {}),
+        ...(input.designation !== undefined ? { designation: input.designation ? String(input.designation).trim() : null } : {}),
+        ...(input.specialization !== undefined ? { specialization: input.specialization ? String(input.specialization).trim() : null } : {}),
+        ...(input.joiningDate !== undefined ? { joiningDate: nextJoiningDate } : {}),
+        ...(input.isActive !== undefined ? { isActive: nextIsActive, ...(!nextIsActive ? { activeSessionId: null } : {}) } : {}),
+      },
+    })
+
+    let updatedTeamName = leader.leadingTeam?.name || ''
+    if (leader.leadingTeam && input.teamName && String(input.teamName).trim()) {
+      const updatedTeam = await tx.team.update({
+        where: { id: leader.leadingTeam.id },
+        data: { name: requireString(input.teamName, 'teamName') },
       })
-      await tx.lead.updateMany({
-        where: { teamId: leader.leadingTeam.id },
-        data: { teamId: null },
-      })
-      await tx.enrollment.updateMany({
-        where: { teamId: leader.leadingTeam.id },
-        data: { teamId: null },
-      })
-      await tx.payment.updateMany({
-        where: { teamId: leader.leadingTeam.id },
-        data: { teamId: null },
-      })
-      await tx.sale.updateMany({
-        where: { teamId: leader.leadingTeam.id },
-        data: { teamId: null },
-      })
-      await tx.team.delete({ where: { id: leader.leadingTeam.id } })
+      updatedTeamName = updatedTeam.name
     }
 
-    await tx.user.delete({ where: { id } })
-    return { success: true, deletedId: id }
+    return {
+      success: true,
+      teamLeader: {
+        id: updated.id,
+        name: updated.name,
+        email: updated.email,
+        mobile: updated.mobile,
+        employeeId: updated.employeeId,
+        designation: updated.designation,
+        specialization: updated.specialization,
+        joiningDate: updated.joiningDate,
+        role: updated.role,
+        isActive: updated.isActive,
+        teamId: leader.leadingTeam?.id || updated.teamId || '',
+        teamName: updatedTeamName,
+        updatedAt: updated.updatedAt,
+      },
+    }
   })
 }
 
@@ -362,36 +479,33 @@ async function createTeamMember(prisma, teamLeaderId, input) {
 async function deleteTeamMember(prisma, teamLeaderId, memberId) {
   const leaderId = requireString(teamLeaderId, 'teamLeaderId')
   const userId = requireString(memberId, 'memberId')
+  await ensureUserArchiveSchema(prisma).catch(() => {})
 
-  const team = await prisma.team.findFirst({ where: { teamLeaderId: leaderId } })
-  if (!team) {
-    const error = new Error('Team not found for team leader')
-    error.statusCode = 404
-    throw error
-  }
+  return prisma.$transaction(async (tx) => {
+    const team = await tx.team.findFirst({ where: { teamLeaderId: leaderId } })
+    if (!team) {
+      const error = new Error('Team not found for team leader')
+      error.statusCode = 404
+      throw error
+    }
 
-  const member = await prisma.user.findUnique({ where: { id: userId } })
-  if (!member || member.role !== 'SALES_MEMBER' || member.teamId !== team.id) {
-    const error = new Error('Team member not found in this team')
-    error.statusCode = 404
-    throw error
-  }
+    const member = await tx.user.findUnique({ where: { id: userId } })
+    if (!member || member.teamId !== team.id || ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER'].includes(member.role)) {
+      const error = new Error('Team member not found in this team')
+      error.statusCode = 404
+      throw error
+    }
 
-  const hasHistory = await prisma.enrollment.count({ where: { salespersonId: userId } })
-  if (hasHistory > 0) {
-    // Soft delete: keep teamId so we retain which team they belonged to (history).
-    await prisma.user.update({ where: { id: userId }, data: { isActive: false } })
-    return { success: true, deletedId: userId, softDeleted: true }
-  }
-
-  await prisma.user.delete({ where: { id: userId } })
-  return { success: true, deletedId: userId, softDeleted: false }
+    const { archived } = await removeOrArchiveUser(tx, userId)
+    return { success: true, deletedId: userId, softDeleted: archived, archived }
+  })
 }
 
 async function listEmployees(prisma) {
+  await ensureUserArchiveSchema(prisma).catch(() => {})
   const users = await prisma.user.findMany({
-    // Only active members appear in admin lists; inactive users' data is retained.
-    where: { isActive: true, role: { in: ['TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
+    // Only active, non-archived members appear in admin lists; archived users' data is retained.
+    where: { isActive: true, deletedAt: null, role: { in: ['TEAM_LEADER', 'SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
     include: {
       team: {
         include: {
@@ -517,13 +631,14 @@ async function findUserById(prisma, userIdInput) {
 
 async function listTeamMembersForLeader(prisma, teamLeaderId) {
   const leaderId = requireString(teamLeaderId, 'teamLeaderId')
+  await ensureUserArchiveSchema(prisma).catch(() => {})
   const team = await prisma.team.findFirst({
     where: { teamLeaderId: leaderId },
     include: {
       users: {
-        // Include inactive/resigned members too so the team's full history is visible.
-        // The frontend marks inactive members with a stamp; data is always retained.
-        where: { role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
+        // Include inactive/resigned members too so the team's full history is visible,
+        // while hiding explicitly deleted/archived members.
+        where: { deletedAt: null, role: { in: ['SALES_MEMBER', 'TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD'] } },
         include: {
           sales: true,
           enrollmentsSold: true,
@@ -587,20 +702,30 @@ async function updateTeamMember(prisma, teamLeaderId, memberId, input) {
   }
 
   const member = await prisma.user.findUnique({ where: { id: userId } })
-  if (!member || member.role !== 'SALES_MEMBER' || member.teamId !== team.id) {
+  if (!member || member.deletedAt || member.teamId !== team.id || ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER'].includes(member.role)) {
     const error = new Error('Team member not found in this team')
     error.statusCode = 404
     throw error
   }
 
+  const nextIsActive = input.isActive !== undefined ? Boolean(input.isActive) : member.isActive
+  const nextJoiningDate = input.joiningDate === ''
+    ? null
+    : input.joiningDate !== undefined
+      ? new Date(input.joiningDate)
+      : member.joiningDate
+
   const updated = await prisma.user.update({
     where: { id: userId },
     data: {
       ...(input.name ? { name: requireString(input.name, 'name') } : {}),
-      ...(input.mobile ? { mobile: normalizePhone(input.mobile) } : {}),
-      ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
-      ...(input.specialization !== undefined ? { specialization: input.specialization || null } : {}),
-      ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+      ...(input.email ? { email: normalizeEmail(input.email) } : {}),
+      ...(input.mobile || input.phone ? { mobile: normalizePhone(input.mobile || input.phone) } : {}),
+      ...(input.employeeId !== undefined ? { employeeId: input.employeeId ? String(input.employeeId).trim() : null } : {}),
+      ...(input.designation !== undefined ? { designation: input.designation ? String(input.designation).trim() : null } : {}),
+      ...(input.specialization !== undefined ? { specialization: input.specialization ? String(input.specialization).trim() : null } : {}),
+      ...(input.joiningDate !== undefined ? { joiningDate: nextJoiningDate } : {}),
+      ...(input.isActive !== undefined ? { isActive: nextIsActive, ...(!nextIsActive ? { activeSessionId: null } : {}) } : {}),
     },
   })
 
@@ -849,11 +974,13 @@ module.exports = {
   createTeamLeader,
   createTeamMember,
   createTechTeamMember,
+  updateTeamLeader,
   updateTeamMember,
   updateTechTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
   deleteTechTeamMember,
+  ensureUserArchiveSchema,
   findUserByEmail,
   findUserById,
   listEmployees,
@@ -861,4 +988,5 @@ module.exports = {
   listTeamMembersForLeader,
   listTechTeamMembers,
   provisionLogin,
+  removeOrArchiveUser,
 }

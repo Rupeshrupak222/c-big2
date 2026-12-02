@@ -1,4 +1,4 @@
-const { provisionLogin } = require('./user-management-service')
+const { provisionLogin, ensureUserArchiveSchema, removeOrArchiveUser } = require('./user-management-service')
 const crypto = require('crypto')
 const { deleteFirebaseAnnouncement, publishAnnouncementToFirebase } = require('./firebase-sync-service')
 const { notifyHrmsEmployeeChange } = require('./hrms-sync-service')
@@ -86,8 +86,8 @@ const DEMO_EMAILS = ['demoemployee@gmail.com', 'demoteamleader@gmail.com', 'demo
 function employeeWhere() {
   // Exclude ADMIN and SUPER_ADMIN from the employee list — they are system accounts,
   // not staff members, and should not appear in HR/employee views.
-  // Also exclude demo/test accounts.
-  return { role: { in: ['HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
+  // Also exclude demo/test accounts and explicitly archived/deleted accounts.
+  return { deletedAt: null, role: { in: ['HR', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'TECH_LEAD', 'TECH', 'OPERATIONAL_HEAD'] }, email: { notIn: DEMO_EMAILS } }
 }
 
 function normalizeEmployeeInput(input) {
@@ -167,6 +167,7 @@ function employeeShape(user) {
 }
 
 async function listEmployeeRows(prisma) {
+  await ensureUserArchiveSchema(prisma).catch(() => { })
   return prisma.user.findMany({
     where: employeeWhere(),
     include: {
@@ -312,7 +313,7 @@ async function createEmployee(prisma, rawInput) {
   }
 
   // Notify HRMS about new employee (fire-and-forget)
-  notifyHrmsEmployeeChange(prisma, result.id, 'employee.created').catch(() => {})
+  notifyHrmsEmployeeChange(prisma, result.id, 'employee.created').catch(() => { })
 
   return { success: true, employee: result, login }
 }
@@ -419,7 +420,7 @@ async function updateEmployee(prisma, id, rawInput) {
   }
 
   // Notify HRMS about employee update (fire-and-forget)
-  notifyHrmsEmployeeChange(prisma, id, 'employee.updated').catch(() => {})
+  notifyHrmsEmployeeChange(prisma, id, 'employee.updated').catch(() => { })
 
   return { success: true, employee: shaped }
 }
@@ -430,12 +431,32 @@ async function deactivateEmployee(prisma, id) {
   await prisma.user.update({ where: { id }, data: { isActive: false } })
 
   // Notify HRMS about deactivation (fire-and-forget)
-  notifyHrmsEmployeeChange(prisma, id, 'employee.deactivated').catch(() => {})
+  notifyHrmsEmployeeChange(prisma, id, 'employee.deactivated').catch(() => { })
 
   return { success: true, employeeId: id, isActive: false }
 }
 
+async function archiveEmployee(prisma, id) {
+  await ensureUserArchiveSchema(prisma).catch(() => { })
+  const result = await prisma.$transaction(async (tx) => {
+    const existing = await tx.user.findUnique({
+      where: { id },
+      select: { id: true, role: true },
+    })
+    if (!existing || !EMPLOYEE_ROLES.includes(existing.role) || ['ADMIN', 'SUPER_ADMIN'].includes(existing.role)) {
+      notFound('Employee not found')
+    }
+
+    const { archived } = await removeOrArchiveUser(tx, id)
+    return { archived }
+  })
+
+  notifyHrmsEmployeeChange(prisma, id, 'employee.deactivated').catch(() => { })
+  return { success: true, employeeId: id, deletedId: id, archived: result.archived }
+}
+
 async function getDashboard(prisma) {
+  await ensureUserArchiveSchema(prisma).catch(() => { })
   const now = new Date()
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
@@ -918,7 +939,7 @@ async function deleteApplication(prisma, id) {
 }
 
 async function getPayroll(prisma, query) {
-  await ensureSalesPayrollSchema(prisma).catch(() => {})
+  await ensureSalesPayrollSchema(prisma).catch(() => { })
   const month = query.month ? monthDate(query.month) : null
   const [rows, users] = await Promise.all([
     prisma.payrollRecord.findMany({
@@ -962,7 +983,7 @@ async function getPayroll(prisma, query) {
 }
 
 async function savePayroll(prisma, input) {
-  await ensureSalesPayrollSchema(prisma).catch(() => {})
+  await ensureSalesPayrollSchema(prisma).catch(() => { })
   const userId = required(input.userId, 'userId')
   const payrollMonth = monthDate(input.payrollMonth)
   const employee = await prisma.user.findFirst({
@@ -1117,7 +1138,7 @@ async function createDocument(prisma, input) {
   })
 
   // Notify HRMS about new document (fire-and-forget)
-  notifyHrmsEmployeeChange(prisma, input.userId, 'document.created').catch(() => {})
+  notifyHrmsEmployeeChange(prisma, input.userId, 'document.created').catch(() => { })
 
   return { success: true, document: row }
 }
@@ -1139,7 +1160,7 @@ async function updateDocument(prisma, id, input) {
   })
 
   // Notify HRMS about document update (fire-and-forget)
-  notifyHrmsEmployeeChange(prisma, current.userId, 'document.updated').catch(() => {})
+  notifyHrmsEmployeeChange(prisma, current.userId, 'document.updated').catch(() => { })
 
   return { success: true, document: row }
 }
@@ -1149,7 +1170,7 @@ async function deleteDocument(prisma, id) {
   await prisma.employeeDocument.delete({ where: { id } }).catch(() => notFound('Document not found'))
 
   // Notify HRMS about document deletion (fire-and-forget)
-  if (doc) notifyHrmsEmployeeChange(prisma, doc.userId, 'document.deleted').catch(() => {})
+  if (doc) notifyHrmsEmployeeChange(prisma, doc.userId, 'document.deleted').catch(() => { })
 
   return { success: true, deletedId: id }
 }
@@ -1320,6 +1341,7 @@ async function updateSettings(prisma, input) {
 }
 
 module.exports = {
+  archiveEmployee,
   createAnnouncement,
   createApplication,
   createDocument,

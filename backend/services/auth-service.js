@@ -110,7 +110,7 @@ async function getAuthenticatedActor(prisma, req) {
       } else if (dbErr) {
         throw dbErr
       }
-      if (!dbUser || !dbUser.isActive) throw authError('This account is inactive or unavailable', 403)
+      if (!dbUser || !dbUser.isActive || dbUser.deletedAt) throw authError('This account is inactive or unavailable', 403)
       return {
         id: dbUser.id,
         name: dbUser.name || decoded.name || email.split('@')[0],
@@ -149,7 +149,7 @@ async function getAuthenticatedActor(prisma, req) {
       throw dbErr
     }
 
-    if (!actor || !actor.isActive) throw authError('This account is inactive or unavailable', 403)
+    if (!actor || !actor.isActive || actor.deletedAt) throw authError('This account is inactive or unavailable', 403)
     return actor
   } catch (err) {
     if (err.statusCode) throw err

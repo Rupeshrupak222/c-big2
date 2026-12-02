@@ -12,7 +12,7 @@ import { Progress } from '@/components/ui/progress'
 import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import {
-  ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Phone, Plus,
+  ArrowLeft, Calendar, CreditCard, DollarSign, Mail, Pencil, Phone, Plus,
   Search, ShoppingCart, Target, Trash2, TrendingDown, TrendingUp,
   Trophy, UserCheck, Users, X, TrendingUp as TrendUp, Star,
   BookOpen, Activity, ChevronRight, RefreshCw, Download, FileSpreadsheet,
@@ -42,6 +42,7 @@ type TeamMember = {
   dbRole: string
   status: MemberStatus
   joinedAt: Date
+  joiningDateRaw?: string
   targetSales: number
   employeeId: string
   designation: string
@@ -660,6 +661,7 @@ type TeamLeader = {
   managerName: string | null
   status: TeamLeaderStatus
   joinedAt: Date
+  joiningDateRaw?: string
 }
 
 const emptyMemberForm = {
@@ -738,12 +740,16 @@ function TeamMembersView({
   canEdit,
   targets,
   onSetTarget,
+  onToast,
+  onMemberDeleted,
 }: {
   leader: { id: string; name: string; teamName: string }
   onBack: () => void
   canEdit?: boolean
   targets?: Record<string, number>
   onSetTarget?: (user: { id: string; name: string; role: string }) => void
+  onToast?: (toast: { title: string; description?: string; type?: 'success' | 'error' | 'info' }) => void
+  onMemberDeleted?: () => void
 }) {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
@@ -751,6 +757,119 @@ function TeamMembersView({
   const [selected, setSelected] = useState<TeamMember | null>(null)
   const [selectedTab, setSelectedTab] = useState<'overview' | 'leads' | 'history'>('overview')
   const [search, setSearch] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<TeamMember | null>(null)
+  const [deletingMember, setDeletingMember] = useState(false)
+  const [editTarget, setEditTarget] = useState<TeamMember | null>(null)
+  const [savingMember, setSavingMember] = useState(false)
+  const [memberForm, setMemberForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    employeeId: '',
+    designation: '',
+    specialization: '',
+    joiningDate: '',
+    status: 'active' as MemberStatus,
+  })
+
+  function openEditMember(member: TeamMember) {
+    setEditTarget(member)
+    setMemberForm({
+      name: member.name,
+      email: member.email,
+      phone: member.phone || '',
+      employeeId: member.employeeId || '',
+      designation: member.designation || '',
+      specialization: member.specialization || '',
+      joiningDate: member.joiningDateRaw || '',
+      status: member.status,
+    })
+  }
+
+  async function handleSaveMember() {
+    if (!editTarget || !memberForm.name.trim()) {
+      onToast?.({ title: 'Missing details', description: 'Member name is required.', type: 'error' })
+      return
+    }
+    setSavingMember(true)
+    try {
+      const response = await authFetch(`/admin/team-leaders/${leader.id}/members/${editTarget.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: memberForm.name.trim(),
+          email: memberForm.email.trim().toLowerCase(),
+          mobile: memberForm.phone.trim(),
+          employeeId: memberForm.employeeId.trim() || null,
+          designation: memberForm.designation.trim() || null,
+          specialization: memberForm.specialization.trim() || null,
+          joiningDate: memberForm.joiningDate || '',
+          isActive: memberForm.status === 'active',
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to update team member.')
+
+      const updated = data.teamMember
+      setMembers(prev => prev.map(m => m.id === editTarget.id ? {
+        ...m,
+        name: updated.name,
+        email: updated.email,
+        phone: updated.mobile || '',
+        employeeId: updated.employeeId || '',
+        designation: updated.designation || '',
+        role: updated.designation || 'Sales Executive',
+        specialization: updated.specialization || '',
+        status: updated.isActive ? 'active' : 'inactive',
+        joiningDateRaw: updated.joiningDate ? String(updated.joiningDate).slice(0, 10) : '',
+        joinedAt: updated.joiningDate ? new Date(updated.joiningDate) : m.joinedAt,
+      } : m))
+      onToast?.({
+        title: 'Team Member Updated',
+        description: `${updated.name} updated successfully.`,
+        type: 'success',
+      })
+      setEditTarget(null)
+      onMemberDeleted?.()
+    } catch (err) {
+      onToast?.({
+        title: 'Unable to update',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        type: 'error',
+      })
+    } finally {
+      setSavingMember(false)
+    }
+  }
+
+  async function handleDeleteMember() {
+    if (!deleteTarget) return
+    setDeletingMember(true)
+    try {
+      const response = await authFetch(`/admin/team-leaders/${leader.id}/members/${deleteTarget.id}`, {
+        method: 'DELETE',
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to delete team member.')
+
+      setMembers(prev => prev.filter(m => m.id !== deleteTarget.id))
+      if (selected?.id === deleteTarget.id) setSelected(null)
+      onToast?.({
+        title: 'Team Member Removed',
+        description: `${deleteTarget.name} removed. Past payments & sales history preserved.`,
+        type: 'info',
+      })
+      setDeleteTarget(null)
+      onMemberDeleted?.()
+    } catch (err) {
+      onToast?.({
+        title: 'Unable to delete',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        type: 'error',
+      })
+    } finally {
+      setDeletingMember(false)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -770,6 +889,7 @@ function TeamMembersView({
             dbRole: m.role || 'SALES_MEMBER',
             status: (m.isActive ? 'active' : 'inactive') as 'active' | 'inactive',
             joinedAt: m.joiningDate ? new Date(m.joiningDate) : new Date(),
+            joiningDateRaw: m.joiningDate ? String(m.joiningDate).slice(0, 10) : '',
             targetSales: 10,
             employeeId: m.employeeId || '',
             designation: m.designation || '',
@@ -994,11 +1114,45 @@ function TeamMembersView({
                   <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md", member.status !== 'active' ? "bg-gradient-to-br from-gray-400 to-gray-500 shadow-gray-500/20" : isNonSales ? "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20" : "bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-500/20")}>
                     {initials}
                   </div>
-                  {member.status === 'active' ? (
-                    <Badge variant="success" className="text-[10px]">active</Badge>
-                  ) : (
-                    <Badge className="border border-red-300 bg-red-100 text-[10px] font-bold uppercase text-red-600 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">Inactive</Badge>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {member.status === 'active' ? (
+                      <Badge variant="success" className="text-[10px]">active</Badge>
+                    ) : (
+                      <Badge className="border border-red-300 bg-red-100 text-[10px] font-bold uppercase text-red-600 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">Inactive</Badge>
+                    )}
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditMember(member)}
+                          className={cn(
+                            "p-1.5 rounded-lg transition-colors",
+                            member.status !== 'active'
+                              ? "text-orange-600 bg-orange-50 hover:bg-orange-100"
+                              : "text-gray-400 hover:text-orange-600 hover:bg-orange-50"
+                          )}
+                          title="Edit member"
+                          aria-label={`Edit ${member.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(member)}
+                          className={cn(
+                            "p-1.5 rounded-lg transition-colors",
+                            member.status !== 'active'
+                              ? "text-red-500 bg-red-100/70 hover:bg-red-200/80 dark:bg-red-950/50 dark:hover:bg-red-900/60"
+                              : "text-gray-300 hover:text-red-500 hover:bg-red-50"
+                          )}
+                          title={member.status !== 'active' ? 'Delete inactive member' : 'Delete member'}
+                          aria-label={`Delete ${member.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Name & Role */}
@@ -1073,6 +1227,54 @@ function TeamMembersView({
           <MemberProfile360 member={selected} onClose={() => { setSelected(null); setSelectedTab('overview') }} initialTab="history" />
         )}
       </AnimatePresence>
+
+      {/* Edit Member Modal */}
+      <Modal open={Boolean(editTarget)} onClose={() => !savingMember && setEditTarget(null)} title="Edit Team Member">
+        <div className="space-y-4">
+          <FormField label="Full Name" value={memberForm.name} onChange={value => setMemberForm(prev => ({ ...prev, name: value }))} />
+          <FormField label="Email" type="email" value={memberForm.email} onChange={value => setMemberForm(prev => ({ ...prev, email: value }))} />
+          <FormField label="Phone" type="tel" value={memberForm.phone} onChange={value => setMemberForm(prev => ({ ...prev, phone: value }))} />
+          <FormField label="Employee ID" value={memberForm.employeeId} onChange={value => setMemberForm(prev => ({ ...prev, employeeId: value }))} />
+          <FormField label="Designation" value={memberForm.designation} onChange={value => setMemberForm(prev => ({ ...prev, designation: value }))} />
+          <FormField label="Specialization" value={memberForm.specialization} onChange={value => setMemberForm(prev => ({ ...prev, specialization: value }))} />
+          <FormField label="Joining Date" type="date" value={memberForm.joiningDate} onChange={value => setMemberForm(prev => ({ ...prev, joiningDate: value }))} />
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-gray-700">Status</label>
+            <select
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              value={memberForm.status}
+              onChange={event => setMemberForm(prev => ({ ...prev, status: event.target.value as MemberStatus }))}
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-orange-500 text-white hover:bg-orange-600" disabled={savingMember} onClick={handleSaveMember}>
+              {savingMember ? 'Saving...' : 'Save Changes'}
+            </Button>
+            <Button variant="outline" className="flex-1" disabled={savingMember} onClick={() => setEditTarget(null)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Member Modal */}
+      <Modal open={Boolean(deleteTarget)} onClose={() => !deletingMember && setDeleteTarget(null)} title="Delete Team Member">
+        <div className="space-y-4">
+          <p className="text-gray-600">
+            Delete <strong>{deleteTarget?.name}</strong> from <strong>{leader.teamName}</strong>?
+          </p>
+          <p className="text-xs text-gray-500">
+            This removes the member from Team Members and Employees lists. All past payments, sales, and enrollment history will be preserved.
+          </p>
+          <div className="flex gap-3 pt-2">
+            <Button className="flex-1 bg-red-500 text-white hover:bg-red-600" disabled={deletingMember} onClick={handleDeleteMember}>
+              {deletingMember ? 'Deleting...' : 'Yes, Delete'}
+            </Button>
+            <Button variant="outline" className="flex-1" disabled={deletingMember} onClick={() => setDeleteTarget(null)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }
@@ -1083,6 +1285,8 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [addOpen, setAddOpen] = useState(false)
+  const [editingLeader, setEditingLeader] = useState<TeamLeader | null>(null)
+  const [savingLeader, setSavingLeader] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedLeader, setSelectedLeader] = useState<TeamLeader | null>(null)
   const [viewTeamLeader, setViewTeamLeader] = useState<{ id: string; name: string; teamName: string } | null>(null)
@@ -1235,6 +1439,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         managerName: leader.managerName || null,
         status: leader.isActive ? 'Active' : 'Inactive',
         joinedAt: leader.joiningDate ? new Date(leader.joiningDate) : new Date(leader.createdAt),
+        joiningDateRaw: leader.joiningDate ? String(leader.joiningDate).slice(0, 10) : '',
       })))
       setError('')
     } catch (err) {
@@ -1254,40 +1459,76 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
 
   const activeLeaders = leaders.filter(leader => leader.status === 'Active').length
 
-  async function handleAddLeader() {
+  function openAddLeaderModal() {
+    setEditingLeader(null)
+    setForm(emptyLeaderForm)
+    setAddOpen(true)
+  }
+
+  function openEditLeaderModal(leader: TeamLeader) {
+    setEditingLeader(leader)
+    setForm({
+      name: leader.name,
+      email: leader.email,
+      phone: leader.phone || '',
+      employeeId: leader.employeeId || '',
+      password: '',
+      designation: leader.designation || 'Sales',
+      specialization: leader.specialization || 'Sales',
+      joiningDate: leader.joiningDateRaw || '',
+      teamName: leader.teamName || '',
+      status: leader.status,
+    })
+    setAddOpen(true)
+  }
+
+  async function handleSaveLeader() {
     if (!form.name.trim() || !form.email.trim()) {
       addToast({ title: 'Missing details', description: 'Name and email required.', type: 'error' })
       return
     }
 
+    setSavingLeader(true)
     try {
       const userId = getAuthUserId()
       if (!userId) throw new Error('Admin login required.')
 
-      const response = await authFetch('/admin/team-leaders', {
-        method: 'POST',
+      const isEdit = Boolean(editingLeader)
+      const response = await authFetch(isEdit ? `/admin/team-leaders/${editingLeader!.id}` : '/admin/team-leaders', {
+        method: isEdit ? 'PUT' : 'POST',
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim().toLowerCase(),
           mobile: form.phone.trim(),
-          password: form.password.trim() || undefined,
+          ...(isEdit ? {} : { password: form.password.trim() || undefined }),
           employeeId: form.employeeId.trim() || null,
           designation: form.designation.trim() || 'Sales',
           specialization: form.specialization.trim() || 'Sales',
-          joiningDate: form.joiningDate || null,
+          joiningDate: isEdit ? (form.joiningDate || '') : (form.joiningDate || null),
           teamName: form.teamName.trim(),
           isActive: form.status === 'Active',
         }),
       })
       const data = await response.json()
-      if (!response.ok || !data.success) throw new Error(data.message || 'Unable to add team leader.')
+      if (!response.ok || !data.success) throw new Error(data.message || `Unable to ${isEdit ? 'update' : 'add'} team leader.`)
 
       await loadLeaders()
       setForm(emptyLeaderForm)
+      setEditingLeader(null)
       setAddOpen(false)
-      addToast({ title: 'Team Leader Added', description: `${form.name.trim()} added successfully.`, type: 'success' })
+      addToast({
+        title: isEdit ? 'Team Leader Updated' : 'Team Leader Added',
+        description: `${form.name.trim()} ${isEdit ? 'updated' : 'added'} successfully.`,
+        type: 'success',
+      })
     } catch (err) {
-      addToast({ title: 'Unable to add', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
+      addToast({
+        title: editingLeader ? 'Unable to update' : 'Unable to add',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        type: 'error',
+      })
+    } finally {
+      setSavingLeader(false)
     }
   }
 
@@ -1306,7 +1547,11 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
 
       setLeaders(prev => prev.filter(leader => leader.id !== selectedLeader.id))
       setDeleteOpen(false)
-      addToast({ title: 'Team Leader Deleted', description: `${selectedLeader.name} removed.`, type: 'info' })
+      addToast({
+        title: 'Team Leader Removed',
+        description: `${selectedLeader.name} removed. Past payments & sales history preserved.`,
+        type: 'info',
+      })
       setSelectedLeader(null)
     } catch (err) {
       addToast({ title: 'Unable to delete', description: err instanceof Error ? err.message : 'Please try again.', type: 'error' })
@@ -1323,6 +1568,8 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
           canEdit={canEdit}
           targets={targets}
           onSetTarget={(user) => { setTargetUser(user); setTargetAmount(targets[user.id] ? String(targets[user.id]) : ''); setTargetType('monthly'); setTargetModalOpen(true) }}
+          onToast={addToast}
+          onMemberDeleted={loadLeaders}
         />
         <ToastContainer toasts={toasts} onClose={removeToast} />
 
@@ -1398,7 +1645,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search leaders..." className="pl-10" />
             </div>
-            <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => { setForm(emptyLeaderForm); setAddOpen(true) }} style={canEdit ? undefined : { display: 'none' }}>
+            <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={openAddLeaderModal} style={canEdit ? undefined : { display: 'none' }}>
               <Plus className="mr-2 h-4 w-4" />
               Add Team Leader
             </Button>
@@ -1536,15 +1783,39 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
                     )}
                   </div>
 
-                  {/* Delete button — only for active leaders. Inactive leaders are kept for history. */}
-                  {canEdit && leader.status === 'Active' && (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setSelectedLeader(leader); setDeleteOpen(true) }}
-                    className="absolute top-4 left-4 p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all"
-                    title="Delete team leader"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Edit & Delete buttons — available for both active and inactive leaders; payments/sales history is preserved. */}
+                  {canEdit && (
+                  <div className={cn(
+                    "absolute top-4 left-4 flex items-center gap-1 transition-all",
+                    leader.status !== 'Active' ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                  )}>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); openEditLeaderModal(leader) }}
+                      className={cn(
+                        "p-1.5 rounded-lg transition-all",
+                        leader.status !== 'Active'
+                          ? "text-orange-600 bg-white/90 border border-orange-200 hover:bg-orange-50 shadow-sm"
+                          : "text-gray-300 hover:text-orange-600 hover:bg-orange-50"
+                      )}
+                      title="Edit team leader"
+                      aria-label={`Edit ${leader.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setSelectedLeader(leader); setDeleteOpen(true) }}
+                      className={cn(
+                        "p-1.5 rounded-lg transition-all",
+                        leader.status !== 'Active'
+                          ? "text-red-500 bg-white/90 border border-red-200 hover:bg-red-50 hover:text-red-600 shadow-sm"
+                          : "text-gray-300 hover:text-red-500 hover:bg-red-50"
+                      )}
+                      title={leader.status !== 'Active' ? 'Delete inactive team leader' : 'Delete team leader'}
+                      aria-label={`Delete ${leader.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   )}
                 </div>
               )
@@ -1553,7 +1824,7 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
         )}
       </div>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Team Leader">
+      <Modal open={addOpen} onClose={() => { if (!savingLeader) { setAddOpen(false); setEditingLeader(null) } }} title={editingLeader ? 'Edit Team Leader' : 'Add Team Leader'}>
         <div className="space-y-4">
           <FormField label="Full Name" value={form.name} onChange={value => setForm(prev => ({ ...prev, name: value }))} />
           <FormField label="Email" type="email" value={form.email} onChange={value => setForm(prev => ({ ...prev, email: value }))} />
@@ -1571,8 +1842,10 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
             </select>
           </div>
           <div className="flex gap-3 pt-2">
-            <Button className="flex-1 bg-orange-500 text-white hover:bg-orange-600" onClick={handleAddLeader}>Add Team Leader</Button>
-            <Button variant="outline" className="flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button className="flex-1 bg-orange-500 text-white hover:bg-orange-600" disabled={savingLeader} onClick={handleSaveLeader}>
+              {savingLeader ? 'Saving...' : editingLeader ? 'Save Changes' : 'Add Team Leader'}
+            </Button>
+            <Button variant="outline" className="flex-1" disabled={savingLeader} onClick={() => { setAddOpen(false); setEditingLeader(null) }}>Cancel</Button>
           </div>
         </div>
       </Modal>
@@ -1580,7 +1853,14 @@ function AdminTeamLeaders({ canEdit = true }: { canEdit?: boolean }) {
       <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete Team Leader">
         <div className="space-y-4">
           <p className="text-gray-600">Delete <strong>{selectedLeader?.name}</strong> from team leaders?</p>
-          <p className="text-xs text-gray-400">This removes the leader from this screen.</p>
+          <p className="text-xs text-gray-500">
+            This removes the leader from Team Leaders and Employees lists. All past payments, sales, and enrollment history will be preserved.
+          </p>
+          {selectedLeader && selectedLeader.activeMemberCount > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+              Note: {selectedLeader.activeMemberCount} active team member{selectedLeader.activeMemberCount === 1 ? '' : 's'} under {selectedLeader.name} will become unassigned.
+            </p>
+          )}
           <div className="flex gap-3 pt-2">
             <Button className="flex-1 bg-red-500 text-white hover:bg-red-600" onClick={handleDeleteLeader}>Yes, Delete</Button>
             <Button variant="outline" className="flex-1" onClick={() => setDeleteOpen(false)}>Cancel</Button>
