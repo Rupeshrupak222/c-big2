@@ -5,6 +5,7 @@
 const { isLeadGenUser, getLeadGenDirectory, resolveLeadGen } = require('./lead-gen-directory')
 const { enrichLeadWithSla, recordLeadActivity } = require('./lead-governance-service')
 const { writeCrmAuditLog, createCrmNotification } = require('./crm-governance-service')
+const { ensureUserArchiveSchema } = require('./user-management-service')
 
 const NON_SALES_ROLES = new Set(['LEAD_GEN_TEAM_LEADER', 'LEAD_GEN_EMPLOYEE', 'HR', 'TECH', 'TECH_LEAD', 'OPERATIONAL_HEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'])
 const NON_SALES_DEPT_KEYWORDS = ['hr', 'human resources', 'tech', 'technology', 'engineering', 'operations', 'management', 'lead gen']
@@ -29,6 +30,7 @@ function isSalesTeamForLeadAssignment(row) {
 }
 
 async function resolveManagedSalesTeams(prisma, actorOrId) {
+  await ensureUserArchiveSchema(prisma).catch(() => {})
   const managerId = typeof actorOrId === 'object' ? actorOrId.id : actorOrId
   const role = typeof actorOrId === 'object' ? String(actorOrId.role || '').toUpperCase() : 'MANAGER'
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
@@ -40,6 +42,7 @@ async function resolveManagedSalesTeams(prisma, actorOrId) {
       SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
       FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
       LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+      WHERE u."deletedAt" IS NULL
       ORDER BY u.name
     `)
   } else {
@@ -47,7 +50,7 @@ async function resolveManagedSalesTeams(prisma, actorOrId) {
       SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
       FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
       LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
-      WHERE t."managerId" = $1 ORDER BY u.name
+      WHERE t."managerId" = $1 AND u."deletedAt" IS NULL ORDER BY u.name
     `, managerId)
 
     if (teams.length === 0) {
@@ -56,6 +59,7 @@ async function resolveManagedSalesTeams(prisma, actorOrId) {
         SELECT t.id as "teamId", t.name as "teamName", t."managerId", u.id, u.name, u.email, u.mobile, u.role, u."employeeId", u.designation, u."joiningDate", ep.department
         FROM "Team" t JOIN "User" u ON t."teamLeaderId" = u.id
         LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+        WHERE u."deletedAt" IS NULL
         ORDER BY u.name
       `)
     }
@@ -211,7 +215,7 @@ async function getManagerTeamLeaders(prisma, actorOrId) {
   const teamIds = teams.map(t => t.teamId)
   const allMembers = teamIds.length > 0 ? await prisma.$queryRawUnsafe(`
     SELECT id, name, email, mobile, role, "teamId", "employeeId", designation FROM "User"
-    WHERE "teamId" = ANY($1) AND "isActive" = true AND role NOT IN ('TEAM_LEADER', 'MANAGER')
+    WHERE "teamId" = ANY($1) AND "isActive" = true AND "deletedAt" IS NULL AND role NOT IN ('TEAM_LEADER', 'MANAGER')
   `, teamIds) : []
 
   const allEnrollments = teamIds.length > 0 ? await prisma.$queryRawUnsafe(`

@@ -466,10 +466,42 @@ async function mergeLeadRecords(prisma, io, actor, { primaryLeadId, duplicateLea
       })
     }
     if (tx.student) {
-      await tx.student.updateMany({
-        where: { leadId: { in: dupIds } },
-        data: { leadId: primary.id },
-      })
+      if (typeof tx.student.findUnique === 'function' && typeof tx.student.findMany === 'function') {
+        const primaryStudent = await tx.student.findUnique({
+          where: { createdFromLeadId: primary.id },
+          select: { id: true },
+        })
+        const dupStudents = await tx.student.findMany({
+          where: { createdFromLeadId: { in: dupIds } },
+          select: { id: true },
+          orderBy: { createdAt: 'asc' },
+        })
+        if (dupStudents.length > 0) {
+          const [firstDup, ...restDups] = dupStudents
+          if (!primaryStudent) {
+            await tx.student.update({
+              where: { id: firstDup.id },
+              data: { createdFromLeadId: primary.id },
+            })
+            if (restDups.length > 0) {
+              await tx.student.updateMany({
+                where: { id: { in: restDups.map(s => s.id) } },
+                data: { createdFromLeadId: null },
+              })
+            }
+          } else {
+            await tx.student.updateMany({
+              where: { id: { in: dupStudents.map(s => s.id) } },
+              data: { createdFromLeadId: null },
+            })
+          }
+        }
+      } else {
+        await tx.student.updateMany({
+          where: { createdFromLeadId: { in: dupIds } },
+          data: { createdFromLeadId: primary.id },
+        })
+      }
     }
     if (tx.leadActivity) {
       await tx.leadActivity.updateMany({

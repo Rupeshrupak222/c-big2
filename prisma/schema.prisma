@@ -44,6 +44,7 @@ model User {
   avatarUrl            String?
   activeSessionId      String?
   passwordHash         String?
+  deletedAt            DateTime?
   // ── Reusable Intern Credential Pool ───────────────────────────────────────
   isTemporary          Boolean               @default(false)
   internCode           String?               @unique
@@ -73,6 +74,7 @@ model User {
   @@index([role])
   @@index([employeeId])
   @@index([createdAt])
+  @@index([deletedAt])
   @@index([isTemporary])
   @@index([internCode])
 }

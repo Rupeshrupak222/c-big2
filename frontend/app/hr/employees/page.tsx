@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Building2, Calendar, CreditCard, Download, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, User, UserX } from 'lucide-react'
+import { Building2, Calendar, CreditCard, Download, ExternalLink, Eye, FileText, Mail, MapPin, Pencil, Phone, Search, Shield, Trash2, User, UserX } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -397,6 +397,12 @@ function EmployeesPageInner() {
     }
   }
 
+  async function deleteInactiveEmployee(employee: Employee) {
+    if (!window.confirm(`Delete ${employee.name} from Employees? All past payments, sales, and payroll history will be preserved.`)) return
+    await hrApi(`/employees/${employee.id}?remove=true`, { method: 'DELETE' })
+    await reload()
+  }
+
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <HRPageHeader title="Employees" description="Live employee accounts, HR profiles, team assignments and compensation details." actionLabel="Add Employee" onAction={openCreate} onRefresh={reload} />
@@ -533,7 +539,11 @@ function EmployeesPageInner() {
                 <HRTd>
                   <div className="flex gap-1" onClick={e => e.stopPropagation()}>
                     <Button variant="ghost" size="icon" onClick={() => openEdit(employee)} aria-label={`Edit ${employee.name}`}><Pencil className="h-4 w-4" /></Button>
-                    {employee.isActive && <Button variant="ghost" size="icon" className="text-red-500 hover:bg-red-50 hover:text-red-600" onClick={() => void deactivate(employee)} aria-label={`Deactivate ${employee.name}`}><UserX className="h-4 w-4" /></Button>}
+                    {employee.isActive ? (
+                      <Button variant="ghost" size="icon" className="text-red-500 hover:bg-red-50 hover:text-red-600" onClick={() => void deactivate(employee)} aria-label={`Deactivate ${employee.name}`} title="Deactivate employee"><UserX className="h-4 w-4" /></Button>
+                    ) : (
+                      <Button variant="ghost" size="icon" className="text-red-500 hover:bg-red-50 hover:text-red-600" onClick={() => void deleteInactiveEmployee(employee)} aria-label={`Delete ${employee.name}`} title="Delete inactive employee"><Trash2 className="h-4 w-4" /></Button>
+                    )}
                   </div>
                 </HRTd>
               </tr>

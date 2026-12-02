@@ -43,9 +43,11 @@ const {
 const {
   createTeamLeader,
   createTeamMember,
+  updateTeamLeader,
   updateTeamMember,
   deleteTeamLeader,
   deleteTeamMember,
+  ensureUserArchiveSchema,
   findUserById,
   listEmployees,
   listTeamLeaders,
@@ -134,6 +136,7 @@ const {
 } = require('./services/pending-payment-service')
 const { generateInvoicePDF } = require('./services/invoice-pdf-service')
 const {
+  archiveEmployee,
   createAnnouncement,
   createApplication,
   createDocument,
@@ -823,7 +826,7 @@ async function requirePaymentTargetAccess(actor, salespersonId, { studentId, lea
     where: {
       id: studentId,
       OR: [
-        { createdFromLead: leadScope },
+        { Lead: leadScope },
         { enrollments: { some: { salespersonId: salesperson.id } } },
       ],
     },
@@ -1225,7 +1228,7 @@ async function routeRequest(req, res) {
         }
       }
 
-      if (!user || !user.isActive) {
+      if (!user || !user.isActive || user.deletedAt) {
         recordFailedLogin(email)
         sendJson(res, 401, { success: false, message: 'Invalid credentials or inactive account' })
         return
@@ -3927,38 +3930,41 @@ async function routeRequest(req, res) {
       // 1. Get Employees — all users who have an EmployeeProfile (payroll-registered)
       if (req.method === 'GET' && path === '/api/salary/employees') {
         const users = await prisma.user.findMany({
-          where: { EmployeeProfile: { isNot: null } },
-          include: { EmployeeProfile: true },
+          where: { employeeProfile: { isNot: null } },
+          include: { employeeProfile: true },
           orderBy: { name: 'asc' }
         })
-        const employees = users.map(u => ({
-          id: u.id,
-          name: u.name,
-          email: u.email,
-          phone: u.mobile,
-          employeeNo: u.employeeId || '',
-          designation: u.designation || '',
-          department: u.EmployeeProfile?.department || '',
-          gender: u.EmployeeProfile?.gender || 'Male',
-          employeeType: u.EmployeeProfile?.employmentType === 'INTERN' ? 'Intern' : 'Employee',
-          joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : '',
-          location: u.EmployeeProfile?.address || 'Hyderabad',
-          bankName: u.EmployeeProfile?.bankName || '',
-          bankAccount: u.EmployeeProfile?.bankAccountNumber || '',
-          ifsc: u.EmployeeProfile?.bankIfsc || '',
-          panNo: u.EmployeeProfile?.panNumber || '',
-          pfNo: '',
-          uan: u.EmployeeProfile?.uanNumber || '',
-          baseSalary: Number(u.EmployeeProfile?.baseSalary || 0),
-          hra: Number(u.EmployeeProfile?.hra || 0),
-          conveyance: Number(u.EmployeeProfile?.conveyance || 0),
-          specialAllow: Number(u.EmployeeProfile?.specialAllow || 0),
-          performPay: Number(u.EmployeeProfile?.performPay || 0),
-          pfDeduction: Number(u.EmployeeProfile?.pfDeduction || 0),
-          profTax: Number(u.EmployeeProfile?.profTax || 0),
-          weekOff: u.EmployeeProfile?.weekOff || 'TUESDAY',
-          isActive: u.isActive
-        }))
+        const employees = users.map(u => {
+          const prof = u.employeeProfile || u.EmployeeProfile
+          return {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            phone: u.mobile,
+            employeeNo: u.employeeId || '',
+            designation: u.designation || '',
+            department: prof?.department || '',
+            gender: prof?.gender || 'Male',
+            employeeType: prof?.employmentType === 'INTERN' ? 'Intern' : 'Employee',
+            joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : '',
+            location: prof?.address || 'Hyderabad',
+            bankName: prof?.bankName || '',
+            bankAccount: prof?.bankAccountNumber || '',
+            ifsc: prof?.bankIfsc || '',
+            panNo: prof?.panNumber || '',
+            pfNo: '',
+            uan: prof?.uanNumber || '',
+            baseSalary: Number(prof?.baseSalary || 0),
+            hra: Number(prof?.hra || 0),
+            conveyance: Number(prof?.conveyance || 0),
+            specialAllow: Number(prof?.specialAllow || 0),
+            performPay: Number(prof?.performPay || 0),
+            pfDeduction: Number(prof?.pfDeduction || 0),
+            profTax: Number(prof?.profTax || 0),
+            weekOff: prof?.weekOff || 'TUESDAY',
+            isActive: u.isActive
+          }
+        })
         sendJson(res, 200, { success: true, data: employees })
         return
       }
@@ -3969,7 +3975,7 @@ async function routeRequest(req, res) {
         
         // Check if user already exists by email
         const existingUser = body.email 
-          ? await prisma.user.findUnique({ where: { email: body.email }, include: { EmployeeProfile: true } })
+          ? await prisma.user.findUnique({ where: { email: body.email }, include: { employeeProfile: true } })
           : null
 
         let user
@@ -3996,7 +4002,7 @@ async function routeRequest(req, res) {
         if (existingUser) {
           // User exists — just upsert EmployeeProfile
           const { cuid } = (() => { try { return require('@paralleldrive/cuid2') } catch { return { cuid: () => require('crypto').randomBytes(12).toString('hex') } } })()
-          if (existingUser.EmployeeProfile) {
+          if (existingUser.employeeProfile || existingUser.EmployeeProfile) {
             await prisma.employeeProfile.update({ where: { userId: existingUser.id }, data: profileData })
           } else {
             await prisma.employeeProfile.create({ data: { id: require('crypto').randomBytes(12).toString('hex'), userId: existingUser.id, ...profileData } })
@@ -4023,7 +4029,7 @@ async function routeRequest(req, res) {
               designation: body.designation || '',
               joiningDate: body.joiningDate ? new Date(body.joiningDate) : new Date(),
               isActive: true,
-              EmployeeProfile: { create: { id: profileId, ...profileData } }
+              employeeProfile: { create: { id: profileId, ...profileData } }
             }
           })
         }
@@ -4068,7 +4074,7 @@ async function routeRequest(req, res) {
             employeeId: body.employeeNo || undefined,
             designation: body.designation || undefined,
             joiningDate: body.joiningDate ? new Date(body.joiningDate) : undefined,
-            EmployeeProfile: existingProfile
+            employeeProfile: existingProfile
               ? { update: profileData }
               : { create: { id: require('crypto').randomBytes(12).toString('hex'), ...profileData } }
           }
@@ -4152,22 +4158,23 @@ async function routeRequest(req, res) {
         ]
         const users = await prisma.user.findMany({
           where: { role: { not: 'STUDENT' }, isActive: true },
-          include: { EmployeeProfile: true }
+          include: { employeeProfile: true }
         })
 
         const rows = [headers]
 
         for (const u of users) {
           if (!u.employeeId) continue
+          const prof = u.employeeProfile || u.EmployeeProfile
           const row = [
             u.employeeId,
             u.name || '',
-            u.EmployeeProfile?.gender || 'Male',
-            u.EmployeeProfile?.employmentType || 'Employee',
-            u.EmployeeProfile?.department || '',
-            u.EmployeeProfile?.designation || '',
-            u.EmployeeProfile?.joiningDate ? u.EmployeeProfile.joiningDate.toISOString().slice(0, 10) : '',
-            u.EmployeeProfile?.baseSalary ? String(u.EmployeeProfile.baseSalary) : '0',
+            prof?.gender || 'Male',
+            prof?.employmentType || 'Employee',
+            prof?.department || '',
+            prof?.designation || '',
+            prof?.joiningDate ? prof.joiningDate.toISOString().slice(0, 10) : '',
+            prof?.baseSalary ? String(prof.baseSalary) : '0',
             ...Array.from({ length: 31 }, () => 'P')
           ]
           rows.push(row)
@@ -4245,7 +4252,7 @@ async function routeRequest(req, res) {
         // ── Step 2: bulk-fetch all users in one query ───────────────────────
         const users = await prisma.user.findMany({
           where: { employeeId: { in: employeeIds } },
-          include: { EmployeeProfile: true }
+          include: { employeeProfile: true }
         })
         const userMap = new Map(users.map(u => [u.employeeId, u]))
 
@@ -4288,8 +4295,9 @@ async function routeRequest(req, res) {
             failedRows++; continue
           }
 
-          const isIntern  = (user.EmployeeProfile?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
-          const isFemale  = (user.EmployeeProfile?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
+          const userProf = user.employeeProfile || user.EmployeeProfile
+          const isIntern  = (userProf?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
+          const isFemale  = (userProf?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
           let casualLeaveUsed = 0
           let rowNew = 0, rowUpd = 0
 
@@ -4390,10 +4398,10 @@ async function routeRequest(req, res) {
         const users = await prisma.user.findMany({
           where: { 
             isActive: true,
-            EmployeeProfile: { isNot: null }
+            employeeProfile: { isNot: null }
           },
           include: { 
-            EmployeeProfile: true,
+            employeeProfile: true,
             AttendanceRecord: {
               where: { date: { gte: startDate, lte: endDate } }
             }
@@ -4405,7 +4413,7 @@ async function routeRequest(req, res) {
         
         const data = users.map(u => 
           calculateSalaryForEmployee(
-            { ...u.EmployeeProfile, User: u, userId: u.id }, 
+            { ...(u.employeeProfile || u.EmployeeProfile), User: u, userId: u.id }, 
             u.AttendanceRecord, 
             month, 
             year,
@@ -4751,6 +4759,17 @@ async function routeRequest(req, res) {
   const adminTeamLeaderMembersMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members$/)
   if (req.method === 'GET' && adminTeamLeaderMembersMatch) {
     sendJson(res, 200, await listTeamMembersForLeader(prisma, adminTeamLeaderMembersMatch[1]))
+    return
+  }
+
+  const adminTeamMemberMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)\/members\/([^/]+)$/)
+  if ((req.method === 'PUT' || req.method === 'PATCH') && adminTeamMemberMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTeamMember(prisma, adminTeamMemberMatch[1], adminTeamMemberMatch[2], body))
+    return
+  }
+  if (req.method === 'DELETE' && adminTeamMemberMatch) {
+    sendJson(res, 200, await deleteTeamMember(prisma, adminTeamMemberMatch[1], adminTeamMemberMatch[2]))
     return
   }
 
@@ -5518,7 +5537,11 @@ async function routeRequest(req, res) {
     return
   }
   if (req.method === 'DELETE' && hrEmployeeMatch) {
-    sendJson(res, 200, await deactivateEmployee(prisma, hrEmployeeMatch[1]))
+    if (url.searchParams.get('remove') === 'true') {
+      sendJson(res, 200, await archiveEmployee(prisma, hrEmployeeMatch[1]))
+    } else {
+      sendJson(res, 200, await deactivateEmployee(prisma, hrEmployeeMatch[1]))
+    }
     return
   }
 
@@ -5536,7 +5559,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
         include: {
-          EmployeeProfile: true,
+          employeeProfile: true,
           EmployeeDocument: { orderBy: { createdAt: 'asc' } },
           leadingTeam: true,
           team: { include: { teamLeader: true } },
@@ -5544,7 +5567,7 @@ async function routeRequest(req, res) {
       })
       if (!user) { sendJson(res, 404, { success: false, message: 'Employee not found' }); return }
 
-      const p = user.EmployeeProfile || {}
+      const p = user.employeeProfile || user.EmployeeProfile || {}
       // Training fields may live outside the generated Prisma client — read via raw SQL.
       let training = {}
       try {
@@ -5630,7 +5653,7 @@ async function routeRequest(req, res) {
 
       const employee = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, employeeId: true, role: true, designation: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+        select: { id: true, name: true, employeeId: true, role: true, designation: true, specialization: true, employeeProfile: { select: { department: true } } },
       })
       if (!employee) {
         sendJson(res, 404, { success: false, message: 'Employee not found' })
@@ -5687,7 +5710,7 @@ async function routeRequest(req, res) {
         employeeName: employee.name,
         employeeCode: employee.employeeId || '',
         role: employee.designation || roleLabelMap[employee.role] || employee.role || '',
-        department: employee.EmployeeProfile?.department || employee.specialization || '',
+        department: employee.employeeProfile?.department || employee.EmployeeProfile?.department || employee.specialization || '',
         month,
         year,
         records: fullRecords,
@@ -5725,7 +5748,7 @@ async function routeRequest(req, res) {
       const [employees, records] = await Promise.all([
         prisma.user.findMany({
           where: { role: { in: EMPLOYEE_ROLES_FOR_ATTENDANCE }, isActive: true },
-          select: { id: true, name: true, employeeId: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+          select: { id: true, name: true, employeeId: true, specialization: true, employeeProfile: { select: { department: true } } },
           orderBy: { name: 'asc' },
         }),
         prisma.attendanceRecord.findMany({
@@ -5741,7 +5764,7 @@ async function routeRequest(req, res) {
         return {
           employeeName: emp.name,
           employeeCode: emp.employeeId || '',
-          department: emp.EmployeeProfile?.department || emp.specialization || 'General',
+          department: emp.employeeProfile?.department || emp.EmployeeProfile?.department || emp.specialization || 'General',
           status: rec ? rec.status : 'ABSENT',
           checkIn: rec?.checkIn || null,
           checkOut: rec?.checkOut || null,
@@ -5785,7 +5808,7 @@ async function routeRequest(req, res) {
       const [employees, records] = await Promise.all([
         prisma.user.findMany({
           where: { role: { in: EMPLOYEE_ROLES_FOR_ATTENDANCE }, isActive: true },
-          select: { id: true, name: true, employeeId: true, specialization: true, EmployeeProfile: { select: { department: true } } },
+          select: { id: true, name: true, employeeId: true, specialization: true, employeeProfile: { select: { department: true } } },
           orderBy: { name: 'asc' },
         }),
         prisma.attendanceRecord.findMany({
@@ -5825,7 +5848,7 @@ async function routeRequest(req, res) {
         return {
           employeeName: emp.name,
           employeeCode: emp.employeeId || '',
-          department: emp.EmployeeProfile?.department || emp.specialization || 'General',
+          department: emp.employeeProfile?.department || emp.EmployeeProfile?.department || emp.specialization || 'General',
           dayStatuses,
           totals,
         }
@@ -6514,6 +6537,11 @@ async function routeRequest(req, res) {
   }
 
   const adminTeamLeaderMatch = path.match(/^\/api\/admin\/team-leaders\/([^/]+)$/)
+  if ((req.method === 'PUT' || req.method === 'PATCH') && adminTeamLeaderMatch) {
+    const body = await readJsonBody(req)
+    sendJson(res, 200, await updateTeamLeader(prisma, adminTeamLeaderMatch[1], body))
+    return
+  }
   if (req.method === 'DELETE' && adminTeamLeaderMatch) {
     sendJson(res, 200, await deleteTeamLeader(prisma, adminTeamLeaderMatch[1]))
     return
@@ -8264,7 +8292,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({
         where: { id: mobileActor.id },
         include: {
-          EmployeeProfile: true,
+          employeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },
@@ -8862,7 +8890,7 @@ async function routeRequest(req, res) {
           ...(body.name && { name: body.name }),
         },
         include: {
-          EmployeeProfile: true,
+          employeeProfile: true,
           leadingTeam: true,
           team: { include: { teamLeader: true } },
         },
@@ -9422,6 +9450,9 @@ server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
   ensureCrmGovernanceSchema(prisma).catch(err => {
     console.warn('[crm-governance] Deferred schema ensure:', err.message)
+  })
+  ensureUserArchiveSchema(prisma).catch(err => {
+    console.warn('[user-archive] Deferred schema ensure:', err.message)
   })
   startFirebaseAttendanceAutoSync(prisma)
   startRealtimeLeadsListener(prisma)

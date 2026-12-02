@@ -212,10 +212,10 @@ async function getHrmsSyncEmployees(prisma, req) {
     where,
     include: {
       employeeProfile: true,
-      employeeDocuments: true,
+      EmployeeDocument: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      attendanceRecords: {
+      AttendanceRecord: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -244,10 +244,10 @@ async function getHrmsSyncEmployeeById(prisma, req, employeeId) {
     where: { id: employeeId },
     include: {
       employeeProfile: true,
-      employeeDocuments: true,
+      EmployeeDocument: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      attendanceRecords: {
+      AttendanceRecord: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -438,7 +438,7 @@ async function notifyHrmsEmployeeChange(prisma, userId, event) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: {
-        EmployeeProfile: true,
+        employeeProfile: true,
         EmployeeDocument: true,
         leadingTeam: true,
         team: { include: { teamLeader: true } },
@@ -583,10 +583,10 @@ async function updateHrmsSyncEmployee(prisma, req, employeeId) {
     where: { id: employeeId },
     include: {
       employeeProfile: true,
-      employeeDocuments: true,
+      EmployeeDocument: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      attendanceRecords: {
+      AttendanceRecord: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },
@@ -743,10 +743,10 @@ async function createHrmsSyncEmployee(prisma, req) {
     where: { id: user.id },
     include: {
       employeeProfile: true,
-      employeeDocuments: true,
+      EmployeeDocument: true,
       leadingTeam: true,
       team: { include: { teamLeader: true } },
-      attendanceRecords: {
+      AttendanceRecord: {
         where: { date: { gte: thirtyDaysAgo } },
         orderBy: { date: 'desc' },
       },

@@ -25,6 +25,7 @@ model User {
   avatarUrl       String?
   activeSessionId String?
   passwordHash    String?
+  deletedAt       DateTime?
   // ── Reusable Intern Credential Pool ───────────────────────────────────────
   isTemporary          Boolean               @default(false)
   internCode           String?               @unique
@@ -58,6 +59,7 @@ model User {
   PerformanceReview_user     PerformanceReview[] @relation("PerformanceReview_userIdToUser")
 
   @@index([createdAt])
+  @@index([deletedAt])
   @@index([employeeId])
   @@index([role])
   @@index([teamId])
