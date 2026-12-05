@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   BarChart3, Users, Settings, LogOut, ChevronLeft,
-  ChevronRight, X, Shield, GraduationCap, Phone, Target, UserCheck, Zap, CreditCard,
+  ChevronRight, X, Shield, GraduationCap, Phone, Target, UserCheck, Zap, CreditCard, ShoppingCart,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ const managerMenuItems = [
   { icon: UserCheck, label: 'Trainees', href: '/manager/intern-pool' },
   { icon: Phone, label: 'Call History', href: '/manager/call-history' },
   { icon: GraduationCap, label: 'Students', href: '/manager/students' },
+  { icon: ShoppingCart, label: 'Sales', href: '/manager/sales' },
   { icon: CreditCard, label: 'Payments', href: '/manager/payments' },
   { icon: Settings, label: 'Settings', href: '/manager/settings' },
 ]

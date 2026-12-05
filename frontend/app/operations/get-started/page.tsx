@@ -30,6 +30,7 @@ type Submission = {
   paymentScreenshotUrl: string | null
   executiveName: string
   referFriends: string
+  registrationDate?: string | null
   pendingPaymentDate: string
   status: 'PENDING' | 'ONBOARDED'
   createdAt: string
@@ -388,6 +389,7 @@ export default function GetStartedDataPage() {
                   <DetailRow label="Amount Paid" value={selectedSubmission.amountPaid} />
                   <DetailRow label="Pending Amount" value={selectedSubmission.pendingAmount || '-'} />
                   <DetailRow label="Total Fee" value={selectedSubmission.totalFee} />
+                  <DetailRow label="Registration Date" value={selectedSubmission.registrationDate || '-'} />
                   <DetailRow label="Pending Date" value={selectedSubmission.pendingPaymentDate} />
                   {selectedSubmission.paymentScreenshotUrl && (
                     <a
