@@ -6,6 +6,40 @@ const TOTAL_POOL_SIZE = 50
 const ASSIGNMENT_DURATION_DAYS = 17
 const STANDARD_POOL_CODES = Array.from({ length: TOTAL_POOL_SIZE }, (_, i) => `INT-${String(i + 1).padStart(3, '0')}`)
 
+function getBatchCryptoKey() {
+  const secret = process.env.BULK_HISTORY_SECRET || process.env.JWT_SECRET || 'adyapan-dev-pool-secret'
+  return crypto.createHash('sha256').update(String(secret)).digest()
+}
+
+function encryptBatchPassword(plainText) {
+  if (!plainText) return null
+  try {
+    const key = getBatchCryptoKey()
+    const iv = crypto.randomBytes(12)
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
+    const enc = Buffer.concat([cipher.update(String(plainText), 'utf8'), cipher.final()])
+    const tag = cipher.getAuthTag()
+    return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`
+  } catch {
+    return null
+  }
+}
+
+function decryptBatchPassword(cipherText) {
+  if (!cipherText || typeof cipherText !== 'string' || !cipherText.startsWith('v1:')) return null
+  try {
+    const parts = cipherText.split(':')
+    if (parts.length !== 4) return null
+    const [, ivHex, tagHex, encHex] = parts
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getBatchCryptoKey(), Buffer.from(ivHex, 'hex'))
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'))
+    const dec = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()])
+    return dec.toString('utf8')
+  } catch {
+    return null
+  }
+}
+
 /**
  * Normalize an intern's CRM track ('SALES' vs 'LEAD_GEN') from explicit role/track input
  * or fallback to the assigned Team / Team Leader department.
@@ -58,6 +92,7 @@ function parseExplicitInternRole(rawValue) {
   if (
     compact === 'sales' ||
     compact === 'salesintern' ||
+    compact === 'salestrainee' ||
     compact === 'salesmember' ||
     compact === 'insidesales' ||
     raw === 'sales' ||
@@ -66,6 +101,212 @@ function parseExplicitInternRole(rawValue) {
     return 'SALES'
   }
   return 'INVALID'
+}
+
+/**
+ * Standard Levenshtein edit distance for short fuzzy matching & nearest-match hints.
+ */
+function levenshteinDistance(a, b) {
+  const s = String(a || '').trim().toLowerCase()
+  const t = String(b || '').trim().toLowerCase()
+  if (!s) return t.length
+  if (!t) return s.length
+  const m = s.length
+  const n = t.length
+  let prev = Array.from({ length: n + 1 }, (_, j) => j)
+  for (let i = 1; i <= m; i++) {
+    const curr = [i]
+    for (let j = 1; j <= n; j++) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1
+      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+    }
+    prev = curr
+  }
+  return prev[n]
+}
+
+/**
+ * Return nearest Role suggestion when an uploaded Role value has a typo/mismatch.
+ */
+function suggestClosestRole(rawValue) {
+  const raw = String(rawValue || '').trim().toLowerCase()
+  if (!raw) return null
+  const candidates = [
+    { text: 'sales', value: 'SALES', label: 'Sales Trainee' },
+    { text: 'sales intern', value: 'SALES', label: 'Sales Trainee' },
+    { text: 'sales trainee', value: 'SALES', label: 'Sales Trainee' },
+    { text: 'inside sales', value: 'SALES', label: 'Sales Trainee' },
+    { text: 'lead gen', value: 'LEAD_GEN', label: 'Lead Gen Trainee' },
+    { text: 'leadgen', value: 'LEAD_GEN', label: 'Lead Gen Trainee' },
+    { text: 'lead gen intern', value: 'LEAD_GEN', label: 'Lead Gen Trainee' },
+    { text: 'lead gen trainee', value: 'LEAD_GEN', label: 'Lead Gen Trainee' },
+    { text: 'lead generation', value: 'LEAD_GEN', label: 'Lead Gen Trainee' },
+  ]
+  let best = null
+  for (const c of candidates) {
+    const dist = levenshteinDistance(raw, c.text)
+    const maxAllowed = Math.max(2, Math.floor(c.text.length * 0.45))
+    if (dist <= maxAllowed && (!best || dist < best.distance)) {
+      best = { value: c.value, label: c.label, distance: dist }
+    }
+  }
+  return best
+}
+
+/**
+ * Suggest nearest active Team Leaders when an Excel TL reference fails to match or has a track conflict.
+ */
+function suggestTeamLeaders(teams, rawRef, desiredRole = null, excludeLeaderId = null) {
+  if (!Array.isArray(teams) || teams.length === 0) return []
+  const query = String(rawRef || '').trim().toLowerCase()
+  const activeTeams = teams.filter(t => t.teamLeader && t.teamLeader.isActive !== false)
+  const pool = activeTeams.length > 0 ? activeTeams : teams.filter(t => t.teamLeader)
+
+  const scored = []
+  const seenLeaderIds = new Set()
+
+  for (const t of pool) {
+    const tl = t.teamLeader
+    if (!tl || !tl.id || tl.id === excludeLeaderId || seenLeaderIds.has(tl.id)) continue
+    seenLeaderIds.add(tl.id)
+
+    const tlLeadGen = isTeamLeadGen(t)
+    const trackMismatch = desiredRole === 'SALES' || desiredRole === 'LEAD_GEN'
+      ? (desiredRole === 'LEAD_GEN' ? !tlLeadGen : tlLeadGen)
+      : false
+
+    if (!query) {
+      if (!trackMismatch) {
+        scored.push({
+          teamLeaderId: tl.id,
+          name: tl.name,
+          email: tl.email,
+          teamName: t.name || null,
+          isLeadGen: tlLeadGen,
+          trackLabel: tlLeadGen ? 'Lead Gen' : 'Sales',
+          distance: 0,
+          trackConflict: false,
+          score: 0,
+        })
+      }
+      continue
+    }
+
+    const emailLocal = String(tl.email || '').split('@')[0].toLowerCase()
+    const nameTokens = String(tl.name || '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const targets = [
+      String(tl.name || '').trim().toLowerCase(),
+      ...nameTokens,
+      emailLocal,
+      String(tl.email || '').trim().toLowerCase(),
+      String(t.name || '').trim().toLowerCase(),
+    ].filter(Boolean)
+
+    let minDist = Infinity
+    let prefixBonus = false
+    for (const target of targets) {
+      const dist = levenshteinDistance(query, target)
+      if (dist < minDist) minDist = dist
+      if (target.startsWith(query.slice(0, 3)) && query.length >= 3) prefixBonus = true
+      if (target.includes(query) || query.includes(target)) {
+        minDist = Math.min(minDist, Math.abs(target.length - query.length) * 0.5)
+      }
+    }
+
+    const maxAcceptableDist = Math.max(3, Math.ceil(query.length * 0.55))
+    if (minDist <= maxAcceptableDist || prefixBonus) {
+      const score = minDist + (trackMismatch ? 4 : 0) - (prefixBonus ? 0.25 : 0)
+      scored.push({
+        teamLeaderId: tl.id,
+        name: tl.name,
+        email: tl.email,
+        teamName: t.name || null,
+        isLeadGen: tlLeadGen,
+        trackLabel: tlLeadGen ? 'Lead Gen' : 'Sales',
+        distance: Math.round(minDist),
+        trackConflict: trackMismatch,
+        score,
+      })
+    }
+  }
+
+  scored.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+
+  // If no fuzzy match was found when desiredRole is known, fall back to active TLs on that track
+  if (scored.length === 0 && (desiredRole === 'SALES' || desiredRole === 'LEAD_GEN')) {
+    return pool
+      .filter(t => t.teamLeader && t.teamLeader.id !== excludeLeaderId && (isTeamLeadGen(t) === (desiredRole === 'LEAD_GEN')))
+      .slice(0, 3)
+      .map(t => ({
+        teamLeaderId: t.teamLeader.id,
+        name: t.teamLeader.name,
+        email: t.teamLeader.email,
+        teamName: t.name || null,
+        isLeadGen: isTeamLeadGen(t),
+        trackLabel: isTeamLeadGen(t) ? 'Lead Gen' : 'Sales',
+        distance: null,
+        trackConflict: false,
+      }))
+  }
+
+  return scored.slice(0, 3).map(({ score, ...rest }) => rest)
+}
+
+/**
+ * Detect common typos in popular personal email domains and suggest a fix.
+ */
+function suggestEmailDomainFix(email) {
+  const clean = String(email || '').trim().toLowerCase()
+  const atIdx = clean.indexOf('@')
+  if (atIdx <= 0) return null
+  const local = clean.slice(0, atIdx)
+  const domain = clean.slice(atIdx + 1)
+  if (!domain || !domain.includes('.')) return null
+
+  const exactPopular = ['gmail.com', 'yahoo.com', 'yahoo.in', 'outlook.com', 'hotmail.com', 'icloud.com']
+  if (exactPopular.includes(domain)) return null
+
+  const knownTypos = {
+    'gmial.com': 'gmail.com',
+    'gamil.com': 'gmail.com',
+    'gmal.com': 'gmail.com',
+    'gnail.com': 'gmail.com',
+    'gmaill.com': 'gmail.com',
+    'gmail.con': 'gmail.com',
+    'gmail.cm': 'gmail.com',
+    'gmail.co': 'gmail.com',
+    'gmail.om': 'gmail.com',
+    'yaho.com': 'yahoo.com',
+    'yhoo.com': 'yahoo.com',
+    'yahoo.con': 'yahoo.com',
+    'outlok.com': 'outlook.com',
+    'outllok.com': 'outlook.com',
+    'outlook.con': 'outlook.com',
+    'hotmal.com': 'hotmail.com',
+    'hotmial.com': 'hotmail.com',
+    'hotmail.con': 'hotmail.com',
+    'iclod.com': 'icloud.com',
+  }
+
+  if (knownTypos[domain]) {
+    const fixedDomain = knownTypos[domain]
+    return {
+      suggestedEmail: `${local}@${fixedDomain}`,
+      originalDomain: domain,
+      suggestedDomain: fixedDomain,
+    }
+  }
+
+  for (const popular of exactPopular) {
+    if (levenshteinDistance(domain, popular) === 1) {
+      return {
+        suggestedEmail: `${local}@${popular}`,
+        originalDomain: domain,
+        suggestedDomain: popular,
+      }
+    }
+  }
+  return null
 }
 
 /**
@@ -500,6 +741,8 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
     })
     const isSlotLeadGen = Boolean(u.designation?.toLowerCase().includes('lead gen') || u.specialization?.toLowerCase().includes('lead gen') || isLeadGenUser(u))
 
+    const visibleAssignment = status === 'AVAILABLE' ? null : assignment
+
     return {
       id: u.id,
       name: u.name,
@@ -516,20 +759,20 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
       computedStatus: status,
       daysRemaining: timeRemaining?.remainingDays ?? 0,
       hoursRemaining: timeRemaining?.remainingHours ?? 0,
-      currentAssignment: assignment ? {
-        id: assignment.id,
-        assignmentCode: assignment.id,
-        internName: assignment.internName,
-        internEmail: assignment.internEmail,
-        internPhone: assignment.internMobile,
-        internMobile: assignment.internMobile,
-        college: assignment.collegeName,
-        collegeName: assignment.collegeName,
-        department: assignment.department,
+      currentAssignment: visibleAssignment ? {
+        id: visibleAssignment.id,
+        assignmentCode: visibleAssignment.id,
+        internName: visibleAssignment.internName,
+        internEmail: visibleAssignment.internEmail,
+        internPhone: visibleAssignment.internMobile,
+        internMobile: visibleAssignment.internMobile,
+        college: visibleAssignment.collegeName,
+        collegeName: visibleAssignment.collegeName,
+        department: visibleAssignment.department,
         internRole: isSlotLeadGen ? 'LEAD_GEN' : 'SALES',
         internRoleLabel: isSlotLeadGen ? 'Lead Gen Intern' : 'Sales Intern',
         isLeadGen: isSlotLeadGen,
-        teamLeaderId: assignment.teamLeaderId,
+        teamLeaderId: visibleAssignment.teamLeaderId,
         teamName: u.team?.name || null,
         teamLeaderName: u.team?.teamLeader?.name || null,
         teamLeader: u.team?.teamLeader ? {
@@ -541,11 +784,11 @@ async function listPoolCredentials(prisma, { status = null, search = null } = {}
           id: u.team.id,
           name: u.team.name,
         } : null,
-        allocatedAt: assignment.allocatedAt,
-        expiresAt: assignment.expiresAt,
-        status: assignment.status,
-        revokedAt: assignment.revokedAt,
-        revokedReason: assignment.revokedReason,
+        allocatedAt: visibleAssignment.allocatedAt,
+        expiresAt: visibleAssignment.expiresAt,
+        status: visibleAssignment.status,
+        revokedAt: visibleAssignment.revokedAt,
+        revokedReason: visibleAssignment.revokedReason,
         timeRemaining,
       } : null,
     }
@@ -870,22 +1113,44 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
     }
 
     const parsedRole = parseExplicitInternRole(rawRowRole)
+    let roleHint = null
     if (parsedRole === 'INVALID') {
       errors.push(`Invalid Role "${rawRowRole}" (use Sales or Lead Gen)`)
+      roleHint = suggestClosestRole(rawRowRole)
     }
 
     let matchedTeam = null
+    let tlNotFound = false
+    let teamLeaderHints = []
     if (rawRowTL && teams.length > 0) {
       matchedTeam = matchTeamByRef(teams, rawRowTL)
       if (!matchedTeam || matchedTeam.teamLeader?.isActive === false) {
+        tlNotFound = true
         errors.push(`Team Leader "${rawRowTL}" not found or inactive`)
+        teamLeaderHints = suggestTeamLeaders(
+          teams,
+          rawRowTL,
+          parsedRole === 'SALES' || parsedRole === 'LEAD_GEN' ? parsedRole : null
+        )
       } else if (parsedRole === 'SALES' || parsedRole === 'LEAD_GEN') {
         const tlLeadGen = isTeamLeadGen(matchedTeam)
         if ((parsedRole === 'LEAD_GEN' && !tlLeadGen) || (parsedRole === 'SALES' && tlLeadGen)) {
           errors.push(`Team Leader "${matchedTeam.teamLeader?.name}" belongs to ${tlLeadGen ? 'Lead Gen' : 'Sales'}, which conflicts with Role "${parsedRole === 'LEAD_GEN' ? 'Lead Gen' : 'Sales'}"`)
+          teamLeaderHints = suggestTeamLeaders(teams, rawRowTL, parsedRole, matchedTeam.teamLeaderId)
+          if (!roleHint) {
+            roleHint = {
+              value: tlLeadGen ? 'LEAD_GEN' : 'SALES',
+              label: tlLeadGen ? 'Lead Gen Trainee' : 'Sales Trainee',
+              distance: 0,
+            }
+          }
         }
       }
     }
+
+    const emailHint = email && !errors.some(e => e.toLowerCase().includes('email'))
+      ? suggestEmailDomainFix(email)
+      : null
 
     const effectiveTrack = resolveInternTrack({
       internRole: parsedRole && parsedRole !== 'INVALID' ? parsedRole : defaultInternRole,
@@ -893,9 +1158,11 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
       teamLeader: (matchedTeam || defaultTeam)?.teamLeader,
     })
 
-    const effectiveTeam = matchedTeam ||
-      (defaultTeam && (!parsedRole || parsedRole === 'INVALID' || isTeamLeadGen(defaultTeam) === effectiveTrack.isLeadGen) ? defaultTeam : null) ||
-      findDefaultTeamForTrack(teams, effectiveTrack.isLeadGen)
+    const effectiveTeam = tlNotFound
+      ? null
+      : (matchedTeam ||
+        (defaultTeam && (!parsedRole || parsedRole === 'INVALID' || isTeamLeadGen(defaultTeam) === effectiveTrack.isLeadGen) ? defaultTeam : null) ||
+        findDefaultTeamForTrack(teams, effectiveTrack.isLeadGen))
 
     let projectedSlot = null
     const isValid = errors.length === 0
@@ -925,14 +1192,21 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
       isLeadGen: effectiveTrack.isLeadGen,
       rawRole: rawRowRole,
       rawTeamLeader: rawRowTL,
-      teamLeaderId: effectiveTeam?.teamLeaderId || effectiveTeam?.teamLeader?.id || (item.teamLeaderId || null),
-      teamLeaderName: effectiveTeam?.teamLeader?.name || rawRowTL || null,
+      teamLeaderId: tlNotFound ? null : (effectiveTeam?.teamLeaderId || effectiveTeam?.teamLeader?.id || (item.teamLeaderId || null)),
+      teamLeaderName: tlNotFound ? rawRowTL : (effectiveTeam?.teamLeader?.name || rawRowTL || null),
       teamId: effectiveTeam?.id || null,
       teamName: effectiveTeam?.name || null,
       projectedSlot,
       valid: errors.length === 0,
       errors,
       error: errors.join(', ') || null,
+      hints: (roleHint || teamLeaderHints.length > 0 || emailHint)
+        ? {
+            ...(roleHint ? { roleHint } : {}),
+            ...(teamLeaderHints.length > 0 ? { teamLeaderHints } : {}),
+            ...(emailHint ? { emailHint } : {}),
+          }
+        : null,
     }
   })
 
@@ -950,7 +1224,7 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
 /**
  * Bulk allocate credentials from validated intern records
  */
-async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, defaultInternRole = null }) {
+async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, defaultInternRole = null, fileName = null, actor = null }) {
   if (!Array.isArray(interns) || interns.length === 0) {
     const err = new Error('Interns array must not be empty')
     err.statusCode = 400
@@ -1194,11 +1468,260 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, d
     console.error('[bulkAllocate] Bulk welcome email dispatch error:', bulkMailErr.message)
   }
 
+  // 6. Record batch summary in CrmAuditLog (non-blocking; temp password encrypted with AES-256-GCM)
+  if (prisma?.crmAuditLog?.create) {
+    try {
+      const cleanFileName = fileName ? String(fileName).trim() : null
+      const meta = {
+        fileName: cleanFileName,
+        allocatedCount: results.length,
+        allocatedAt: allocatedAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        slotCodes: results.map(r => r.internCode),
+        rows: results.map(r => ({
+          internCode: r.internCode,
+          loginEmail: r.loginEmail || r.systemEmail,
+          encryptedPassword: encryptBatchPassword(r.temporaryPassword),
+          internName: r.internName,
+          internEmail: r.internEmail,
+          internMobile: r.internMobile || '',
+          college: r.college || '',
+          internRole: r.internRole,
+          internRoleLabel: r.internRoleLabel,
+          isLeadGen: Boolean(r.isLeadGen),
+          teamLeaderName: r.teamLeaderName || '',
+          teamName: r.teamName || '',
+          allocatedAt: r.allocatedAt,
+          expiresAt: r.expiresAt,
+        })),
+      }
+      await prisma.crmAuditLog.create({
+        data: {
+          id: `bulk-${crypto.randomUUID()}`,
+          action: 'INTERN_BULK_ALLOCATE',
+          entityType: 'INTERN_POOL_BATCH',
+          entityId: allocatedAt.toISOString(),
+          actorId: actor?.id || null,
+          actorName: actor?.name || actor?.email || null,
+          actorRole: actor?.role ? String(actor.role).toUpperCase() : null,
+          reason: cleanFileName,
+          metadata: JSON.stringify(meta),
+        },
+      })
+    } catch (auditErr) {
+      console.warn('[bulkAllocate] Audit batch log skipped:', auditErr.message)
+    }
+  }
+
   return {
     success: true,
     allocatedCount: results.length,
     credentials: results,
     message: `Successfully allocated ${results.length} intern credentials for ${ASSIGNMENT_DURATION_DAYS} days.`,
+  }
+}
+
+/**
+ * Retrieve the last N bulk upload Excel batches (from CrmAuditLog + grouped InternAssignment batches)
+ */
+async function getBulkUploadHistory(prisma, { limit = 5 } = {}) {
+  const safeLimit = Math.min(20, Math.max(1, Number(limit) || 5))
+  const batches = []
+  const seenAllocatedAt = new Set()
+
+  // 1. Read logged bulk uploads from CrmAuditLog (includes original filename & uploader)
+  if (prisma?.crmAuditLog?.findMany) {
+    try {
+      const logs = await prisma.crmAuditLog.findMany({
+        where: { action: 'INTERN_BULK_ALLOCATE' },
+        orderBy: { createdAt: 'desc' },
+        take: safeLimit,
+      })
+      for (const log of logs) {
+        let meta = {}
+        try {
+          meta = log.metadata ? JSON.parse(log.metadata) : {}
+        } catch {
+          meta = {}
+        }
+        const allocIso = meta.allocatedAt || log.entityId || new Date(log.createdAt).toISOString()
+        const rows = Array.isArray(meta.rows) ? meta.rows : []
+        const slotCodes = rows.length > 0
+          ? rows.map(r => r.internCode).filter(Boolean).sort()
+          : (Array.isArray(meta.slotCodes) ? [...meta.slotCodes].sort() : [])
+        seenAllocatedAt.add(allocIso)
+        batches.push({
+          id: log.id,
+          source: 'audit_log',
+          fileName: meta.fileName || log.reason || 'Bulk Upload Spreadsheet',
+          uploadedBy: log.actorName || null,
+          uploadedByRole: log.actorRole || null,
+          allocatedAt: allocIso,
+          expiresAt: meta.expiresAt || null,
+          count: meta.allocatedCount || rows.length || slotCodes.length,
+          slotRange: slotCodes.length > 0
+            ? (slotCodes.length === 1 ? slotCodes[0] : `${slotCodes[0]} – ${slotCodes[slotCodes.length - 1]}`)
+            : '—',
+          rows,
+        })
+      }
+    } catch (err) {
+      console.warn('[intern-pool] CrmAuditLog bulk history lookup skipped:', err.message)
+    }
+  }
+
+  // 2. Backfill / supplement with multi-row InternAssignment batches grouped by exact allocatedAt
+  if (batches.length < safeLimit && prisma?.internAssignment?.findMany) {
+    try {
+      const recentAssignments = await prisma.internAssignment.findMany({
+        orderBy: { allocatedAt: 'desc' },
+        take: 250,
+        include: {
+          user: { select: { email: true, designation: true, specialization: true } },
+          team: {
+            select: {
+              name: true,
+              teamLeader: { select: { name: true } },
+            },
+          },
+        },
+      })
+
+      const grouped = new Map()
+      for (const a of recentAssignments) {
+        const key = new Date(a.allocatedAt).toISOString()
+        if (!grouped.has(key)) grouped.set(key, [])
+        grouped.get(key).push(a)
+      }
+
+      for (const [allocIso, list] of grouped.entries()) {
+        if (batches.length >= safeLimit) break
+        if (seenAllocatedAt.has(allocIso)) continue
+        // Multi-row bulk uploads share exact transaction allocatedAt; skip single manual allocations
+        if (list.length < 2) continue
+
+        const sorted = [...list].sort((x, y) => String(x.internCode).localeCompare(String(y.internCode)))
+        const rows = sorted.map(a => {
+          const isLeadGen = Boolean(
+            a.user?.designation?.toLowerCase().includes('lead gen') ||
+            a.user?.specialization?.toLowerCase().includes('lead gen') ||
+            a.team?.name?.toLowerCase().includes('lead gen')
+          )
+          return {
+            internCode: a.internCode,
+            loginEmail: a.user?.email || getSystemEmailForCode(a.internCode),
+            internName: a.internName,
+            internEmail: a.internEmail,
+            internMobile: a.internMobile || '',
+            college: a.collegeName || '',
+            department: a.department || '',
+            internRole: isLeadGen ? 'LEAD_GEN' : 'SALES',
+            internRoleLabel: isLeadGen ? 'Lead Gen Trainee' : 'Sales Trainee',
+            isLeadGen,
+            teamLeaderName: a.team?.teamLeader?.name || '',
+            teamName: a.team?.name || '',
+            status: a.status,
+            allocatedAt: a.allocatedAt,
+            expiresAt: a.expiresAt,
+          }
+        })
+        seenAllocatedAt.add(allocIso)
+        batches.push({
+          id: `batch-${allocIso}`,
+          source: 'assignment_batch',
+          fileName: `Excel Batch (${new Date(allocIso).toLocaleDateString()})`,
+          uploadedBy: null,
+          uploadedByRole: null,
+          allocatedAt: allocIso,
+          expiresAt: sorted[0]?.expiresAt || null,
+          count: rows.length,
+          slotRange: `${sorted[0].internCode} – ${sorted[sorted.length - 1].internCode}`,
+          rows,
+        })
+      }
+    } catch (err) {
+      console.warn('[intern-pool] Assignment batch backfill skipped:', err.message)
+    }
+  }
+
+  batches.sort((a, b) => new Date(b.allocatedAt).getTime() - new Date(a.allocatedAt).getTime())
+  const sliced = batches.slice(0, safeLimit)
+
+  // Fetch live slot status so temporary passwords are only decrypted while first login is pending
+  const allCodes = Array.from(new Set(sliced.flatMap(b => (b.rows || []).map(r => r.internCode).filter(Boolean))))
+  const slotMap = new Map()
+  if (allCodes.length > 0 && prisma?.user?.findMany) {
+    try {
+      const slotUsers = await prisma.user.findMany({
+        where: { isTemporary: true, internCode: { in: allCodes } },
+        select: {
+          internCode: true,
+          isActive: true,
+          mustChangePassword: true,
+          internAssignments: {
+            orderBy: { allocatedAt: 'desc' },
+            take: 1,
+            select: { allocatedAt: true, status: true },
+          },
+        },
+      })
+      for (const u of slotUsers || []) {
+        slotMap.set(u.internCode, u)
+      }
+    } catch {
+      // ignore slot lookup failure
+    }
+  }
+
+  for (const batch of sliced) {
+    const batchTs = new Date(batch.allocatedAt).getTime()
+    batch.rows = (batch.rows || []).map(row => {
+      const { encryptedPassword, ...cleanRow } = row
+      if (batch.source !== 'audit_log') {
+        return {
+          ...cleanRow,
+          temporaryPassword: null,
+          passwordStatus: 'Not stored (legacy batch)',
+        }
+      }
+
+      const slotUser = slotMap.get(cleanRow.internCode)
+      if (!slotUser) {
+        const decrypted = decryptBatchPassword(encryptedPassword)
+        return {
+          ...cleanRow,
+          temporaryPassword: decrypted,
+          passwordStatus: decrypted ? 'Active (first login pending)' : 'Not stored',
+        }
+      }
+
+      const latestAsgn = slotUser.internAssignments?.[0]
+      const latestTs = latestAsgn ? new Date(latestAsgn.allocatedAt).getTime() : 0
+      const sameAssignment = Boolean(latestAsgn && Math.abs(latestTs - batchTs) < 5000)
+
+      if (!sameAssignment || latestAsgn.status === 'COMPLETED') {
+        return { ...cleanRow, temporaryPassword: null, passwordStatus: 'Slot reclaimed / reassigned' }
+      }
+      if (latestAsgn.status === 'REVOKED' || !slotUser.isActive) {
+        return { ...cleanRow, temporaryPassword: null, passwordStatus: 'Revoked / inactive' }
+      }
+      if (!slotUser.mustChangePassword) {
+        return { ...cleanRow, temporaryPassword: null, passwordStatus: 'Changed by trainee' }
+      }
+
+      const decrypted = decryptBatchPassword(encryptedPassword)
+      return {
+        ...cleanRow,
+        temporaryPassword: decrypted,
+        passwordStatus: decrypted ? 'Active (first login pending)' : 'Not stored',
+      }
+    })
+  }
+
+  return {
+    success: true,
+    batches: sliced,
+    totalReturned: sliced.length,
   }
 }
 
@@ -2075,6 +2598,7 @@ module.exports = {
   allocateCredential,
   bulkValidateCredentials,
   bulkAllocateCredentials,
+  getBulkUploadHistory,
   reclaimCredential,
   revokeAssignment,
   bulkRevokeAssignments,

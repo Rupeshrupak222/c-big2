@@ -41,7 +41,7 @@ interface MenuItem {
 const hrMenuItems: MenuItem[] = [
   { icon: LayoutDashboard, label: 'Dashboard',     href: '/hr/dashboard' },
   { icon: Users,           label: 'Employees',     href: '/hr/employees' },
-  { icon: UserCheck,       label: 'Intern Pool',   href: '/admin/intern-pool' },
+  { icon: UserCheck,       label: 'Trainees',      href: '/admin/intern-pool' },
   { icon: MessageSquare,   label: 'Messages',      href: '/hr/messages' },
   { icon: BadgeCheck,      label: 'Onboarding',    href: '/hr/onboarding' },
   { icon: Calendar,        label: 'Attendance',    href: '/hr/attendance' },

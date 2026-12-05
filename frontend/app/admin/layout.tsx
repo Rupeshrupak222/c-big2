@@ -28,7 +28,7 @@ const adminMenuItems = [
   { icon: UserCog,         label: 'Managers',      href: '/admin/managers' },
   { icon: Users,           label: 'Team Leaders',  href: '/admin/team-leads' },
   { icon: Users,           label: 'Employees',     href: '/admin/employees' },
-  { icon: UserCheck,       label: 'Intern Pool',   href: '/admin/intern-pool' },
+  { icon: UserCheck,       label: 'Trainees',      href: '/admin/intern-pool' },
   { icon: CalendarCheck,   label: 'Attendance',    href: '/admin/attendance' },
   { icon: Clock,           label: 'Leaves',        href: '/admin/leaves' },
   { icon: Briefcase,       label: 'HR Updates',    href: '/admin/hr-updates' },

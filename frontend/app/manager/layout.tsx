@@ -18,7 +18,7 @@ const managerMenuItems = [
   { icon: Target, label: 'Leads', href: '/manager/leads' },
   { icon: Zap, label: 'Lead Gen Team', href: '/lead-gen/dashboard' },
   { icon: Users, label: 'Team Leaders', href: '/manager/team-leaders' },
-  { icon: UserCheck, label: 'Intern Pool', href: '/manager/intern-pool' },
+  { icon: UserCheck, label: 'Trainees', href: '/manager/intern-pool' },
   { icon: Phone, label: 'Call History', href: '/manager/call-history' },
   { icon: GraduationCap, label: 'Students', href: '/manager/students' },
   { icon: CreditCard, label: 'Payments', href: '/manager/payments' },
