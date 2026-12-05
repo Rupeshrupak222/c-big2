@@ -25,6 +25,12 @@ type ManagerPayment = {
   studentMobile?: string | null
   courseId?: string
   courseName: string | null
+  program?: string
+  duration?: number | null
+  courseStartDate?: string | null
+  courseMode?: string
+  enrollmentDate?: string | null
+  salespersonId?: string
   salespersonName: string | null
   teamName: string | null
   amountPaid: number
@@ -260,25 +266,35 @@ export default function ManagerPaymentsPage() {
                           ) : (
                             <span className="text-xs text-emerald-600 font-medium">Verified</span>
                           )}
-                          {isPending && p.enrollmentId && (
+                          {p.enrollmentId && (
                             <SaleDeleteAction
                               sale={{
                                 id: p.enrollmentId,
                                 enrollmentId: p.enrollmentId,
                                 courseId: p.courseId,
+                                studentCode: p.studentCode,
                                 studentName: p.studentName || '',
                                 studentMobile: p.studentMobile || '',
                                 studentEmail: p.studentEmail || '',
                                 courseName: p.courseName || '',
+                                program: p.program,
+                                duration: p.duration,
+                                courseStartDate: p.courseStartDate,
+                                courseMode: p.courseMode,
+                                salespersonId: p.salespersonId,
+                                salespersonName: p.salespersonName || '',
                                 totalCourseFee: Number(p.totalCourseFee || 0),
                                 discount: Number(p.discount || 0),
                                 discountPct: p.discountPct,
                                 discountApprovalStatus: p.discountApprovalStatus,
                                 paymentMode: p.paymentMode,
+                                dueDate: p.dueDate,
                                 amount: Math.max(0, Number(p.totalCourseFee || 0) - Number(p.discount || 0)),
                                 paidAmount: Number(p.enrollmentPaidAmount ?? p.amountPaid ?? 0),
                                 saleStatus: p.saleStatus || undefined,
                                 paymentStatus: p.enrollmentStatus || p.paymentStatus,
+                                enrollmentDate: p.enrollmentDate,
+                                createdAt: p.createdAt,
                               }}
                               onEdit={setEditingSale}
                               onDeleted={loadPayments}

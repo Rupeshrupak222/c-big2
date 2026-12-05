@@ -1414,7 +1414,7 @@ function mergeMockLeads(actor, { primaryLeadId, duplicateLeadIds = [] } = {}) {
   return { success: true, _mock: true, primaryLeadId, mergedCount: dupSet.size }
 }
 
-function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true } = {}) {
+function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true, allowLeadershipWhenPaid = false } = {}) {
   const role = String(actor?.role || '').trim().toUpperCase()
   if (!['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
     return { error: { success: false, statusCode: 403, message: 'Forbidden: insufficient role' } }
@@ -1424,12 +1424,14 @@ function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true } =
   if (!sale && !payment) return { error: { success: false, statusCode: 404, message: 'Sale record not found' } }
   const ownerId = sale?.salespersonId || payment?.salespersonId || null
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
+  const isLeadership = isAdmin || role === 'TEAM_LEADER' || role === 'MANAGER'
   if (role === 'SALES_MEMBER' && ownerId && actor?.id && ownerId !== actor.id) {
     return { error: { success: false, statusCode: 403, message: 'Forbidden: you can only modify your own sales' } }
   }
   const paidAmount = Number(sale?.paidAmount ?? payment?.enrollmentPaidAmount ?? payment?.amountPaid ?? 0)
   const isPaid = paidAmount > 0 || String(sale?.saleStatus || '').toUpperCase() === 'SUCCESS' || String(sale?.paymentStatus || '').toUpperCase() === 'PAID'
-  if ((!isAdmin || !allowAdminsWhenPaid) && isPaid) {
+  const canModifyPaid = allowLeadershipWhenPaid ? isLeadership : (isAdmin && allowAdminsWhenPaid)
+  if (!canModifyPaid && isPaid) {
     return { error: { success: false, statusCode: 400, message: 'Verified or paid sales cannot be modified by sales members.' } }
   }
   return { sale, payment, enrollmentId: sale?.enrollmentId || payment?.enrollmentId || null }
@@ -1509,6 +1511,7 @@ function listMockSalesRecords(actor) {
       pendingAmount: Number(s.pendingAmount ?? s.amount ?? 0),
       saleStatus: s.saleStatus || 'PARTIAL',
       paymentStatus: s.paymentStatus || 'PENDING',
+      enrollmentDate: s.enrollmentDate || s.createdAt,
       createdAt: s.createdAt,
     })),
   }
@@ -1539,7 +1542,7 @@ function listMockCancelledSales(actor) {
 }
 
 function editMockSalesMemberSale(actor, recordId, body = {}) {
-  const { error, sale, payment, enrollmentId } = resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid: false })
+  const { error, sale, payment, enrollmentId } = resolveMockSaleAccess(actor, recordId, { allowLeadershipWhenPaid: true })
   if (error) return error
   const { computeDiscountPct, getDiscountApprovalThresholdPct } = require('./crm-governance-service')
   const course = (body.courseId && MOCK_COURSES.find(c => c.id === body.courseId)) || (body.courseName && MOCK_COURSES.find(c => c.name.toLowerCase() === String(body.courseName).toLowerCase())) || null
@@ -1548,18 +1551,41 @@ function editMockSalesMemberSale(actor, recordId, body = {}) {
   const netFee = Math.max(0, totalFee - discount)
   const discountPct = computeDiscountPct(totalFee, discount)
   const role = String(actor?.role || '').toUpperCase()
+  const isLeadership = ['TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)
   const status = discountPct <= 0 ? 'NONE' : (discountPct > getDiscountApprovalThresholdPct() && role === 'SALES_MEMBER' ? 'PENDING' : 'APPROVED')
+  const rawStatus = String(body.paymentStatus || body.status || '').trim().toUpperCase()
+  let nextPaid = Number(sale?.paidAmount || 0)
+  let nextPending = Math.max(0, netFee - nextPaid)
+  let nextEnrollmentStatus = sale?.paymentStatus || 'PENDING'
+  let nextSaleStatus = sale?.saleStatus || 'PARTIAL'
+  if (rawStatus && isLeadership) {
+    if (rawStatus === 'PENDING') { nextPaid = 0; nextPending = netFee; nextEnrollmentStatus = 'PENDING'; nextSaleStatus = 'PARTIAL' }
+    else if (rawStatus === 'PARTIAL' || rawStatus === 'PARTIALLY_COMPLETED') {
+      nextPaid = Number(body.paidAmount || nextPaid || 0)
+      nextPending = Math.max(0, netFee - nextPaid)
+      nextEnrollmentStatus = 'PARTIAL'; nextSaleStatus = 'PARTIAL'
+    } else if (rawStatus === 'COMPLETED' || rawStatus === 'PAID') {
+      nextPaid = netFee; nextPending = 0; nextEnrollmentStatus = 'PAID'; nextSaleStatus = 'PARTIAL'
+    } else if (rawStatus === 'VERIFIED' || rawStatus === 'SUCCESS') {
+      nextPaid = netFee; nextPending = 0; nextEnrollmentStatus = 'PAID'; nextSaleStatus = 'SUCCESS'
+    }
+  }
+  const nextDate = body.enrollmentDate || body.registrationDate
   if (sale) {
     if (body.name || body.studentName) sale.studentName = String(body.name || body.studentName).trim()
     if (body.phone || body.mobile) sale.studentMobile = String(body.phone || body.mobile).replace(/\D/g, '').slice(-10)
     if (body.email !== undefined) sale.studentEmail = String(body.email || '').trim().toLowerCase()
     if (course) { sale.courseId = course.id; sale.courseName = course.name }
+    if (nextDate) sale.enrollmentDate = nextDate
     sale.totalCourseFee = totalFee
     sale.discount = discount
     sale.discountPct = discountPct
     sale.discountApprovalStatus = status
     sale.amount = netFee
-    sale.pendingAmount = netFee
+    sale.paidAmount = nextPaid
+    sale.pendingAmount = nextPending
+    sale.paymentStatus = nextEnrollmentStatus
+    sale.saleStatus = nextSaleStatus
   }
   if (payment) {
     if (sale) {
@@ -1570,11 +1596,15 @@ function editMockSalesMemberSale(actor, recordId, body = {}) {
     payment.discount = discount
     payment.discountPct = discountPct
     payment.discountApprovalStatus = status
-    payment.dueAmount = netFee
-    payment.enrollmentPendingAmount = netFee
+    payment.amountPaid = nextPaid
+    payment.enrollmentPaidAmount = nextPaid
+    payment.dueAmount = nextPending
+    payment.enrollmentPendingAmount = nextPending
+    payment.paymentStatus = nextEnrollmentStatus === 'PAID' ? 'PAID' : 'CREATED'
+    payment.saleStatus = nextSaleStatus
   }
-  pushMockAuditLog({ action: 'EDIT_SALE', entityType: 'ENROLLMENT', entityId: enrollmentId || recordId, actor, reason: 'Updated pending sale details' })
-  return { success: true, _mock: true, enrollmentId, discountPct, discountApprovalStatus: status }
+  pushMockAuditLog({ action: 'EDIT_SALE', entityType: 'ENROLLMENT', entityId: enrollmentId || recordId, actor, reason: 'Updated sale / registration details' })
+  return { success: true, _mock: true, enrollmentId, discountPct, discountApprovalStatus: status, paymentStatus: nextEnrollmentStatus, saleStatus: nextSaleStatus }
 }
 
 function listMockDiscountApprovals() {

@@ -48,6 +48,7 @@ export default function GetStartedDataPage() {
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, totalPages: 0 })
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [appliedSearch, setAppliedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'' | 'PENDING' | 'ONBOARDED'>('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -60,7 +61,7 @@ export default function GetStartedDataPage() {
       const params = new URLSearchParams()
       params.set('page', String(page))
       params.set('limit', '20')
-      if (search.trim()) params.set('search', search.trim())
+      if (appliedSearch.trim()) params.set('search', appliedSearch.trim())
       if (statusFilter) params.set('status', statusFilter)
       if (fromDate) params.set('from', fromDate)
       if (toDate) params.set('to', toDate)
@@ -76,11 +77,20 @@ export default function GetStartedDataPage() {
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter, fromDate, toDate])
+  }, [appliedSearch, statusFilter, fromDate, toDate])
 
   useEffect(() => {
     fetchSubmissions(1)
   }, [fetchSubmissions])
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (search.trim() === appliedSearch) {
+      void fetchSubmissions(1)
+    } else {
+      setAppliedSearch(search.trim())
+    }
+  }
 
   async function toggleStatus(id: string, currentStatus: string) {
     const newStatus = currentStatus === 'PENDING' ? 'ONBOARDED' : 'PENDING'
@@ -130,16 +140,28 @@ export default function GetStartedDataPage() {
       <div className="bg-white rounded-2xl border border-gray-200 p-4 mb-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           {/* Search */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search by name, email, phone, executive..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full h-10 pl-9 pr-4 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 focus:border-orange-400 transition-all"
-            />
-          </div>
+          <form onSubmit={handleSearchSubmit} className="flex flex-1 min-w-[240px] gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search by name, email, phone, executive..."
+                value={search}
+                onChange={e => {
+                  const val = e.target.value
+                  setSearch(val)
+                  if (!val.trim() && appliedSearch) setAppliedSearch('')
+                }}
+                className="w-full h-10 pl-9 pr-4 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 focus:border-orange-400 transition-all"
+              />
+            </div>
+            <button
+              type="submit"
+              className="h-10 px-4 bg-orange-500 text-white text-sm font-medium rounded-xl hover:bg-orange-600 transition-colors flex items-center gap-1.5 flex-shrink-0"
+            >
+              <Search className="w-4 h-4" /> Search
+            </button>
+          </form>
 
           {/* Status Filter */}
           <select

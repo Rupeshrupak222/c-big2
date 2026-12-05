@@ -2342,20 +2342,38 @@ async function routeRequest(req, res) {
       if (teamIds.length === 0) { sendJson(res, 200, { success: true, students: [] }); return }
       const enrollments = await prisma.enrollment.findMany({
         where: { teamId: { in: teamIds }, isDraft: false },
-        include: { student: true, course: true, salesperson: true, team: { include: { teamLeader: true } } },
+        include: {
+          student: true,
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
+          payments: { select: { paymentMode: true, dueDate: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+          Sale: { select: { id: true, saleStatus: true } },
+        },
         orderBy: { createdAt: 'desc' },
       })
       const students = enrollments.map(e => ({
         id: e.id,
+        enrollmentId: e.id,
+        courseId: e.courseId,
+        studentCode: e.student?.studentCode || null,
         studentName: e.student?.name || '',
         studentEmail: e.student?.email || '',
         studentMobile: e.student?.mobile || '',
         courseName: e.course?.name || '',
         courseCategory: e.course?.category || '',
+        program: e.course?.category || '',
+        duration: e.courseDurationDays,
+        courseStartDate: e.courseStartDate,
         totalCourseFee: Number(e.totalCourseFee),
         paidAmount: Number(e.paidAmount),
         discount: Number(e.discount || 0),
         paymentStatus: e.paymentStatus,
+        saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+        paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+        courseMode: e.courseMode || 'offline',
+        dueDate: e.payments?.[0]?.dueDate || null,
+        salespersonId: e.salespersonId,
         salespersonName: e.salesperson?.name || '',
         teamName: e.team?.name || '',
         teamLeaderName: e.team?.teamLeader?.name || '',
@@ -3311,10 +3329,22 @@ async function routeRequest(req, res) {
         sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
         return
       }
+      const cleanName = sanitizeInput(String(name).trim())
+      if (!cleanName) {
+        sendJson(res, 400, { success: false, message: 'Course name is required' })
+        return
+      }
+      const existingDomain = await prisma.getStartedDomain.findFirst({
+        where: { name: { equals: cleanName, mode: 'insensitive' } },
+      })
+      if (existingDomain) {
+        sendJson(res, 409, { success: false, message: 'This course already exists.' })
+        return
+      }
       const maxOrder = await prisma.getStartedDomain.aggregate({ _max: { sortOrder: true } })
       const domain = await prisma.getStartedDomain.create({
         data: {
-          name: sanitizeInput(name.trim()),
+          name: cleanName,
           sessionType: sessionType.toUpperCase(),
           sortOrder: (maxOrder._max.sortOrder || 0) + 1,
         },
@@ -3331,7 +3361,21 @@ async function routeRequest(req, res) {
     try {
       const body = await readJsonBody(req)
       const updateData = {}
-      if (body.name !== undefined) updateData.name = sanitizeInput(String(body.name).trim())
+      if (body.name !== undefined) {
+        const cleanName = sanitizeInput(String(body.name).trim())
+        if (!cleanName) {
+          sendJson(res, 400, { success: false, message: 'Course name is required' })
+          return
+        }
+        const duplicate = await prisma.getStartedDomain.findFirst({
+          where: { name: { equals: cleanName, mode: 'insensitive' }, id: { not: domainIdMatch[1] } },
+        })
+        if (duplicate) {
+          sendJson(res, 409, { success: false, message: 'This course already exists.' })
+          return
+        }
+        updateData.name = cleanName
+      }
       if (body.sessionType !== undefined) {
         if (!['LIVE', 'RECORDED', 'BOTH'].includes(String(body.sessionType).toUpperCase())) {
           sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
@@ -7091,11 +7135,15 @@ async function routeRequest(req, res) {
         student: true,
         course: true,
         salesperson: { select: { name: true } },
+        payments: { select: { paymentMode: true, dueDate: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        Sale: { select: { id: true, saleStatus: true } },
       },
       orderBy: { createdAt: 'desc' },
     })
     const students = enrollments.map(e => ({
       id: e.id,
+      enrollmentId: e.id,
+      courseId: e.courseId,
       studentCode: e.student.studentCode || null,
       name: e.student.name,
       email: e.student.email,
@@ -7105,6 +7153,7 @@ async function routeRequest(req, res) {
       program: e.student.program || e.course.category || '',
       place: e.student.place || '',
       collegeName: e.student.collegeName || '',
+      salespersonId: e.salespersonId,
       assignedMember: e.salesperson.name,
       middleDrop: e.courseMode === 'middle_drop',
       refund: e.courseMode === 'refund',
@@ -7119,7 +7168,14 @@ async function routeRequest(req, res) {
         if (e.paymentStatus === 'PARTIAL' || (paid > 0 && paid < effective)) return 'partial'
         return 'pending'
       })(),
+      rawPaymentStatus: e.paymentStatus,
+      saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+      paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+      courseMode: e.courseMode || 'offline',
+      dueDate: e.payments?.[0]?.dueDate || null,
+      courseStartDate: e.courseStartDate,
       enrolledAt: e.enrollmentDate,
+      enrollmentDate: e.enrollmentDate,
       amount: Number(e.totalCourseFee),
       paidAmount: Number(e.paidAmount),
       discount: Number(e.discount || 0),

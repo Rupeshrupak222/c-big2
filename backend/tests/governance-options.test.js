@@ -359,3 +359,116 @@ test('Sales records listing scopes by role and returns editable fields for TL, M
   assert.equal(mockRes.success, true)
   assert.ok(Array.isArray(mockRes.salesRecords))
 })
+
+test('Leadership roles can edit paid/verified sales, update registration date, and change payment status', async () => {
+  let enrollmentRow = {
+    id: 'enr-edit-status-1',
+    studentId: 'stu-1',
+    courseId: 'course-1',
+    salespersonId: 'emp-1',
+    teamId: 'team-1',
+    totalCourseFee: 20000,
+    discount: 2000,
+    paidAmount: 18000,
+    pendingAmount: 0,
+    paymentStatus: 'PAID',
+    courseMode: 'online',
+    isDraft: false,
+    enrollmentDate: new Date('2026-12-01T00:00:00Z'),
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+    student: { id: 'stu-1', name: 'Neha', mobile: '9988776655', email: 'neha@test.com' },
+    course: { id: 'course-1', name: 'Data Science', price: 20000 },
+    salesperson: { id: 'emp-1', name: 'Emp One', email: 'emp@test.com' },
+    team: { id: 'team-1', name: 'Alpha', teamLeaderId: 'tl-1' },
+  }
+  let saleRow = { id: 'sale-edit-1', enrollmentId: 'enr-edit-status-1', salespersonId: 'emp-1', saleStatus: 'SUCCESS', amount: 18000, courseId: 'course-1' }
+  let paymentRows = [{ id: 'pay-edit-1', enrollmentId: 'enr-edit-status-1', paymentStatus: 'PAID', amountPaid: 18000, dueAmount: 0, paymentMode: 'CASHFREE', paidAt: new Date() }]
+
+  const prisma = {
+    team: {
+      findFirst: async () => ({ id: 'team-1' }),
+      findMany: async () => [{ id: 'team-1' }],
+    },
+    sale: {
+      findUnique: async ({ where }) => (where.id === 'sale-edit-1' ? saleRow : null),
+      findMany: async () => [saleRow],
+      updateMany: async ({ data }) => { saleRow = { ...saleRow, ...data }; return { count: 1 } },
+    },
+    enrollment: {
+      findUnique: async ({ where }) => (where.id === 'enr-edit-status-1' ? enrollmentRow : null),
+      update: async ({ data }) => { enrollmentRow = { ...enrollmentRow, ...data }; return enrollmentRow },
+    },
+    payment: {
+      findMany: async () => paymentRows,
+      update: async ({ data }) => { paymentRows[0] = { ...paymentRows[0], ...data }; return paymentRows[0] },
+      updateMany: async () => ({ count: 0 }),
+    },
+    student: { update: async ({ data }) => { enrollmentRow.student = { ...enrollmentRow.student, ...data }; return enrollmentRow.student } },
+    saleGovernance: { findMany: async () => [], findUnique: async () => null, upsert: async ({ create }) => create },
+    crmAuditLog: { create: async ({ data }) => data },
+    crmNotification: { create: async ({ data }) => data },
+  }
+  prisma.$transaction = async (fn) => fn(prisma)
+
+  // Sales member cannot modify paid sale
+  await assert.rejects(
+    () => editSalesMemberSale(
+      prisma,
+      null,
+      { id: 'emp-1', role: 'SALES_MEMBER', name: 'Emp One' },
+      'enr-edit-status-1',
+      { name: 'Neha', phone: '9988776655', amount: 20000, discount: 2000, paymentMode: 'online', paymentStatus: 'PENDING' },
+      { resolveCourseForPayment: async () => enrollmentRow.course, normalizePaymentMode },
+    ),
+    (err) => err.statusCode === 400,
+  )
+
+  // Team Leader can change paid/verified -> Partially Completed and update registration date
+  const partialRes = await editSalesMemberSale(
+    prisma,
+    null,
+    { id: 'tl-1', role: 'TEAM_LEADER', name: 'TL One' },
+    'enr-edit-status-1',
+    {
+      name: 'Neha Sharma',
+      phone: '9988776655',
+      amount: 20000,
+      discount: 2000,
+      paymentMode: 'online',
+      enrollmentDate: '2026-12-03',
+      paymentStatus: 'PARTIAL',
+      paidAmount: 8000,
+    },
+    { resolveCourseForPayment: async () => enrollmentRow.course, normalizePaymentMode },
+  )
+  assert.equal(partialRes.paymentStatus, 'PARTIAL')
+  assert.equal(partialRes.saleStatus, 'PARTIAL')
+  assert.equal(partialRes.paidAmount, 8000)
+  assert.equal(partialRes.pendingAmount, 10000)
+  assert.equal(enrollmentRow.enrollmentDate.toISOString().slice(0, 10), '2026-12-03')
+
+  // Manager can change to Completed (PAID, PARTIAL)
+  const completedRes = await editSalesMemberSale(
+    prisma,
+    null,
+    { id: 'mgr-1', role: 'MANAGER', name: 'Mgr One' },
+    'enr-edit-status-1',
+    { name: 'Neha Sharma', phone: '9988776655', amount: 20000, discount: 2000, paymentMode: 'online', paymentStatus: 'COMPLETED' },
+    { resolveCourseForPayment: async () => enrollmentRow.course, normalizePaymentMode },
+  )
+  assert.equal(completedRes.paymentStatus, 'PAID')
+  assert.equal(completedRes.saleStatus, 'PARTIAL')
+  assert.equal(completedRes.paidAmount, 18000)
+
+  // Admin can change to Verified (PAID, SUCCESS)
+  const verifiedRes = await editSalesMemberSale(
+    prisma,
+    null,
+    { id: 'adm-1', role: 'ADMIN', name: 'Admin' },
+    'enr-edit-status-1',
+    { name: 'Neha Sharma', phone: '9988776655', amount: 20000, discount: 2000, paymentMode: 'online', paymentStatus: 'VERIFIED' },
+    { resolveCourseForPayment: async () => enrollmentRow.course, normalizePaymentMode },
+  )
+  assert.equal(verifiedRes.paymentStatus, 'PAID')
+  assert.equal(verifiedRes.saleStatus, 'SUCCESS')
+})

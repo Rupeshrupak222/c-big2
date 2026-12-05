@@ -7,7 +7,14 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { ArrowRight, RefreshCw, Search, ShoppingCart } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
-import { fetchSalesRecords, isSaleLockedFromDelete, type SaleDeletionRecord, type SalesRecordItem } from '@/lib/sales-api'
+import {
+  fetchSalesRecords,
+  getSaleWorkflowLabel,
+  getSaleWorkflowStatus,
+  type SaleDeletionRecord,
+  type SalesRecordItem,
+  type SaleWorkflowStatus,
+} from '@/lib/sales-api'
 import { SaleDeleteAction, SaleDiscountBadge } from '@/components/employee-dashboard/sale-delete-action'
 import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
 
@@ -37,7 +44,7 @@ export function SalesRecordsPanel({
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'verified'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | SaleWorkflowStatus>('all')
   const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
 
   const load = useCallback(async () => {
@@ -64,16 +71,15 @@ export function SalesRecordsPanel({
   }, [load, onMutated])
 
   const pendingCount = useMemo(
-    () => records.filter(r => !isSaleLockedFromDelete(r)).length,
+    () => records.filter(r => getSaleWorkflowStatus(r) === 'PENDING').length,
     [records],
   )
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return records.filter(r => {
-      const locked = isSaleLockedFromDelete(r)
-      if (statusFilter === 'pending' && locked) return false
-      if (statusFilter === 'verified' && !locked) return false
+      const wfStatus = getSaleWorkflowStatus(r)
+      if (statusFilter !== 'all' && wfStatus !== statusFilter) return false
       if (!q) return true
       return (
         (r.studentName || '').toLowerCase().includes(q) ||
@@ -97,7 +103,7 @@ export function SalesRecordsPanel({
                 <Badge variant="outline">{filtered.length}</Badge>
                 {pendingCount > 0 && (
                   <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 border-0 text-[10px]">
-                    {pendingCount} Editable Pending
+                    {pendingCount} Pending
                   </Badge>
                 )}
               </CardTitle>
@@ -135,15 +141,21 @@ export function SalesRecordsPanel({
                 className="h-8 pl-8 text-xs"
               />
             </div>
-            <div className="flex items-center gap-1.5">
-              {(['all', 'pending', 'verified'] as const).map(s => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                ['all', 'All'],
+                ['PENDING', 'Pending'],
+                ['PARTIAL', 'Partially Completed'],
+                ['COMPLETED', 'Completed'],
+                ['VERIFIED', 'Verified'],
+              ] as const).map(([key, label]) => (
                 <Badge
-                  key={s}
-                  variant={statusFilter === s ? 'default' : 'outline'}
-                  className="cursor-pointer capitalize text-xs"
-                  onClick={() => setStatusFilter(s)}
+                  key={key}
+                  variant={statusFilter === key ? 'default' : 'outline'}
+                  className="cursor-pointer text-xs"
+                  onClick={() => setStatusFilter(key)}
                 >
-                  {s}
+                  {label}
                 </Badge>
               ))}
             </div>
@@ -169,7 +181,7 @@ export function SalesRecordsPanel({
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Deal Amount</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Paid</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Date</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Reg. Date</th>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Action</th>
                 </tr>
               </thead>
@@ -188,8 +200,17 @@ export function SalesRecordsPanel({
                   </tr>
                 ) : (
                   filtered.map(sale => {
-                    const isVerified = isSaleLockedFromDelete(sale)
+                    const wfStatus = getSaleWorkflowStatus(sale)
                     const discountAmt = Number(sale.discount || 0)
+                    const regDateValue = sale.enrollmentDate || sale.createdAt
+                    const statusBadgeClass =
+                      wfStatus === 'VERIFIED'
+                        ? 'bg-green-100 text-green-700'
+                        : wfStatus === 'COMPLETED'
+                          ? 'bg-blue-100 text-blue-700'
+                          : wfStatus === 'PARTIAL'
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : 'bg-amber-100 text-amber-700'
                     return (
                       <tr key={sale.enrollmentId || sale.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
                         <td className="px-4 py-3">
@@ -218,15 +239,15 @@ export function SalesRecordsPanel({
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex flex-col items-start gap-1">
-                            <Badge className={`text-[10px] border-0 ${isVerified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                              {isVerified ? 'Verified' : 'Pending Payment'}
+                            <Badge className={`text-[10px] border-0 ${statusBadgeClass}`}>
+                              {getSaleWorkflowLabel(wfStatus)}
                             </Badge>
                             <SaleDiscountBadge status={sale.discountApprovalStatus} pct={sale.discountPct} />
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">
-                          {sale.createdAt
-                            ? new Date(sale.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                          {regDateValue
+                            ? new Date(regDateValue).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
                             : '—'}
                         </td>
                         <td className="px-4 py-3 text-right">
