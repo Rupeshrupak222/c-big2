@@ -27,6 +27,7 @@ import { formatCurrency, cn } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { TeamCallReportDashboard, MemberCallAnalytics } from '@/components/admin/call-report-dashboard'
 import { MemberCallAnalyticsV2 } from '@/components/admin/member-call-analytics'
+import { SalesRecordsPanel } from '@/components/sales/sales-records-panel'
 
 const NON_SALES_ROLES = ['TECH', 'TECH_LEAD', 'HR', 'OPERATIONAL_HEAD']
 
@@ -2507,6 +2508,17 @@ function TeamLeadDashboard() {
           {leaderboard.length === 0 && <div className="py-12 text-center text-gray-400">No members found</div>}
         </CardContent>
       </Card>
+
+      <SalesRecordsPanel
+        title="Recent Team Sales"
+        subtitle="Edit or cancel pending team sales before payment verification."
+        month={dashboardMonth || undefined}
+        limit={10}
+        onMutated={async () => {
+          await Promise.all([loadLeaderDashboard(dashboardMonth), loadMembers()])
+        }}
+        viewAllHref="/sales"
+      />
 
       {/* ── Sale Recorded Modal ── */}
       <Modal open={pingOpen} onClose={() => setPingOpen(false)} title="🎯 Sale Recorded">

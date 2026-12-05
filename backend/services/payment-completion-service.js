@@ -8,6 +8,7 @@ const {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   listSaleDiscountApprovals,
   reviewSaleDiscountDecision,
@@ -928,6 +929,7 @@ module.exports = {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale: (prisma, io, actor, recordId, body) =>
     editSalesMemberSale(prisma, io, actor, recordId, body, { resolveCourseForPayment, normalizePaymentMode }),
   listSaleDiscountApprovals,

@@ -213,6 +213,7 @@ const {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   listSaleDiscountApprovals,
   reviewSaleDiscountDecision,
@@ -243,6 +244,19 @@ const {
 
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
+
+let getStartedSchemaReadyPromise = null
+function ensureGetStartedRegistrationColumn(prismaClient) {
+  if (!prismaClient || typeof prismaClient.$executeRawUnsafe !== 'function') return Promise.resolve()
+  if (getStartedSchemaReadyPromise) return getStartedSchemaReadyPromise
+  getStartedSchemaReadyPromise = prismaClient.$executeRawUnsafe(
+    `ALTER TABLE "GetStartedSubmission" ADD COLUMN IF NOT EXISTS "registrationDate" TEXT`
+  ).catch(err => {
+    getStartedSchemaReadyPromise = null
+    console.warn('[get-started] Could not ensure registrationDate column:', err?.message || err)
+  })
+  return getStartedSchemaReadyPromise
+}
 
 // --- Multer Configuration for Avatar Upload ---
 const multer = require('multer')
@@ -923,12 +937,12 @@ async function routeRequest(req, res) {
     }
     if (fs.existsSync(requestedFile) && fs.statSync(requestedFile).isFile()) {
       const ext = pathModule.extname(requestedFile).toLowerCase()
-      const mimeTypes = { 
-        '.pdf': 'application/pdf', 
-        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
-        '.xls': 'application/vnd.ms-excel', 
-        '.csv': 'text/csv', 
-        '.png': 'image/png', 
+      const mimeTypes = {
+        '.pdf': 'application/pdf',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.xls': 'application/vnd.ms-excel',
+        '.csv': 'text/csv',
+        '.png': 'image/png',
         '.jpg': 'image/jpeg',
         '.jpeg': 'image/jpeg'
       }
@@ -992,7 +1006,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
   else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
-  else if (/^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (path === '/api/sales/records' || /^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/payments')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
@@ -1221,8 +1235,8 @@ async function routeRequest(req, res) {
           return
         }
         if (assignment.status === 'EXPIRED' || (assignment.expiresAt && new Date(assignment.expiresAt) <= new Date())) {
-          prisma.internAssignment.update({ where: { id: assignment.id }, data: { status: 'EXPIRED' } }).catch(() => {})
-          prisma.user.update({ where: { id: user.id }, data: { isActive: false, activeSessionId: null } }).catch(() => {})
+          prisma.internAssignment.update({ where: { id: assignment.id }, data: { status: 'EXPIRED' } }).catch(() => { })
+          prisma.user.update({ where: { id: user.id }, data: { isActive: false, activeSessionId: null } }).catch(() => { })
           sendJson(res, 403, { success: false, message: 'Your 17-day intern access has expired. Please contact HR or administrator.' })
           return
         }
@@ -1457,12 +1471,19 @@ async function routeRequest(req, res) {
       }
 
       // Validate required fields
-      const required = ['name', 'email', 'contactNumber', 'whatsappNumber', 'collegeName', 'fieldOfStudy', 'yearOfStudy', 'sessionType', 'preferredMonth', 'modeOfTraining', 'amountPaid', 'totalFee', 'executiveName', 'referFriends', 'pendingPaymentDate']
+      const required = ['name', 'email', 'contactNumber', 'whatsappNumber', 'collegeName', 'fieldOfStudy', 'yearOfStudy', 'sessionType', 'preferredMonth', 'modeOfTraining', 'amountPaid', 'totalFee', 'executiveName', 'referFriends', 'registrationDate', 'pendingPaymentDate']
       const missing = required.filter(f => !fields[f] || !String(fields[f]).trim())
       if (missing.length > 0) {
         sendJson(res, 400, { success: false, message: `Missing required fields: ${missing.join(', ')}` }, req.headers)
         return
       }
+      const regDateStr = String(fields.registrationDate).trim()
+      const pendDateStr = String(fields.pendingPaymentDate).trim()
+      if (/^\d{4}-\d{2}-\d{2}$/.test(regDateStr) && /^\d{4}-\d{2}-\d{2}$/.test(pendDateStr) && regDateStr > pendDateStr) {
+        sendJson(res, 400, { success: false, message: 'Registration date must be on or before pending payment date.' }, req.headers)
+        return
+      }
+      await ensureGetStartedRegistrationColumn(prisma)
 
       // Anti-bot: reject clearly random bot strings (e.g. "bcdfghjklmn", "xK9jLpQw")
       if (isGibberishName(fields.name)) {
@@ -1557,7 +1578,8 @@ async function routeRequest(req, res) {
           paymentScreenshotUrl,
           executiveName: sanitizeInput(String(fields.executiveName).trim()),
           referFriends: sanitizeInput(String(fields.referFriends).trim()),
-          pendingPaymentDate: sanitizeInput(String(fields.pendingPaymentDate).trim()),
+          registrationDate: sanitizeInput(regDateStr),
+          pendingPaymentDate: sanitizeInput(pendDateStr),
           referredByTlId,
           referredByTlName,
           status: 'PENDING',
@@ -1962,7 +1984,7 @@ async function routeRequest(req, res) {
               message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
               linkUrl: '/manager/leads',
               metadata: { leadId: leadToBroadcast.id },
-            }).catch(() => {})
+            }).catch(() => { })
           }
         }
       } catch (broadcastErr) {
@@ -2414,7 +2436,7 @@ async function routeRequest(req, res) {
       if (teamIds.length === 0) { sendJson(res, 200, { success: true, targets: [] }); return }
       // Get all user IDs in those teams (TLs + members)
       const userIds = (await prisma.$queryRawUnsafe(
-        `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i+1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
+        `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i + 1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
         ...teamIds, ...teamIds
       )).map(u => u.id)
       if (!prisma.revenueTarget) {
@@ -2450,7 +2472,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({ where: { id: userId } })
       if (!user) { sendJson(res, 404, { success: false, message: 'User not found' }); return }
       const userInTeam = await prisma.$queryRawUnsafe(
-        `SELECT id FROM "User" WHERE id = $1 AND ("teamId" IN (${teamIds.map((_, i) => `$${i+2}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE "managerId" = $${teamIds.length + 2}))`,
+        `SELECT id FROM "User" WHERE id = $1 AND ("teamId" IN (${teamIds.map((_, i) => `$${i + 2}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE "managerId" = $${teamIds.length + 2}))`,
         userId, ...teamIds, actor.id
       )
       if (!userInTeam || userInTeam.length === 0) {
@@ -3184,6 +3206,7 @@ async function routeRequest(req, res) {
   // ── Operations: Get Started Submissions (list with filters) ────────────────
   if (req.method === 'GET' && path === '/api/operations/get-started-submissions') {
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const status = url.searchParams.get('status') || null
@@ -3240,6 +3263,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PATCH' && getStartedStatusMatch) {
     const submissionId = getStartedStatusMatch[1]
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const body = await readJsonBody(req)
       const newStatus = String(body.status || '').toUpperCase()
       if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
@@ -3926,7 +3950,7 @@ async function routeRequest(req, res) {
   if (path.startsWith('/api/salary')) {
     try {
       const { calculateSalaryForEmployee } = require('./services/payrollService')
-      
+
       // 1. Get Employees — all users who have an EmployeeProfile (payroll-registered)
       if (req.method === 'GET' && path === '/api/salary/employees') {
         const users = await prisma.user.findMany({
@@ -3972,9 +3996,9 @@ async function routeRequest(req, res) {
       // 2. Create Employee (or add EmployeeProfile to existing user)
       if (req.method === 'POST' && path === '/api/salary/employees') {
         const body = await readJsonBody(req)
-        
+
         // Check if user already exists by email
-        const existingUser = body.email 
+        const existingUser = body.email
           ? await prisma.user.findUnique({ where: { email: body.email }, include: { employeeProfile: true } })
           : null
 
@@ -4042,10 +4066,10 @@ async function routeRequest(req, res) {
       if (req.method === 'PUT' && empMatch) {
         const id = empMatch[1]
         const body = await readJsonBody(req)
-        
+
         // Check if EmployeeProfile exists for this user
         const existingProfile = await prisma.employeeProfile.findUnique({ where: { userId: id } })
-        
+
         const profileData = {
           department: body.department || 'General',
           employmentType: body.employeeType === 'Intern' ? 'INTERN' : 'FULL_TIME',
@@ -4111,7 +4135,7 @@ async function routeRequest(req, res) {
       if (req.method === 'POST' && path === '/api/salary/attendance/mark') {
         const { employeeId, date, status } = await readJsonBody(req)
         const dt = new Date(date)
-        dt.setHours(0,0,0,0)
+        dt.setHours(0, 0, 0, 0)
         const record = await prisma.attendanceRecord.upsert({
           where: { userId_date: { userId: employeeId, date: dt } },
           update: { status },
@@ -4127,7 +4151,7 @@ async function routeRequest(req, res) {
         const records = Array.isArray(body) ? body : (body.records || [])
         for (const r of records) {
           const dt = new Date(r.date)
-          dt.setHours(0,0,0,0)
+          dt.setHours(0, 0, 0, 0)
           await prisma.attendanceRecord.upsert({
             where: { userId_date: { userId: r.employeeId, date: dt } },
             update: { status: r.status },
@@ -4231,8 +4255,8 @@ async function routeRequest(req, res) {
 
         const STATUS_MAP = {
           'P': 'PRESENT', 'PRESENT': 'PRESENT',
-          'A': 'ABSENT',  'ABSENT': 'ABSENT',
-          'L': 'LATE',    'LATE': 'LATE',
+          'A': 'ABSENT', 'ABSENT': 'ABSENT',
+          'L': 'LATE', 'LATE': 'LATE',
           'HD': 'HALF_DAY', 'HALF DAY': 'HALF_DAY', 'HALF_DAY': 'HALF_DAY',
           'WO': 'WEEK_OFF', 'W': 'WEEK_OFF', 'WEEK OFF': 'WEEK_OFF', 'WEEK_OFF': 'WEEK_OFF',
           'H': 'HOLIDAY', 'HOLIDAY': 'HOLIDAY',
@@ -4258,16 +4282,16 @@ async function routeRequest(req, res) {
 
         // ── Step 3: bulk-fetch all existing attendance for this month ────────
         const startDate = new Date(year, month - 1, 1)
-        const endDate   = new Date(year, month, 0, 23, 59, 59)
-        const existing  = await prisma.attendanceRecord.findMany({
+        const endDate = new Date(year, month, 0, 23, 59, 59)
+        const existing = await prisma.attendanceRecord.findMany({
           where: {
             userId: { in: users.map(u => u.id) },
-            date:   { gte: startDate, lte: endDate }
+            date: { gte: startDate, lte: endDate }
           }
         })
         // key: "userId|YYYY-MM-DD"
         const existingSet = new Set(
-          existing.map(r => `${r.userId}|${r.date.toISOString().slice(0,10)}`)
+          existing.map(r => `${r.userId}|${r.date.toISOString().slice(0, 10)}`)
         )
 
         // ── Step 4: build upsert operations ─────────────────────────────────
@@ -4280,8 +4304,8 @@ async function routeRequest(req, res) {
           if (!row || row.every(c => c === '' || c === null || c === undefined)) continue
           totalRows++
 
-          const employeeId  = String(row[0] || '').trim()
-          const gender       = String(row[2] || 'Male').trim()
+          const employeeId = String(row[0] || '').trim()
+          const gender = String(row[2] || 'Male').trim()
           const employeeType = String(row[3] || 'Employee').trim()
 
           if (!employeeId) {
@@ -4296,8 +4320,8 @@ async function routeRequest(req, res) {
           }
 
           const userProf = user.employeeProfile || user.EmployeeProfile
-          const isIntern  = (userProf?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
-          const isFemale  = (userProf?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
+          const isIntern = (userProf?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
+          const isFemale = (userProf?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
           let casualLeaveUsed = 0
           let rowNew = 0, rowUpd = 0
 
@@ -4322,13 +4346,13 @@ async function routeRequest(req, res) {
 
             const dt = new Date(year, month - 1, day)
             dt.setHours(0, 0, 0, 0)
-            const key = `${user.id}|${dt.toISOString().slice(0,10)}`
+            const key = `${user.id}|${dt.toISOString().slice(0, 10)}`
 
             if (existingSet.has(key)) rowUpd++; else rowNew++
 
             upsertOps.push(
               prisma.attendanceRecord.upsert({
-                where:  { userId_date: { userId: user.id, date: dt } },
+                where: { userId_date: { userId: user.id, date: dt } },
                 update: { status },
                 create: { id: crypto.randomUUID(), userId: user.id, date: dt, status }
               })
@@ -4396,11 +4420,11 @@ async function routeRequest(req, res) {
 
         // ── Current/future month OR no snapshot yet: live calculate ──────────
         const users = await prisma.user.findMany({
-          where: { 
+          where: {
             isActive: true,
             employeeProfile: { isNot: null }
           },
-          include: { 
+          include: {
             employeeProfile: true,
             AttendanceRecord: {
               where: { date: { gte: startDate, lte: endDate } }
@@ -4410,12 +4434,12 @@ async function routeRequest(req, res) {
         })
 
         const salesPayrollByUser = await computeBulkSalesPayroll(prisma, users, month, year)
-        
-        const data = users.map(u => 
+
+        const data = users.map(u =>
           calculateSalaryForEmployee(
-            { ...(u.employeeProfile || u.EmployeeProfile), User: u, userId: u.id }, 
-            u.AttendanceRecord, 
-            month, 
+            { ...(u.employeeProfile || u.EmployeeProfile), User: u, userId: u.id },
+            u.AttendanceRecord,
+            month,
             year,
             salesPayrollByUser.get(u.id) || null
           )
@@ -4449,7 +4473,7 @@ async function routeRequest(req, res) {
               update: {
                 // Don't overwrite if already saved (preserve historical accuracy)
               },
-            }).catch(() => {}) // silent fail — don't block response
+            }).catch(() => { }) // silent fail — don't block response
           ))
         }
 
@@ -4461,7 +4485,7 @@ async function routeRequest(req, res) {
       if (req.method === 'POST' && path === '/api/salary/send-payslip') {
         const { sendPayslipEmail } = require('./services/payslipEmail')
         const body = await readJsonBody(req)
-        
+
         // Return 200 OK immediately so Next.js proxy doesn't time out while SMTP connects
         sendJson(res, 200, { success: true }, req.headers)
 
@@ -5285,7 +5309,7 @@ async function routeRequest(req, res) {
           reportData = parsed.report || parsed
           reply = parsed.adminReply || null
           replies = parsed.replies || []
-        } catch {}
+        } catch { }
         return {
           id: r.id,
           from: r.createdBy?.name || 'HR',
@@ -5358,7 +5382,7 @@ async function routeRequest(req, res) {
       const existing = await prisma.announcement.findUnique({ where: { id: reportId } })
       if (!existing) { sendJson(res, 404, { success: false, message: 'Report not found' }); return }
       let parsed = {}
-      try { parsed = JSON.parse(existing.content) } catch {}
+      try { parsed = JSON.parse(existing.content) } catch { }
       // Support multiple replies
       if (!parsed.replies) parsed.replies = []
       parsed.replies.push({ text: body.reply, from: actor.name || 'Admin', at: new Date().toISOString() })
@@ -6328,7 +6352,7 @@ async function routeRequest(req, res) {
 
         // Process and compress image using Jimp
         const image = await Jimp.read(req.file.buffer)
-        
+
         await image
           .resize(400, Jimp.AUTO) // Scale down to width of 400px, keeping ratio
           .quality(75) // Reduce quality for compression
@@ -6396,7 +6420,7 @@ async function routeRequest(req, res) {
 
       // Non-blocking sync to Firebase/Supabase for permanent accounts when external auth is configured
       if (!actor.isTemporary) {
-        syncPassword(updatedUser.email, newPassword, 'crm').catch(() => {})
+        syncPassword(updatedUser.email, newPassword, 'crm').catch(() => { })
       }
 
       // Issue fresh JWT token reflecting updated user state
@@ -6433,7 +6457,7 @@ async function routeRequest(req, res) {
     await prisma.user.update({
       where: { id: actor.id },
       data: { passwordHash: newHash, mustChangePassword: false },
-    }).catch(() => {})
+    }).catch(() => { })
     sendJson(res, 200, { success: true, message: 'Password updated in both CRM and mobile app', details: result })
     return
   }
@@ -6647,7 +6671,7 @@ async function routeRequest(req, res) {
       sendJson(res, 200, { success: true, deleted: true })
       return
     }
-    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => {})
+    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => { })
     sendJson(res, 200, { success: true, deleted: true })
     return
   }
@@ -6727,6 +6751,7 @@ async function routeRequest(req, res) {
   // ── Team Leader: Get Started Submissions attributed to this TL ─────────────
   if (req.method === 'GET' && path === '/api/team-leader/get-started-submissions') {
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
       const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const status = url.searchParams.get('status') || null
@@ -6798,6 +6823,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PATCH' && tlGetStartedStatusMatch) {
     const submissionId = tlGetStartedStatusMatch[1]
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const body = await readJsonBody(req)
       const newStatus = String(body.status || '').toUpperCase()
       if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
@@ -7385,6 +7411,24 @@ async function routeRequest(req, res) {
       if (process.env.NODE_ENV !== 'production') {
         const { addMockSalesMemberSale } = require('./services/mock-store')
         sendJson(res, 201, addMockSalesMemberSale(actor, body))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // List active sales records (scoped to role: Employee=own, TL/Manager=team, Admin=all)
+  if (req.method === 'GET' && path === '/api/sales/records') {
+    const month = url.searchParams.get('month') || null
+    const limit = url.searchParams.get('limit') || null
+    try {
+      sendJson(res, 200, await listSalesRecordsForActor(prisma, actor, { month, limit }))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockSalesRecords } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockSalesRecords(actor))
         return
       }
       sendJson(res, 500, { success: false, message: err.message })
@@ -9434,7 +9478,7 @@ displayNamespace.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`[Socket.IO Display] Display ${socket.displayId} disconnected`)
-    markDisplayOffline(prisma, socket.displayToken).catch(() => {})
+    markDisplayOffline(prisma, socket.displayToken).catch(() => { })
   })
 })
 

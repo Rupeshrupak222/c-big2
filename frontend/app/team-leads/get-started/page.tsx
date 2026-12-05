@@ -34,6 +34,7 @@ type Submission = {
   paymentScreenshotUrl: string | null
   executiveName: string
   referFriends: string
+  registrationDate?: string | null
   pendingPaymentDate: string
   status: 'PENDING' | 'ONBOARDED'
   createdAt: string
@@ -246,6 +247,7 @@ export default function TLGetStartedPage() {
         { label: 'Amount Paid', value: sub.amountPaid },
         { label: 'Pending Amount', value: sub.pendingAmount || '-' },
         { label: 'Total Fee', value: sub.totalFee },
+        { label: 'Registration Date', value: sub.registrationDate || '-' },
         { label: 'Pending Date', value: sub.pendingPaymentDate || '-' },
       ])
 
@@ -545,6 +547,7 @@ export default function TLGetStartedPage() {
                   <DetailRow label="Amount Paid" value={selectedSubmission.amountPaid} />
                   <DetailRow label="Pending Amount" value={selectedSubmission.pendingAmount || '-'} />
                   <DetailRow label="Total Fee" value={selectedSubmission.totalFee} />
+                  <DetailRow label="Registration Date" value={selectedSubmission.registrationDate || '-'} />
                   <DetailRow label="Pending Date" value={selectedSubmission.pendingPaymentDate} />
                   {selectedSubmission.paymentScreenshotUrl && (
                     <a

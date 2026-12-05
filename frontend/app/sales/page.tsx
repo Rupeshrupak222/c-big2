@@ -19,6 +19,7 @@ import { TLSales } from '@/components/tl'
 import { adminApi } from '@/lib/admin-api'
 import type { AdminDashboardData } from '@/lib/admin-api'
 import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import { SalesRecordsPanel } from '@/components/sales/sales-records-panel'
 
 // ── Employee Sales view (team member role) ────────────────────────────────────
 function EmployeeSales() {
@@ -107,7 +108,7 @@ function EmployeeSales() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="bg-gray-50 dark:bg-gray-800/60">
-                  {['Student','Course','Deal Amount','Paid','Approval Status','Action'].map(h => (
+                  {['Student', 'Course', 'Deal Amount', 'Paid', 'Approval Status', 'Action'].map(h => (
                     <th key={h} className={`px-4 py-3 text-xs font-semibold text-gray-400 uppercase ${h === 'Action' ? 'text-right' : 'text-left'}`}>{h}</th>
                   ))}
                 </tr></thead>
@@ -216,6 +217,101 @@ function CourseChart({ data }: { data: { name: string; revenue: number; fill: st
 
 const CHART_COLORS = ['#7C3AED', '#3B82F6', '#10B981', '#F59E0B', '#f97316', '#EF4444', '#06B6D4', '#8B5CF6']
 
+function ManagerSales() {
+  const [summary, setSummary] = useState({ totalRevenue: 0, totalPending: 0, totalEnrollments: 0, totalStudents: 0 })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [monthFilter, setMonthFilter] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const q = monthFilter ? `?month=${monthFilter}` : ''
+      const res = await authFetch(`/manager/dashboard${q}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load manager sales')
+      setSummary({
+        totalRevenue: Number(data.summary?.totalRevenue || 0),
+        totalPending: Number(data.summary?.totalPending || 0),
+        totalEnrollments: Number(data.summary?.totalEnrollments || 0),
+        totalStudents: Number(data.summary?.totalStudents || 0),
+      })
+      setRefreshTick(k => k + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load manager sales')
+    } finally {
+      setLoading(false)
+    }
+  }, [monthFilter])
+
+  useEffect(() => { void load() }, [load])
+
+  const stats = [
+    { label: 'Total Revenue', value: loading ? '…' : formatCurrency(summary.totalRevenue), icon: DollarSign, color: 'from-emerald-500 to-teal-600' },
+    { label: 'Pending Amount', value: loading ? '…' : formatCurrency(summary.totalPending), icon: Clock, color: 'from-amber-500 to-orange-600' },
+    { label: 'Total Sales', value: loading ? '…' : summary.totalEnrollments.toLocaleString(), icon: ShoppingCart, color: 'from-blue-500 to-indigo-600' },
+    { label: 'Students', value: loading ? '…' : summary.totalStudents.toLocaleString(), icon: Users, color: 'from-purple-500 to-violet-600' },
+  ]
+
+  return (
+    <div className="p-4 sm:p-6 space-y-6 min-h-screen">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Team Sales</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Manage and edit pending sales across your teams.</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
+            <span className="text-xs font-bold text-gray-500">Month:</span>
+            <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} className="text-sm font-medium text-gray-700 focus:outline-none border-none bg-transparent" />
+            {monthFilter && <button onClick={() => setMonthFilter('')} className="text-xs font-bold text-orange-600 hover:text-orange-800">× All</button>}
+          </div>
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 flex-shrink-0" />
+          {error}
+          <button onClick={() => void load()} className="ml-auto underline">Retry</button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {stats.map(stat => (
+          <div key={stat.label} className="flex items-center gap-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+            <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center flex-shrink-0`}>
+              <stat.icon className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-wide">{stat.label}</p>
+              <p className="text-xl font-bold text-gray-900 dark:text-white">{stat.value}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <SalesRecordsPanel
+        title="Team Sales Records"
+        subtitle="Edit or cancel pending sales before payment verification."
+        month={monthFilter || undefined}
+        refreshKey={refreshTick}
+        onMutated={load}
+      />
+
+      <DiscountApprovalsPanel onDecision={load} />
+      <CancelledSalesPanel onRestored={load} />
+      <AuditLogPanel />
+    </div>
+  )
+}
+
 export default function SalesPage() {
   const role = getAuthRole()
 
@@ -225,6 +321,10 @@ export default function SalesPage() {
   const [monthFilter, setMonthFilter] = useState('')
 
   const load = useCallback(async () => {
+    if (role === 'teamlead' || role === 'teammember' || role === 'manager') {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -236,12 +336,13 @@ export default function SalesPage() {
     } finally {
       setLoading(false)
     }
-  }, [monthFilter])
+  }, [monthFilter, role])
 
   useEffect(() => { void load() }, [load])
 
   if (role === 'teamlead') return <TLSales />
   if (role === 'teammember') return <EmployeeSales />
+  if (role === 'manager') return <ManagerSales />
 
   const s = dashboard?.summary
   const totalSales = s?.totalSales ?? 0
@@ -481,6 +582,14 @@ export default function SalesPage() {
               </CardContent>
             </Card>
           )}
+
+          <SalesRecordsPanel
+            title="Recent Sales Records"
+            subtitle="Edit or cancel pending sales before payment verification."
+            month={monthFilter || undefined}
+            limit={100}
+            onMutated={load}
+          />
 
           <DiscountApprovalsPanel onDecision={load} />
           <CancelledSalesPanel onRestored={load} />

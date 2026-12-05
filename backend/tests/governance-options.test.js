@@ -6,6 +6,7 @@ const {
   computeDiscountPct,
   cancelSalesMemberSale,
   restoreCancelledSale,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   reviewSaleDiscountDecision,
 } = require('../services/crm-governance-service')
@@ -24,6 +25,7 @@ const {
   cancelMockSalesMemberSale,
   restoreMockCancelledSale,
   listMockCancelledSales,
+  listMockSalesRecords,
   editMockSalesMemberSale,
   reviewMockDiscountDecision,
   listMockAuditLogs,
@@ -290,4 +292,70 @@ test('Option 2: addLeadNoteActivity & mergeLeadRecords persist timeline and merg
   assert.ok(groups.groups.some(g => g.matchValue === '9000011111'))
   const mMerge = mergeMockLeads({ id: 'mock-mgr-01', role: 'MANAGER', name: 'Mgr' }, { primaryLeadId: m1.id, duplicateLeadIds: [m2.id] })
   assert.equal(mMerge.mergedCount, 1)
+})
+
+test('Sales records listing scopes by role and returns editable fields for TL, Manager, and Admin', async () => {
+  const capturedWheres = []
+  const sampleEnrollment = {
+    id: 'enr-list-1',
+    courseId: 'course-1',
+    salespersonId: 'emp-1',
+    teamId: 'team-1',
+    totalCourseFee: 25000,
+    discount: 2500,
+    paidAmount: 0,
+    pendingAmount: 22500,
+    paymentStatus: 'PENDING',
+    courseMode: 'online',
+    createdAt: new Date('2026-12-01T10:00:00Z'),
+    student: { name: 'Kiran', mobile: '9988776655', email: 'kiran@test.com' },
+    course: { name: 'Full Stack' },
+    salesperson: { id: 'emp-1', name: 'Emp One' },
+    team: { id: 'team-1', name: 'Alpha Team' },
+    payments: [{ id: 'pay-1', paymentMode: 'CASHFREE', paymentStatus: 'CREATED', createdAt: new Date() }],
+    Sale: [{ id: 'sale-list-1', amount: 22500, saleStatus: 'PARTIAL' }],
+  }
+
+  const prisma = {
+    team: {
+      findFirst: async () => ({ id: 'team-1' }),
+      findMany: async () => [{ id: 'team-1' }],
+    },
+    enrollment: {
+      findMany: async ({ where }) => {
+        capturedWheres.push(where)
+        return [sampleEnrollment]
+      },
+    },
+    saleGovernance: {
+      findMany: async () => [{ enrollmentId: 'enr-list-1', discountPct: 10, discountApprovalStatus: 'APPROVED' }],
+    },
+  }
+
+  const tlRes = await listSalesRecordsForActor(prisma, { id: 'tl-1', role: 'TEAM_LEADER' })
+  assert.equal(tlRes.success, true)
+  assert.equal(tlRes.salesRecords.length, 1)
+  assert.equal(tlRes.salesRecords[0].studentMobile, '9988776655')
+  assert.equal(tlRes.salesRecords[0].courseId, 'course-1')
+  assert.equal(tlRes.salesRecords[0].totalCourseFee, 25000)
+  assert.equal(tlRes.salesRecords[0].discount, 2500)
+  assert.equal(tlRes.salesRecords[0].paymentMode, 'CASHFREE')
+  assert.deepEqual(capturedWheres[0].OR, [{ teamId: { in: ['team-1'] } }, { salespersonId: 'tl-1' }])
+
+  const mgrRes = await listSalesRecordsForActor(prisma, { id: 'mgr-1', role: 'MANAGER' })
+  assert.equal(mgrRes.success, true)
+  assert.deepEqual(capturedWheres[1].OR, [{ teamId: { in: ['team-1'] } }, { salespersonId: 'mgr-1' }])
+
+  const adminRes = await listSalesRecordsForActor(prisma, { id: 'adm-1', role: 'ADMIN' })
+  assert.equal(adminRes.success, true)
+  assert.equal(capturedWheres[2].OR, undefined)
+
+  await assert.rejects(
+    () => listSalesRecordsForActor(prisma, { id: 'hr-1', role: 'HR' }),
+    (err) => err.statusCode === 403,
+  )
+
+  const mockRes = listMockSalesRecords({ id: 'adm-1', role: 'ADMIN' })
+  assert.equal(mockRes.success, true)
+  assert.ok(Array.isArray(mockRes.salesRecords))
 })

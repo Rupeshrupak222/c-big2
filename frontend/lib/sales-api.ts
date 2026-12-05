@@ -20,6 +20,17 @@ export interface SaleDeletionRecord {
   paidAmount?: number | string | null
 }
 
+export interface SalesRecordItem extends SaleDeletionRecord {
+  id: string
+  enrollmentId: string
+  salespersonId?: string
+  salespersonName?: string
+  teamId?: string | null
+  teamName?: string | null
+  pendingAmount?: number
+  createdAt?: string
+}
+
 export interface CancelledSaleItem {
   id: string
   enrollmentId: string
@@ -138,6 +149,15 @@ export async function restoreCancelledSaleRecord(recordId: string): Promise<any>
   return requestJson(`/sales/records/${encodeURIComponent(recordId)}/restore`, {
     method: 'POST',
   })
+}
+
+export async function fetchSalesRecords(params: { month?: string; limit?: number } = {}): Promise<SalesRecordItem[]> {
+  const qs = new URLSearchParams()
+  if (params.month) qs.set('month', params.month)
+  if (params.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const json = await requestJson(`/sales/records${suffix}`)
+  return Array.isArray(json.salesRecords) ? json.salesRecords : []
 }
 
 export async function fetchCancelledSales(): Promise<CancelledSaleItem[]> {

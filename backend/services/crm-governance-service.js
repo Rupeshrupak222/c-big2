@@ -783,6 +783,82 @@ async function restoreCancelledSale(prisma, io, actor, recordId) {
   }
 }
 
+async function listSalesRecordsForActor(prisma, actor, options = {}) {
+  const role = normalizeRole(actor)
+  const allowed = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  if (!allowed.includes(role)) {
+    throw makeError('Forbidden: insufficient role permissions', 403)
+  }
+
+  let where = { isDraft: false }
+  if (options.month) {
+    const m = String(options.month).match(/^(\d{4})-(\d{2})/)
+    if (m) {
+      const yr = Number(m[1])
+      const mo = Number(m[2])
+      where.createdAt = {
+        gte: new Date(Date.UTC(yr, mo - 1, 1)),
+        lte: new Date(Date.UTC(yr, mo, 0, 23, 59, 59, 999)),
+      }
+    }
+  }
+
+  if (role === 'SALES_MEMBER') {
+    where.salespersonId = actor.id
+  } else if (role === 'TEAM_LEADER' || role === 'MANAGER') {
+    const teamIds = await resolveScopeTeamIds(prisma, actor, allowed)
+    where = teamIds.length
+      ? { ...where, OR: [{ teamId: { in: teamIds } }, { salespersonId: actor.id }] }
+      : { ...where, salespersonId: actor.id }
+  }
+
+  const limit = Math.min(200, Math.max(10, Number(options.limit) || 100))
+  const enrollments = await prisma.enrollment.findMany({
+    where,
+    include: {
+      student: true,
+      course: true,
+      salesperson: { select: { id: true, name: true } },
+      team: { select: { id: true, name: true } },
+      payments: { select: { id: true, paymentMode: true, paymentStatus: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 3 },
+      Sale: { select: { id: true, amount: true, saleStatus: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+  })
+
+  const govMap = await getSaleGovernanceMap(prisma, enrollments.map(e => e.id))
+  const salesRecords = enrollments.map(e => {
+    const gov = govMap.get(e.id) || null
+    return {
+      id: e.Sale?.[0]?.id || e.id,
+      enrollmentId: e.id,
+      courseId: e.courseId,
+      studentName: e.student?.name || 'Student',
+      studentMobile: e.student?.mobile || '',
+      studentEmail: e.student?.email || '',
+      courseName: e.course?.name || 'Course',
+      salespersonId: e.salespersonId,
+      salespersonName: e.salesperson?.name || 'Sales Executive',
+      teamId: e.teamId || null,
+      teamName: e.team?.name || null,
+      totalCourseFee: toNumber(e.totalCourseFee),
+      discount: toNumber(e.discount),
+      discountPct: gov?.discountPct ?? 0,
+      discountApprovalStatus: gov?.discountApprovalStatus || 'NONE',
+      paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+      amount: Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount)),
+      paidAmount: toNumber(e.paidAmount),
+      pendingAmount: toNumber(e.pendingAmount),
+      saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+      paymentStatus: e.paymentStatus || 'PENDING',
+      createdAt: e.createdAt,
+    }
+  })
+
+  return { success: true, salesRecords }
+}
+
 async function listCancelledSalesForActor(prisma, actor) {
   const role = normalizeRole(actor)
   const allowed = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
@@ -1161,6 +1237,7 @@ module.exports = {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   listSaleDiscountApprovals,
   reviewSaleDiscountDecision,

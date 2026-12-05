@@ -1481,6 +1481,39 @@ function restoreMockCancelledSale(actor, recordId) {
   return { success: true, _mock: true, restoredEnrollmentId: enrollmentId, message: 'Sale record restored successfully' }
 }
 
+function listMockSalesRecords(actor) {
+  const role = String(actor?.role || '').toUpperCase()
+  const rows = MOCK_SALES_RECORDS.filter(s => !s.isCancelled && (role !== 'SALES_MEMBER' || s.salespersonId === actor?.id))
+  return {
+    success: true,
+    _mock: true,
+    salesRecords: rows.map(s => ({
+      id: s.id,
+      enrollmentId: s.enrollmentId,
+      courseId: s.courseId,
+      studentName: s.studentName,
+      studentMobile: s.studentMobile || '',
+      studentEmail: s.studentEmail || '',
+      courseName: s.courseName,
+      salespersonId: s.salespersonId,
+      salespersonName: 'Demo Employee',
+      teamId: null,
+      teamName: null,
+      totalCourseFee: Number(s.totalCourseFee ?? s.amount ?? 0),
+      discount: Number(s.discount || 0),
+      discountPct: Number(s.discountPct || 0),
+      discountApprovalStatus: s.discountApprovalStatus || 'NONE',
+      paymentMode: s.paymentMode || 'offline',
+      amount: Number(s.amount || 0),
+      paidAmount: Number(s.paidAmount || 0),
+      pendingAmount: Number(s.pendingAmount ?? s.amount ?? 0),
+      saleStatus: s.saleStatus || 'PARTIAL',
+      paymentStatus: s.paymentStatus || 'PENDING',
+      createdAt: s.createdAt,
+    })),
+  }
+}
+
 function listMockCancelledSales(actor) {
   const role = String(actor?.role || '').toUpperCase()
   const rows = MOCK_SALES_RECORDS.filter(s => s.isCancelled && (role !== 'SALES_MEMBER' || s.salespersonId === actor?.id))
@@ -1608,6 +1641,7 @@ module.exports = {
   cancelMockSalesMemberSale,
   restoreMockCancelledSale,
   listMockCancelledSales,
+  listMockSalesRecords,
   editMockSalesMemberSale,
   listMockDiscountApprovals,
   reviewMockDiscountDecision,

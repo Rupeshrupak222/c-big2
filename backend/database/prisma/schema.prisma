@@ -924,6 +924,7 @@ model GetStartedSubmission {
   paymentScreenshotUrl   String?
   executiveName          String
   referFriends           String
+  registrationDate       String?
   pendingPaymentDate     String
   referredByTlId         String?                 // Team Leader user ID (from tracking link)
   referredByTlName       String?                 // Team Leader name (denormalized for quick display)
