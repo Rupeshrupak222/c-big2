@@ -152,8 +152,12 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode, i
 
   const student = await findOrCreateStudentRecord(prisma, { name, mobile, email }, generateStudentCode)
 
-  const now = new Date()
-  const endDate = new Date(now.getTime() + duration * 86400000)
+  const rawDate = body.enrollmentDate ?? body.registrationDate
+  const enrollmentDate = rawDate && String(rawDate).trim()
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(String(rawDate).trim()) ? new Date(`${String(rawDate).trim()}T00:00:00.000Z`) : new Date(String(rawDate).trim()))
+    : now
+  const safeEnrollmentDate = Number.isNaN(enrollmentDate.getTime()) ? now : enrollmentDate
+  const endDate = new Date(safeEnrollmentDate.getTime() + duration * 86400000)
   const isZeroFee = netFee === 0
   const paymentMode = normalizePaymentMode(body.paymentMode, 'CASH')
 
@@ -169,8 +173,9 @@ async function recordSalesMemberSale(prisma, actor, body, generateStudentCode, i
         paidAmount: 0,
         pendingAmount: netFee,
         paymentStatus: isZeroFee ? 'PAID' : 'PENDING',
+        enrollmentDate: safeEnrollmentDate,
         courseMode: String(body.paymentMode || 'offline').trim() || 'offline',
-        courseStartDate: now,
+        courseStartDate: safeEnrollmentDate,
         courseEndDate: endDate,
         courseDurationDays: duration,
         accessValidTill: endDate,
@@ -348,6 +353,11 @@ async function getAuthorizedPaymentsForActor(prisma, actor, options = {}) {
         cashfreeOrderId: p.cashfreeOrderId,
         cashfreePaymentId: p.cashfreePaymentId,
         razorpayPaymentId: p.razorpayPaymentId,
+        enrollmentDate: p.enrollment?.enrollmentDate || null,
+        courseStartDate: p.enrollment?.courseStartDate || null,
+        duration: p.enrollment?.courseDurationDays || null,
+        courseMode: p.enrollment?.courseMode || 'offline',
+        program: p.course?.category || '',
         dueDate: p.dueDate,
         paidAt: p.paidAt,
         createdAt: p.createdAt,

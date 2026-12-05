@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -30,6 +30,8 @@ const emptyStudent = { name: '', email: '', phone: '', status: 'active' as 'acti
 
 import { getAuthRole, authFetch } from '@/lib/auth'
 import { TLStudents } from '@/components/tl'
+import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import { getSaleWorkflowLabel, getSaleWorkflowStatus, type SaleDeletionRecord } from '@/lib/sales-api'
 
 export default function StudentsPage() {
   const role = getAuthRole()
@@ -44,61 +46,70 @@ export default function StudentsPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [viewOpen, setViewOpen] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+  const [enrollmentsByStudent, setEnrollmentsByStudent] = useState<Record<string, any[]>>({})
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
+  const [pickerStudent, setPickerStudent] = useState<{ name: string; enrollments: any[] } | null>(null)
   const [form, setForm] = useState(emptyStudent)
   const { toasts, addToast, removeToast } = useToast()
 
-  // Fetch real students from backend
-  useEffect(() => {
+  const fetchStudents = useCallback(async () => {
     // Only admins fetch all enrollments; team leads and members use their own components/endpoints
     if (role === 'teamlead' || role === 'teammember') return
-
-    async function fetchStudents() {
-      try {
-        const res = await authFetch('/admin/enrollments')
-        const data = await res.json()
-        if (data.success && data.enrollments) {
-          // Map enrollments to student-like objects with team leader info
-          const studentMap = new Map<string, Student>()
-          const middleDropStudents: any[] = []
-          const refundStudents: any[] = []
-          for (const e of data.enrollments) {
-            const sid = e.studentId
-            if (e.middleDrop) middleDropStudents.push(e)
-            if (e.refund) refundStudents.push(e)
-            // All students (including middle drop and refund) go into the main list
-            if (!studentMap.has(sid)) {
-              studentMap.set(sid, {
-                id: sid,
-                name: e.studentName || 'Unknown',
-                email: e.studentEmail || '',
-                phone: e.studentMobile || '',
-                place: e.studentPlace || '',
-                collegeName: e.studentCollegeName || '',
-                program: e.studentProgram || '',
-                coursesEnrolled: [],
-                totalPaid: 0,
-                pendingAmount: 0,
-                status: 'active',
-                joinedAt: new Date(e.createdAt || Date.now()),
-                lastActivity: new Date(e.createdAt || Date.now()),
-                teamLeaderName: e.teamLeaderName || '',
-                salespersonName: e.salespersonName || '',
-                teamName: e.teamName || '',
-              })
-            }
-            const s = studentMap.get(sid)!
-            if (e.courseName) s.coursesEnrolled.push(e.courseName)
-            s.totalPaid += Number(e.paidAmount || 0)
-            s.pendingAmount += Number(e.pendingAmount || 0)
+    try {
+      const res = await authFetch('/admin/enrollments')
+      const data = await res.json()
+      if (data.success && data.enrollments) {
+        const studentMap = new Map<string, Student>()
+        const enrollMap: Record<string, any[]> = {}
+        const middleDropStudents: any[] = []
+        const refundStudents: any[] = []
+        for (const e of data.enrollments) {
+          const sid = e.studentId
+          if (!enrollMap[sid]) enrollMap[sid] = []
+          enrollMap[sid].push(e)
+          if (e.middleDrop) middleDropStudents.push(e)
+          if (e.refund) refundStudents.push(e)
+          if (!studentMap.has(sid)) {
+            studentMap.set(sid, {
+              id: sid,
+              name: e.studentName || 'Unknown',
+              email: e.studentEmail || '',
+              phone: e.studentMobile || '',
+              place: e.studentPlace || '',
+              collegeName: e.studentCollegeName || '',
+              program: e.studentProgram || '',
+              coursesEnrolled: [],
+              totalPaid: 0,
+              pendingAmount: 0,
+              status: e.paymentStatus === 'PENDING' ? 'pending' : 'active',
+              joinedAt: new Date(e.enrollmentDate || e.createdAt || Date.now()),
+              lastActivity: new Date(e.createdAt || Date.now()),
+              teamLeaderName: e.teamLeaderName || '',
+              salespersonName: e.salespersonName || '',
+              teamName: e.teamName || '',
+            })
           }
-          setStudents(Array.from(studentMap.values()))
-          setMiddleDropEnrollments(middleDropStudents)
-          setRefundEnrollments(refundStudents)
+          const s = studentMap.get(sid)!
+          if (e.courseName) s.coursesEnrolled.push(e.courseName)
+          s.totalPaid += Number(e.paidAmount || 0)
+          s.pendingAmount += Number(e.pendingAmount || 0)
+          if (e.paymentStatus === 'PENDING' && s.pendingAmount > 0 && s.totalPaid === 0) {
+            s.status = 'pending'
+          } else {
+            s.status = 'active'
+          }
         }
-      } catch (err) { console.error('Failed to load students:', err) }
-    }
-    fetchStudents()
-  }, [])
+        setEnrollmentsByStudent(enrollMap)
+        setStudents(Array.from(studentMap.values()))
+        setMiddleDropEnrollments(middleDropStudents)
+        setRefundEnrollments(refundStudents)
+      }
+    } catch (err) { console.error('Failed to load students:', err) }
+  }, [role])
+
+  useEffect(() => {
+    void fetchStudents()
+  }, [fetchStudents])
 
   if (role === 'teamlead') return <TLStudents />
   if (role === 'teammember') return <TLStudents fetchEndpoint="/sales/my-students" addEndpoint="/sales/students/manual" />
@@ -146,7 +157,49 @@ export default function StudentsPage() {
     addToast({ title: 'Student Added', description: `${form.name} has been added.`, type: 'success' })
   }
 
-  function handleEdit(s: Student) { setSelectedStudent(s); setForm({ name: s.name, email: s.email, phone: s.phone, status: s.status }); setEditOpen(true) }
+  function toSaleDeletionRecord(e: any): SaleDeletionRecord {
+    return {
+      id: e.id,
+      enrollmentId: e.id,
+      courseId: e.courseId || '',
+      studentCode: e.studentCode || null,
+      studentName: e.studentName || '',
+      studentMobile: e.studentMobile || '',
+      studentEmail: e.studentEmail || '',
+      courseName: e.courseName || '',
+      program: e.courseCategory || e.studentProgram || '',
+      duration: e.courseDurationDays,
+      courseStartDate: e.courseStartDate,
+      courseMode: e.courseMode || 'offline',
+      salespersonId: e.salespersonId,
+      salespersonName: e.salespersonName,
+      totalCourseFee: Number(e.totalCourseFee || 0),
+      discount: Number(e.discount || 0),
+      paymentMode: e.paymentMode || 'offline',
+      dueDate: e.dueDate || null,
+      amount: Math.max(0, Number(e.totalCourseFee || 0) - Number(e.discount || 0)),
+      paidAmount: Number(e.paidAmount || 0),
+      saleStatus: e.saleStatus,
+      paymentStatus: e.paymentStatus,
+      enrollmentDate: e.enrollmentDate || e.createdAt,
+      createdAt: e.createdAt,
+    }
+  }
+
+  function handleEdit(s: Student) {
+    const linked = enrollmentsByStudent[s.id] || []
+    if (linked.length === 1) {
+      setEditingSale(toSaleDeletionRecord(linked[0]))
+      return
+    }
+    if (linked.length > 1) {
+      setPickerStudent({ name: s.name, enrollments: linked })
+      return
+    }
+    setSelectedStudent(s)
+    setForm({ name: s.name, email: s.email, phone: s.phone, status: s.status })
+    setEditOpen(true)
+  }
   
   function handleSaveEdit() {
     if (!selectedStudent) return
@@ -368,7 +421,11 @@ export default function StudentsPage() {
                         <div className="flex justify-between"><span className="text-sm text-gray-600">Original:</span><span className="font-semibold text-gray-500">{formatCurrency(Number(e.totalCourseFee || 0))}</span></div>
                       </div>
                     </td>
-                    <td className="py-4 px-6 text-right"><span className="text-xs text-gray-400">—</span></td>
+                    <td className="py-4 px-6 text-right">
+                      <Button variant="ghost" size="sm" onClick={() => setEditingSale(toSaleDeletionRecord(e))} title="Edit enrollment">
+                        <Edit className="h-4 w-4 text-gray-500" />
+                      </Button>
+                    </td>
                   </motion.tr>
                 )) : showMiddleDrop ? middleDropEnrollments.map((e: any, i: number) => (
                   <motion.tr key={e.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="hover:bg-red-50/30 transition-colors">
@@ -401,7 +458,11 @@ export default function StudentsPage() {
                         <div className="flex justify-between"><span className="text-sm text-gray-600">Projected:</span><span className="font-semibold text-gray-500">{formatCurrency(Number(e.totalCourseFee || 0))}</span></div>
                       </div>
                     </td>
-                    <td className="py-4 px-6 text-right"><span className="text-xs text-gray-400">—</span></td>
+                    <td className="py-4 px-6 text-right">
+                      <Button variant="ghost" size="sm" onClick={() => setEditingSale(toSaleDeletionRecord(e))} title="Edit enrollment">
+                        <Edit className="h-4 w-4 text-gray-500" />
+                      </Button>
+                    </td>
                   </motion.tr>
                 )) : paginatedStudents.map((student, i) => (
                   <motion.tr key={student.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="hover:bg-gray-50 transition-colors">
@@ -430,14 +491,32 @@ export default function StudentsPage() {
                       {student.salespersonName && student.salespersonName !== student.teamLeaderName && <p className="text-xs text-gray-500">via {student.salespersonName}</p>}
                       {student.teamName && <p className="text-xs text-gray-400">Team: {student.teamName}</p>}
                     </td>
-                    <td className="py-4 px-6">
-                      <div className="space-y-1">
-                        <div className="flex justify-between"><span className="text-sm text-gray-600">Paid:</span><span className="font-semibold text-green-600">{formatCurrency(student.totalPaid)}</span></div>
-                        {student.pendingAmount > 0 && <div className="flex justify-between"><span className="text-sm text-gray-600">Pending:</span><span className="font-semibold text-orange-600">{formatCurrency(student.pendingAmount)}</span></div>}
-                      </div>
-                    </td>
-                    <td className="py-4 px-6 text-right">
-                      <DropdownMenu>
+                      <td className="py-4 px-6">
+                        <div className="space-y-1">
+                          <div className="flex justify-between gap-3"><span className="text-sm text-gray-600">Paid:</span><span className="font-semibold text-green-600">{formatCurrency(student.totalPaid)}</span></div>
+                          {student.pendingAmount > 0 && <div className="flex justify-between gap-3"><span className="text-sm text-gray-600">Pending:</span><span className="font-semibold text-orange-600">{formatCurrency(student.pendingAmount)}</span></div>}
+                          {(() => {
+                            const primary = enrollmentsByStudent[student.id]?.[0]
+                            if (!primary) return null
+                            const wf = getSaleWorkflowStatus(primary)
+                            const cls = wf === 'VERIFIED' ? 'bg-emerald-100 text-emerald-700' : wf === 'COMPLETED' ? 'bg-blue-100 text-blue-700' : wf === 'PARTIAL' ? 'bg-indigo-100 text-indigo-700' : 'bg-amber-100 text-amber-700'
+                            return (
+                              <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <Badge className={`text-[10px] border-0 ${cls}`}>{getSaleWorkflowLabel(wf)}</Badge>
+                                <span className="text-[11px] text-gray-400">
+                                  Reg: {formatDate(primary.enrollmentDate || primary.createdAt)}
+                                </span>
+                              </div>
+                            )
+                          })()}
+                        </div>
+                      </td>
+                      <td className="py-4 px-6 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => handleEdit(student)} title="Edit student, registration date & status">
+                            <Edit className="h-4 w-4 text-gray-500 hover:text-blue-600" />
+                          </Button>
+                          <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => handleView(student)}><Eye className="mr-2 h-4 w-4" />View Profile</DropdownMenuItem>
@@ -448,6 +527,7 @@ export default function StudentsPage() {
                           <DropdownMenuItem onClick={() => handleDelete(student)} className="text-red-600"><X className="mr-2 h-4 w-4" />Remove</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
+                        </div>
                     </td>
                   </motion.tr>
                 ))}
@@ -542,6 +622,41 @@ export default function StudentsPage() {
           </div>
         )}
       </Modal>
+
+      <Modal open={Boolean(pickerStudent)} onClose={() => setPickerStudent(null)} title={`Select Enrollment — ${pickerStudent?.name || ''}`}>
+        <div className="space-y-2.5">
+          <p className="text-xs text-gray-500">This student has multiple course enrollments. Select the one you want to edit:</p>
+          {(pickerStudent?.enrollments || []).map((e: any) => {
+            const wf = getSaleWorkflowStatus(e)
+            return (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => {
+                  setPickerStudent(null)
+                  setEditingSale(toSaleDeletionRecord(e))
+                }}
+                className="w-full text-left p-3 rounded-xl border border-gray-200 hover:border-orange-300 hover:bg-orange-50/40 transition-colors flex items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">{e.courseName}</p>
+                  <p className="text-xs text-gray-500">
+                    Reg: {formatDate(e.enrollmentDate || e.createdAt)} · Paid: {formatCurrency(Number(e.paidAmount || 0))} / {formatCurrency(Math.max(0, Number(e.totalCourseFee || 0) - Number(e.discount || 0)))}
+                  </p>
+                </div>
+                <Badge className="text-[10px] border-0 bg-gray-100 text-gray-700">{getSaleWorkflowLabel(wf)}</Badge>
+              </button>
+            )
+          })}
+        </div>
+      </Modal>
+
+      <AddSaleModal
+        open={Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => setEditingSale(null)}
+        onSuccess={() => { void fetchStudents() }}
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

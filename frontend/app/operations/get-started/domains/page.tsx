@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Pencil, Trash2, Loader2, GripVertical, Check, X, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Plus, Pencil, Trash2, Loader2, GripVertical, Check, X, ArrowLeft, ChevronLeft, ChevronRight, Search, AlertCircle } from 'lucide-react'
 import Link from 'next/link'
 import { authFetch } from '@/lib/auth'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -29,9 +29,13 @@ export default function DomainsManagementPage() {
   const [editSessionType, setEditSessionType] = useState('')
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [formError, setFormError] = useState('')
+  const [editError, setEditError] = useState('')
 
-  // Filter & Pagination state
+  // Filter, Search & Pagination state
   const [sessionFilter, setSessionFilter] = useState<string>('ALL')
+  const [searchInput, setSearchInput] = useState('')
+  const [appliedSearch, setAppliedSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
 
   async function fetchDomains() {
@@ -51,9 +55,13 @@ export default function DomainsManagementPage() {
 
   // Filtered domains
   const filteredDomains = useMemo(() => {
-    if (sessionFilter === 'ALL') return domains
-    return domains.filter(d => d.sessionType === sessionFilter)
-  }, [domains, sessionFilter])
+    const q = appliedSearch.trim().toLowerCase()
+    return domains.filter(d => {
+      if (sessionFilter !== 'ALL' && d.sessionType !== sessionFilter) return false
+      if (q && !d.name.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [domains, sessionFilter, appliedSearch])
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredDomains.length / ITEMS_PER_PAGE)
@@ -62,48 +70,75 @@ export default function DomainsManagementPage() {
     return filteredDomains.slice(start, start + ITEMS_PER_PAGE)
   }, [filteredDomains, currentPage])
 
-  // Reset to page 1 when filter changes
+  // Reset to page 1 when filter or search changes
   useEffect(() => {
     setCurrentPage(1)
-  }, [sessionFilter])
+  }, [sessionFilter, appliedSearch])
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setAppliedSearch(searchInput.trim())
+  }
 
   async function handleAdd() {
-    if (!newName.trim()) return
+    const cleanName = newName.trim()
+    if (!cleanName) return
+    setFormError('')
+    const dup = domains.some(d => d.name.trim().toLowerCase() === cleanName.toLowerCase())
+    if (dup) {
+      setFormError(`Course "${cleanName}" already exists.`)
+      return
+    }
     setSaving(true)
     try {
       const res = await authFetch('/operations/get-started-domains', {
         method: 'POST',
-        body: JSON.stringify({ name: newName.trim(), sessionType: newSessionType }),
+        body: JSON.stringify({ name: cleanName, sessionType: newSessionType }),
       })
-      const json = await res.json()
-      if (json.success) {
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json.success) {
         setDomains(prev => [...prev, json.domain])
         setNewName('')
         setNewSessionType('BOTH')
+        setFormError('')
         setShowAdd(false)
+      } else {
+        setFormError(json.message || 'This course already exists.')
       }
     } catch (err) {
       console.error('Failed to add domain:', err)
+      setFormError('Failed to add course. Please try again.')
     } finally {
       setSaving(false)
     }
   }
 
   async function handleEdit(id: string) {
-    if (!editName.trim()) return
+    const cleanName = editName.trim()
+    if (!cleanName) return
+    setEditError('')
+    const dup = domains.some(d => d.id !== id && d.name.trim().toLowerCase() === cleanName.toLowerCase())
+    if (dup) {
+      setEditError(`Course "${cleanName}" already exists.`)
+      return
+    }
     setSaving(true)
     try {
       const res = await authFetch(`/operations/get-started-domains/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ name: editName.trim(), sessionType: editSessionType }),
+        body: JSON.stringify({ name: cleanName, sessionType: editSessionType }),
       })
-      const json = await res.json()
-      if (json.success) {
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json.success) {
         setDomains(prev => prev.map(d => d.id === id ? json.domain : d))
+        setEditError('')
         setEditingId(null)
+      } else {
+        setEditError(json.message || 'This course already exists.')
       }
     } catch (err) {
       console.error('Failed to update domain:', err)
+      setEditError('Failed to update course. Please try again.')
     } finally {
       setSaving(false)
     }
@@ -144,6 +179,7 @@ export default function DomainsManagementPage() {
     setEditingId(domain.id)
     setEditName(domain.name)
     setEditSessionType(domain.sessionType)
+    setEditError('')
   }
 
   function sessionBadge(type: string) {
@@ -178,12 +214,36 @@ export default function DomainsManagementPage() {
           <p className="text-sm text-gray-500">Add or edit domains shown in the Get Started form</p>
         </div>
         <button
-          onClick={() => setShowAdd(true)}
+          onClick={() => { setShowAdd(true); setFormError('') }}
           className="h-9 px-4 flex items-center gap-1.5 bg-orange-500 text-white text-sm font-medium rounded-xl hover:bg-orange-600 shadow-sm transition-all"
         >
           <Plus className="w-4 h-4" /> Add Domain
         </button>
       </div>
+
+      {/* Search Bar */}
+      <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 mb-4">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={e => {
+              const val = e.target.value
+              setSearchInput(val)
+              if (!val.trim() && appliedSearch) setAppliedSearch('')
+            }}
+            placeholder="Search courses / domains..."
+            className="w-full h-10 pl-9 pr-4 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 focus:border-orange-400"
+          />
+        </div>
+        <button
+          type="submit"
+          className="h-10 px-4 bg-orange-500 text-white text-sm font-medium rounded-xl hover:bg-orange-600 transition-colors flex items-center gap-1.5 flex-shrink-0"
+        >
+          <Search className="w-4 h-4" /> Search
+        </button>
+      </form>
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 mb-4">
@@ -221,7 +281,7 @@ export default function DomainsManagementPage() {
                 <input
                   type="text"
                   value={newName}
-                  onChange={e => setNewName(e.target.value)}
+                  onChange={e => { setNewName(e.target.value); setFormError('') }}
                   placeholder="Domain name (e.g. Web Development)"
                   className="h-10 px-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 focus:border-orange-400"
                   onKeyDown={e => e.key === 'Enter' && handleAdd()}
@@ -236,6 +296,12 @@ export default function DomainsManagementPage() {
                   <option value="RECORDED">Recorded Only</option>
                 </select>
               </div>
+              {formError && (
+                <div className="flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleAdd}
@@ -245,7 +311,7 @@ export default function DomainsManagementPage() {
                   {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                   Save
                 </button>
-                <button onClick={() => { setShowAdd(false); setNewName('') }} className="h-9 px-3 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
+                <button onClick={() => { setShowAdd(false); setNewName(''); setFormError('') }} className="h-9 px-3 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
                   Cancel
                 </button>
               </div>
@@ -282,15 +348,16 @@ export default function DomainsManagementPage() {
 
                   {editingId === domain.id ? (
                     /* Editing Mode */
-                    <div className="flex-1 flex items-center gap-2 flex-wrap">
-                      <input
-                        type="text"
-                        value={editName}
-                        onChange={e => setEditName(e.target.value)}
-                        className="h-9 px-3 rounded-lg border border-orange-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 flex-1 min-w-[150px]"
-                        onKeyDown={e => e.key === 'Enter' && handleEdit(domain.id)}
-                        autoFocus
-                      />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={e => { setEditName(e.target.value); setEditError('') }}
+                          className="h-9 px-3 rounded-lg border border-orange-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 flex-1 min-w-[150px]"
+                          onKeyDown={e => e.key === 'Enter' && handleEdit(domain.id)}
+                          autoFocus
+                        />
                       <select
                         value={editSessionType}
                         onChange={e => setEditSessionType(e.target.value)}
@@ -303,9 +370,16 @@ export default function DomainsManagementPage() {
                       <button onClick={() => handleEdit(domain.id)} disabled={saving} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 disabled:opacity-50">
                         <Check className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={() => setEditingId(null)} className="p-1.5 rounded-lg hover:bg-gray-200">
+                      <button onClick={() => { setEditingId(null); setEditError('') }} className="p-1.5 rounded-lg hover:bg-gray-200">
                         <X className="w-3.5 h-3.5 text-gray-500" />
                       </button>
+                      </div>
+                      {editError && (
+                        <p className="text-xs text-red-600 font-medium flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                          <span>{editError}</span>
+                        </p>
+                      )}
                     </div>
                   ) : (
                     /* Display Mode */

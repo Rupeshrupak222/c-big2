@@ -56,9 +56,11 @@ export function SaleDeleteAction({ sale, onDeleted, onEdit, onError }: SaleDelet
 
   const role = getAuthRole()
   const isAdmin = role === 'admin' || role === 'superadmin'
+  const isLeadership = isAdmin || role === 'teamlead' || role === 'manager'
+  const isLocked = isSaleLockedFromDelete(sale)
 
   if (!sale?.id) return null
-  if (isSaleLockedFromDelete(sale)) {
+  if (isLocked && (!isLeadership || !onEdit)) {
     return (
       <span
         title="Verified or paid sales cannot be modified or cancelled"
@@ -98,22 +100,31 @@ export function SaleDeleteAction({ sale, onDeleted, onEdit, onError }: SaleDelet
           <button
             type="button"
             onClick={() => onEdit(sale)}
-            title="Edit pending sale"
+            title={isLocked ? 'Edit sale / payment details' : 'Edit pending sale'}
             aria-label={`Edit sale for ${sale.studentName || 'student'}`}
             className="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
           >
             <Pencil className="w-4 h-4" />
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => { setModalOpen(true); onError?.('') }}
-          title="Cancel / Delete pending sale"
-          aria-label={`Delete sale for ${sale.studentName || 'student'}`}
-          className="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
+        {!isLocked ? (
+          <button
+            type="button"
+            onClick={() => { setModalOpen(true); onError?.('') }}
+            title="Cancel / Delete pending sale"
+            aria-label={`Delete sale for ${sale.studentName || 'student'}`}
+            className="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        ) : (
+          <span
+            title="Verified or paid sales cannot be cancelled"
+            className="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-300 dark:text-gray-600 cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4" />
+          </span>
+        )}
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Cancel Pending Sale" size="md">
