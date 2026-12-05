@@ -246,6 +246,31 @@ export interface BulkInternInputRow {
   teamLeader?: string
 }
 
+export interface BulkTeamLeaderHint {
+  teamLeaderId: string
+  name: string
+  email?: string
+  teamName?: string | null
+  isLeadGen: boolean
+  trackLabel: string
+  distance: number | null
+  trackConflict?: boolean
+}
+
+export interface BulkRowHints {
+  roleHint?: {
+    value: 'SALES' | 'LEAD_GEN'
+    label: string
+    distance: number
+  }
+  teamLeaderHints?: BulkTeamLeaderHint[]
+  emailHint?: {
+    suggestedEmail: string
+    originalDomain: string
+    suggestedDomain: string
+  }
+}
+
 export interface BulkInternValidatedRow {
   rowNumber: number
   internName: string
@@ -266,6 +291,7 @@ export interface BulkInternValidatedRow {
   valid: boolean
   errors: string[]
   error: string | null
+  hints?: BulkRowHints | null
 }
 
 export interface BulkValidateResult {
@@ -282,6 +308,40 @@ export interface BulkAllocatePayload {
   interns: BulkInternInputRow[]
   defaultTeamLeaderId?: string
   defaultInternRole?: 'SALES' | 'LEAD_GEN'
+  fileName?: string
+}
+
+export interface BulkUploadBatchRow {
+  internCode: string
+  loginEmail: string
+  temporaryPassword?: string | null
+  passwordStatus?: string
+  internName: string
+  internEmail: string
+  internMobile?: string
+  college?: string
+  department?: string
+  internRole?: 'SALES' | 'LEAD_GEN'
+  internRoleLabel?: string
+  isLeadGen?: boolean
+  teamLeaderName?: string
+  teamName?: string
+  status?: string
+  allocatedAt?: string
+  expiresAt?: string
+}
+
+export interface BulkUploadHistoryBatch {
+  id: string
+  source: 'audit_log' | 'assignment_batch'
+  fileName: string
+  uploadedBy?: string | null
+  uploadedByRole?: string | null
+  allocatedAt: string
+  expiresAt?: string | null
+  count: number
+  slotRange: string
+  rows: BulkUploadBatchRow[]
 }
 
 export interface BulkAllocateResult {
@@ -391,6 +451,10 @@ export function bulkReclaimInternCredentials(payload: { credentialIds?: string[]
 
 export function fetchInternAssignmentHistory(credentialId: string): Promise<{ success: boolean; internCode: string; assignments: InternAssignmentRecord[] }> {
   return adminApi(`/intern-pool/${credentialId}/history`)
+}
+
+export function fetchBulkUploadHistory(limit = 5): Promise<{ success: boolean; batches: BulkUploadHistoryBatch[]; totalReturned: number }> {
+  return adminApi(`/intern-pool/bulk-history?limit=${limit}`)
 }
 
 export interface ConvertInternToEmployeePayload {

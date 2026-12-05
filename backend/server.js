@@ -64,6 +64,7 @@ const {
   allocateCredential,
   bulkValidateCredentials,
   bulkAllocateCredentials,
+  getBulkUploadHistory,
   reclaimCredential,
   revokeAssignment,
   bulkRevokeAssignments,
@@ -4979,8 +4980,20 @@ async function routeRequest(req, res) {
   if (req.method === 'POST' && path === '/api/admin/intern-pool/bulk-allocate') {
     try {
       const body = await readJsonBody(req)
-      const result = await bulkAllocateCredentials(prisma, body)
+      const result = await bulkAllocateCredentials(prisma, { ...(body || {}), actor })
       sendJson(res, 201, result)
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // GET /api/admin/intern-pool/bulk-history — Last 5 bulk Excel upload batches
+  if (req.method === 'GET' && path === '/api/admin/intern-pool/bulk-history') {
+    try {
+      const limitParam = url.searchParams.get('limit') || '5'
+      const result = await getBulkUploadHistory(prisma, { limit: Number(limitParam) })
+      sendJson(res, 200, result)
     } catch (err) {
       sendJson(res, err.statusCode || 500, { success: false, message: err.message })
     }
