@@ -9,6 +9,13 @@ const {
   getLeadGenDirectory,
   resolveLeadGen,
 } = require('./lead-gen-directory')
+const {
+  hasLeadCounselorField,
+  ensureLeadCounselorColumn,
+  getLeadAttributionCode,
+  attachCounselorCodesIfUnmapped,
+  SOURCE_CRM_LEAD_FORM,
+} = require('./lead-capture-service')
 
 function getLeadGenConfig() {
   const dailyTarget = Math.max(0, Number(process.env.LEAD_GEN_DAILY_TARGET) || 0)
@@ -74,14 +81,18 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
     }
   }
 
-  // Fetch all leads that have a referral code or were submitted via Google Forms
+  await ensureLeadCounselorColumn(prisma)
+  const useNativeCounselorField = hasLeadCounselorField(prisma)
+
+  // Fetch all leads that have a counselor/referral code or were submitted via Google Forms / CRM Lead Form
   let allLeads = []
   try {
     allLeads = await prisma.lead.findMany({
       where: {
         OR: [
+          ...(useNativeCounselorField ? [{ counselorCode: { not: null } }] : []),
           { referralCode: { not: null } },
-          { source: 'google_form' },
+          { source: { in: ['google_form', SOURCE_CRM_LEAD_FORM] } },
         ],
       },
       select: {
@@ -93,6 +104,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
         branchDepartment: true,
         yearOfStudy: true,
         referralCode: true,
+        ...(useNativeCounselorField ? { counselorCode: true } : {}),
         internAssignmentId: true,
         source: true,
         status: true,
@@ -101,6 +113,7 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
       },
       orderBy: { createdAt: 'desc' },
     })
+    allLeads = await attachCounselorCodesIfUnmapped(prisma, allLeads)
   } catch (err) {
     console.error('[lead-gen-service] Error querying leads:', err.message)
   }
@@ -119,16 +132,18 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   const teamRecentLeads = []
 
   for (const lead of allLeads) {
-    const resolved = lead.referralCode ? resolveLeadGen(lead.referralCode, allEntries) : null
+    const attrCode = getLeadAttributionCode(lead)
+    const resolved = attrCode ? resolveLeadGen(attrCode, allEntries) : null
     const createdAt = new Date(lead.createdAt)
     const isToday = createdAt >= todayStart && createdAt <= todayEnd
     const isThisMonth = createdAt >= monthStart
+    const isFormLead = lead.source === 'google_form' || lead.source === SOURCE_CRM_LEAD_FORM
 
     if (resolved && codeStats[resolved.code]) {
       codeStats[resolved.code].total += 1
       if (isToday) codeStats[resolved.code].today += 1
       if (isThisMonth) codeStats[resolved.code].month += 1
-    } else if (lead.source !== 'google_form') {
+    } else if (!isFormLead) {
       continue
     } else {
       directFormLeads += 1
@@ -216,8 +231,9 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
   const myMatchedLeads = currentMember
     ? allLeads.filter(l => {
         if (activeAssignmentId && l.internAssignmentId !== activeAssignmentId) return false
-        if (!l.referralCode) return false
-        const r = resolveLeadGen(l.referralCode, allEntries)
+        const attrCode = getLeadAttributionCode(l)
+        if (!attrCode) return false
+        const r = resolveLeadGen(attrCode, allEntries)
         return r && r.code === currentMember.code
       })
     : []
@@ -285,32 +301,62 @@ async function getLeadGenDashboard(prisma, actor, options = {}) {
  */
 async function getLeadGenLeads(prisma, actor, options = {}) {
   const { date, search, employeeCode, employee, limit = 200 } = options
+  await ensureLeadCounselorColumn(prisma)
+  const useNativeCounselorField = hasLeadCounselorField(prisma)
   const { allEntries } = await buildUnifiedLeadGenDirectory(prisma)
 
   const andClauses = []
   const isTempIntern = Boolean(actor?.isTemporary)
+  const targetCode = employeeCode || employee || ''
+
   if (isTempIntern) {
     const internCode = String(actor.internCode || actor.employeeId || '').trim()
     andClauses.push({ internAssignmentId: actor.activeAssignmentId || '__none__' })
-    if (internCode) {
-      andClauses.push({ referralCode: { contains: internCode, mode: 'insensitive' } })
-    }
-  } else {
-    const targetCode = employeeCode || employee || ''
-    if (targetCode === '__direct__') {
-      andClauses.push({ source: 'google_form', referralCode: null })
-    } else if (targetCode && targetCode !== 'all') {
-      const resolved = resolveLeadGen(targetCode, allEntries)
-      const codeMatch = resolved?.code || targetCode
-      andClauses.push({ referralCode: { contains: codeMatch, mode: 'insensitive' } })
-    } else {
+    if (internCode && useNativeCounselorField) {
       andClauses.push({
         OR: [
-          { referralCode: { not: null } },
-          { source: 'google_form' },
+          { counselorCode: { contains: internCode, mode: 'insensitive' } },
+          { referralCode: { contains: internCode, mode: 'insensitive' } },
+        ],
+      })
+    } else if (internCode) {
+      andClauses.push({
+        OR: [
+          { source: SOURCE_CRM_LEAD_FORM },
+          { referralCode: { contains: internCode, mode: 'insensitive' } },
         ],
       })
     }
+  } else if (targetCode === '__direct__') {
+    andClauses.push({
+      source: { in: ['google_form', SOURCE_CRM_LEAD_FORM] },
+    })
+  } else if (targetCode && targetCode !== 'all') {
+    const resolved = resolveLeadGen(targetCode, allEntries)
+    const codeMatch = resolved?.code || targetCode
+    if (useNativeCounselorField) {
+      andClauses.push({
+        OR: [
+          { counselorCode: { contains: codeMatch, mode: 'insensitive' } },
+          { AND: [{ counselorCode: null }, { referralCode: { contains: codeMatch, mode: 'insensitive' } }] },
+        ],
+      })
+    } else {
+      andClauses.push({
+        OR: [
+          { source: SOURCE_CRM_LEAD_FORM },
+          { referralCode: { contains: codeMatch, mode: 'insensitive' } },
+        ],
+      })
+    }
+  } else {
+    andClauses.push({
+      OR: [
+        ...(useNativeCounselorField ? [{ counselorCode: { not: null } }] : []),
+        { referralCode: { not: null } },
+        { source: { in: ['google_form', SOURCE_CRM_LEAD_FORM] } },
+      ],
+    })
   }
 
   const where = { AND: andClauses }
@@ -330,11 +376,12 @@ async function getLeadGenLeads(prisma, actor, options = {}) {
         { email: { contains: s, mode: 'insensitive' } },
         { collegeName: { contains: s, mode: 'insensitive' } },
         { referralCode: { contains: s, mode: 'insensitive' } },
+        ...(useNativeCounselorField ? [{ counselorCode: { contains: s, mode: 'insensitive' } }] : []),
       ],
     })
   }
 
-  const leads = await prisma.lead.findMany({
+  let leads = await prisma.lead.findMany({
     where,
     take: limit,
     include: {
@@ -344,11 +391,34 @@ async function getLeadGenLeads(prisma, actor, options = {}) {
     },
     orderBy: { createdAt: 'desc' },
   })
+  leads = await attachCounselorCodesIfUnmapped(prisma, leads)
 
-  const enrichedLeads = leads.map(l => ({
-    ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, allEntries) : null,
-  }))
+  let enrichedLeads = leads.map(l => {
+    const attrCode = getLeadAttributionCode(l)
+    return {
+      ...l,
+      leadGen: attrCode ? resolveLeadGen(attrCode, allEntries) : null,
+    }
+  })
+
+  if (!isTempIntern && targetCode === '__direct__') {
+    enrichedLeads = enrichedLeads.filter(l => !l.leadGen && !l.counselorCode)
+  } else if (!isTempIntern && targetCode && targetCode !== 'all') {
+    const resolved = resolveLeadGen(targetCode, allEntries)
+    const codeUpper = (resolved?.code || targetCode).toUpperCase()
+    enrichedLeads = enrichedLeads.filter(l => {
+      const code = (l.leadGen?.code || getLeadAttributionCode(l) || '').toUpperCase()
+      return code.includes(codeUpper)
+    })
+  } else if (isTempIntern) {
+    const internCode = String(actor.internCode || actor.employeeId || '').trim().toUpperCase()
+    if (internCode) {
+      enrichedLeads = enrichedLeads.filter(l => {
+        const code = (getLeadAttributionCode(l) || '').toUpperCase()
+        return code.includes(internCode)
+      })
+    }
+  }
 
   return {
     success: true,

@@ -1572,6 +1572,9 @@ async function getAssignmentHistory(prisma, credentialId) {
  * Get live access status for logged-in intern
  */
 async function getInternAccessStatus(prisma, userId) {
+  if (!userId || !prisma || typeof prisma.user?.findUnique !== 'function') {
+    return { isTemporary: false }
+  }
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {

@@ -178,6 +178,12 @@ model Lead {
   crName               String?
   crNumber             String?
   referralCode         String?
+  counselorCode        String?
+  referFriends         String?
+  callResponse         String?
+  lastCallAt           DateTime?
+  callAttempts         Int        @default(0)
+  lastCallNote         String?
   doNotContact         Boolean    @default(false)
 
   createdAt            DateTime   @default(now())
@@ -205,6 +211,8 @@ model Lead {
   @@index([branchDepartment])
   @@index([yearOfStudy])
   @@index([referralCode])
+  @@index([counselorCode])
+  @@index([callResponse])
   @@index([doNotContact])
 }
 

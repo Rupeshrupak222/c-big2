@@ -5,11 +5,12 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Target, Download, ExternalLink, Search,
   CheckCircle2, RefreshCw, ArrowRight,
-  FileSpreadsheet, UserPlus, Phone, Mail, Building2, UserCheck, History, GitMerge, Clock
+  FileSpreadsheet, UserPlus, Phone, PhoneCall, Mail, Building2, UserCheck, History, GitMerge, Clock
 } from 'lucide-react'
 import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { CallResponseModal } from '@/components/leads/call-response-modal'
 import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
-import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
+import { getSlaBadgeConfig, CALL_RESPONSE_OPTIONS, getCallResponseMeta } from '@/lib/lead-governance-api'
 import { authFetch } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -37,6 +38,11 @@ interface Lead {
   branchDepartment?: string | null
   yearOfStudy?: string | null
   referralCode?: string | null
+  counselorCode?: string | null
+  callResponse?: string | null
+  lastCallAt?: string | null
+  callAttempts?: number
+  lastCallNote?: string | null
   leadGen?: {
     code: string
     name: string
@@ -90,6 +96,7 @@ export default function ManagerLeadsPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [responseFilter, setResponseFilter] = useState('all')
   const [dateFilter, setDateFilter] = useState('')
   const [selectedTlFilter, setSelectedTlFilter] = useState('all')
   const [leadGenFilter, setLeadGenFilter] = useState('all')
@@ -97,6 +104,7 @@ export default function ManagerLeadsPage() {
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
   const [slaOnly, setSlaOnly] = useState(false)
   const [timelineLead, setTimelineLead] = useState<Lead | null>(null)
+  const [callResponseTarget, setCallResponseTarget] = useState<{ lead: Lead; initialResponse?: string } | null>(null)
   const [showDuplicatesModal, setShowDuplicatesModal] = useState(false)
 
   // Distribution Modal
@@ -232,6 +240,11 @@ export default function ManagerLeadsPage() {
           setActionSuccess(prev => prev.includes('New Google Form Lead') ? '' : prev)
         }, 8000)
       })
+
+      socket.on('LEAD_UPDATED', (updatedLead: Lead) => {
+        if (!updatedLead?.id) return
+        setLeads(prev => prev.map(l => (l.id === updatedLead.id ? { ...l, ...updatedLead } : l)))
+      })
     } catch (e) {
       console.error('[Socket.IO Leads Stream Error]:', e)
     }
@@ -245,6 +258,12 @@ export default function ManagerLeadsPage() {
   const filteredLeads = useMemo(() => {
     return leads.filter(l => {
       if (slaOnly && l.slaStatus !== 'BREACHED' && l.slaStatus !== 'AT_RISK') return false
+      if (responseFilter === '__pending__') {
+        if (l.callResponse) return false
+      } else if (responseFilter !== 'all') {
+        const key = getCallResponseMeta(l.callResponse)?.key || l.callResponse || ''
+        if (key !== responseFilter) return false
+      }
       // TL filter
       if (selectedTlFilter === 'unassigned') {
         if (l.team || l.assignedTo) return false
@@ -255,7 +274,7 @@ export default function ManagerLeadsPage() {
 
       // Lead Gen employee filter
       if (leadGenFilter !== 'all') {
-        const ref = (l.referralCode || l.leadGen?.code || '').toLowerCase()
+        const ref = (l.counselorCode || l.leadGen?.code || (l.source !== 'crm_lead_form' ? l.referralCode : '') || '').toLowerCase()
         if (!ref.includes(leadGenFilter.toLowerCase())) return false
       }
 
@@ -266,23 +285,32 @@ export default function ManagerLeadsPage() {
       const mobile = (l.mobile || '').toLowerCase()
       const email = (l.email || '').toLowerCase()
       const college = (l.collegeName || '').toLowerCase()
-      const refCode = (l.referralCode || l.leadGen?.code || l.leadGen?.name || '').toLowerCase()
+      const refCode = (l.counselorCode || l.referralCode || l.leadGen?.code || l.leadGen?.name || '').toLowerCase()
       return name.includes(q) || mobile.includes(q) || email.includes(q) || college.includes(q) || refCode.includes(q)
     })
-  }, [leads, selectedTlFilter, leadGenFilter, search, slaOnly])
+  }, [leads, selectedTlFilter, leadGenFilter, responseFilter, search, slaOnly])
 
   // Stats
   const stats = useMemo(() => {
     const unassignedCount = leads.filter(l => !l.team && !l.assignedTo).length
-    const googleFormsCount = leads.filter(l => l.source === 'google_form').length
+    const googleFormsCount = leads.filter(l => l.source === 'google_form' || l.source === 'crm_lead_form').length
     const assignedCount = leads.filter(l => l.team || l.assignedTo).length
     const slaAlertCount = leads.filter(l => l.slaStatus === 'BREACHED' || l.slaStatus === 'AT_RISK').length
+    const pendingCallCount = leads.filter(l => (l.team || l.assignedTo) && !l.callResponse).length
+    const responseCounts: Record<string, number> = {}
+    for (const opt of CALL_RESPONSE_OPTIONS) responseCounts[opt.key] = 0
+    for (const l of leads) {
+      const k = getCallResponseMeta(l.callResponse)?.key
+      if (k) responseCounts[k] = (responseCounts[k] || 0) + 1
+    }
     return {
       total: leads.length,
       unassigned: unassignedCount,
       assigned: assignedCount,
       googleForms: googleFormsCount,
       slaAlerts: slaAlertCount,
+      pendingCalls: pendingCallCount,
+      responseCounts,
     }
   }, [leads])
 
@@ -389,10 +417,15 @@ export default function ManagerLeadsPage() {
       'Branch / Department': l.branchDepartment || '',
       'Year of Study': l.yearOfStudy || '',
       'Lead Status': l.status || 'NEW',
+      'Call Response': getCallResponseMeta(l.callResponse)?.label || 'Pending Call',
+      'Call Attempts': l.callAttempts ?? 0,
+      'Last Called At': l.lastCallAt ? new Date(l.lastCallAt).toLocaleString('en-IN') : '',
+      'Last Call Note': l.lastCallNote || '',
       'Assigned Team Leader': l.team?.teamLeader?.name || l.assignedTo?.name || 'Unassigned',
       'Team Name': l.team?.name || '',
-      'Lead Source': l.source === 'google_form' ? 'Google Forms' : l.source,
-      'Lead Gen Employee': l.leadGen?.name || (l.referralCode ? l.referralCode : 'Direct'),
+      'Lead Source': l.source === 'crm_lead_form' ? 'CRM Lead Form' : l.source === 'google_form' ? 'Google Forms' : l.source,
+      'Lead Gen Employee': l.leadGen?.name || (l.counselorCode || (l.source !== 'crm_lead_form' ? l.referralCode : '') || 'Direct'),
+      'Counselor Code': l.counselorCode || '',
       'Referral Code': l.referralCode || '',
       'Submitted Date': l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '',
     }))
@@ -409,10 +442,15 @@ export default function ManagerLeadsPage() {
       { wch: 18 }, // Branch
       { wch: 14 }, // Year
       { wch: 14 }, // Status
+      { wch: 18 }, // Call Response
+      { wch: 13 }, // Attempts
+      { wch: 20 }, // Last Called At
+      { wch: 28 }, // Last Call Note
       { wch: 20 }, // TL
       { wch: 18 }, // Team
       { wch: 16 }, // Source
       { wch: 24 }, // Lead Gen Employee
+      { wch: 16 }, // Counselor Code
       { wch: 14 }, // Referral Code
       { wch: 14 }, // Date
     ]
@@ -591,6 +629,21 @@ export default function ManagerLeadsPage() {
               ))}
             </select>
 
+            {/* Call Response Filter */}
+            <select
+              value={responseFilter}
+              onChange={e => setResponseFilter(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium text-gray-700 dark:text-gray-200"
+            >
+              <option value="all">All Call Responses</option>
+              <option value="__pending__">Pending First Call ({stats.pendingCalls})</option>
+              {CALL_RESPONSE_OPTIONS.map(opt => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label} ({stats.responseCounts[opt.key] || 0})
+                </option>
+              ))}
+            </select>
+
             {/* Date Filter */}
             <div className="flex items-center gap-1.5">
               <input
@@ -658,6 +711,52 @@ export default function ManagerLeadsPage() {
             <Clock className="w-3.5 h-3.5" />
             Stale / SLA ({stats.slaAlerts})
           </button>
+        </div>
+
+        {/* Call Response Breakdown Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pt-1 border-t border-gray-100 dark:border-gray-800">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-1 flex-shrink-0">Response:</span>
+          <button
+            type="button"
+            onClick={() => setResponseFilter('all')}
+            className={cn(
+              'px-2.5 py-1 text-[11px] font-semibold rounded-full border flex-shrink-0 transition-all',
+              responseFilter === 'all'
+                ? 'bg-gray-900 text-white border-gray-900 dark:bg-white dark:text-gray-900'
+                : 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700'
+            )}
+          >
+            All ({leads.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setResponseFilter(responseFilter === '__pending__' ? 'all' : '__pending__')}
+            className={cn(
+              'px-2.5 py-1 text-[11px] font-semibold rounded-full border flex-shrink-0 transition-all',
+              responseFilter === '__pending__'
+                ? 'bg-amber-600 text-white border-amber-600'
+                : 'bg-amber-50/70 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800'
+            )}
+          >
+            Pending Call ({stats.pendingCalls})
+          </button>
+          {CALL_RESPONSE_OPTIONS.map(opt => {
+            const active = responseFilter === opt.key
+            const cnt = stats.responseCounts[opt.key] || 0
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setResponseFilter(active ? 'all' : opt.key)}
+                className={cn(
+                  'px-2.5 py-1 text-[11px] font-semibold rounded-full border flex-shrink-0 transition-all',
+                  active ? 'ring-2 ring-orange-500 ' + opt.badgeClass : opt.badgeClass
+                )}
+              >
+                {opt.label} ({cnt})
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -751,9 +850,10 @@ export default function ManagerLeadsPage() {
                   <th className="py-3 px-3">Course / Domain</th>
                   <th className="py-3 px-3">Source & Lead Gen</th>
                   <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3">Call Response</th>
                   <th className="py-3 px-3">Assigned TL</th>
                   <th className="py-3 px-3">Date</th>
-                  <th className="py-3 px-3 text-right">Timeline</th>
+                  <th className="py-3 px-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -870,6 +970,33 @@ export default function ManagerLeadsPage() {
                         </div>
                       </td>
 
+                      {/* Call Response */}
+                      <td className="py-3 px-3">
+                        {(() => {
+                          const respMeta = getCallResponseMeta(lead.callResponse)
+                          return (
+                            <div className="space-y-1 min-w-[140px]">
+                              {respMeta ? (
+                                <span className={cn('inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border', respMeta.badgeClass)}>
+                                  {respMeta.label}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-gray-800 dark:text-gray-400">
+                                  Pending Call
+                                </span>
+                              )}
+                              {(Number(lead.callAttempts || 0) > 0 || lead.lastCallNote) && (
+                                <div className="text-[10px] text-gray-500 truncate max-w-[165px]" title={lead.lastCallNote || undefined}>
+                                  {Number(lead.callAttempts || 0) > 0 ? `${lead.callAttempts} call${Number(lead.callAttempts) === 1 ? '' : 's'}` : ''}
+                                  {lead.lastCallAt ? ` · ${new Date(lead.lastCallAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                  {lead.lastCallNote ? ` · ${lead.lastCallNote}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })()}
+                      </td>
+
                       {/* Assigned TL */}
                       <td className="py-3 px-3">
                         {assignedTlName ? (
@@ -889,14 +1016,25 @@ export default function ManagerLeadsPage() {
                         {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString() : '—'}
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setTimelineLead(lead)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/30 dark:text-orange-300"
-                        >
-                          <History className="w-3.5 h-3.5" />
-                          Timeline
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setCallResponseTarget({ lead, initialResponse: lead.callResponse || undefined })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300"
+                            title="Log call response"
+                          >
+                            <PhoneCall className="w-3.5 h-3.5" />
+                            Response
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTimelineLead(lead)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/30 dark:text-orange-300"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            Timeline
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -1134,6 +1272,20 @@ export default function ManagerLeadsPage() {
         open={Boolean(timelineLead)}
         onClose={() => setTimelineLead(null)}
         onUpdated={() => { void loadLeads() }}
+      />
+
+      <CallResponseModal
+        lead={callResponseTarget?.lead || null}
+        initialResponse={callResponseTarget?.initialResponse}
+        open={Boolean(callResponseTarget)}
+        onClose={() => setCallResponseTarget(null)}
+        onSaved={(updatedLead) => {
+          if (updatedLead?.id) {
+            setLeads(prev => prev.map(l => (l.id === updatedLead.id ? { ...l, ...updatedLead } : l)))
+          } else {
+            void loadLeads()
+          }
+        }}
       />
 
       <DuplicateLeadsModal

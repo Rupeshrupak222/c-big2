@@ -11,14 +11,20 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
-  Search, Plus, Target, Users, Phone, Mail,
+  Search, Plus, Target, Users, Phone, PhoneCall, Mail,
   MoreHorizontal, Eye, Edit, Trash2, Upload, FileSpreadsheet,
   FileText, Image as ImageIcon, Send, UserPlus, CheckCircle2,
   XCircle, Clock, X, Download, CalendarClock, UserCheck, Building2, History, GitMerge,
 } from 'lucide-react'
 import { LeadTimelineModal } from '@/components/leads/lead-timeline-modal'
+import { CallResponseModal } from '@/components/leads/call-response-modal'
 import { DuplicateLeadsModal } from '@/components/leads/duplicate-leads-modal'
-import { getSlaBadgeConfig } from '@/lib/lead-governance-api'
+import {
+  getSlaBadgeConfig,
+  CALL_RESPONSE_OPTIONS,
+  getCallResponseMeta,
+  recordLeadCallResponse,
+} from '@/lib/lead-governance-api'
 import { cn } from '@/lib/utils'
 import { getAuthRole, getAuthUserId, authFetch } from '@/lib/auth'
 import * as XLSX from 'xlsx'
@@ -37,6 +43,11 @@ interface LeadData {
   branchDepartment?: string | null
   yearOfStudy?: string | null
   referralCode?: string | null
+  counselorCode?: string | null
+  callResponse?: string | null
+  lastCallAt?: string | null
+  callAttempts?: number
+  lastCallNote?: string | null
   leadGen?: { name: string; code: string; teamLeader?: string } | null
   assignedTo?: { id: string; name: string } | null
   team?: { id: string; name?: string; teamLeader?: { id: string; name: string } | null } | null
@@ -50,6 +61,7 @@ interface LeadData {
 function formatLeadSource(source: string): string {
   const sourceLabels: Record<string, string> = {
     google_form: 'Google Forms',
+    crm_lead_form: 'CRM Lead Form',
     manual: 'Manual',
     upload: 'Upload',
     excel: 'Excel',
@@ -93,7 +105,10 @@ export default function LeadsPage() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [responseFilter, setResponseFilter] = useState('all')
   const [dateFilter, setDateFilter] = useState('')
+  const [callResponseTarget, setCallResponseTarget] = useState<{ lead: LeadData; initialResponse?: string } | null>(null)
+  const [updatingResponseId, setUpdatingResponseId] = useState<string | null>(null)
 
   // Upload to self (admin portal / team lead portal)
   const [showUploadSelf, setShowUploadSelf] = useState(false)
@@ -221,6 +236,10 @@ export default function LeadsPage() {
           return [newLead, ...prev]
         })
       })
+      socket.on('LEAD_UPDATED', (updatedLead: any) => {
+        if (!updatedLead?.id) return
+        setLeads(prev => prev.map(l => (l.id === updatedLead.id ? { ...l, ...updatedLead } : l)))
+      })
     } catch (e) {
       console.error('[Socket.IO Leads Error]:', e)
     }
@@ -274,6 +293,12 @@ export default function LeadsPage() {
         (lead.referralCode || '').toLowerCase().includes(q) ||
         (lead.leadGen?.name || '').toLowerCase().includes(q)
       const matchesStatus = statusFilter === 'all' || lead.status === statusFilter
+      let matchesResponse = true
+      if (responseFilter === '__pending__') {
+        matchesResponse = !lead.callResponse
+      } else if (responseFilter !== 'all') {
+        matchesResponse = (getCallResponseMeta(lead.callResponse)?.key || lead.callResponse || '') === responseFilter
+      }
       let matchesLeadGen = true
       if (leadGenFilter === '__direct__') {
         matchesLeadGen = !lead.referralCode && !lead.leadGen
@@ -281,7 +306,7 @@ export default function LeadsPage() {
         const code = (lead.leadGen?.code || lead.referralCode || '').toUpperCase()
         matchesLeadGen = code === leadGenFilter.toUpperCase()
       }
-      return matchesSearch && matchesStatus && matchesLeadGen
+      return matchesSearch && matchesStatus && matchesResponse && matchesLeadGen
     })
     // Sort: unassigned (or still "With Me" for Sales TL) first, already forwarded last
     return [...filtered].sort((a, b) => {
@@ -294,7 +319,29 @@ export default function LeadsPage() {
       const bAssigned = b.assignedTo ? 1 : 0
       return aAssigned - bAssigned
     })
-  }, [leads, searchQuery, statusFilter, leadGenFilter, isTeamLead, currentUserId, slaOnly])
+  }, [leads, searchQuery, statusFilter, responseFilter, leadGenFilter, isTeamLead, currentUserId, slaOnly])
+
+  async function handleQuickCallResponse(lead: LeadData, responseKey: string) {
+    if (!responseKey) return
+    const meta = getCallResponseMeta(responseKey)
+    if (!meta) return
+    if (meta.requiresCallback || meta.requiresNote) {
+      setCallResponseTarget({ lead, initialResponse: meta.key })
+      return
+    }
+    setUpdatingResponseId(lead.id)
+    try {
+      const res = await recordLeadCallResponse(lead.id, { callResponse: meta.key })
+      if (res?.lead) {
+        setLeads(prev => prev.map(l => (l.id === lead.id ? { ...l, ...res.lead } : l)))
+      }
+      toast.success(`Response updated: ${meta.label}`)
+    } catch (err) {
+      toast.error(sanitizeErrorMessage(err, 'Failed to save call response.'))
+    } finally {
+      setUpdatingResponseId(null)
+    }
+  }
 
   // Pagination
   const [leadsPage, setLeadsPage] = useState(1)
@@ -306,7 +353,7 @@ export default function LeadsPage() {
   }, [filteredLeads, leadsPage])
 
   // Reset page when filters change
-  useEffect(() => { setLeadsPage(1) }, [searchQuery, statusFilter, leadGenFilter])
+  useEffect(() => { setLeadsPage(1) }, [searchQuery, statusFilter, responseFilter, leadGenFilter])
 
   // Parse text content (CSV/TSV/TXT) to lead data
   function parseTextContent(text: string) {
@@ -785,6 +832,17 @@ export default function LeadsPage() {
               <option key={opt.code} value={opt.code}>{opt.label}</option>
             ))}
           </select>
+          <select
+            value={responseFilter}
+            onChange={(e) => setResponseFilter(e.target.value)}
+            className="h-11 px-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm text-gray-700 dark:text-gray-300"
+          >
+            <option value="all">All Call Responses</option>
+            <option value="__pending__">Pending First Call</option>
+            {CALL_RESPONSE_OPTIONS.map(opt => (
+              <option key={opt.key} value={opt.key}>{opt.label}</option>
+            ))}
+          </select>
         </div>
         <div className="flex flex-wrap gap-2">
           {['all', 'NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST'].map(s => (
@@ -908,6 +966,7 @@ export default function LeadsPage() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Contact</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Source / Lead Gen</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Call Response</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned To</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Assigned By</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Date</th>
@@ -970,6 +1029,48 @@ export default function LeadsPage() {
                           })()}
                         </div>
                       </td>
+                      <td className="px-4 py-3">
+                        {(() => {
+                          const respMeta = getCallResponseMeta(lead.callResponse)
+                          const respKey = respMeta?.key || ''
+                          const isSavingResp = updatingResponseId === lead.id
+                          return (
+                            <div className="space-y-1 min-w-[155px]">
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  value={respKey}
+                                  disabled={isSavingResp}
+                                  onChange={(e) => handleQuickCallResponse(lead, e.target.value)}
+                                  className={cn(
+                                    'h-7 px-2 text-[11px] font-semibold rounded-lg border focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer',
+                                    respMeta ? respMeta.badgeClass : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+                                  )}
+                                >
+                                  <option value="">Pending Call...</option>
+                                  {CALL_RESPONSE_OPTIONS.map(opt => (
+                                    <option key={opt.key} value={opt.key}>{opt.label}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => setCallResponseTarget({ lead, initialResponse: respKey || undefined })}
+                                  className="p-1 rounded-md text-gray-400 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/30"
+                                  title="Add note / schedule callback with response"
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              {(Number(lead.callAttempts || 0) > 0 || lead.lastCallNote) && (
+                                <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate max-w-[180px]" title={lead.lastCallNote || undefined}>
+                                  {Number(lead.callAttempts || 0) > 0 ? `${lead.callAttempts} call${Number(lead.callAttempts) === 1 ? '' : 's'}` : ''}
+                                  {lead.lastCallAt ? ` · ${new Date(lead.lastCallAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                  {lead.lastCallNote ? ` · ${lead.lastCallNote}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })()}
+                      </td>
                       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
                         {lead.assignedTo ? (
                           <span className={cn(
@@ -1008,6 +1109,7 @@ export default function LeadsPage() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-52">
                             <DropdownMenuItem onClick={() => setViewLead(lead)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setCallResponseTarget({ lead, initialResponse: lead.callResponse || undefined })}><PhoneCall className="mr-2 h-4 w-4 text-emerald-600" />Log Call Response</DropdownMenuItem>
                             <DropdownMenuItem onClick={() => setTimelineLead(lead)}><History className="mr-2 h-4 w-4 text-orange-500" />Timeline &amp; Call Notes</DropdownMenuItem>
                             {canAssignLeads && (
                               <DropdownMenuItem onClick={() => { setAssignLeadModal(lead); setSingleAssignTarget(lead.assignedTo?.id || '') }}>
@@ -1372,6 +1474,21 @@ export default function LeadsPage() {
         open={Boolean(timelineLead)}
         onClose={() => setTimelineLead(null)}
         onUpdated={() => { void reloadLeads() }}
+      />
+
+      <CallResponseModal
+        lead={callResponseTarget?.lead || null}
+        initialResponse={callResponseTarget?.initialResponse}
+        open={Boolean(callResponseTarget)}
+        onClose={() => setCallResponseTarget(null)}
+        onSaved={(updatedLead) => {
+          if (updatedLead?.id) {
+            setLeads(prev => prev.map(l => (l.id === updatedLead.id ? { ...l, ...updatedLead } : l)))
+          } else {
+            void reloadLeads()
+          }
+          toast.success('Call response saved.')
+        }}
       />
 
       <DuplicateLeadsModal
