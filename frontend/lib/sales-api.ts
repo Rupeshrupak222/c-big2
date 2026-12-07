@@ -1,23 +1,46 @@
 import { authFetch } from '@/lib/auth'
 import { toApiError } from '@/lib/api-error'
 
+export type SaleWorkflowStatus = 'PENDING' | 'PARTIAL' | 'COMPLETED' | 'VERIFIED'
+
 export interface SaleDeletionRecord {
   id?: string
   enrollmentId?: string
   courseId?: string
+  studentCode?: string | null
   studentName?: string
   studentMobile?: string
   studentEmail?: string
   courseName?: string
+  program?: string
+  duration?: number | null
+  courseStartDate?: string | null
+  courseMode?: string | null
+  salespersonId?: string
+  salespersonName?: string
   totalCourseFee?: number
   discount?: number
   discountPct?: number
   discountApprovalStatus?: string
   paymentMode?: string
+  dueDate?: string | null
   amount?: number
   saleStatus?: string
   paymentStatus?: string
   paidAmount?: number | string | null
+  enrollmentDate?: string | null
+  createdAt?: string | null
+}
+
+export interface SalesRecordItem extends SaleDeletionRecord {
+  id: string
+  enrollmentId: string
+  salespersonId?: string
+  salespersonName?: string
+  teamId?: string | null
+  teamName?: string | null
+  pendingAmount?: number
+  createdAt?: string
 }
 
 export interface CancelledSaleItem {
@@ -86,6 +109,33 @@ async function requestJson(path: string, init: RequestInit = {}) {
   return json
 }
 
+export function getSaleWorkflowStatus(sale: {
+  saleStatus?: string | null
+  paymentStatus?: string | null
+  paidAmount?: number | string | null
+}): SaleWorkflowStatus {
+  const saleSt = String(sale.saleStatus || '').toUpperCase()
+  const paySt = String(sale.paymentStatus || '').toUpperCase()
+  const paid = Number(sale.paidAmount ?? 0)
+  if (saleSt === 'SUCCESS' && paySt !== 'PENDING' && paySt !== 'PARTIAL') return 'VERIFIED'
+  if (paySt === 'PAID') return 'COMPLETED'
+  if (paySt === 'PARTIAL' || paid > 0) return 'PARTIAL'
+  return 'PENDING'
+}
+
+export function getSaleWorkflowLabel(status: SaleWorkflowStatus): string {
+  switch (status) {
+    case 'VERIFIED':
+      return 'Verified'
+    case 'COMPLETED':
+      return 'Completed'
+    case 'PARTIAL':
+      return 'Partially Completed'
+    default:
+      return 'Pending Payment'
+  }
+}
+
 /**
  * Returns true once payment has been verified/collected so non-admin employees cannot edit or cancel it.
  */
@@ -123,9 +173,19 @@ export async function editEmployeeSaleRecord(
     email?: string
     courseId: string
     courseName?: string
+    program?: string
+    duration?: number
+    batch?: string
+    courseMode?: string
+    salespersonId?: string
     amount: number
     discount: number
     paymentMode: string
+    dueDate?: string
+    enrollmentDate?: string
+    paymentStatus?: SaleWorkflowStatus
+    paidAmount?: number
+    editReason?: string
   }
 ): Promise<any> {
   return requestJson(`/sales/records/${encodeURIComponent(recordId)}`, {
@@ -138,6 +198,15 @@ export async function restoreCancelledSaleRecord(recordId: string): Promise<any>
   return requestJson(`/sales/records/${encodeURIComponent(recordId)}/restore`, {
     method: 'POST',
   })
+}
+
+export async function fetchSalesRecords(params: { month?: string; limit?: number } = {}): Promise<SalesRecordItem[]> {
+  const qs = new URLSearchParams()
+  if (params.month) qs.set('month', params.month)
+  if (params.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const json = await requestJson(`/sales/records${suffix}`)
+  return Array.isArray(json.salesRecords) ? json.salesRecords : []
 }
 
 export async function fetchCancelledSales(): Promise<CancelledSaleItem[]> {

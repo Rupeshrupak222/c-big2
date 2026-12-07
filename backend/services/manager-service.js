@@ -120,10 +120,15 @@ async function getManagerDashboard(prisma, managerId, month = null) {
     }).catch(() => [])
 
     const leadGenEntries = await getLeadGenDirectory(prisma)
-    const enrichedRecent = (recentLeads || []).map(l => ({
-      ...l,
-      leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-    }))
+    const { getLeadAttributionCode, attachCounselorCodesIfUnmapped } = require('./lead-capture-service')
+    const hydratedRecent = await attachCounselorCodesIfUnmapped(prisma, recentLeads || [])
+    const enrichedRecent = hydratedRecent.map(l => {
+      const attrCode = getLeadAttributionCode(l)
+      return {
+        ...l,
+        leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+      }
+    })
 
     leadsSummary = {
       total: totalLeads || 0,
@@ -295,18 +300,37 @@ async function getManagerLeads(prisma, actor, options = {}) {
   }
 
   const leadGenEntries = await getLeadGenDirectory(prisma)
+  const {
+    hasLeadCounselorField,
+    getLeadAttributionCode,
+    attachCounselorCodesIfUnmapped,
+  } = require('./lead-capture-service')
+  const useNativeCounselorField = hasLeadCounselorField(prisma)
 
   // Specific Lead Gen employee filter (ADP code or keyword)
   if (referralCode && referralCode !== 'all') {
     const resolved = resolveLeadGen(referralCode, leadGenEntries)
     const codeMatch = resolved?.code || referralCode
-    where.referralCode = { contains: codeMatch, mode: 'insensitive' }
+    if (useNativeCounselorField) {
+      where.AND = [
+        ...(where.AND || []),
+        {
+          OR: [
+            { counselorCode: { contains: codeMatch, mode: 'insensitive' } },
+            { referralCode: { contains: codeMatch, mode: 'insensitive' } },
+          ],
+        },
+      ]
+    } else {
+      where.referralCode = { contains: codeMatch, mode: 'insensitive' }
+    }
   }
 
   // Search filter
   if (search) {
     const s = String(search).trim()
     where.AND = [
+      ...(where.AND || []),
       {
         OR: [
           { name: { contains: s, mode: 'insensitive' } },
@@ -314,12 +338,13 @@ async function getManagerLeads(prisma, actor, options = {}) {
           { email: { contains: s, mode: 'insensitive' } },
           { collegeName: { contains: s, mode: 'insensitive' } },
           { referralCode: { contains: s, mode: 'insensitive' } },
+          ...(useNativeCounselorField ? [{ counselorCode: { contains: s, mode: 'insensitive' } }] : []),
         ],
       },
     ]
   }
 
-  const leads = await prisma.lead.findMany({
+  const rawLeads = await prisma.lead.findMany({
     where,
     take: limit,
     include: {
@@ -329,11 +354,15 @@ async function getManagerLeads(prisma, actor, options = {}) {
     },
     orderBy: { createdAt: 'desc' },
   })
+  const leads = await attachCounselorCodesIfUnmapped(prisma, rawLeads)
 
-  const enrichedLeads = leads.map(l => enrichLeadWithSla({
-    ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-  }))
+  const enrichedLeads = leads.map(l => {
+    const attrCode = getLeadAttributionCode(l)
+    return enrichLeadWithSla({
+      ...l,
+      leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+    })
+  })
 
   return {
     success: true,

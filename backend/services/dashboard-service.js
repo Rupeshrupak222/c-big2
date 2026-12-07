@@ -102,11 +102,16 @@ async function getAdminDashboard(prisma, month = null) {
   ])
 
   const { getLeadGenDirectory, isLeadGenUser, resolveLeadGen } = require('./lead-gen-directory')
+  const { getLeadAttributionCode, attachCounselorCodesIfUnmapped } = require('./lead-capture-service')
   const leadGenEntries = await getLeadGenDirectory(prisma)
-  const recentIncomingLeads = recentIncomingLeadsRaw.map(l => ({
-    ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-  }))
+  const hydratedRecentIncoming = await attachCounselorCodesIfUnmapped(prisma, recentIncomingLeadsRaw)
+  const recentIncomingLeads = hydratedRecentIncoming.map(l => {
+    const attrCode = getLeadAttributionCode(l)
+    return {
+      ...l,
+      leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+    }
+  })
 
   // Batch 2 — groupBys + lookups
   const [
@@ -278,6 +283,8 @@ async function getAdminEnrollments(prisma) {
       course: true,
       salesperson: true,
       team: { include: { teamLeader: true } },
+      payments: { select: { paymentMode: true, dueDate: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+      Sale: { select: { id: true, saleStatus: true } },
     },
     orderBy: { createdAt: 'desc' },
     take: 500,
@@ -450,6 +457,8 @@ async function getTeamLeaderPerformance(prisma, teamLeaderId) {
   return { success: true, performance: dashboard.membersPerformance }
 }
 
+const ALLOWED_PERSONAL_SALES_ROLES = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+
 async function getSalesDashboard(prisma, salespersonId) {
   const salesperson = await prisma.user.findUnique({
     where: { id: salespersonId },
@@ -462,7 +471,9 @@ async function getSalesDashboard(prisma, salespersonId) {
       },
     },
   })
-  if (!salesperson || salesperson.role !== 'SALES_MEMBER') return { success: false, message: 'Sales member not found', statusCode: 404 }
+  if (!salesperson || !ALLOWED_PERSONAL_SALES_ROLES.includes(String(salesperson.role || '').toUpperCase())) {
+    return { success: false, message: 'Sales user not found', statusCode: 404 }
+  }
 
   const now = new Date()
   const currentMonth = now.getMonth() + 1
@@ -641,12 +652,18 @@ async function getSalesLeads(prisma, salespersonId, dateFilter) {
     getLeadGenDirectory(prisma),
   ])
 
+  const { getLeadAttributionCode, attachCounselorCodesIfUnmapped } = require('./lead-capture-service')
+  const hydratedLeads = await attachCounselorCodesIfUnmapped(prisma, leads)
+
   return {
     success: true,
-    leads: leads.map(l => enrichLeadWithSla({
-      ...l,
-      leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-    })),
+    leads: hydratedLeads.map(l => {
+      const attrCode = getLeadAttributionCode(l)
+      return enrichLeadWithSla({
+        ...l,
+        leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+      })
+    }),
   }
 }
 
@@ -827,6 +844,7 @@ function formatEnrollment(enrollment) {
   return {
     id: enrollment.id,
     studentId: enrollment.studentId,
+    studentCode: enrollment.student?.studentCode || null,
     studentName: enrollment.student?.name || null,
     studentEmail: enrollment.student?.email || null,
     studentMobile: enrollment.student?.mobile || null,
@@ -843,6 +861,10 @@ function formatEnrollment(enrollment) {
     pendingAmount: toNumber(enrollment.pendingAmount),
     discount: toNumber(enrollment.discount),
     paymentStatus: enrollment.paymentStatus,
+    saleStatus: enrollment.Sale?.[0]?.saleStatus || (enrollment.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+    paymentMode: enrollment.payments?.[0]?.paymentMode || enrollment.courseMode || 'offline',
+    courseMode: enrollment.courseMode || 'offline',
+    dueDate: enrollment.payments?.[0]?.dueDate || null,
     middleDrop: enrollment.courseMode === 'middle_drop',
     refund: enrollment.courseMode === 'refund',
     refundAmount: enrollment.courseMode === 'refund' ? toNumber(enrollment.extendedAmount) : 0,

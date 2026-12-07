@@ -4,9 +4,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { AlertCircle, BookOpen, CheckCircle2, IndianRupee, Loader2 } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
-import { authFetch } from '@/lib/auth'
+import { authFetch, getAuthRole } from '@/lib/auth'
 import { cn, formatCurrency } from '@/lib/utils'
-import { editEmployeeSaleRecord, type SaleDeletionRecord } from '@/lib/sales-api'
+import { editEmployeeSaleRecord, getSaleWorkflowStatus, type SaleDeletionRecord, type SaleWorkflowStatus } from '@/lib/sales-api'
 import { toast } from '@/components/ui/toast'
 import { FieldError } from '@/components/ui/form-field'
 import { extractFieldErrors, sanitizeErrorMessage, toApiError } from '@/lib/api-error'
@@ -28,6 +28,41 @@ type CourseOption = {
   durationDays: number
 }
 
+function toDateInputValue(raw?: string | null): string {
+  if (!raw) return ''
+  const str = String(raw).trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str
+  const dt = new Date(str)
+  if (Number.isNaN(dt.getTime())) return ''
+  const yyyy = dt.getFullYear()
+  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  const dd = String(dt.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+function toMonthInputValue(raw?: string | null): string {
+  if (!raw) return ''
+  const str = String(raw).trim()
+  if (/^\d{4}-\d{2}$/.test(str)) return str
+  const dt = new Date(str)
+  if (Number.isNaN(dt.getTime())) return ''
+  const yyyy = dt.getFullYear()
+  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  return `${yyyy}-${mm}`
+}
+
+function todayDateInput(): string {
+  return toDateInputValue(new Date().toISOString())
+}
+
+type SalespersonOption = {
+  id: string
+  name: string
+  role: string
+  teamId?: string | null
+  teamName?: string | null
+}
+
 export function AddSaleModal({
   open,
   onClose,
@@ -40,7 +75,10 @@ export function AddSaleModal({
   initialSale?: SaleDeletionRecord | null
 }) {
   const isEditMode = Boolean(initialSale?.id)
+  const role = getAuthRole() || ''
+  const isLeadership = ['teamlead', 'manager', 'admin', 'superadmin'].includes(role)
   const [courses, setCourses] = useState<CourseOption[]>([])
+  const [salespeople, setSalespeople] = useState<SalespersonOption[]>([])
   const [loadingCourses, setLoadingCourses] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -52,9 +90,21 @@ export function AddSaleModal({
   const [mobile, setMobile] = useState('')
   const [email, setEmail] = useState('')
   const [courseId, setCourseId] = useState('')
+  const [customCourseName, setCustomCourseName] = useState('')
+  const [courseOtherMode, setCourseOtherMode] = useState(false)
+  const [program, setProgram] = useState('')
+  const [duration, setDuration] = useState('')
+  const [batch, setBatch] = useState('')
+  const [courseMode, setCourseMode] = useState('offline')
+  const [salespersonId, setSalespersonId] = useState('')
   const [amount, setAmount] = useState('')
   const [discount, setDiscount] = useState('0')
-  const [paymentMode, setPaymentMode] = useState<'online' | 'offline'>('online')
+  const [paymentMode, setPaymentMode] = useState<string>('online')
+  const [enrollmentDate, setEnrollmentDate] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [paymentStatus, setPaymentStatus] = useState<SaleWorkflowStatus>('PENDING')
+  const [paidAmount, setPaidAmount] = useState('0')
+  const [editReason, setEditReason] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -66,21 +116,65 @@ export function AddSaleModal({
       setMobile((initialSale.studentMobile || '').replace(/\D/g, '').slice(-10))
       setEmail(initialSale.studentEmail || '')
       setCourseId(initialSale.courseId || '')
+      setCustomCourseName(initialSale.courseName || '')
+      setCourseOtherMode(false)
+      setProgram(initialSale.program || '')
+      setDuration(initialSale.duration ? String(initialSale.duration) : '')
+      setBatch(toMonthInputValue(initialSale.courseStartDate || initialSale.enrollmentDate || initialSale.createdAt))
+      setCourseMode(initialSale.courseMode || 'offline')
+      setSalespersonId(initialSale.salespersonId || '')
       setAmount(String(initialSale.totalCourseFee ?? initialSale.amount ?? ''))
       setDiscount(String(initialSale.discount ?? 0))
-      const rawMode = String(initialSale.paymentMode || '').toLowerCase()
-      setPaymentMode(rawMode === 'cash' || rawMode === 'offline' ? 'offline' : 'online')
+      const rawMode = String(initialSale.paymentMode || '').trim()
+      if (isLeadership) {
+        const up = rawMode.toUpperCase()
+        setPaymentMode(
+          ['CASHFREE', 'RAZORPAY', 'UPI', 'CASH', 'BANK_TRANSFER'].includes(up)
+            ? up
+            : (rawMode.toLowerCase() === 'online' ? 'CASHFREE' : 'CASH'),
+        )
+      } else {
+        setPaymentMode(rawMode.toLowerCase() === 'cash' || rawMode.toLowerCase() === 'offline' ? 'offline' : 'online')
+      }
+      setEnrollmentDate(toDateInputValue(initialSale.enrollmentDate || initialSale.createdAt) || todayDateInput())
+      setDueDate(toDateInputValue(initialSale.dueDate))
+      setPaymentStatus(getSaleWorkflowStatus(initialSale))
+      setPaidAmount(String(initialSale.paidAmount ?? 0))
+      setEditReason('')
     } else {
       resetForm()
     }
     let cancelled = false
-    async function loadCourses() {
+    async function loadCoursesAndOptions() {
       setLoadingCourses(true)
       try {
         const res = await authFetch('/courses')
         const json = await res.json()
         if (!cancelled && res.ok && json.success && Array.isArray(json.courses)) {
           setCourses(json.courses)
+          if (initialSale && !initialSale.courseId && initialSale.courseName) {
+            const matched = json.courses.find(
+              (c: CourseOption) => c.name.trim().toLowerCase() === initialSale.courseName!.trim().toLowerCase(),
+            )
+            if (matched) {
+              setCourseId(matched.id)
+              if (!initialSale.program && matched.category) setProgram(matched.category)
+              if (!initialSale.duration && matched.durationDays) setDuration(String(matched.durationDays))
+            }
+          } else if (initialSale?.courseId) {
+            const matched = json.courses.find((c: CourseOption) => c.id === initialSale.courseId)
+            if (matched) {
+              if (!initialSale.program && matched.category) setProgram(matched.category)
+              if (!initialSale.duration && matched.durationDays) setDuration(String(matched.durationDays))
+            }
+          }
+        }
+        if (isEditMode && isLeadership) {
+          const optRes = await authFetch('/payments/options')
+          const optJson = await optRes.json().catch(() => ({}))
+          if (!cancelled && optRes.ok && optJson.success && Array.isArray(optJson.salespeople)) {
+            setSalespeople(optJson.salespeople)
+          }
         }
       } catch {
         if (!cancelled) setError('Could not load active courses from server.')
@@ -88,15 +182,17 @@ export function AddSaleModal({
         if (!cancelled) setLoadingCourses(false)
       }
     }
-    void loadCourses()
+    void loadCoursesAndOptions()
     return () => { cancelled = true }
-  }, [open, initialSale])
+  }, [open, initialSale, isEditMode, isLeadership])
 
   function handleCourseChange(nextId: string) {
     setCourseId(nextId)
     const found = courses.find(c => c.id === nextId)
     if (found) {
       setAmount(String(found.price || ''))
+      if (found.category) setProgram(found.category)
+      if (found.durationDays) setDuration(String(found.durationDays))
     }
   }
 
@@ -105,9 +201,21 @@ export function AddSaleModal({
     setMobile('')
     setEmail('')
     setCourseId('')
+    setCustomCourseName('')
+    setCourseOtherMode(false)
+    setProgram('')
+    setDuration('')
+    setBatch('')
+    setCourseMode('offline')
+    setSalespersonId('')
     setAmount('')
     setDiscount('0')
-    setPaymentMode('online')
+    setPaymentMode(isLeadership ? 'CASH' : 'online')
+    setEnrollmentDate(todayDateInput())
+    setDueDate('')
+    setPaymentStatus('PENDING')
+    setPaidAmount('0')
+    setEditReason('')
   }
 
   const selectedCourse = courses.find(c => c.id === courseId) || null
@@ -129,11 +237,31 @@ export function AddSaleModal({
       const emailErr = validateEmail(email, { required: false })
       if (emailErr) errs.email = emailErr
     }
-    if (!courseId) errs.courseId = 'Please select a course.'
+    const effectiveCourseName = courseOtherMode
+      ? customCourseName.trim()
+      : (selectedCourse?.name || initialSale?.courseName || '')
+    if ((!courseOtherMode && !courseId && !(isEditMode && initialSale?.courseName)) || (courseOtherMode && !customCourseName.trim())) {
+      errs.courseId = 'Please select or enter a course.'
+    }
     const amtErr = validateNumber(amount, { label: 'Sale amount', required: true, min: 1 })
     if (amtErr) errs.amount = amtErr
     const discErr = validateNumber(discount, { label: 'Discount', min: 0, max: grossNum > 0 ? grossNum : undefined })
     if (discErr) errs.discount = discErr
+    if (isEditMode && isLeadership && !enrollmentDate) {
+      errs.enrollmentDate = 'Date of registration is required.'
+    }
+    if (isEditMode && isLeadership && duration.trim() !== '') {
+      const durNum = Number(duration)
+      if (!Number.isFinite(durNum) || durNum < 1) {
+        errs.duration = 'Duration must be at least 1 day.'
+      }
+    }
+    if (isEditMode && isLeadership && paymentStatus === 'PARTIAL') {
+      const paidNum = Number(paidAmount)
+      if (!Number.isFinite(paidNum) || paidNum <= 0 || paidNum >= netDealAmount) {
+        errs.paidAmount = `Enter paid amount between ₹1 and ${formatCurrency(Math.max(0, netDealAmount - 1))}.`
+      }
+    }
 
     if (hasFieldErrors(errs)) {
       setFieldErrors(errs)
@@ -150,16 +278,28 @@ export function AddSaleModal({
         name: studentName.trim(),
         phone: cleanMobile,
         email: email.trim().toLowerCase() || undefined,
-        courseId,
-        courseName: selectedCourse?.name || initialSale?.courseName || '',
+        courseId: courseOtherMode ? '' : courseId,
+        courseName: effectiveCourseName,
         amount: grossNum,
         discount: discountNum,
         paymentMode,
+        ...(enrollmentDate ? { enrollmentDate } : {}),
+        ...(isEditMode && isLeadership ? {
+          program: program.trim() || undefined,
+          duration: duration.trim() ? Number(duration) : undefined,
+          batch: batch || undefined,
+          courseMode,
+          salespersonId: salespersonId || undefined,
+          paymentStatus,
+          ...(paymentStatus === 'PARTIAL' ? { paidAmount: Number(paidAmount) } : {}),
+          dueDate,
+          editReason: editReason.trim() || undefined,
+        } : {}),
       }
       if (isEditMode && initialSale?.id) {
         await editEmployeeSaleRecord(initialSale.id, payload)
-        setSuccessMsg('Pending sale updated cleanly.')
-        toast.success('Pending sale updated successfully.', 'Sale Updated')
+        setSuccessMsg('Record updated successfully.')
+        toast.success('Record updated successfully.', 'Updated')
       } else {
         const res = await authFetch('/sales/students/manual', {
           method: 'POST',
@@ -203,10 +343,17 @@ export function AddSaleModal({
     'h-11 sm:h-10 w-full min-w-0 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-base sm:text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 dark:focus:ring-orange-950'
 
   return (
-    <Modal open={open} onClose={onClose} title={isEditMode ? 'Edit Pending Sale' : 'Add New Sale'} size="lg">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={isEditMode ? (isLeadership ? 'Edit Sale / Student Record' : 'Edit Pending Sale') : 'Add New Sale'}
+      size="lg"
+    >
       <div className="space-y-4">
         <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
-          Sales added here enter <strong>Pending Payment Verification</strong>. Revenue and payroll commission apply once Admin, Team Leader, or Manager confirms payment.
+          {isEditMode && isLeadership
+            ? 'Update student details, course, date of registration, or payment status (Pending, Partially Completed, Completed, or Verified). Changes are recorded in the CRM Audit Log.'
+            : 'Sales added here enter Pending Payment Verification. Revenue and payroll commission apply once Admin, Team Leader, or Manager confirms payment.'}
         </div>
 
         <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -260,30 +407,132 @@ export function AddSaleModal({
               <FieldError message={fieldErrors.email} />
             </label>
             <label data-field="courseId" className="min-w-0 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4">Course *</span>
-              <select
-                name="courseId"
-                required
-                aria-invalid={Boolean(fieldErrors.courseId)}
-                value={courseId}
-                onChange={e => { handleCourseChange(e.target.value); setFieldErrors(p => ({ ...p, courseId: '' })) }}
-                className={cn(inputClass, 'truncate pr-8', inputErrorClass(Boolean(fieldErrors.courseId)))}
-                disabled={loadingCourses}
-              >
-                <option value="">{loadingCourses ? 'Loading courses...' : 'Select course from catalog'}</option>
-                {courses.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.category}) — {formatCurrency(c.price)}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4">Course *</span>
+                {isEditMode && isLeadership && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourseOtherMode(v => !v)
+                      setFieldErrors(p => ({ ...p, courseId: '' }))
+                    }}
+                    className="text-[11px] font-semibold text-orange-600 hover:underline"
+                  >
+                    {courseOtherMode ? 'Select from catalog' : 'Enter custom course'}
+                  </button>
+                )}
+              </div>
+              {courseOtherMode && isEditMode && isLeadership ? (
+                <input
+                  name="courseName"
+                  type="text"
+                  required
+                  value={customCourseName}
+                  onChange={e => { setCustomCourseName(e.target.value); setFieldErrors(p => ({ ...p, courseId: '' })) }}
+                  placeholder="Enter custom course name"
+                  className={cn(inputClass, inputErrorClass(Boolean(fieldErrors.courseId)))}
+                />
+              ) : (
+                <select
+                  name="courseId"
+                  required
+                  aria-invalid={Boolean(fieldErrors.courseId)}
+                  value={courseId}
+                  onChange={e => { handleCourseChange(e.target.value); setFieldErrors(p => ({ ...p, courseId: '' })) }}
+                  className={cn(inputClass, 'truncate pr-8', inputErrorClass(Boolean(fieldErrors.courseId)))}
+                  disabled={loadingCourses}
+                >
+                  <option value="">{loadingCourses ? 'Loading courses...' : 'Select course from catalog'}</option>
+                  {courses.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.category}) — {formatCurrency(c.price)}
+                    </option>
+                  ))}
+                </select>
+              )}
               <FieldError message={fieldErrors.courseId} />
             </label>
           </div>
 
+          {isEditMode && isLeadership && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4 items-start">
+                <label className="min-w-0 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Program / Category</span>
+                  <input
+                    name="program"
+                    type="text"
+                    value={program}
+                    onChange={e => setProgram(e.target.value)}
+                    placeholder="e.g. CSE / IT"
+                    className={inputClass}
+                  />
+                </label>
+                <label data-field="duration" className="min-w-0 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Duration (Days)</span>
+                  <input
+                    name="duration"
+                    type="number"
+                    min="1"
+                    inputMode="numeric"
+                    value={duration}
+                    onChange={e => { setDuration(e.target.value.replace(/\D/g, '')); setFieldErrors(p => ({ ...p, duration: '' })) }}
+                    placeholder="e.g. 90"
+                    className={cn(inputClass, inputErrorClass(Boolean(fieldErrors.duration)))}
+                  />
+                  <FieldError message={fieldErrors.duration} />
+                </label>
+                <label className="min-w-0 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Batch (Month & Year)</span>
+                  <input
+                    name="batch"
+                    type="month"
+                    value={batch}
+                    onChange={e => setBatch(e.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 items-start">
+                <label className="min-w-0 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Course Mode</span>
+                  <select
+                    name="courseMode"
+                    value={courseMode}
+                    onChange={e => setCourseMode(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                    <option value="job_assistance">Job Assistance</option>
+                    {courseMode === 'middle_drop' && <option value="middle_drop">Middle Drop</option>}
+                    {courseMode === 'refund' && <option value="refund">Refund</option>}
+                  </select>
+                </label>
+                <label className="min-w-0 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">POC / Assigned Salesperson</span>
+                  <select
+                    name="salespersonId"
+                    value={salespersonId}
+                    onChange={e => setSalespersonId(e.target.value)}
+                    className={cn(inputClass, 'truncate pr-8')}
+                  >
+                    <option value="">{initialSale?.salespersonName || 'Keep current POC'}</option>
+                    {salespeople.map(sp => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.name}{sp.teamName ? ` (${sp.teamName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4 items-start">
             <label data-field="amount" className="min-w-0 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Sale Amount (₹) *</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Total Course Fee (₹) *</span>
               <input
                 name="amount"
                 type="number"
@@ -313,18 +562,124 @@ export function AddSaleModal({
               <FieldError message={fieldErrors.discount} />
             </label>
             <label className="min-w-0 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Mode</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Payment Mode</span>
               <select
                 name="paymentMode"
                 value={paymentMode}
-                onChange={e => setPaymentMode(e.target.value as 'online' | 'offline')}
+                onChange={e => setPaymentMode(e.target.value)}
                 className={inputClass}
               >
-                <option value="online">Online</option>
-                <option value="offline">Offline</option>
+                {isEditMode && isLeadership ? (
+                  <>
+                    <option value="CASH">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASHFREE">Cashfree (Online)</option>
+                    <option value="RAZORPAY">Razorpay (Online)</option>
+                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                  </>
+                )}
               </select>
             </label>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            <label data-field="enrollmentDate" className="min-w-0 flex flex-col gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">
+                Date of Registration {isEditMode && isLeadership ? '*' : ''}
+              </span>
+              <input
+                name="enrollmentDate"
+                type="date"
+                required={isEditMode && isLeadership}
+                aria-invalid={Boolean(fieldErrors.enrollmentDate)}
+                value={enrollmentDate}
+                onChange={e => { setEnrollmentDate(e.target.value); setFieldErrors(p => ({ ...p, enrollmentDate: '' })) }}
+                className={cn(inputClass, inputErrorClass(Boolean(fieldErrors.enrollmentDate)))}
+              />
+              <FieldError message={fieldErrors.enrollmentDate} />
+            </label>
+
+            {isEditMode && isLeadership ? (
+              <label data-field="paymentStatus" className="min-w-0 flex flex-col gap-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Payment Status *</span>
+                <select
+                  name="paymentStatus"
+                  value={paymentStatus}
+                  onChange={e => {
+                    const nextSt = e.target.value as SaleWorkflowStatus
+                    setPaymentStatus(nextSt)
+                    setFieldErrors(p => ({ ...p, paidAmount: '' }))
+                    if (nextSt === 'PENDING') setPaidAmount('0')
+                    else if (nextSt === 'COMPLETED' || nextSt === 'VERIFIED') setPaidAmount(String(netDealAmount))
+                  }}
+                  className={inputClass}
+                >
+                  <option value="PENDING">Pending</option>
+                  <option value="PARTIAL">Partially Completed</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="VERIFIED">Verified</option>
+                </select>
+              </label>
+            ) : (
+              <div />
+            )}
+          </div>
+
+          {isEditMode && isLeadership && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 items-start">
+              <label className="min-w-0 flex flex-col gap-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Pending Due Date</span>
+                <input
+                  name="dueDate"
+                  type="date"
+                  value={dueDate}
+                  onChange={e => setDueDate(e.target.value)}
+                  className={inputClass}
+                />
+              </label>
+              <label className="min-w-0 flex flex-col gap-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Edit Reason / Audit Note</span>
+                <input
+                  name="editReason"
+                  type="text"
+                  value={editReason}
+                  onChange={e => setEditReason(e.target.value)}
+                  placeholder="Optional note for audit trail..."
+                  className={inputClass}
+                />
+              </label>
+            </div>
+          )}
+
+          {isEditMode && isLeadership && paymentStatus === 'PARTIAL' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+              <label data-field="paidAmount" className="min-w-0 flex flex-col gap-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 leading-4 whitespace-nowrap">Paid Amount (₹) *</span>
+                <input
+                  name="paidAmount"
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  max={Math.max(1, netDealAmount - 1)}
+                  required
+                  aria-invalid={Boolean(fieldErrors.paidAmount)}
+                  value={paidAmount}
+                  onChange={e => { setPaidAmount(e.target.value); setFieldErrors(p => ({ ...p, paidAmount: '' })) }}
+                  placeholder="Amount paid so far"
+                  className={cn(inputClass, inputErrorClass(Boolean(fieldErrors.paidAmount)))}
+                />
+                <FieldError message={fieldErrors.paidAmount} />
+              </label>
+              <div className="flex flex-col justify-end pb-2 text-xs text-gray-500">
+                <span>Remaining Pending: <strong className="text-amber-600">{formatCurrency(Math.max(0, netDealAmount - Math.max(0, Number(paidAmount || 0))))}</strong></span>
+              </div>
+            </div>
+          )}
 
           {selectedCourse && (
             <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 p-3 text-xs">

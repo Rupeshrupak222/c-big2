@@ -528,7 +528,7 @@ async function resolveSaleTarget(prisma, recordId) {
   return { cleanId, sale, enrollment, linkedSales, linkedPayments }
 }
 
-async function assertSaleMutableByActor(prisma, actor, { enrollment, sale, linkedSales, linkedPayments }, { allowAdminsWhenPaid = true } = {}) {
+async function assertSaleMutableByActor(prisma, actor, { enrollment, sale, linkedSales, linkedPayments }, { allowAdminsWhenPaid = true, allowLeadershipWhenPaid = false } = {}) {
   const role = normalizeRole(actor)
   const allowed = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   if (!allowed.includes(role)) {
@@ -536,6 +536,7 @@ async function assertSaleMutableByActor(prisma, actor, { enrollment, sale, linke
   }
 
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
+  const isLeadership = isAdmin || role === 'TEAM_LEADER' || role === 'MANAGER'
   const ownerId = enrollment?.salespersonId || sale?.salespersonId || linkedSales[0]?.salespersonId
   if (role === 'SALES_MEMBER' && ownerId !== actor?.id) {
     throw makeError('Forbidden: you can only modify your own sales', 403)
@@ -556,7 +557,8 @@ async function assertSaleMutableByActor(prisma, actor, { enrollment, sale, linke
     linkedSales.some(s => String(s?.saleStatus || '').toUpperCase() === 'SUCCESS') ||
     linkedPayments.some(p => String(p?.paymentStatus || '').toUpperCase() === 'PAID')
 
-  if ((!isAdmin || !allowAdminsWhenPaid) && isPaidOrVerified) {
+  const canModifyPaid = allowLeadershipWhenPaid ? isLeadership : (isAdmin && allowAdminsWhenPaid)
+  if (!canModifyPaid && isPaidOrVerified) {
     throw makeError('Verified or paid sales cannot be modified or cancelled. Contact Admin or Operations.', 400)
   }
 }
@@ -783,6 +785,89 @@ async function restoreCancelledSale(prisma, io, actor, recordId) {
   }
 }
 
+async function listSalesRecordsForActor(prisma, actor, options = {}) {
+  const role = normalizeRole(actor)
+  const allowed = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  if (!allowed.includes(role)) {
+    throw makeError('Forbidden: insufficient role permissions', 403)
+  }
+
+  let where = { isDraft: false }
+  if (options.month) {
+    const m = String(options.month).match(/^(\d{4})-(\d{2})/)
+    if (m) {
+      const yr = Number(m[1])
+      const mo = Number(m[2])
+      where.createdAt = {
+        gte: new Date(Date.UTC(yr, mo - 1, 1)),
+        lte: new Date(Date.UTC(yr, mo, 0, 23, 59, 59, 999)),
+      }
+    }
+  }
+
+  if (role === 'SALES_MEMBER') {
+    where.salespersonId = actor.id
+  } else if (role === 'TEAM_LEADER' || role === 'MANAGER') {
+    const teamIds = await resolveScopeTeamIds(prisma, actor, allowed)
+    where = teamIds.length
+      ? { ...where, OR: [{ teamId: { in: teamIds } }, { salespersonId: actor.id }] }
+      : { ...where, salespersonId: actor.id }
+  }
+
+  const limit = Math.min(200, Math.max(10, Number(options.limit) || 100))
+  const enrollments = await prisma.enrollment.findMany({
+    where,
+    include: {
+      student: true,
+      course: true,
+      salesperson: { select: { id: true, name: true } },
+      team: { select: { id: true, name: true } },
+      payments: { select: { id: true, paymentMode: true, paymentStatus: true, dueDate: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 3 },
+      Sale: { select: { id: true, amount: true, saleStatus: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+  })
+
+  const govMap = await getSaleGovernanceMap(prisma, enrollments.map(e => e.id))
+  const salesRecords = enrollments.map(e => {
+    const gov = govMap.get(e.id) || null
+    return {
+      id: e.Sale?.[0]?.id || e.id,
+      enrollmentId: e.id,
+      courseId: e.courseId,
+      studentCode: e.student?.studentCode || null,
+      studentName: e.student?.name || 'Student',
+      studentMobile: e.student?.mobile || '',
+      studentEmail: e.student?.email || '',
+      courseName: e.course?.name || 'Course',
+      program: e.course?.category || '',
+      duration: e.courseDurationDays,
+      courseStartDate: e.courseStartDate,
+      courseMode: e.courseMode || 'offline',
+      salespersonId: e.salespersonId,
+      salespersonName: e.salesperson?.name || 'Sales Executive',
+      teamId: e.teamId || null,
+      teamName: e.team?.name || null,
+      totalCourseFee: toNumber(e.totalCourseFee),
+      discount: toNumber(e.discount),
+      discountPct: gov?.discountPct ?? 0,
+      discountApprovalStatus: gov?.discountApprovalStatus || 'NONE',
+      paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+      dueDate: e.payments?.[0]?.dueDate || null,
+      amount: Math.max(0, toNumber(e.totalCourseFee) - toNumber(e.discount)),
+      paidAmount: toNumber(e.paidAmount),
+      pendingAmount: toNumber(e.pendingAmount),
+      saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+      paymentStatus: e.paymentStatus || 'PENDING',
+      enrollmentDate: e.enrollmentDate || e.createdAt,
+      createdAt: e.createdAt,
+    }
+  })
+
+  return { success: true, salesRecords }
+}
+
 async function listCancelledSalesForActor(prisma, actor) {
   const role = normalizeRole(actor)
   const allowed = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
@@ -839,14 +924,18 @@ async function listCancelledSalesForActor(prisma, actor) {
 }
 
 /**
- * Edit an unpaid pending sale without deleting it (updates student contact, course, amount, discount, payment mode).
+ * Edit a sale / student enrollment record.
+ * Sales members can only edit their own unpaid pending deals; TL, Manager, and Admin can edit fee, course,
+ * registration date, and payment/verification status within their scope.
  */
 async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveCourseForPayment, normalizePaymentMode }) {
-  if (!['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(normalizeRole(actor))) {
+  const role = normalizeRole(actor)
+  if (!['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
     throw makeError('Forbidden: insufficient role to edit sale record', 403)
   }
+  const isLeadership = ['TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)
   const target = await resolveSaleTarget(prisma, recordId)
-  await assertSaleMutableByActor(prisma, actor, target, { allowAdminsWhenPaid: false })
+  await assertSaleMutableByActor(prisma, actor, target, { allowLeadershipWhenPaid: true })
 
   const { sale, enrollment, linkedSales, linkedPayments } = target
   if (!enrollment) throw makeError('Enrollment record not found', 404)
@@ -867,6 +956,8 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
         courseIdInput: String(body.courseId || '').trim(),
         courseNameInput: String(body.courseName || '').trim(),
         fallbackPrice: body.amount,
+        program: body.program,
+        durationDays: body.duration,
       })
     : enrollment.course
 
@@ -875,10 +966,136 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
   const discount = body.discount !== undefined && body.discount !== '' ? Math.max(0, Number(body.discount)) : toNumber(enrollment.discount)
   if (discount > totalFee) throw makeError('Discount cannot exceed total course fee', 400)
 
+  const nextDuration = body.duration !== undefined && body.duration !== ''
+    ? Math.max(1, Number(body.duration))
+    : (Number(enrollment.courseDurationDays) || Number(course?.durationDays) || 30)
+  if (!Number.isFinite(nextDuration) || nextDuration < 1) {
+    throw makeError('Duration must be at least 1 day', 400)
+  }
+
+  let nextEnrollmentDate = enrollment.enrollmentDate || enrollment.createdAt || new Date()
+  const rawDate = body.enrollmentDate ?? body.registrationDate
+  if (rawDate !== undefined && String(rawDate).trim() !== '') {
+    const str = String(rawDate).trim()
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T00:00:00.000Z`) : new Date(str)
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw makeError('Invalid registration date', 400)
+    }
+    nextEnrollmentDate = parsedDate
+  }
+
+  let nextCourseStartDate = enrollment.courseStartDate || nextEnrollmentDate
+  const rawBatchOrStart = body.batch ?? body.courseStartDate
+  if (rawBatchOrStart !== undefined && String(rawBatchOrStart).trim() !== '') {
+    const str = String(rawBatchOrStart).trim()
+    const normalized = /^\d{4}-\d{2}$/.test(str) ? `${str}-01T00:00:00.000Z` : (/^\d{4}-\d{2}-\d{2}$/.test(str) ? `${str}T00:00:00.000Z` : str)
+    const parsedStart = new Date(normalized)
+    if (Number.isNaN(parsedStart.getTime())) {
+      throw makeError('Invalid batch / course start date', 400)
+    }
+    nextCourseStartDate = parsedStart
+  }
+  const nextCourseEndDate = new Date(nextCourseStartDate.getTime() + nextDuration * 86400000)
+
+  let nextDueDate = undefined
+  if (body.dueDate !== undefined) {
+    const str = String(body.dueDate || '').trim()
+    if (!str) {
+      nextDueDate = null
+    } else {
+      const parsedDue = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T00:00:00.000Z`) : new Date(str)
+      if (Number.isNaN(parsedDue.getTime())) throw makeError('Invalid due date', 400)
+      nextDueDate = parsedDue
+    }
+  }
+
+  let nextSalespersonId = enrollment.salespersonId
+  let nextTeamId = enrollment.teamId || null
+  if (isLeadership && body.salespersonId && String(body.salespersonId).trim() && String(body.salespersonId).trim() !== enrollment.salespersonId) {
+    const candidateId = String(body.salespersonId).trim()
+    if (typeof prisma.user?.findUnique === 'function') {
+      const candidate = await prisma.user.findUnique({
+        where: { id: candidateId },
+        select: { id: true, name: true, teamId: true, isActive: true },
+      })
+      if (!candidate || candidate.isActive === false) {
+        throw makeError('Selected POC / salesperson was not found or is inactive', 404)
+      }
+      if (role === 'TEAM_LEADER' || role === 'MANAGER') {
+        const teamIds = await resolveScopeTeamIds(prisma, actor, ['TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'])
+        const inScope = candidate.id === actor.id || (candidate.teamId && teamIds.includes(candidate.teamId))
+        if (!inScope) {
+          throw makeError('Forbidden: selected POC is outside your team scope', 403)
+        }
+      }
+      nextSalespersonId = candidate.id
+      if (candidate.teamId) nextTeamId = candidate.teamId
+    } else {
+      nextSalespersonId = candidateId
+    }
+  }
+
+  const nextCourseMode = body.courseMode !== undefined && String(body.courseMode).trim() !== ''
+    ? String(body.courseMode).trim()
+    : (enrollment.courseMode === 'middle_drop' || enrollment.courseMode === 'refund'
+        ? enrollment.courseMode
+        : (String(body.paymentMode || enrollment.courseMode || 'offline').trim() || 'offline'))
+
   const netFee = Math.max(0, totalFee - discount)
   const isZeroFee = netFee === 0
   const nextMode = normalizePaymentMode(body.paymentMode, linkedPayments[0]?.paymentMode || 'CASH')
   const now = new Date()
+
+  let nextPaid = Math.min(toNumber(enrollment.paidAmount), netFee)
+  let nextPending = Math.max(0, netFee - nextPaid)
+  let nextEnrollmentStatus = isZeroFee ? 'PAID' : (nextPending <= 0 ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'PENDING')
+  let nextSaleStatus = isZeroFee ? 'SUCCESS' : (
+    linkedSales.some(s => String(s?.saleStatus || '').toUpperCase() === 'SUCCESS') && nextPending <= 0
+      ? 'SUCCESS'
+      : 'PARTIAL'
+  )
+  let nextPaymentRowStatus = nextPaid > 0 || isZeroFee ? 'PAID' : 'CREATED'
+
+  const rawStatus = String(body.paymentStatus || body.status || '').trim().toUpperCase().replace(/\s+/g, '_')
+  if (rawStatus) {
+    if (!isLeadership) {
+      throw makeError('Forbidden: only Team Leader, Manager, or Admin can change payment status', 403)
+    }
+    if (rawStatus === 'PENDING') {
+      nextPaid = 0
+      nextPending = netFee
+      nextEnrollmentStatus = isZeroFee ? 'PAID' : 'PENDING'
+      nextSaleStatus = isZeroFee ? 'SUCCESS' : 'PARTIAL'
+      nextPaymentRowStatus = isZeroFee ? 'PAID' : 'CREATED'
+    } else if (rawStatus === 'PARTIAL' || rawStatus === 'PARTIALLY_COMPLETED') {
+      const requestedPaid = body.paidAmount !== undefined && body.paidAmount !== '' ? Number(body.paidAmount) : toNumber(enrollment.paidAmount)
+      if (netFee <= 0) {
+        throw makeError('Partially Completed is not valid when net fee is 0', 400)
+      }
+      if (!Number.isFinite(requestedPaid) || requestedPaid <= 0 || requestedPaid >= netFee) {
+        throw makeError('Paid amount must be greater than 0 and less than net deal amount for Partially Completed', 400)
+      }
+      nextPaid = requestedPaid
+      nextPending = Math.max(0, netFee - requestedPaid)
+      nextEnrollmentStatus = 'PARTIAL'
+      nextSaleStatus = 'PARTIAL'
+      nextPaymentRowStatus = 'PAID'
+    } else if (rawStatus === 'COMPLETED' || rawStatus === 'PAID') {
+      nextPaid = netFee
+      nextPending = 0
+      nextEnrollmentStatus = 'PAID'
+      nextSaleStatus = 'PARTIAL'
+      nextPaymentRowStatus = 'PAID'
+    } else if (rawStatus === 'VERIFIED' || rawStatus === 'SUCCESS') {
+      nextPaid = netFee
+      nextPending = 0
+      nextEnrollmentStatus = 'PAID'
+      nextSaleStatus = 'SUCCESS'
+      nextPaymentRowStatus = 'PAID'
+    } else {
+      throw makeError('Invalid payment status. Use PENDING, PARTIAL, COMPLETED, or VERIFIED', 400)
+    }
+  }
 
   const beforeSnapshot = {
     studentName: enrollment.student?.name,
@@ -888,6 +1105,10 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
     totalCourseFee: toNumber(enrollment.totalCourseFee),
     discount: toNumber(enrollment.discount),
     netAmount: Math.max(0, toNumber(enrollment.totalCourseFee) - toNumber(enrollment.discount)),
+    paidAmount: toNumber(enrollment.paidAmount),
+    paymentStatus: enrollment.paymentStatus,
+    saleStatus: sale?.saleStatus || linkedSales[0]?.saleStatus || null,
+    enrollmentDate: enrollment.enrollmentDate,
   }
 
   const updated = await prisma.$transaction(async tx => {
@@ -918,35 +1139,100 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
       data: {
         studentId: targetStudentId,
         courseId: course.id,
+        salespersonId: nextSalespersonId,
+        teamId: nextTeamId,
         totalCourseFee: totalFee,
         discount,
-        pendingAmount: netFee,
-        paymentStatus: isZeroFee ? 'PAID' : 'PENDING',
-        courseMode: String(body.paymentMode || enrollment.courseMode || 'offline').trim() || 'offline',
+        paidAmount: nextPaid,
+        pendingAmount: nextPending,
+        paymentStatus: nextEnrollmentStatus,
+        enrollmentDate: nextEnrollmentDate,
+        courseStartDate: nextCourseStartDate,
+        courseEndDate: nextCourseEndDate,
+        courseDurationDays: nextDuration,
+        accessValidTill: nextCourseEndDate,
+        courseMode: nextCourseMode,
         updatedAt: now,
       },
     })
 
-    await tx.payment.updateMany({
-      where: { enrollmentId: enrollment.id, paymentStatus: { not: 'PAID' } },
-      data: {
-        studentId: targetStudentId,
-        courseId: course.id,
-        dueAmount: netFee,
-        paymentMode: nextMode,
-        paymentStatus: isZeroFee ? 'PAID' : 'CREATED',
-        paidAt: isZeroFee ? now : null,
-        updatedAt: now,
-      },
-    })
+    if (typeof tx.payment?.findMany === 'function' && typeof tx.payment?.update === 'function') {
+      const existingPayments = await tx.payment.findMany({
+        where: { enrollmentId: enrollment.id, paymentStatus: { not: 'FAILED' } },
+        orderBy: { createdAt: 'desc' },
+      })
+      if (existingPayments.length > 0) {
+        const [primaryPayment, ...otherPayments] = existingPayments
+        await tx.payment.update({
+          where: { id: primaryPayment.id },
+          data: {
+            studentId: targetStudentId,
+            courseId: course.id,
+            salespersonId: nextSalespersonId,
+            teamId: nextTeamId,
+            amountPaid: nextPaid,
+            dueAmount: nextPending,
+            ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}),
+            paymentMode: nextMode,
+            paymentStatus: nextPaymentRowStatus,
+            paidAt: nextPaymentRowStatus === 'PAID' ? (primaryPayment.paidAt || now) : null,
+            updatedAt: now,
+          },
+        })
+        if (otherPayments.length > 0) {
+          await tx.payment.updateMany({
+            where: { id: { in: otherPayments.map(p => p.id) } },
+            data: nextPaymentRowStatus === 'CREATED'
+              ? { studentId: targetStudentId, courseId: course.id, salespersonId: nextSalespersonId, teamId: nextTeamId, amountPaid: 0, dueAmount: nextPending, ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}), paymentStatus: 'CREATED', paidAt: null, updatedAt: now }
+              : { studentId: targetStudentId, courseId: course.id, salespersonId: nextSalespersonId, teamId: nextTeamId, dueAmount: nextPending, ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}), updatedAt: now },
+          })
+        }
+      } else if (typeof tx.payment?.create === 'function') {
+        await tx.payment.create({
+          data: {
+            enrollmentId: enrollment.id,
+            studentId: targetStudentId,
+            courseId: course.id,
+            salespersonId: nextSalespersonId,
+            teamId: nextTeamId,
+            amountPaid: nextPaid,
+            dueAmount: nextPending,
+            paymentMode: nextMode,
+            paymentStatus: nextPaymentRowStatus,
+            dueDate: nextDueDate !== undefined ? nextDueDate : nextEnrollmentDate,
+            paidAt: nextPaymentRowStatus === 'PAID' ? now : null,
+            updatedAt: now,
+          },
+        })
+      }
+    } else if (tx.payment?.updateMany) {
+      await tx.payment.updateMany({
+        where: { enrollmentId: enrollment.id, ...(rawStatus ? {} : { paymentStatus: { not: 'PAID' } }) },
+        data: {
+          studentId: targetStudentId,
+          courseId: course.id,
+          salespersonId: nextSalespersonId,
+          teamId: nextTeamId,
+          amountPaid: nextPaid,
+          dueAmount: nextPending,
+          ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}),
+          paymentMode: nextMode,
+          paymentStatus: nextPaymentRowStatus,
+          paidAt: nextPaymentRowStatus === 'PAID' ? now : null,
+          updatedAt: now,
+        },
+      })
+    }
 
     await tx.sale.updateMany({
       where: { enrollmentId: enrollment.id },
       data: {
         studentId: targetStudentId,
         courseId: course.id,
+        salespersonId: nextSalespersonId,
+        teamId: nextTeamId,
         amount: netFee,
-        saleStatus: isZeroFee ? 'SUCCESS' : 'PARTIAL',
+        saleStatus: nextSaleStatus,
         updatedAt: now,
       },
     })
@@ -955,7 +1241,7 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
   })
 
   const gov = await evaluateDiscountGovernance(prisma, io, {
-    enrollment: { ...updated, salespersonId: enrollment.salespersonId, teamId: enrollment.teamId },
+    enrollment: { ...updated, salespersonId: nextSalespersonId, teamId: nextTeamId },
     sale: sale || linkedSales[0] || null,
     actor,
   })
@@ -965,7 +1251,7 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
     entityType: 'ENROLLMENT',
     entityId: enrollment.id,
     actor,
-    reason: body.editReason || 'Updated pending sale details',
+    reason: body.editReason || 'Updated sale / registration details',
     metadata: {
       before: beforeSnapshot,
       after: {
@@ -976,6 +1262,10 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
         totalCourseFee: totalFee,
         discount,
         netAmount: netFee,
+        paidAmount: nextPaid,
+        paymentStatus: nextEnrollmentStatus,
+        saleStatus: nextSaleStatus,
+        enrollmentDate: nextEnrollmentDate,
         discountApprovalStatus: gov.discountApprovalStatus,
       },
     },
@@ -989,9 +1279,14 @@ async function editSalesMemberSale(prisma, io, actor, recordId, body, { resolveC
     courseName: course.name,
     amount: netFee,
     discount,
+    paidAmount: nextPaid,
+    pendingAmount: nextPending,
+    paymentStatus: nextEnrollmentStatus,
+    saleStatus: nextSaleStatus,
+    enrollmentDate: nextEnrollmentDate,
     discountPct: gov.discountPct,
     discountApprovalStatus: gov.discountApprovalStatus,
-    message: 'Pending sale updated successfully',
+    message: 'Record updated successfully',
   }
 }
 
@@ -1161,6 +1456,7 @@ module.exports = {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   listSaleDiscountApprovals,
   reviewSaleDiscountDecision,

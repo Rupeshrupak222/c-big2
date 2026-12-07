@@ -10,6 +10,9 @@ import { Modal } from '@/components/ui/modal'
 import { ToastContainer, useToast } from '@/components/ui/toast'
 import { AddPaymentModal } from '@/components/payments/add-payment-modal'
 import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
+import { SaleDeleteAction } from '@/components/employee-dashboard/sale-delete-action'
+import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import type { SaleDeletionRecord } from '@/lib/sales-api'
 import { authFetch } from '@/lib/auth'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -18,13 +21,25 @@ type ManagerPayment = {
   enrollmentId: string
   studentCode?: string | null
   studentName: string | null
+  studentEmail?: string | null
   studentMobile?: string | null
+  courseId?: string
   courseName: string | null
+  program?: string
+  duration?: number | null
+  courseStartDate?: string | null
+  courseMode?: string
+  enrollmentDate?: string | null
+  salespersonId?: string
   salespersonName: string | null
   teamName: string | null
   amountPaid: number
   dueAmount: number
   totalCourseFee: number
+  discount?: number
+  discountPct?: number
+  discountApprovalStatus?: string
+  enrollmentPaidAmount?: number
   enrollmentPendingAmount: number
   enrollmentStatus: string | null
   saleStatus: string | null
@@ -44,6 +59,7 @@ export default function ManagerPaymentsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid'>('all')
   const [monthFilter, setMonthFilter] = useState('')
   const [completing, setCompleting] = useState<ManagerPayment | null>(null)
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
   const [addPaymentOpen, setAddPaymentOpen] = useState(false)
   const [collectAmount, setCollectAmount] = useState('')
   const [collectMode, setCollectMode] = useState('CASH')
@@ -242,13 +258,50 @@ export default function ManagerPaymentsPage() {
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-400">{formatDate(p.paidAt || p.createdAt)}</td>
                       <td className="px-4 py-3">
-                        {isPending ? (
-                          <Button size="sm" onClick={() => openCompleteModal(p)} className="bg-orange-500 hover:bg-orange-600 text-white h-8 text-xs">
-                            Complete Payment
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-emerald-600 font-medium">Verified</span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {isPending ? (
+                            <Button size="sm" onClick={() => openCompleteModal(p)} className="bg-orange-500 hover:bg-orange-600 text-white h-8 text-xs">
+                              Complete Payment
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-emerald-600 font-medium">Verified</span>
+                          )}
+                          {p.enrollmentId && (
+                            <SaleDeleteAction
+                              sale={{
+                                id: p.enrollmentId,
+                                enrollmentId: p.enrollmentId,
+                                courseId: p.courseId,
+                                studentCode: p.studentCode,
+                                studentName: p.studentName || '',
+                                studentMobile: p.studentMobile || '',
+                                studentEmail: p.studentEmail || '',
+                                courseName: p.courseName || '',
+                                program: p.program,
+                                duration: p.duration,
+                                courseStartDate: p.courseStartDate,
+                                courseMode: p.courseMode,
+                                salespersonId: p.salespersonId,
+                                salespersonName: p.salespersonName || '',
+                                totalCourseFee: Number(p.totalCourseFee || 0),
+                                discount: Number(p.discount || 0),
+                                discountPct: p.discountPct,
+                                discountApprovalStatus: p.discountApprovalStatus,
+                                paymentMode: p.paymentMode,
+                                dueDate: p.dueDate,
+                                amount: Math.max(0, Number(p.totalCourseFee || 0) - Number(p.discount || 0)),
+                                paidAmount: Number(p.enrollmentPaidAmount ?? p.amountPaid ?? 0),
+                                saleStatus: p.saleStatus || undefined,
+                                paymentStatus: p.enrollmentStatus || p.paymentStatus,
+                                enrollmentDate: p.enrollmentDate,
+                                createdAt: p.createdAt,
+                              }}
+                              onEdit={setEditingSale}
+                              onDeleted={loadPayments}
+                              onError={msg => msg && addToast({ title: 'Action Failed', description: msg, type: 'error' })}
+                            />
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )
@@ -306,6 +359,13 @@ export default function ManagerPaymentsPage() {
         onClose={() => setAddPaymentOpen(false)}
         onSuccess={() => { void loadPayments() }}
         endpointBase="/manager/payments"
+      />
+
+      <AddSaleModal
+        open={Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => setEditingSale(null)}
+        onSuccess={() => { void loadPayments() }}
       />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />

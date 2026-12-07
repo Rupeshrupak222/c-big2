@@ -11,6 +11,7 @@ import { authFetch } from '@/lib/auth'
 import { formatCurrency } from '@/lib/utils'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { createLeadSocket } from '@/lib/socket-client'
+import { SalesRecordsPanel } from '@/components/sales/sales-records-panel'
 
 type RecentLead = {
   id: string
@@ -583,6 +584,15 @@ export default function ManagerDashboardPage() {
           <p className="text-sm text-gray-500">No team data available yet.</p>
         </div>
       )}
+
+      <SalesRecordsPanel
+        title="Recent Team Sales"
+        subtitle="Edit or cancel pending sales across your teams before payment verification."
+        month={month || undefined}
+        limit={10}
+        onMutated={() => loadDashboard(month || undefined)}
+        viewAllHref="/manager/sales"
+      />
     </div>
   )
 }

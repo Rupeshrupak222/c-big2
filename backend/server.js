@@ -214,6 +214,7 @@ const {
   cancelSalesMemberSale,
   restoreCancelledSale,
   listCancelledSalesForActor,
+  listSalesRecordsForActor,
   editSalesMemberSale,
   listSaleDiscountApprovals,
   reviewSaleDiscountDecision,
@@ -236,6 +237,7 @@ const {
   recordLeadActivity,
   listLeadActivities,
   addLeadNoteActivity,
+  recordLeadCallResponse,
   findDuplicateLead,
   handleDuplicateInquiryOnLead,
   listDuplicateLeadGroups,
@@ -244,6 +246,19 @@ const {
 
 const PORT = process.env.PORT || 4000
 const MAX_REQUEST_BODY_BYTES = Math.max(1024, Number(process.env.MAX_REQUEST_BODY_BYTES || 10 * 1024 * 1024))
+
+let getStartedSchemaReadyPromise = null
+function ensureGetStartedRegistrationColumn(prismaClient) {
+  if (!prismaClient || typeof prismaClient.$executeRawUnsafe !== 'function') return Promise.resolve()
+  if (getStartedSchemaReadyPromise) return getStartedSchemaReadyPromise
+  getStartedSchemaReadyPromise = prismaClient.$executeRawUnsafe(
+    `ALTER TABLE "GetStartedSubmission" ADD COLUMN IF NOT EXISTS "registrationDate" TEXT`
+  ).catch(err => {
+    getStartedSchemaReadyPromise = null
+    console.warn('[get-started] Could not ensure registrationDate column:', err?.message || err)
+  })
+  return getStartedSchemaReadyPromise
+}
 
 // --- Multer Configuration for Avatar Upload ---
 const multer = require('multer')
@@ -360,8 +375,8 @@ function formatFriendlyError(error, fallbackStatus = 500) {
 
   // Handle Prisma database connectivity errors
   if (
-    ['P1001', 'P1002', 'P1008', 'P1017'].includes(code) ||
-    /Can't reach database server|ECONNREFUSED|ETIMEDOUT|Connection terminated unexpectedly/i.test(msg)
+    ['P1000', 'P1001', 'P1002', 'P1008', 'P1010', 'P1017'].includes(code) ||
+    /Can't reach database server|ECONNREFUSED|ETIMEDOUT|Connection terminated unexpectedly|denied access|authentication failed|permission denied/i.test(msg)
   ) {
     return { statusCode: 503, message: 'Database connection is temporarily unavailable. Please try again in a moment.' }
   }
@@ -852,6 +867,15 @@ const {
   getFailedSubmissions,
 } = require('./services/google-forms-service')
 
+// ── Native Single-Page Lead Capture Form ──────────────────────────────────
+const {
+  ensureLeadCounselorColumn,
+  getLeadAttributionCode,
+  resolveEmployeeByCode,
+  getLeadCaptureOptions,
+  processPublicLeadCapture,
+} = require('./services/lead-capture-service')
+
 // ── Login lockout: 5 failed attempts → 3 min block ──────────────────────────
 const _loginAttempts = new Map() // email → { count, lockedUntil }
 const LOGIN_MAX_ATTEMPTS = 5
@@ -924,12 +948,12 @@ async function routeRequest(req, res) {
     }
     if (fs.existsSync(requestedFile) && fs.statSync(requestedFile).isFile()) {
       const ext = pathModule.extname(requestedFile).toLowerCase()
-      const mimeTypes = { 
-        '.pdf': 'application/pdf', 
-        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
-        '.xls': 'application/vnd.ms-excel', 
-        '.csv': 'text/csv', 
-        '.png': 'image/png', 
+      const mimeTypes = {
+        '.pdf': 'application/pdf',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.xls': 'application/vnd.ms-excel',
+        '.csv': 'text/csv',
+        '.png': 'image/png',
         '.jpg': 'image/jpeg',
         '.jpeg': 'image/jpeg'
       }
@@ -991,10 +1015,10 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
-  else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
-  else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
-  else if (/^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
+  else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER']
+  else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (path === '/api/sales/records' || /^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/payments')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
@@ -1222,8 +1246,8 @@ async function routeRequest(req, res) {
           return
         }
         if (assignment.status === 'EXPIRED' || (assignment.expiresAt && new Date(assignment.expiresAt) <= new Date())) {
-          prisma.internAssignment.update({ where: { id: assignment.id }, data: { status: 'EXPIRED' } }).catch(() => {})
-          prisma.user.update({ where: { id: user.id }, data: { isActive: false, activeSessionId: null } }).catch(() => {})
+          prisma.internAssignment.update({ where: { id: assignment.id }, data: { status: 'EXPIRED' } }).catch(() => { })
+          prisma.user.update({ where: { id: user.id }, data: { isActive: false, activeSessionId: null } }).catch(() => { })
           sendJson(res, 403, { success: false, message: 'Your 17-day intern access has expired. Please contact HR or administrator.' })
           return
         }
@@ -1370,6 +1394,66 @@ async function routeRequest(req, res) {
     return
   }
 
+  // ── Public: Native CRM Single-Page Lead Capture Form (/lead-form & /lead-form/[empCode]) ──
+  if (req.method === 'GET' && path === '/api/public/lead-capture/options') {
+    if (checkRateLimit(req, 200)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    sendJson(res, 200, { success: true, ...getLeadCaptureOptions() }, req.headers)
+    return
+  }
+
+  const leadVerifyMatch = path.match(/^\/api\/public\/lead-capture\/verify(?:\/([^/]+))?$/)
+  if (req.method === 'GET' && leadVerifyMatch) {
+    if (checkRateLimit(req, 200)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    try {
+      const rawEmpCode = leadVerifyMatch[1] ? decodeURIComponent(leadVerifyMatch[1]).trim() : ''
+      const options = getLeadCaptureOptions()
+      if (!rawEmpCode) {
+        sendJson(res, 200, { success: true, valid: true, empCode: null, employeeName: null, options }, req.headers)
+        return
+      }
+      const resolved = await resolveEmployeeByCode(prisma, rawEmpCode)
+      if (!resolved.valid) {
+        sendJson(res, 404, { success: false, valid: false, empCode: rawEmpCode.toUpperCase(), message: resolved.message || 'Employee code not found', options }, req.headers)
+        return
+      }
+      sendJson(res, 200, {
+        success: true,
+        valid: true,
+        empCode: resolved.empCode,
+        employeeName: resolved.employeeName,
+        isTeamLeader: resolved.isTeamLeader,
+        options,
+      }, req.headers)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: 'Failed to verify counselor link' }, req.headers)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/public/lead-capture') {
+    if (checkFormRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many submissions. Please wait a minute.' }, req.headers)
+      return
+    }
+    try {
+      const body = await readJsonBody(req)
+      const result = await processPublicLeadCapture(prisma, body, { isGibberishName })
+      if ((result.statusCode === 201 || (result.statusCode === 200 && result.body?.lead)) && result.body?.lead && io) {
+        void broadcastIncomingLead(result.body.lead, result.statusCode === 201 ? 'New Lead Form Submission' : null)
+      }
+      sendJson(res, result.statusCode, result.body, req.headers)
+    } catch (err) {
+      sendJson(res, 400, { success: false, message: 'Invalid JSON request body' }, req.headers)
+    }
+    return
+  }
+
   // ── Public: Verify Team Leader for Get Started tracking link ─────────────
   const tlVerifyMatch = path.match(/^\/api\/public\/get-started-tl\/([^/]+)$/)
   if (req.method === 'GET' && tlVerifyMatch) {
@@ -1458,12 +1542,19 @@ async function routeRequest(req, res) {
       }
 
       // Validate required fields
-      const required = ['name', 'email', 'contactNumber', 'whatsappNumber', 'collegeName', 'fieldOfStudy', 'yearOfStudy', 'sessionType', 'preferredMonth', 'modeOfTraining', 'amountPaid', 'totalFee', 'executiveName', 'referFriends', 'pendingPaymentDate']
+      const required = ['name', 'email', 'contactNumber', 'whatsappNumber', 'collegeName', 'fieldOfStudy', 'yearOfStudy', 'sessionType', 'preferredMonth', 'modeOfTraining', 'amountPaid', 'totalFee', 'executiveName', 'referFriends', 'registrationDate', 'pendingPaymentDate']
       const missing = required.filter(f => !fields[f] || !String(fields[f]).trim())
       if (missing.length > 0) {
         sendJson(res, 400, { success: false, message: `Missing required fields: ${missing.join(', ')}` }, req.headers)
         return
       }
+      const regDateStr = String(fields.registrationDate).trim()
+      const pendDateStr = String(fields.pendingPaymentDate).trim()
+      if (/^\d{4}-\d{2}-\d{2}$/.test(regDateStr) && /^\d{4}-\d{2}-\d{2}$/.test(pendDateStr) && regDateStr > pendDateStr) {
+        sendJson(res, 400, { success: false, message: 'Registration date must be on or before pending payment date.' }, req.headers)
+        return
+      }
+      await ensureGetStartedRegistrationColumn(prisma)
 
       // Anti-bot: reject clearly random bot strings (e.g. "bcdfghjklmn", "xK9jLpQw")
       if (isGibberishName(fields.name)) {
@@ -1558,7 +1649,8 @@ async function routeRequest(req, res) {
           paymentScreenshotUrl,
           executiveName: sanitizeInput(String(fields.executiveName).trim()),
           referFriends: sanitizeInput(String(fields.referFriends).trim()),
-          pendingPaymentDate: sanitizeInput(String(fields.pendingPaymentDate).trim()),
+          registrationDate: sanitizeInput(regDateStr),
+          pendingPaymentDate: sanitizeInput(pendDateStr),
           referredByTlId,
           referredByTlName,
           status: 'PENDING',
@@ -1928,47 +2020,7 @@ async function routeRequest(req, res) {
 
     // Realtime broadcast: notify connected managers and admins immediately without page refresh
     if ((result.statusCode === 201 || (result.statusCode === 200 && result.body?.lead)) && result.body && result.body.lead && io) {
-      try {
-        const fullLead = await prisma.lead.findUnique({
-          where: { id: result.body.lead.id },
-          include: {
-            assignedTo: { select: { id: true, name: true, email: true, role: true } },
-            team: { select: { id: true, name: true, teamLeader: { select: { id: true, name: true, email: true } } } },
-            courseInterested: { select: { id: true, name: true } },
-          },
-        }).catch(() => null)
-        const rawLead = fullLead || result.body.lead
-        let leadToBroadcast = rawLead
-        if (rawLead) {
-          try {
-            const { resolveLeadGenAsync } = require('./services/lead-gen-directory')
-            leadToBroadcast = {
-              ...rawLead,
-              leadGen: rawLead.referralCode
-                ? (rawLead.leadGen || await resolveLeadGenAsync(prisma, rawLead.referralCode))
-                : (rawLead.leadGen || null),
-            }
-          } catch (_) {
-            leadToBroadcast = rawLead
-          }
-        }
-        if (leadToBroadcast) {
-          io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
-          io.emit('NEW_LEAD', leadToBroadcast)
-          console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
-          if (result.statusCode === 201) {
-            void notifyLeadersAndAdmins(prisma, io, {
-              type: 'NEW_LEAD',
-              title: 'New Google Form Lead',
-              message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
-              linkUrl: '/manager/leads',
-              metadata: { leadId: leadToBroadcast.id },
-            }).catch(() => {})
-          }
-        }
-      } catch (broadcastErr) {
-        console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
-      }
+      await broadcastIncomingLead(result.body.lead, result.statusCode === 201 ? 'New Google Form Lead' : null)
     }
 
     sendJson(res, result.statusCode, result.body, req.headers)
@@ -2320,20 +2372,38 @@ async function routeRequest(req, res) {
       if (teamIds.length === 0) { sendJson(res, 200, { success: true, students: [] }); return }
       const enrollments = await prisma.enrollment.findMany({
         where: { teamId: { in: teamIds }, isDraft: false },
-        include: { student: true, course: true, salesperson: true, team: { include: { teamLeader: true } } },
+        include: {
+          student: true,
+          course: true,
+          salesperson: true,
+          team: { include: { teamLeader: true } },
+          payments: { select: { paymentMode: true, dueDate: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+          Sale: { select: { id: true, saleStatus: true } },
+        },
         orderBy: { createdAt: 'desc' },
       })
       const students = enrollments.map(e => ({
         id: e.id,
+        enrollmentId: e.id,
+        courseId: e.courseId,
+        studentCode: e.student?.studentCode || null,
         studentName: e.student?.name || '',
         studentEmail: e.student?.email || '',
         studentMobile: e.student?.mobile || '',
         courseName: e.course?.name || '',
         courseCategory: e.course?.category || '',
+        program: e.course?.category || '',
+        duration: e.courseDurationDays,
+        courseStartDate: e.courseStartDate,
         totalCourseFee: Number(e.totalCourseFee),
         paidAmount: Number(e.paidAmount),
         discount: Number(e.discount || 0),
         paymentStatus: e.paymentStatus,
+        saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+        paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+        courseMode: e.courseMode || 'offline',
+        dueDate: e.payments?.[0]?.dueDate || null,
+        salespersonId: e.salespersonId,
         salespersonName: e.salesperson?.name || '',
         teamName: e.team?.name || '',
         teamLeaderName: e.team?.teamLeader?.name || '',
@@ -2415,7 +2485,7 @@ async function routeRequest(req, res) {
       if (teamIds.length === 0) { sendJson(res, 200, { success: true, targets: [] }); return }
       // Get all user IDs in those teams (TLs + members)
       const userIds = (await prisma.$queryRawUnsafe(
-        `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i+1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
+        `SELECT id FROM "User" WHERE "teamId" IN (${teamIds.map((_, i) => `$${i + 1}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE id IN (${teamIds.map((_, i) => `$${teamIds.length + i + 1}`).join(',')}))`,
         ...teamIds, ...teamIds
       )).map(u => u.id)
       if (!prisma.revenueTarget) {
@@ -2451,7 +2521,7 @@ async function routeRequest(req, res) {
       const user = await prisma.user.findUnique({ where: { id: userId } })
       if (!user) { sendJson(res, 404, { success: false, message: 'User not found' }); return }
       const userInTeam = await prisma.$queryRawUnsafe(
-        `SELECT id FROM "User" WHERE id = $1 AND ("teamId" IN (${teamIds.map((_, i) => `$${i+2}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE "managerId" = $${teamIds.length + 2}))`,
+        `SELECT id FROM "User" WHERE id = $1 AND ("teamId" IN (${teamIds.map((_, i) => `$${i + 2}`).join(',')}) OR id IN (SELECT "teamLeaderId" FROM "Team" WHERE "managerId" = $${teamIds.length + 2}))`,
         userId, ...teamIds, actor.id
       )
       if (!userInTeam || userInTeam.length === 0) {
@@ -3185,6 +3255,7 @@ async function routeRequest(req, res) {
   // ── Operations: Get Started Submissions (list with filters) ────────────────
   if (req.method === 'GET' && path === '/api/operations/get-started-submissions') {
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const status = url.searchParams.get('status') || null
@@ -3241,6 +3312,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PATCH' && getStartedStatusMatch) {
     const submissionId = getStartedStatusMatch[1]
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const body = await readJsonBody(req)
       const newStatus = String(body.status || '').toUpperCase()
       if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
@@ -3287,10 +3359,22 @@ async function routeRequest(req, res) {
         sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
         return
       }
+      const cleanName = sanitizeInput(String(name).trim())
+      if (!cleanName) {
+        sendJson(res, 400, { success: false, message: 'Course name is required' })
+        return
+      }
+      const existingDomain = await prisma.getStartedDomain.findFirst({
+        where: { name: { equals: cleanName, mode: 'insensitive' } },
+      })
+      if (existingDomain) {
+        sendJson(res, 409, { success: false, message: 'This course already exists.' })
+        return
+      }
       const maxOrder = await prisma.getStartedDomain.aggregate({ _max: { sortOrder: true } })
       const domain = await prisma.getStartedDomain.create({
         data: {
-          name: sanitizeInput(name.trim()),
+          name: cleanName,
           sessionType: sessionType.toUpperCase(),
           sortOrder: (maxOrder._max.sortOrder || 0) + 1,
         },
@@ -3307,7 +3391,21 @@ async function routeRequest(req, res) {
     try {
       const body = await readJsonBody(req)
       const updateData = {}
-      if (body.name !== undefined) updateData.name = sanitizeInput(String(body.name).trim())
+      if (body.name !== undefined) {
+        const cleanName = sanitizeInput(String(body.name).trim())
+        if (!cleanName) {
+          sendJson(res, 400, { success: false, message: 'Course name is required' })
+          return
+        }
+        const duplicate = await prisma.getStartedDomain.findFirst({
+          where: { name: { equals: cleanName, mode: 'insensitive' }, id: { not: domainIdMatch[1] } },
+        })
+        if (duplicate) {
+          sendJson(res, 409, { success: false, message: 'This course already exists.' })
+          return
+        }
+        updateData.name = cleanName
+      }
       if (body.sessionType !== undefined) {
         if (!['LIVE', 'RECORDED', 'BOTH'].includes(String(body.sessionType).toUpperCase())) {
           sendJson(res, 400, { success: false, message: 'sessionType must be LIVE, RECORDED, or BOTH' })
@@ -3927,7 +4025,7 @@ async function routeRequest(req, res) {
   if (path.startsWith('/api/salary')) {
     try {
       const { calculateSalaryForEmployee } = require('./services/payrollService')
-      
+
       // 1. Get Employees — all users who have an EmployeeProfile (payroll-registered)
       if (req.method === 'GET' && path === '/api/salary/employees') {
         const users = await prisma.user.findMany({
@@ -3973,9 +4071,9 @@ async function routeRequest(req, res) {
       // 2. Create Employee (or add EmployeeProfile to existing user)
       if (req.method === 'POST' && path === '/api/salary/employees') {
         const body = await readJsonBody(req)
-        
+
         // Check if user already exists by email
-        const existingUser = body.email 
+        const existingUser = body.email
           ? await prisma.user.findUnique({ where: { email: body.email }, include: { employeeProfile: true } })
           : null
 
@@ -4043,10 +4141,10 @@ async function routeRequest(req, res) {
       if (req.method === 'PUT' && empMatch) {
         const id = empMatch[1]
         const body = await readJsonBody(req)
-        
+
         // Check if EmployeeProfile exists for this user
         const existingProfile = await prisma.employeeProfile.findUnique({ where: { userId: id } })
-        
+
         const profileData = {
           department: body.department || 'General',
           employmentType: body.employeeType === 'Intern' ? 'INTERN' : 'FULL_TIME',
@@ -4112,7 +4210,7 @@ async function routeRequest(req, res) {
       if (req.method === 'POST' && path === '/api/salary/attendance/mark') {
         const { employeeId, date, status } = await readJsonBody(req)
         const dt = new Date(date)
-        dt.setHours(0,0,0,0)
+        dt.setHours(0, 0, 0, 0)
         const record = await prisma.attendanceRecord.upsert({
           where: { userId_date: { userId: employeeId, date: dt } },
           update: { status },
@@ -4128,7 +4226,7 @@ async function routeRequest(req, res) {
         const records = Array.isArray(body) ? body : (body.records || [])
         for (const r of records) {
           const dt = new Date(r.date)
-          dt.setHours(0,0,0,0)
+          dt.setHours(0, 0, 0, 0)
           await prisma.attendanceRecord.upsert({
             where: { userId_date: { userId: r.employeeId, date: dt } },
             update: { status: r.status },
@@ -4232,8 +4330,8 @@ async function routeRequest(req, res) {
 
         const STATUS_MAP = {
           'P': 'PRESENT', 'PRESENT': 'PRESENT',
-          'A': 'ABSENT',  'ABSENT': 'ABSENT',
-          'L': 'LATE',    'LATE': 'LATE',
+          'A': 'ABSENT', 'ABSENT': 'ABSENT',
+          'L': 'LATE', 'LATE': 'LATE',
           'HD': 'HALF_DAY', 'HALF DAY': 'HALF_DAY', 'HALF_DAY': 'HALF_DAY',
           'WO': 'WEEK_OFF', 'W': 'WEEK_OFF', 'WEEK OFF': 'WEEK_OFF', 'WEEK_OFF': 'WEEK_OFF',
           'H': 'HOLIDAY', 'HOLIDAY': 'HOLIDAY',
@@ -4259,16 +4357,16 @@ async function routeRequest(req, res) {
 
         // ── Step 3: bulk-fetch all existing attendance for this month ────────
         const startDate = new Date(year, month - 1, 1)
-        const endDate   = new Date(year, month, 0, 23, 59, 59)
-        const existing  = await prisma.attendanceRecord.findMany({
+        const endDate = new Date(year, month, 0, 23, 59, 59)
+        const existing = await prisma.attendanceRecord.findMany({
           where: {
             userId: { in: users.map(u => u.id) },
-            date:   { gte: startDate, lte: endDate }
+            date: { gte: startDate, lte: endDate }
           }
         })
         // key: "userId|YYYY-MM-DD"
         const existingSet = new Set(
-          existing.map(r => `${r.userId}|${r.date.toISOString().slice(0,10)}`)
+          existing.map(r => `${r.userId}|${r.date.toISOString().slice(0, 10)}`)
         )
 
         // ── Step 4: build upsert operations ─────────────────────────────────
@@ -4281,8 +4379,8 @@ async function routeRequest(req, res) {
           if (!row || row.every(c => c === '' || c === null || c === undefined)) continue
           totalRows++
 
-          const employeeId  = String(row[0] || '').trim()
-          const gender       = String(row[2] || 'Male').trim()
+          const employeeId = String(row[0] || '').trim()
+          const gender = String(row[2] || 'Male').trim()
           const employeeType = String(row[3] || 'Employee').trim()
 
           if (!employeeId) {
@@ -4297,8 +4395,8 @@ async function routeRequest(req, res) {
           }
 
           const userProf = user.employeeProfile || user.EmployeeProfile
-          const isIntern  = (userProf?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
-          const isFemale  = (userProf?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
+          const isIntern = (userProf?.employmentType === 'INTERN') || employeeType.toUpperCase() === 'INTERN'
+          const isFemale = (userProf?.gender?.toLowerCase() === 'female') || gender.toLowerCase() === 'female'
           let casualLeaveUsed = 0
           let rowNew = 0, rowUpd = 0
 
@@ -4323,13 +4421,13 @@ async function routeRequest(req, res) {
 
             const dt = new Date(year, month - 1, day)
             dt.setHours(0, 0, 0, 0)
-            const key = `${user.id}|${dt.toISOString().slice(0,10)}`
+            const key = `${user.id}|${dt.toISOString().slice(0, 10)}`
 
             if (existingSet.has(key)) rowUpd++; else rowNew++
 
             upsertOps.push(
               prisma.attendanceRecord.upsert({
-                where:  { userId_date: { userId: user.id, date: dt } },
+                where: { userId_date: { userId: user.id, date: dt } },
                 update: { status },
                 create: { id: crypto.randomUUID(), userId: user.id, date: dt, status }
               })
@@ -4397,11 +4495,11 @@ async function routeRequest(req, res) {
 
         // ── Current/future month OR no snapshot yet: live calculate ──────────
         const users = await prisma.user.findMany({
-          where: { 
+          where: {
             isActive: true,
             employeeProfile: { isNot: null }
           },
-          include: { 
+          include: {
             employeeProfile: true,
             AttendanceRecord: {
               where: { date: { gte: startDate, lte: endDate } }
@@ -4411,12 +4509,12 @@ async function routeRequest(req, res) {
         })
 
         const salesPayrollByUser = await computeBulkSalesPayroll(prisma, users, month, year)
-        
-        const data = users.map(u => 
+
+        const data = users.map(u =>
           calculateSalaryForEmployee(
-            { ...(u.employeeProfile || u.EmployeeProfile), User: u, userId: u.id }, 
-            u.AttendanceRecord, 
-            month, 
+            { ...(u.employeeProfile || u.EmployeeProfile), User: u, userId: u.id },
+            u.AttendanceRecord,
+            month,
             year,
             salesPayrollByUser.get(u.id) || null
           )
@@ -4450,7 +4548,7 @@ async function routeRequest(req, res) {
               update: {
                 // Don't overwrite if already saved (preserve historical accuracy)
               },
-            }).catch(() => {}) // silent fail — don't block response
+            }).catch(() => { }) // silent fail — don't block response
           ))
         }
 
@@ -4462,7 +4560,7 @@ async function routeRequest(req, res) {
       if (req.method === 'POST' && path === '/api/salary/send-payslip') {
         const { sendPayslipEmail } = require('./services/payslipEmail')
         const body = await readJsonBody(req)
-        
+
         // Return 200 OK immediately so Next.js proxy doesn't time out while SMTP connects
         sendJson(res, 200, { success: true }, req.headers)
 
@@ -5146,6 +5244,11 @@ async function routeRequest(req, res) {
       const result = await getInternAccessStatus(prisma, actor.id)
       sendJson(res, 200, result)
     } catch (err) {
+      const { isDbConnectionError } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, { isTemporary: Boolean(actor?.isTemporary), _mock: true })
+        return
+      }
       sendJson(res, err.statusCode || 500, { success: false, message: err.message })
     }
     return
@@ -5313,7 +5416,7 @@ async function routeRequest(req, res) {
           reportData = parsed.report || parsed
           reply = parsed.adminReply || null
           replies = parsed.replies || []
-        } catch {}
+        } catch { }
         return {
           id: r.id,
           from: r.createdBy?.name || 'HR',
@@ -5386,7 +5489,7 @@ async function routeRequest(req, res) {
       const existing = await prisma.announcement.findUnique({ where: { id: reportId } })
       if (!existing) { sendJson(res, 404, { success: false, message: 'Report not found' }); return }
       let parsed = {}
-      try { parsed = JSON.parse(existing.content) } catch {}
+      try { parsed = JSON.parse(existing.content) } catch { }
       // Support multiple replies
       if (!parsed.replies) parsed.replies = []
       parsed.replies.push({ text: body.reply, from: actor.name || 'Admin', at: new Date().toISOString() })
@@ -6356,7 +6459,7 @@ async function routeRequest(req, res) {
 
         // Process and compress image using Jimp
         const image = await Jimp.read(req.file.buffer)
-        
+
         await image
           .resize(400, Jimp.AUTO) // Scale down to width of 400px, keeping ratio
           .quality(75) // Reduce quality for compression
@@ -6424,7 +6527,7 @@ async function routeRequest(req, res) {
 
       // Non-blocking sync to Firebase/Supabase for permanent accounts when external auth is configured
       if (!actor.isTemporary) {
-        syncPassword(updatedUser.email, newPassword, 'crm').catch(() => {})
+        syncPassword(updatedUser.email, newPassword, 'crm').catch(() => { })
       }
 
       // Issue fresh JWT token reflecting updated user state
@@ -6461,7 +6564,7 @@ async function routeRequest(req, res) {
     await prisma.user.update({
       where: { id: actor.id },
       data: { passwordHash: newHash, mustChangePassword: false },
-    }).catch(() => {})
+    }).catch(() => { })
     sendJson(res, 200, { success: true, message: 'Password updated in both CRM and mobile app', details: result })
     return
   }
@@ -6675,7 +6778,7 @@ async function routeRequest(req, res) {
       sendJson(res, 200, { success: true, deleted: true })
       return
     }
-    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => {})
+    await prisma.revenueTarget.delete({ where: { id: adminTargetDeleteMatch[1] } }).catch(() => { })
     sendJson(res, 200, { success: true, deleted: true })
     return
   }
@@ -6755,6 +6858,7 @@ async function routeRequest(req, res) {
   // ── Team Leader: Get Started Submissions attributed to this TL ─────────────
   if (req.method === 'GET' && path === '/api/team-leader/get-started-submissions') {
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
       const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const status = url.searchParams.get('status') || null
@@ -6826,6 +6930,7 @@ async function routeRequest(req, res) {
   if (req.method === 'PATCH' && tlGetStartedStatusMatch) {
     const submissionId = tlGetStartedStatusMatch[1]
     try {
+      await ensureGetStartedRegistrationColumn(prisma)
       const body = await readJsonBody(req)
       const newStatus = String(body.status || '').toUpperCase()
       if (!['PENDING', 'ONBOARDED'].includes(newStatus)) {
@@ -7080,11 +7185,15 @@ async function routeRequest(req, res) {
         student: true,
         course: true,
         salesperson: { select: { name: true } },
+        payments: { select: { paymentMode: true, dueDate: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        Sale: { select: { id: true, saleStatus: true } },
       },
       orderBy: { createdAt: 'desc' },
     })
     const students = enrollments.map(e => ({
       id: e.id,
+      enrollmentId: e.id,
+      courseId: e.courseId,
       studentCode: e.student.studentCode || null,
       name: e.student.name,
       email: e.student.email,
@@ -7094,6 +7203,7 @@ async function routeRequest(req, res) {
       program: e.student.program || e.course.category || '',
       place: e.student.place || '',
       collegeName: e.student.collegeName || '',
+      salespersonId: e.salespersonId,
       assignedMember: e.salesperson.name,
       middleDrop: e.courseMode === 'middle_drop',
       refund: e.courseMode === 'refund',
@@ -7108,7 +7218,14 @@ async function routeRequest(req, res) {
         if (e.paymentStatus === 'PARTIAL' || (paid > 0 && paid < effective)) return 'partial'
         return 'pending'
       })(),
+      rawPaymentStatus: e.paymentStatus,
+      saleStatus: e.Sale?.[0]?.saleStatus || (e.paymentStatus === 'PAID' ? 'SUCCESS' : 'PARTIAL'),
+      paymentMode: e.payments?.[0]?.paymentMode || e.courseMode || 'offline',
+      courseMode: e.courseMode || 'offline',
+      dueDate: e.payments?.[0]?.dueDate || null,
+      courseStartDate: e.courseStartDate,
       enrolledAt: e.enrollmentDate,
+      enrollmentDate: e.enrollmentDate,
       amount: Number(e.totalCourseFee),
       paidAmount: Number(e.paidAmount),
       discount: Number(e.discount || 0),
@@ -7377,7 +7494,16 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/sales/my-students') {
     const middleDrop = url.searchParams.get('middleDrop') === 'true'
     const refund = url.searchParams.get('refund') === 'true'
-    sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop, refund }))
+    try {
+      sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop, refund }))
+    } catch (err) {
+      const { isDbConnectionError } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, { success: true, enrollments: [], _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -7413,6 +7539,24 @@ async function routeRequest(req, res) {
       if (process.env.NODE_ENV !== 'production') {
         const { addMockSalesMemberSale } = require('./services/mock-store')
         sendJson(res, 201, addMockSalesMemberSale(actor, body))
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
+  // List active sales records (scoped to role: Employee=own, TL/Manager=team, Admin=all)
+  if (req.method === 'GET' && path === '/api/sales/records') {
+    const month = url.searchParams.get('month') || null
+    const limit = url.searchParams.get('limit') || null
+    try {
+      sendJson(res, 200, await listSalesRecordsForActor(prisma, actor, { month, limit }))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, listMockSalesRecords } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, listMockSalesRecords(actor))
         return
       }
       sendJson(res, 500, { success: false, message: err.message })
@@ -7842,6 +7986,29 @@ async function routeRequest(req, res) {
     return
   }
 
+  const leadCallResponseMatch = path.match(/^\/api\/leads\/([^/]+)\/call-response$/)
+  if ((req.method === 'POST' || req.method === 'PATCH') && leadCallResponseMatch) {
+    const leadId = decodeURIComponent(leadCallResponseMatch[1])
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await recordLeadCallResponse(prisma, io, actor, leadId, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, recordMockLeadCallResponse } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = recordMockLeadCallResponse(actor, leadId, body)
+        if (mockRes.success && io) {
+          io.to('leads-room').emit('LEAD_UPDATED', mockRes.lead)
+          io.emit('LEAD_UPDATED', mockRes.lead)
+        }
+        sendJson(res, mockRes.statusCode || 200, mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
@@ -7855,7 +8022,8 @@ async function routeRequest(req, res) {
 
     try {
       const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
-      const [leads, leadGenEntries] = await Promise.all([
+      const { attachCounselorCodesIfUnmapped } = require('./services/lead-capture-service')
+      const [rawLeads, leadGenEntries] = await Promise.all([
         prisma.lead.findMany({
           where,
           take: 300,
@@ -7864,12 +8032,16 @@ async function routeRequest(req, res) {
         }),
         getLeadGenDirectory(prisma),
       ])
+      const leads = await attachCounselorCodesIfUnmapped(prisma, rawLeads)
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => enrichLeadWithSla({
-          ...l,
-          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-        })),
+        leads: leads.map(l => {
+          const attrCode = getLeadAttributionCode(l)
+          return enrichLeadWithSla({
+            ...l,
+            leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+          })
+        }),
       })
     } catch {
       const { getMockLeads } = require('./services/mock-store')
@@ -8021,13 +8193,14 @@ async function routeRequest(req, res) {
     const dateParam = url.searchParams.get('date')
     try {
       const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
+      const { attachCounselorCodesIfUnmapped } = require('./services/lead-capture-service')
       const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
       const dateWhere = dateParam
         ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
         : {}
       const scopeConditions = [{ assignedToId: actor.id }]
       if (team?.id) scopeConditions.push({ teamId: team.id })
-      const [leads, leadGenEntries] = await Promise.all([
+      const [rawLeads, leadGenEntries] = await Promise.all([
         prisma.lead.findMany({
           where: {
             ...dateWhere,
@@ -8040,12 +8213,16 @@ async function routeRequest(req, res) {
         }),
         getLeadGenDirectory(prisma),
       ])
+      const leads = await attachCounselorCodesIfUnmapped(prisma, rawLeads)
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => enrichLeadWithSla({
-          ...l,
-          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-        })),
+        leads: leads.map(l => {
+          const attrCode = getLeadAttributionCode(l)
+          return enrichLeadWithSla({
+            ...l,
+            leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+          })
+        }),
       })
     } catch (err) {
       const { isDbConnectionError, getMockLeads, MOCK_TEAMS } = require('./services/mock-store')
@@ -8694,10 +8871,23 @@ async function routeRequest(req, res) {
       return
     }
 
-    // PATCH /api/mobile/sales/leads/:id — update own lead status
+    // PATCH /api/mobile/sales/leads/:id — update own lead status / callResponse
     const mobileSalesLeadMatch = path.match(/^\/api\/mobile\/sales\/leads\/([^/]+)$/)
     if (req.method === 'PATCH' && mobileSalesLeadMatch) {
       const body = await readJsonBody(req)
+      if (body.callResponse) {
+        try {
+          const resObj = await recordLeadCallResponse(prisma, io, mobileActor, mobileSalesLeadMatch[1], {
+            callResponse: body.callResponse,
+            note: body.note || body.lastCallNote || body.notes || '',
+            callbackScheduledAt: body.callbackScheduledAt || null,
+          })
+          sendJson(res, 200, resObj)
+        } catch (err) {
+          sendJson(res, err.statusCode || 400, { success: false, message: err.message })
+        }
+        return
+      }
       const lead = await prisma.lead.findFirst({
         where: { id: mobileSalesLeadMatch[1], assignedToId: mobileActor.id },
       })
@@ -9462,9 +9652,55 @@ displayNamespace.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`[Socket.IO Display] Display ${socket.displayId} disconnected`)
-    markDisplayOffline(prisma, socket.displayToken).catch(() => {})
+    markDisplayOffline(prisma, socket.displayToken).catch(() => { })
   })
 })
+
+async function broadcastIncomingLead(rawLeadInput, notificationTitle) {
+  if (!rawLeadInput || !io) return
+  try {
+    const fullLead = await prisma.lead.findUnique({
+      where: { id: rawLeadInput.id },
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true, role: true } },
+        team: { select: { id: true, name: true, teamLeader: { select: { id: true, name: true, email: true } } } },
+        courseInterested: { select: { id: true, name: true } },
+      },
+    }).catch(() => null)
+
+    const mergedRaw = fullLead ? { ...fullLead, counselorCode: fullLead.counselorCode || rawLeadInput.counselorCode || null } : rawLeadInput
+    const attrCode = getLeadAttributionCode(mergedRaw)
+    let leadToBroadcast = mergedRaw
+    try {
+      const { resolveLeadGenAsync } = require('./services/lead-gen-directory')
+      leadToBroadcast = {
+        ...mergedRaw,
+        leadGen: attrCode
+          ? (rawLeadInput.leadGen || await resolveLeadGenAsync(prisma, attrCode))
+          : (rawLeadInput.leadGen || null),
+      }
+    } catch (_) {
+      leadToBroadcast = mergedRaw
+    }
+
+    if (leadToBroadcast) {
+      io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
+      io.emit('NEW_LEAD', leadToBroadcast)
+      console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
+      if (notificationTitle) {
+        void notifyLeadersAndAdmins(prisma, io, {
+          type: 'NEW_LEAD',
+          title: notificationTitle,
+          message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
+          linkUrl: '/manager/leads',
+          metadata: { leadId: leadToBroadcast.id },
+        }).catch(() => { })
+      }
+    }
+  } catch (broadcastErr) {
+    console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
+  }
+}
 
 // ── Helper: Emit SALE_CREATED to all connected displays ──────────────────────
 function emitSaleToDisplays(salePayload) {
@@ -9476,6 +9712,9 @@ function emitSaleToDisplays(salePayload) {
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
+  ensureLeadCounselorColumn(prisma).catch(err => {
+    console.warn('[lead-capture] Deferred schema ensure:', err.message)
+  })
   ensureCrmGovernanceSchema(prisma).catch(err => {
     console.warn('[crm-governance] Deferred schema ensure:', err.message)
   })

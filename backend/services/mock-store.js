@@ -305,10 +305,13 @@ function getMockLeads() {
   const { resolveLeadGen } = require('./lead-gen-directory')
   const { enrichLeadWithSla } = require('./lead-governance-service')
   const entries = getMockLeadGenDirectory()
-  return MOCK_LEADS.map(l => enrichLeadWithSla({
-    ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, entries) : null,
-  }))
+  return MOCK_LEADS.map(l => {
+    const attrCode = l.counselorCode || (l.source === 'crm_lead_form' ? null : l.referralCode)
+    return enrichLeadWithSla({
+      ...l,
+      leadGen: attrCode ? resolveLeadGen(attrCode, entries) : null,
+    })
+  })
 }
 
 function addMockLead(data) {
@@ -316,13 +319,25 @@ function addMockLead(data) {
     id: 'lead-mock-' + Date.now(),
     name: data.name || 'Unknown',
     email: data.email || null,
+    personalEmail: data.personalEmail || null,
     mobile: data.mobile || data.phone || '',
+    whatsappNumber: data.whatsappNumber || null,
     source: data.source || 'google_form',
     status: data.status || 'NEW',
     collegeName: data.collegeName || null,
     branchDepartment: data.branchDepartment || null,
     yearOfStudy: data.yearOfStudy || null,
+    interestedDomains: data.interestedDomains || null,
+    preferredLanguages: data.preferredLanguages || null,
+    crName: data.crName || null,
+    crNumber: data.crNumber || null,
+    referFriends: data.referFriends || null,
     referralCode: data.referralCode || null,
+    counselorCode: data.counselorCode || null,
+    callResponse: data.callResponse || null,
+    lastCallAt: data.lastCallAt || null,
+    callAttempts: Number(data.callAttempts || 0),
+    lastCallNote: data.lastCallNote || null,
     courseInterestedId: data.courseInterestedId || 'course-01',
     courseInterested: MOCK_COURSES.find((c) => c.id === data.courseInterestedId) || { id: 'course-01', name: 'Full Stack Web Development' },
     assignedToId: data.assignedToId || null,
@@ -335,9 +350,10 @@ function addMockLead(data) {
   MOCK_LEADS.unshift(newLead)
   const { resolveLeadGen } = require('./lead-gen-directory')
   const entries = getMockLeadGenDirectory()
+  const attrCode = newLead.counselorCode || (newLead.source === 'crm_lead_form' ? null : newLead.referralCode)
   return {
     ...newLead,
-    leadGen: newLead.referralCode ? resolveLeadGen(newLead.referralCode, entries) : null,
+    leadGen: attrCode ? resolveLeadGen(attrCode, entries) : null,
   }
 }
 
@@ -410,7 +426,7 @@ function getMockLeadGenDashboard(actor, options = {}) {
   const config = getLeadGenConfig()
   const allEntries = getMockLeadGenDirectory()
   const members = allEntries.filter(m => !m.isTeamLeader)
-  const enriched = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  const enriched = getMockLeads().filter(l => l.counselorCode || l.referralCode || l.source === 'google_form' || l.source === 'crm_lead_form')
   const now = new Date()
   const codeStats = {}
   for (const e of allEntries) codeStats[e.code] = { today: 0, month: 0, total: 0 }
@@ -507,11 +523,11 @@ function getMockLeadGenDashboard(actor, options = {}) {
 function getMockLeadGenLeads(options = {}) {
   const { employeeCode, employee, search } = options
   const target = String(employeeCode || employee || '').trim()
-  let leads = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  let leads = getMockLeads().filter(l => l.counselorCode || l.referralCode || l.source === 'google_form' || l.source === 'crm_lead_form')
   if (target === '__direct__') {
-    leads = leads.filter(l => !l.referralCode && !l.leadGen)
+    leads = leads.filter(l => !l.counselorCode && !l.leadGen && (l.source === 'crm_lead_form' || !l.referralCode))
   } else if (target && target !== 'all') {
-    leads = leads.filter(l => (l.leadGen?.code || l.referralCode || '').toUpperCase().includes(target.toUpperCase()))
+    leads = leads.filter(l => (l.leadGen?.code || l.counselorCode || l.referralCode || '').toUpperCase().includes(target.toUpperCase()))
   }
   if (search) {
     const q = String(search).toLowerCase()
@@ -552,11 +568,11 @@ function getMockManagerLeads(options = {}) {
   else if (status === 'ASSIGNED') leads = leads.filter(l => Boolean(l.teamId || l.assignedToId))
   else if (status && status !== 'all') leads = leads.filter(l => l.status === status)
   if (referralCode && referralCode !== 'all') {
-    leads = leads.filter(l => (l.referralCode || l.leadGen?.code || '').toUpperCase().includes(referralCode.toUpperCase()))
+    leads = leads.filter(l => (l.counselorCode || l.referralCode || l.leadGen?.code || '').toUpperCase().includes(referralCode.toUpperCase()))
   }
   if (search) {
     const q = String(search).toLowerCase()
-    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q))
+    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q) || (l.counselorCode || '').toLowerCase().includes(q))
   }
   return { success: true, _mock: true, count: leads.length, leads, leadGenList: getMockLeadGenDirectory() }
 }
@@ -567,7 +583,7 @@ function getMockDashboardData() {
   const newLeads = leads.filter((l) => l.status === 'NEW').length
   const convertedLeads = leads.filter((l) => l.status === 'CONVERTED').length
   const unassignedLeads = leads.filter((l) => !l.assignedToId && !l.teamId).length
-  const googleFormsLeads = leads.filter((l) => l.source === 'google_form').length
+  const googleFormsLeads = leads.filter((l) => l.source === 'google_form' || l.source === 'crm_lead_form').length
 
   return {
     _mock: true,
@@ -1383,6 +1399,76 @@ function addMockLeadNoteActivity(actor, leadId, { note = '', outcome = '', nextS
   return listMockLeadActivities(leadId)
 }
 
+function recordMockLeadCallResponse(actor, leadId, { callResponse, note = '', callbackScheduledAt = null } = {}) {
+  const { normalizeCallResponseMeta, CALL_RESPONSE_OPTIONS, enrichLeadWithSla } = require('./lead-governance-service')
+  const meta = normalizeCallResponseMeta(callResponse)
+  if (!meta) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: `Invalid call response. Must be one of: ${CALL_RESPONSE_OPTIONS.map(o => o.label).join(', ')}`,
+    }
+  }
+  const cleanNote = String(note || '').trim()
+  if (meta.requiresNote && !cleanNote) {
+    return { success: false, statusCode: 400, message: `Please enter a short note/reason when marking "${meta.label}".` }
+  }
+  let parsedCb = null
+  if (meta.requiresCallback) {
+    if (!callbackScheduledAt) {
+      return { success: false, statusCode: 400, message: 'Please select a callback Date & Time for "Call Back Later".' }
+    }
+    parsedCb = new Date(callbackScheduledAt)
+    if (Number.isNaN(parsedCb.getTime())) {
+      return { success: false, statusCode: 400, message: 'Invalid callback Date & Time format.' }
+    }
+  }
+  const lead = MOCK_LEADS.find(l => l.id === leadId)
+  if (!lead) return { success: false, statusCode: 404, message: 'Lead not found' }
+
+  const nowIso = new Date().toISOString()
+  const nextAttempts = Number(lead.callAttempts || 0) + 1
+  const prevStatus = lead.status || 'NEW'
+  let nextStatus = prevStatus
+  if (meta.key === 'CALL_PICKED' && prevStatus === 'NEW') nextStatus = 'CONNECTED'
+  else if (meta.key === 'INTERESTED' && (prevStatus === 'NEW' || prevStatus === 'CONNECTED')) nextStatus = 'INTERESTED'
+  else if (meta.key === 'PAID') nextStatus = 'CONVERTED'
+
+  lead.callResponse = meta.key
+  lead.lastCallAt = nowIso
+  lead.callAttempts = nextAttempts
+  lead.lastCallNote = cleanNote || lead.lastCallNote || null
+  lead.status = nextStatus
+  lead.updatedAt = nowIso
+
+  pushMockLeadActivity({
+    leadId,
+    type: 'CALL_RESPONSE',
+    title: `Attempt #${nextAttempts} — ${meta.label}`,
+    description: cleanNote || (parsedCb ? `Callback scheduled for ${parsedCb.toLocaleString('en-IN')}` : null),
+    actor,
+    metadata: { callResponse: meta.key, attempt: nextAttempts, callbackScheduledAt: parsedCb ? parsedCb.toISOString() : null },
+  })
+  let createdCallback = null
+  if (meta.key === 'CALL_BACK_LATER' && parsedCb) {
+    try {
+      const { createCallback } = require('./callback-service')
+      const targetUserId = lead.assignedToId || actor?.id
+      if (targetUserId) {
+        Promise.resolve(
+          createCallback(null, targetUserId, {
+            leadId,
+            scheduledAt: parsedCb.toISOString(),
+            note: cleanNote || `Call Back Later (${actor?.name || 'Counselor'})`,
+          })
+        ).then(r => { createdCallback = r?.callback || null }).catch(() => {})
+      }
+    } catch {}
+  }
+  const tl = listMockLeadActivities(leadId)
+  return { success: true, _mock: true, lead: enrichLeadWithSla(lead), callback: createdCallback, activities: tl.activities || [] }
+}
+
 function listMockDuplicateLeads() {
   const { normalizePhone10, normalizeEmailClean, enrichLeadWithSla } = require('./lead-governance-service')
   const byKey = new Map()
@@ -1414,7 +1500,7 @@ function mergeMockLeads(actor, { primaryLeadId, duplicateLeadIds = [] } = {}) {
   return { success: true, _mock: true, primaryLeadId, mergedCount: dupSet.size }
 }
 
-function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true } = {}) {
+function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true, allowLeadershipWhenPaid = false } = {}) {
   const role = String(actor?.role || '').trim().toUpperCase()
   if (!['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
     return { error: { success: false, statusCode: 403, message: 'Forbidden: insufficient role' } }
@@ -1424,12 +1510,14 @@ function resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid = true } =
   if (!sale && !payment) return { error: { success: false, statusCode: 404, message: 'Sale record not found' } }
   const ownerId = sale?.salespersonId || payment?.salespersonId || null
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
+  const isLeadership = isAdmin || role === 'TEAM_LEADER' || role === 'MANAGER'
   if (role === 'SALES_MEMBER' && ownerId && actor?.id && ownerId !== actor.id) {
     return { error: { success: false, statusCode: 403, message: 'Forbidden: you can only modify your own sales' } }
   }
   const paidAmount = Number(sale?.paidAmount ?? payment?.enrollmentPaidAmount ?? payment?.amountPaid ?? 0)
   const isPaid = paidAmount > 0 || String(sale?.saleStatus || '').toUpperCase() === 'SUCCESS' || String(sale?.paymentStatus || '').toUpperCase() === 'PAID'
-  if ((!isAdmin || !allowAdminsWhenPaid) && isPaid) {
+  const canModifyPaid = allowLeadershipWhenPaid ? isLeadership : (isAdmin && allowAdminsWhenPaid)
+  if (!canModifyPaid && isPaid) {
     return { error: { success: false, statusCode: 400, message: 'Verified or paid sales cannot be modified by sales members.' } }
   }
   return { sale, payment, enrollmentId: sale?.enrollmentId || payment?.enrollmentId || null }
@@ -1481,6 +1569,40 @@ function restoreMockCancelledSale(actor, recordId) {
   return { success: true, _mock: true, restoredEnrollmentId: enrollmentId, message: 'Sale record restored successfully' }
 }
 
+function listMockSalesRecords(actor) {
+  const role = String(actor?.role || '').toUpperCase()
+  const rows = MOCK_SALES_RECORDS.filter(s => !s.isCancelled && (role !== 'SALES_MEMBER' || s.salespersonId === actor?.id))
+  return {
+    success: true,
+    _mock: true,
+    salesRecords: rows.map(s => ({
+      id: s.id,
+      enrollmentId: s.enrollmentId,
+      courseId: s.courseId,
+      studentName: s.studentName,
+      studentMobile: s.studentMobile || '',
+      studentEmail: s.studentEmail || '',
+      courseName: s.courseName,
+      salespersonId: s.salespersonId,
+      salespersonName: 'Demo Employee',
+      teamId: null,
+      teamName: null,
+      totalCourseFee: Number(s.totalCourseFee ?? s.amount ?? 0),
+      discount: Number(s.discount || 0),
+      discountPct: Number(s.discountPct || 0),
+      discountApprovalStatus: s.discountApprovalStatus || 'NONE',
+      paymentMode: s.paymentMode || 'offline',
+      amount: Number(s.amount || 0),
+      paidAmount: Number(s.paidAmount || 0),
+      pendingAmount: Number(s.pendingAmount ?? s.amount ?? 0),
+      saleStatus: s.saleStatus || 'PARTIAL',
+      paymentStatus: s.paymentStatus || 'PENDING',
+      enrollmentDate: s.enrollmentDate || s.createdAt,
+      createdAt: s.createdAt,
+    })),
+  }
+}
+
 function listMockCancelledSales(actor) {
   const role = String(actor?.role || '').toUpperCase()
   const rows = MOCK_SALES_RECORDS.filter(s => s.isCancelled && (role !== 'SALES_MEMBER' || s.salespersonId === actor?.id))
@@ -1506,7 +1628,7 @@ function listMockCancelledSales(actor) {
 }
 
 function editMockSalesMemberSale(actor, recordId, body = {}) {
-  const { error, sale, payment, enrollmentId } = resolveMockSaleAccess(actor, recordId, { allowAdminsWhenPaid: false })
+  const { error, sale, payment, enrollmentId } = resolveMockSaleAccess(actor, recordId, { allowLeadershipWhenPaid: true })
   if (error) return error
   const { computeDiscountPct, getDiscountApprovalThresholdPct } = require('./crm-governance-service')
   const course = (body.courseId && MOCK_COURSES.find(c => c.id === body.courseId)) || (body.courseName && MOCK_COURSES.find(c => c.name.toLowerCase() === String(body.courseName).toLowerCase())) || null
@@ -1515,18 +1637,41 @@ function editMockSalesMemberSale(actor, recordId, body = {}) {
   const netFee = Math.max(0, totalFee - discount)
   const discountPct = computeDiscountPct(totalFee, discount)
   const role = String(actor?.role || '').toUpperCase()
+  const isLeadership = ['TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role)
   const status = discountPct <= 0 ? 'NONE' : (discountPct > getDiscountApprovalThresholdPct() && role === 'SALES_MEMBER' ? 'PENDING' : 'APPROVED')
+  const rawStatus = String(body.paymentStatus || body.status || '').trim().toUpperCase()
+  let nextPaid = Number(sale?.paidAmount || 0)
+  let nextPending = Math.max(0, netFee - nextPaid)
+  let nextEnrollmentStatus = sale?.paymentStatus || 'PENDING'
+  let nextSaleStatus = sale?.saleStatus || 'PARTIAL'
+  if (rawStatus && isLeadership) {
+    if (rawStatus === 'PENDING') { nextPaid = 0; nextPending = netFee; nextEnrollmentStatus = 'PENDING'; nextSaleStatus = 'PARTIAL' }
+    else if (rawStatus === 'PARTIAL' || rawStatus === 'PARTIALLY_COMPLETED') {
+      nextPaid = Number(body.paidAmount || nextPaid || 0)
+      nextPending = Math.max(0, netFee - nextPaid)
+      nextEnrollmentStatus = 'PARTIAL'; nextSaleStatus = 'PARTIAL'
+    } else if (rawStatus === 'COMPLETED' || rawStatus === 'PAID') {
+      nextPaid = netFee; nextPending = 0; nextEnrollmentStatus = 'PAID'; nextSaleStatus = 'PARTIAL'
+    } else if (rawStatus === 'VERIFIED' || rawStatus === 'SUCCESS') {
+      nextPaid = netFee; nextPending = 0; nextEnrollmentStatus = 'PAID'; nextSaleStatus = 'SUCCESS'
+    }
+  }
+  const nextDate = body.enrollmentDate || body.registrationDate
   if (sale) {
     if (body.name || body.studentName) sale.studentName = String(body.name || body.studentName).trim()
     if (body.phone || body.mobile) sale.studentMobile = String(body.phone || body.mobile).replace(/\D/g, '').slice(-10)
     if (body.email !== undefined) sale.studentEmail = String(body.email || '').trim().toLowerCase()
     if (course) { sale.courseId = course.id; sale.courseName = course.name }
+    if (nextDate) sale.enrollmentDate = nextDate
     sale.totalCourseFee = totalFee
     sale.discount = discount
     sale.discountPct = discountPct
     sale.discountApprovalStatus = status
     sale.amount = netFee
-    sale.pendingAmount = netFee
+    sale.paidAmount = nextPaid
+    sale.pendingAmount = nextPending
+    sale.paymentStatus = nextEnrollmentStatus
+    sale.saleStatus = nextSaleStatus
   }
   if (payment) {
     if (sale) {
@@ -1537,11 +1682,15 @@ function editMockSalesMemberSale(actor, recordId, body = {}) {
     payment.discount = discount
     payment.discountPct = discountPct
     payment.discountApprovalStatus = status
-    payment.dueAmount = netFee
-    payment.enrollmentPendingAmount = netFee
+    payment.amountPaid = nextPaid
+    payment.enrollmentPaidAmount = nextPaid
+    payment.dueAmount = nextPending
+    payment.enrollmentPendingAmount = nextPending
+    payment.paymentStatus = nextEnrollmentStatus === 'PAID' ? 'PAID' : 'CREATED'
+    payment.saleStatus = nextSaleStatus
   }
-  pushMockAuditLog({ action: 'EDIT_SALE', entityType: 'ENROLLMENT', entityId: enrollmentId || recordId, actor, reason: 'Updated pending sale details' })
-  return { success: true, _mock: true, enrollmentId, discountPct, discountApprovalStatus: status }
+  pushMockAuditLog({ action: 'EDIT_SALE', entityType: 'ENROLLMENT', entityId: enrollmentId || recordId, actor, reason: 'Updated sale / registration details' })
+  return { success: true, _mock: true, enrollmentId, discountPct, discountApprovalStatus: status, paymentStatus: nextEnrollmentStatus, saleStatus: nextSaleStatus }
 }
 
 function listMockDiscountApprovals() {
@@ -1592,6 +1741,7 @@ module.exports = {
   findMockUserByEmail,
   findMockUserById,
   isValidMockPassword,
+  getMockLeadGenDirectory,
   getMockLeads,
   addMockLead,
   assignMockLeads,
@@ -1608,6 +1758,7 @@ module.exports = {
   cancelMockSalesMemberSale,
   restoreMockCancelledSale,
   listMockCancelledSales,
+  listMockSalesRecords,
   editMockSalesMemberSale,
   listMockDiscountApprovals,
   reviewMockDiscountDecision,
@@ -1616,6 +1767,7 @@ module.exports = {
   markMockCrmNotificationsRead,
   listMockLeadActivities,
   addMockLeadNoteActivity,
+  recordMockLeadCallResponse,
   listMockDuplicateLeads,
   mergeMockLeads,
   pushMockNotification,

@@ -4,15 +4,19 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Search, RefreshCw, GraduationCap, Users, Phone, Mail, MapPin, Building, Plus } from 'lucide-react'
+import { Search, RefreshCw, GraduationCap, Users, Phone, Mail, MapPin, Building, Plus, Pencil } from 'lucide-react'
 import { AnimatedDownloadButton } from '@/components/ui/animated-download-button'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
 import { formatCurrency } from '@/lib/utils'
 import { authFetch } from '@/lib/auth'
 import { useToast, ToastContainer } from '@/components/ui/toast'
+import { AddSaleModal } from '@/components/employee-dashboard/add-sale-modal'
+import { getSaleWorkflowLabel, getSaleWorkflowStatus, type SaleDeletionRecord } from '@/lib/sales-api'
 
 interface StudentRow {
   id: string
+  enrollmentId?: string
+  courseId?: string
   studentCode: string | null
   name: string
   email: string
@@ -22,8 +26,15 @@ interface StudentRow {
   program: string
   place: string
   collegeName: string
+  courseStartDate?: string
+  courseMode?: string
+  dueDate?: string | null
+  salespersonId?: string
   assignedMember: string
-  paymentStatus: 'paid' | 'pending' | 'partial'
+  paymentStatus: 'paid' | 'partial' | 'pending'
+  rawPaymentStatus?: string
+  saleStatus?: string
+  paymentMode?: string
   enrolledAt: string
   amount: number
   paidAmount: number
@@ -45,7 +56,9 @@ export function TLStudents({
   const [students, setStudents] = useState<StudentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null)
+  const [editingSale, setEditingSale] = useState<SaleDeletionRecord | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const canEditStudents = fetchEndpoint === '/team-leader/students'
   const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', courseName: '', duration: '', program: '', place: '', collegeName: '', batch: '', amount: '', pendingAmount: '', discount: '', paymentMode: 'online' as 'online' | 'offline' | 'job_assistance', salespersonId: '', enrollmentDate: '' })
   const [addSubmitting, setAddSubmitting] = useState(false)
   const [courses, setCourses] = useState<{ id: string; name: string; price: number; category: string }[]>([])
@@ -79,6 +92,8 @@ export function TLStudents({
         // /sales/my-students returns formatEnrollment shape {studentName, studentEmail, studentMobile, ...}
         const rows = (data.students || []).map((s: any) => ({
           id:            s.id,
+          enrollmentId:  s.enrollmentId ?? s.id,
+          courseId:      s.courseId ?? '',
           studentCode:   s.studentCode ?? null,
           name:          s.name ?? s.studentName ?? '',
           email:         s.email ?? s.studentEmail ?? '',
@@ -92,6 +107,13 @@ export function TLStudents({
           middleDrop:    s.middleDrop ?? false,
           refund:        s.refund ?? false,
           refundAmount:  s.refundAmount ?? 0,
+          rawPaymentStatus: s.rawPaymentStatus ?? (typeof s.paymentStatus === 'string' ? s.paymentStatus.toUpperCase() : 'PENDING'),
+          saleStatus:    s.saleStatus ?? undefined,
+          paymentMode:   s.paymentMode ?? 'offline',
+          courseStartDate: s.courseStartDate ?? undefined,
+          courseMode:    s.courseMode ?? 'offline',
+          dueDate:       s.dueDate ?? null,
+          salespersonId: s.salespersonId ?? '',
           paymentStatus: (() => {
             const total = s.amount ?? s.totalCourseFee ?? 0
             const paid = s.paidAmount ?? 0
@@ -178,6 +200,34 @@ export function TLStudents({
       }
     } catch (e) { addToast({ title: 'Error', description: 'Network error.', type: 'error' }) }
     finally { setAddSubmitting(false) }
+  }
+
+  function openEditStudent(s: StudentRow) {
+    setEditingSale({
+      id: s.enrollmentId || s.id,
+      enrollmentId: s.enrollmentId || s.id,
+      courseId: s.courseId || '',
+      studentCode: s.studentCode,
+      studentName: s.name,
+      studentMobile: s.phone,
+      studentEmail: s.email,
+      courseName: s.courseName,
+      program: s.program,
+      duration: s.duration,
+      courseStartDate: s.courseStartDate,
+      courseMode: s.courseMode || 'offline',
+      salespersonId: s.salespersonId,
+      salespersonName: s.assignedMember,
+      totalCourseFee: Number(s.amount || 0),
+      discount: Number(s.discount || 0),
+      paymentMode: s.paymentMode || 'offline',
+      dueDate: s.dueDate,
+      amount: Math.max(0, Number(s.amount || 0) - Number(s.discount || 0)),
+      paidAmount: Number(s.paidAmount || 0),
+      saleStatus: s.saleStatus,
+      paymentStatus: s.rawPaymentStatus || s.paymentStatus?.toUpperCase(),
+      enrollmentDate: s.enrolledAt,
+    })
   }
 
   return (
@@ -270,13 +320,22 @@ export function TLStudents({
               <table className="w-full min-w-[1000px]">
                 <thead className="bg-gray-50">
                   <tr>
-                    {['ID','Name','Email','Phone','Course','Duration','Program','Place','College','Assigned To','Payment','Amount','Paid','Pending'].map(h => (
-                      <th key={h} className="py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase text-left whitespace-nowrap">{h}</th>
+                    {[
+                      'ID', 'Name', 'Email', 'Phone', 'Course', 'Duration', 'Program', 'Place', 'College', 'Assigned To', 'Reg. Date', 'Payment', 'Amount', 'Paid', 'Pending',
+                      ...(canEditStudents ? ['Action'] : []),
+                    ].map(h => (
+                      <th key={h} className={`py-3 px-3 text-[10px] font-semibold text-gray-500 uppercase whitespace-nowrap ${h === 'Action' ? 'text-right' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {paginated.map(s => (
+                  {paginated.map(s => {
+                    const wfStatus = getSaleWorkflowStatus({
+                      saleStatus: s.saleStatus,
+                      paymentStatus: s.rawPaymentStatus || s.paymentStatus?.toUpperCase(),
+                      paidAmount: s.paidAmount,
+                    })
+                    return (
                     <tr key={s.id} className="hover:bg-gray-50/50 cursor-pointer" onClick={() => setSelectedStudent(s)}>
                       <td className="py-3 px-3 text-xs font-mono font-bold text-orange-600">
                         {s.studentCode
@@ -293,9 +352,19 @@ export function TLStudents({
                       <td className="py-3 px-3 text-xs text-gray-600">{s.place || '—'}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.collegeName || '—'}</td>
                       <td className="py-3 px-3 text-xs text-gray-600">{s.assignedMember}</td>
+                      <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">
+                        {s.enrolledAt ? new Date(s.enrolledAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                      </td>
                       <td className="py-3 px-3">
-                        <Badge className={`text-[10px] border-0 ${(s as any).refund ? 'bg-emerald-50 text-emerald-700' : (s as any).middleDrop ? 'bg-red-50 text-red-700' : s.paymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-700' : s.paymentStatus === 'pending' ? 'bg-yellow-50 text-yellow-700' : 'bg-blue-50 text-blue-700'}`}>
-                          {(s as any).refund ? 'refunded & paid' : (s as any).middleDrop ? 'middle drop' : s.paymentStatus}
+                        <Badge className={`text-[10px] border-0 ${
+                          (s as any).refund ? 'bg-emerald-50 text-emerald-700' :
+                          (s as any).middleDrop ? 'bg-red-50 text-red-700' :
+                          wfStatus === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700' :
+                          wfStatus === 'COMPLETED' ? 'bg-blue-50 text-blue-700' :
+                          wfStatus === 'PARTIAL' ? 'bg-indigo-50 text-indigo-700' :
+                          'bg-yellow-50 text-yellow-700'
+                        }`}>
+                          {(s as any).refund ? 'refunded & paid' : (s as any).middleDrop ? 'middle drop' : getSaleWorkflowLabel(wfStatus)}
                         </Badge>
                       </td>
                       <td className="py-3 px-3 text-sm font-semibold text-gray-900">{formatCurrency(s.amount - s.discount)}</td>
@@ -305,8 +374,21 @@ export function TLStudents({
                           ? <span className="text-purple-600 text-xs">−{formatCurrency((s as any).refundAmount || 0)} <span className="text-gray-400">refunded</span></span>
                           : (s as any).middleDrop ? <span className="text-gray-400 text-xs">—</span> : formatCurrency(Math.max(s.amount - s.paidAmount - s.discount, 0))}
                       </td>
+                      {canEditStudents && (
+                        <td className="py-3 px-3 text-right" onClick={e => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => openEditStudent(s)}
+                            title="Edit student & payment status"
+                            aria-label={`Edit ${s.name}`}
+                            className="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
             </div>
@@ -372,9 +454,26 @@ export function TLStudents({
                   <p className="text-lg font-bold text-gray-900">{formatCurrency(selectedStudent.amount)}</p>
                 </div>
                 <Badge className={`text-xs ${selectedStudent.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-700' : selectedStudent.paymentStatus === 'pending' ? 'bg-yellow-100 text-yellow-700' : 'bg-blue-100 text-blue-700'}`}>
-                  {selectedStudent.paymentStatus.toUpperCase()}
+                  {getSaleWorkflowLabel(getSaleWorkflowStatus({
+                    saleStatus: selectedStudent.saleStatus,
+                    paymentStatus: selectedStudent.rawPaymentStatus || selectedStudent.paymentStatus?.toUpperCase(),
+                    paidAmount: selectedStudent.paidAmount,
+                  }))}
                 </Badge>
               </div>
+              {canEditStudents && (
+                <Button
+                  className="w-full bg-orange-500 hover:bg-orange-600 text-white"
+                  onClick={() => {
+                    const target = selectedStudent
+                    setSelectedStudent(null)
+                    openEditStudent(target)
+                  }}
+                >
+                  <Pencil className="w-4 h-4 mr-2" />
+                  Edit Student / Payment Status
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -496,6 +595,13 @@ export function TLStudents({
           </div>
         </div>
       )}
+
+      <AddSaleModal
+        open={Boolean(editingSale)}
+        initialSale={editingSale}
+        onClose={() => setEditingSale(null)}
+        onSuccess={() => { void fetchStudents() }}
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

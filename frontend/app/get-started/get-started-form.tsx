@@ -63,6 +63,7 @@ export function GetStartedForm({ referredByTlId, referredByTlName, verificationW
     totalFee: '',
     executiveName: '',
     referFriends: '',
+    registrationDate: '',
     pendingPaymentDate: '',
   })
   const [paymentFile, setPaymentFile] = useState<File | null>(null)
@@ -137,7 +138,9 @@ export function GetStartedForm({ referredByTlId, referredByTlName, verificationW
       if (!formData.amountPaid.trim()) return 'Amount paid is required'
       if (!formData.totalFee.trim()) return 'Total fee is required'
       if (!paymentFile) return 'Payment screenshot is required'
+      if (!formData.registrationDate) return 'Registration date is required'
       if (!formData.pendingPaymentDate) return 'Pending payment date is required'
+      if (formData.registrationDate > formData.pendingPaymentDate) return 'Registration date must be on or before pending payment date'
       if (!formData.executiveName.trim()) return 'Executive name is required'
       if (!formData.referFriends.trim()) return 'Please provide referral details'
     }
@@ -438,9 +441,28 @@ export function GetStartedForm({ referredByTlId, referredByTlName, verificationW
                   </div>
                 </Field>
 
-                <Field label="Pending Payment Date" required>
-                  <input type="date" name="pendingPaymentDate" value={formData.pendingPaymentDate} onChange={handleChange} className="fi" />
-                </Field>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="Registration Date" required>
+                    <input
+                      type="date"
+                      name="registrationDate"
+                      value={formData.registrationDate}
+                      max={formData.pendingPaymentDate || undefined}
+                      onChange={handleChange}
+                      className="fi"
+                    />
+                  </Field>
+                  <Field label="Pending Payment Date" required>
+                    <input
+                      type="date"
+                      name="pendingPaymentDate"
+                      value={formData.pendingPaymentDate}
+                      min={formData.registrationDate || undefined}
+                      onChange={handleChange}
+                      className="fi"
+                    />
+                  </Field>
+                </div>
 
                 <Field label="Executive Name" required hint="Name of the Executive who assisted with registration">
                   <input type="text" name="executiveName" value={formData.executiveName} onChange={handleChange} placeholder="Enter executive name" className="fi" />

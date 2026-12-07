@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
 
 import { RecentTransaction } from '@/lib/admin-api'
+import { SalesRecordsPanel } from '@/components/sales/sales-records-panel'
 
 // ── Sales Calendar Component ──────────────────────────────────────────────────
 function SalesCalendar({ transactions }: { transactions: RecentTransaction[] }) {
@@ -510,6 +511,18 @@ export default function AdminDashboardPage() {
 
       {/* Sales Calendar */}
       {!loading && <SalesCalendar transactions={dashboard?.recentTransactions ?? []} />}
+
+      {/* Recent Sales Records */}
+      {!loading && (
+        <SalesRecordsPanel
+          title="Recent Sales Records"
+          subtitle="Edit or cancel pending sales before payment verification."
+          month={teamMonth || undefined}
+          limit={10}
+          onMutated={reload}
+          viewAllHref="/admin/sales"
+        />
+      )}
 
       {/* Quick nav */}
       <div>

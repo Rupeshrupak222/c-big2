@@ -3,6 +3,33 @@ const { ensureCrmGovernanceSchema, writeCrmAuditLog, createCrmNotification } = r
 
 const VALID_LEAD_STATUSES = ['NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST']
 
+const CALL_RESPONSE_OPTIONS = [
+  { key: 'CALL_PICKED', label: 'Call Picked' },
+  { key: 'NOT_PICKED', label: 'Not Picked' },
+  { key: 'BUSY', label: 'Busy' },
+  { key: 'CALL_BACK_LATER', label: 'Call Back Later', requiresCallback: true },
+  { key: 'PAID', label: 'Paid' },
+  { key: 'HOLD', label: 'Hold', requiresNote: true },
+  { key: 'WRONG_NUMBER', label: 'Wrong Number' },
+  { key: 'UNAVAILABLE', label: 'Unavailable' },
+  { key: 'NOT_INTERESTED', label: 'Not Interested' },
+  { key: 'REPEAT_LEAD', label: 'Repeat Lead' },
+  { key: 'JUNK_LEAD', label: 'Junk Lead' },
+  { key: 'FOLLOWUP', label: 'Followup' },
+  { key: 'INTERESTED', label: 'Interested' },
+]
+
+function normalizeCallResponseMeta(rawInput) {
+  const cleaned = String(rawInput || '').trim()
+  if (!cleaned) return null
+  const upperKey = cleaned.toUpperCase().replace(/[\s-]+/g, '_')
+  return (
+    CALL_RESPONSE_OPTIONS.find(o => o.key === upperKey) ||
+    CALL_RESPONSE_OPTIONS.find(o => o.label.toLowerCase() === cleaned.toLowerCase()) ||
+    null
+  )
+}
+
 function makeError(message, statusCode = 400) {
   const err = new Error(message)
   err.statusCode = statusCode
@@ -555,8 +582,187 @@ async function mergeLeadRecords(prisma, io, actor, { primaryLeadId, duplicateLea
   }
 }
 
+/**
+ * Record a structured call disposition/response on a Lead, incrementing attempt count,
+ * updating status only for positive/qualified signals (leaving Wrong Number / Lost unchanged),
+ * validating required Hold note or Call Back Later date/time, and syncing Timeline + Callbacks.
+ */
+async function recordLeadCallResponse(prisma, io, actor, leadId, { callResponse, note = '', callbackScheduledAt = null } = {}) {
+  const cleanId = String(leadId || '').trim()
+  if (!cleanId) throw makeError('leadId is required', 400)
+
+  const meta = normalizeCallResponseMeta(callResponse)
+  if (!meta) {
+    throw makeError(
+      `Invalid call response. Must be one of: ${CALL_RESPONSE_OPTIONS.map(o => o.label).join(', ')}`,
+      400
+    )
+  }
+
+  const cleanNote = String(note || '').trim()
+  if (meta.requiresNote && !cleanNote) {
+    throw makeError(`Please enter a short note/reason when marking "${meta.label}".`, 400)
+  }
+
+  let parsedCallbackDate = null
+  if (meta.requiresCallback) {
+    if (!callbackScheduledAt) {
+      throw makeError('Please select a callback Date & Time for "Call Back Later".', 400)
+    }
+    parsedCallbackDate = new Date(callbackScheduledAt)
+    if (Number.isNaN(parsedCallbackDate.getTime())) {
+      throw makeError('Invalid callback Date & Time format.', 400)
+    }
+  }
+
+  const { ensureLeadCounselorColumn, hasLeadField, attachCounselorCodesIfUnmapped } = require('./lead-capture-service')
+  await ensureLeadCounselorColumn(prisma)
+
+  const rawLead = await prisma.lead.findUnique({
+    where: { id: cleanId },
+    include: {
+      assignedTo: true,
+      courseInterested: true,
+      team: { include: { teamLeader: true } },
+    },
+  })
+  if (!rawLead) throw makeError('Lead not found', 404)
+  const [lead] = await attachCounselorCodesIfUnmapped(prisma, [rawLead])
+  await assertLeadAccessScope(prisma, actor, lead)
+
+  const now = new Date()
+  const nextAttempts = Number(lead.callAttempts || 0) + 1
+
+  // Wrong Number & negative dispositions intentionally do NOT overwrite Lead.status automatically
+  let nextStatus = lead.status
+  if (meta.key === 'CALL_PICKED' && lead.status === 'NEW') {
+    nextStatus = 'CONNECTED'
+  } else if (meta.key === 'INTERESTED' && (lead.status === 'NEW' || lead.status === 'CONNECTED')) {
+    nextStatus = 'INTERESTED'
+  } else if (meta.key === 'PAID') {
+    nextStatus = 'CONVERTED'
+  }
+
+  const useNativeCallResponse = hasLeadField(prisma, 'callResponse')
+  const updated = await prisma.lead.update({
+    where: { id: cleanId },
+    data: {
+      status: nextStatus,
+      updatedAt: now,
+      ...(useNativeCallResponse
+        ? {
+            callResponse: meta.key,
+            lastCallAt: now,
+            callAttempts: nextAttempts,
+            lastCallNote: cleanNote || lead.lastCallNote || null,
+          }
+        : {}),
+    },
+    include: {
+      assignedTo: true,
+      courseInterested: true,
+      team: { include: { teamLeader: true } },
+    },
+  })
+
+  if (!useNativeCallResponse && typeof prisma.$executeRawUnsafe === 'function') {
+    await prisma.$executeRawUnsafe(
+      `UPDATE "Lead" SET "callResponse" = $1, "lastCallAt" = $2, "callAttempts" = $3, "lastCallNote" = $4 WHERE "id" = $5`,
+      meta.key,
+      now,
+      nextAttempts,
+      cleanNote || lead.lastCallNote || null,
+      cleanId
+    ).catch(() => {})
+  }
+
+  let createdCallback = null
+  if (meta.key === 'CALL_BACK_LATER' && parsedCallbackDate) {
+    try {
+      const { createCallback } = require('./callback-service')
+      const targetUserId = lead.assignedToId || actor?.id
+      if (targetUserId) {
+        const cbRes = await createCallback(prisma, targetUserId, {
+          leadId: cleanId,
+          scheduledAt: parsedCallbackDate.toISOString(),
+          note: cleanNote || `Call Back Later (${actor?.name || 'Counselor'})`,
+        })
+        createdCallback = cbRes?.callback || null
+      }
+    } catch (cbErr) {
+      console.warn('[lead-governance] Failed to auto-create callback reminder:', cbErr?.message || cbErr)
+    }
+  }
+
+  const descParts = []
+  if (cleanNote) descParts.push(cleanNote)
+  if (parsedCallbackDate) {
+    descParts.push(`Callback scheduled for ${parsedCallbackDate.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`)
+  }
+  if (nextStatus !== lead.status) {
+    descParts.push(`Status: ${lead.status} → ${nextStatus}`)
+  }
+
+  await recordLeadActivity(prisma, {
+    leadId: cleanId,
+    type: 'CALL_RESPONSE',
+    title: `Attempt #${nextAttempts} — ${meta.label}`,
+    description: descParts.join(' • ') || null,
+    actor,
+    metadata: {
+      callResponse: meta.key,
+      callResponseLabel: meta.label,
+      attempt: nextAttempts,
+      fromStatus: lead.status,
+      toStatus: nextStatus,
+      callbackScheduledAt: parsedCallbackDate ? parsedCallbackDate.toISOString() : null,
+    },
+  })
+
+  await writeCrmAuditLog(prisma, {
+    action: 'LEAD_CALL_RESPONSE',
+    entityType: 'LEAD',
+    entityId: cleanId,
+    actor,
+    reason: cleanNote || meta.label,
+    metadata: {
+      callResponse: meta.key,
+      attempt: nextAttempts,
+      fromStatus: lead.status,
+      toStatus: nextStatus,
+    },
+  })
+
+  const enrichedLead = enrichLeadWithSla({
+    ...updated,
+    callResponse: meta.key,
+    lastCallAt: now.toISOString(),
+    callAttempts: nextAttempts,
+    lastCallNote: cleanNote || lead.lastCallNote || null,
+  })
+
+  if (io) {
+    try {
+      io.to('leads-room').emit('LEAD_UPDATED', enrichedLead)
+      io.emit('LEAD_UPDATED', enrichedLead)
+    } catch {
+      // ignore socket failure
+    }
+  }
+
+  const timeline = await listLeadActivities(prisma, actor, cleanId).catch(() => ({ activities: [] }))
+  return {
+    success: true,
+    lead: enrichedLead,
+    callback: createdCallback,
+    activities: timeline.activities || [],
+  }
+}
+
 module.exports = {
   VALID_LEAD_STATUSES,
+  CALL_RESPONSE_OPTIONS,
+  normalizeCallResponseMeta,
   normalizePhone10,
   normalizeEmailClean,
   getLeadSlaThresholds,
@@ -566,6 +772,7 @@ module.exports = {
   recordLeadActivity,
   listLeadActivities,
   addLeadNoteActivity,
+  recordLeadCallResponse,
   findDuplicateLead,
   handleDuplicateInquiryOnLead,
   listDuplicateLeadGroups,

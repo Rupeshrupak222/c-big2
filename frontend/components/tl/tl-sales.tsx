@@ -9,12 +9,13 @@ import { AddPaymentModal } from '@/components/payments/add-payment-modal'
 import { DiscountApprovalsPanel } from '@/components/payments/discount-approvals-panel'
 import { CancelledSalesPanel } from '@/components/employee-dashboard/cancelled-sales-panel'
 import { AuditLogPanel } from '@/components/admin/audit-log-panel'
+import { SalesRecordsPanel } from '@/components/sales/sales-records-panel'
 
 export function TLSales() {
   const [loading, setLoading] = useState(true)
   const [addPaymentOpen, setAddPaymentOpen] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [summary, setSummary] = useState({ revenue: 0, salesCount: 0, students: 0, pendingPayments: 0 })
-  const [recentSales, setRecentSales] = useState<any[]>([])
 
   useEffect(() => { loadSales() }, [])
 
@@ -30,18 +31,8 @@ export function TLSales() {
           students: Number(data.summary?.teamStudents || 0),
           pendingPayments: Number(data.summary?.teamPendingPayments || 0),
         })
-
-        // Build recent sales from membersPerformance or recentTeamPayments
-        const payments = (data.recentTeamPayments || []).filter((p: any) => p.paymentStatus === 'PAID')
-        setRecentSales(payments.map((p: any) => ({
-          id: p.id,
-          member: p.salespersonName || 'Unknown',
-          student: p.studentName || 'Unknown',
-          course: p.courseName || 'Unknown',
-          amount: Number(p.amountPaid || 0),
-          date: p.paidAt || p.createdAt || '',
-        })))
       }
+      setRefreshTick(k => k + 1)
     } catch (e) {
       console.error('Failed to load sales:', e)
     } finally {
@@ -88,40 +79,12 @@ export function TLSales() {
             ))}
           </div>
 
-          {/* Recent Sales Table */}
-          <Card className="border border-gray-200 bg-white">
-            <CardHeader className="border-b border-gray-100 pb-3">
-              <CardTitle className="text-lg font-bold">Recent Sales</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      {['Member', 'Student', 'Course', 'Amount', 'Date'].map(h => (
-                        <th key={h} className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase text-left">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {recentSales.length === 0 ? (
-                      <tr><td colSpan={5} className="py-12 text-center text-gray-400 text-sm">No sales recorded yet.</td></tr>
-                    ) : (
-                      recentSales.map(s => (
-                        <tr key={s.id} className="hover:bg-gray-50/50">
-                          <td className="py-3 px-4 text-sm font-medium text-gray-900">{s.member}</td>
-                          <td className="py-3 px-4 text-sm text-gray-600">{s.student}</td>
-                          <td className="py-3 px-4 text-sm text-gray-600">{s.course}</td>
-                          <td className="py-3 px-4 text-sm font-semibold text-emerald-600">{formatCurrency(s.amount)}</td>
-                          <td className="py-3 px-4 text-xs text-gray-400">{s.date ? new Date(s.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
+          <SalesRecordsPanel
+            title="Team Sales Records"
+            subtitle="Edit or cancel pending team sales before payment verification."
+            refreshKey={refreshTick}
+            onMutated={loadSales}
+          />
 
           <DiscountApprovalsPanel onDecision={loadSales} />
           <CancelledSalesPanel onRestored={loadSales} />

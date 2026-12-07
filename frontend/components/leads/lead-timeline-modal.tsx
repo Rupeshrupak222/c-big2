@@ -9,11 +9,13 @@ import {
   fetchLeadActivities,
   addLeadNoteActivity,
   getSlaBadgeConfig,
+  CALL_RESPONSE_OPTIONS,
+  getCallResponseMeta,
   type LeadActivityItem,
 } from '@/lib/lead-governance-api'
 
 const STATUS_OPTIONS = ['', 'NEW', 'CONNECTED', 'INTERESTED', 'DEMO_SCHEDULED', 'CONVERTED', 'LOST']
-const OUTCOME_OPTIONS = ['', 'Connected', 'No Answer', 'Interested', 'Requested Callback', 'Fee Objection', 'Converted', 'Not Interested']
+const OUTCOME_OPTIONS = ['', ...CALL_RESPONSE_OPTIONS.map(o => o.label)]
 
 export function LeadTimelineModal({
   leadId,
@@ -92,6 +94,7 @@ export function LeadTimelineModal({
               <p className="font-semibold text-gray-900 dark:text-white text-sm">{lead.name} · {lead.mobile}</p>
               <p className="text-gray-500">
                 Status: <strong>{lead.status}</strong> · Owner: <strong>{lead.assignedTo?.name || 'Unassigned'}</strong>
+                {lead.callResponse ? ` · Response: ${getCallResponseMeta(lead.callResponse)?.label || lead.callResponse} (${lead.callAttempts ?? 0} calls)` : ''}
                 {lead.courseInterested?.name ? ` · Course: ${lead.courseInterested.name}` : ''}
               </p>
             </div>
