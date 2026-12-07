@@ -5116,7 +5116,12 @@ async function routeRequest(req, res) {
       const result = await allocateCredential(prisma, body)
       sendJson(res, 201, result)
     } catch (err) {
-      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+      sendJson(res, err.statusCode || 500, {
+        success: false,
+        message: err.message,
+        ...(err.field ? { field: err.field } : {}),
+        ...(err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}),
+      })
     }
     return
   }
@@ -5128,7 +5133,12 @@ async function routeRequest(req, res) {
       const result = await bulkValidateCredentials(prisma, body)
       sendJson(res, 200, result)
     } catch (err) {
-      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+      sendJson(res, err.statusCode || 500, {
+        success: false,
+        message: err.message,
+        ...(err.field ? { field: err.field } : {}),
+        ...(err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}),
+      })
     }
     return
   }
@@ -5140,7 +5150,12 @@ async function routeRequest(req, res) {
       const result = await bulkAllocateCredentials(prisma, { ...(body || {}), actor })
       sendJson(res, 201, result)
     } catch (err) {
-      sendJson(res, err.statusCode || 500, { success: false, message: err.message })
+      sendJson(res, err.statusCode || 500, {
+        success: false,
+        message: err.message,
+        ...(err.field ? { field: err.field } : {}),
+        ...(err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}),
+      })
     }
     return
   }

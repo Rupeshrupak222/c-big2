@@ -66,6 +66,8 @@ html, body {
   }
 
   .dark {
+    color-scheme: dark;
+
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
 
@@ -84,15 +86,15 @@ html, body {
     --muted: 217.2 32.6% 17.5%;
     --muted-foreground: 215 20.2% 65.1%;
 
-    --accent: 18 100% 55%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
 
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
 
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
-    --ring: 18 100% 55%;
+    --ring: 215 20.2% 65.1%;
   }
 }
 
@@ -620,120 +622,73 @@ html, body {
   }
 }
 
-/* ── Dark Mode Glowing Borders ──────────────────────────────────────── */
+/* ── Dark Mode Surface Borders & Neutral Elevation ─────────────────── */
 @layer utilities {
   .dark .glow-border {
-    border-color: rgba(249, 115, 22, 0.3);
-    box-shadow: 
-      0 0 8px rgba(249, 115, 22, 0.15),
-      inset 0 0 8px rgba(249, 115, 22, 0.05);
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   }
 
   .dark .glow-border:hover {
-    border-color: rgba(249, 115, 22, 0.5);
-    box-shadow: 
-      0 0 16px rgba(249, 115, 22, 0.25),
-      inset 0 0 12px rgba(249, 115, 22, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   }
 }
 
-/* Apply glowing borders to cards, inputs, and containers in dark mode */
 .dark [class*="rounded"] {
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Cards glow — scoped to app area only */
+/* Cards borders — scoped to app area only */
 .dark .app-main .border,
 .dark .app-main [class*="border-gray"] {
-  border-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Stat cards & main cards — scoped to app area */
+/* Stat cards & main cards — neutral shadows without orange glow */
 .dark .app-main [class*="shadow-md"],
 .dark .app-main [class*="shadow-sm"] {
-  box-shadow: 
-    0 0 1px rgba(249, 115, 22, 0.2),
-    0 0 12px rgba(249, 115, 22, 0.05),
-    0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .dark .app-main [class*="shadow-md"]:hover,
 .dark .app-main [class*="shadow-sm"]:hover {
-  box-shadow: 
-    0 0 2px rgba(249, 115, 22, 0.4),
-    0 0 20px rgba(249, 115, 22, 0.1),
-    0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-/* Sidebar glow line — scoped */
+/* Sidebar and header dividers — neutral in dark mode */
 .dark .app-main ~ .border-r,
 .dark nav .border-r {
-  border-color: rgba(249, 115, 22, 0.15);
-  box-shadow: 1px 0 12px rgba(249, 115, 22, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
 
-/* Header bottom border glow — scoped */
 .dark header.border-b {
-  border-color: rgba(249, 115, 22, 0.12);
-  box-shadow: 0 1px 10px rgba(249, 115, 22, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
 
-/* Active sidebar item glow */
-.dark [class*="bg-orange-500\\/15"] {
-  box-shadow: 0 0 12px rgba(249, 115, 22, 0.2);
-}
-
-/* Input focus glow in dark mode */
+/* Neutral input focus ring in dark mode */
 .dark input:focus,
 .dark select:focus,
 .dark textarea:focus {
-  border-color: rgba(249, 115, 22, 0.5) !important;
-  box-shadow: 
-    0 0 0 3px rgba(249, 115, 22, 0.1),
-    0 0 12px rgba(249, 115, 22, 0.15) !important;
+  border-color: rgba(148, 163, 184, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.14) !important;
 }
 
-/* Button glow in dark mode */
-.dark [class*="bg-orange-500"],
-.dark [class*="from-orange-500"] {
-  box-shadow: 
-    0 0 12px rgba(249, 115, 22, 0.3),
-    0 4px 12px rgba(249, 115, 22, 0.2);
-}
-
-.dark [class*="bg-orange-500"]:hover,
-.dark [class*="from-orange-500"]:hover {
-  box-shadow: 
-    0 0 20px rgba(249, 115, 22, 0.4),
-    0 6px 16px rgba(249, 115, 22, 0.3);
-}
-
-/* Filter bar glow — scoped to app-main only */
+/* Filter bar surface — scoped to app-main only */
 .dark .app-main [class*="rounded-2xl"][class*="bg-white"] {
   background: rgb(31, 41, 55) !important;
-  border-color: rgba(249, 115, 22, 0.12);
-  box-shadow: 0 0 10px rgba(249, 115, 22, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
 }
 
-/* Animated gradient border for the main content area */
 .dark .app-main {
   position: relative;
-}
-
-.dark .app-main::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(249, 115, 22, 0.4), rgba(168, 85, 247, 0.3), transparent);
-  animation: shimmer 4s ease-in-out infinite;
-}
-
-@keyframes shimmer {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
 }
 
 /* ── Global Dark Mode Fixes ─────────────────────────────────────────── */
@@ -908,11 +863,6 @@ input[type="text"] {
   color: rgb(255, 255, 255) !important;
 }
 
-/* Upload Photo button and similar light buttons in dark mode */
-.dark .bg-orange-50 {
-  background-color: rgba(249, 115, 22, 0.15) !important;
-}
-
 .dark .text-orange-500 {
   color: rgb(251, 146, 60) !important; /* orange-400 for better visibility */
 }
@@ -931,14 +881,13 @@ input[type="text"] {
   color: rgb(253, 186, 116) !important;
 }
 
-/* Light colored buttons that become invisible in dark */
+/* Light colored buttons/surfaces in dark mode — exact classes only (never match hover:bg-orange-*) */
 .dark .bg-orange-100 {
-  background-color: rgba(249, 115, 22, 0.2) !important;
+  background-color: rgba(55, 65, 81, 0.65) !important;
 }
 
-.dark .bg-orange-50\/80,
-.dark [class*="bg-orange-50"] {
-  background-color: rgba(249, 115, 22, 0.15) !important;
+.dark .bg-orange-50\/80 {
+  background-color: rgba(55, 65, 81, 0.5) !important;
 }
 
 /* Employee page specific — ensure "Employee List" heading and table text are visible */
@@ -956,7 +905,7 @@ input[type="text"] {
 }
 
 .dark .hover\:bg-orange-50:hover {
-  background-color: rgba(249, 115, 22, 0.12) !important;
+  background-color: rgba(55, 65, 81, 0.6) !important;
 }
 
 /* Fix border colors on outline buttons in dark mode */
@@ -995,7 +944,7 @@ input[type="text"] {
 }
 
 .dark [class*="rounded-full"][class*="w-11"] {
-  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.3), 0 0 8px rgba(249, 115, 22, 0.15);
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.25);
 }
 
 /* Table headers in dark mode */
@@ -1019,28 +968,28 @@ input[type="text"] {
 .dark .bg-green-50 { background-color: rgba(16, 185, 129, 0.15) !important; }
 .dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.15) !important; }
 .dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.15) !important; }
-.dark .bg-orange-50 { background-color: rgba(249, 115, 22, 0.15) !important; }
+.dark .bg-orange-50 { background-color: rgba(55, 65, 81, 0.5) !important; }
 .dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.15) !important; }
 .dark .bg-yellow-50 { background-color: rgba(234, 179, 8, 0.15) !important; }
 .dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.15) !important; }
 .dark .bg-sky-50 { background-color: rgba(14, 165, 233, 0.15) !important; }
 .dark .bg-pink-50 { background-color: rgba(236, 72, 153, 0.15) !important; }
 
-/* Fix card shadows in dark mode for depth */
+/* Fix card shadows in dark mode for neutral depth */
 .dark .shadow-sm {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 1px rgba(249, 115, 22, 0.1) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45) !important;
 }
 
 .dark .shadow-md {
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4), 0 0 2px rgba(249, 115, 22, 0.08) !important;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.45) !important;
 }
 
 .dark .shadow-lg {
-  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.4), 0 0 3px rgba(249, 115, 22, 0.06) !important;
+  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.5) !important;
 }
 
 .dark .shadow-xl {
-  box-shadow: 0 20px 25px rgba(0, 0, 0, 0.4), 0 0 4px rgba(249, 115, 22, 0.05) !important;
+  box-shadow: 0 20px 25px rgba(0, 0, 0, 0.55) !important;
 }
 
 /* SVG/icons that use currentColor — ensure they adapt */

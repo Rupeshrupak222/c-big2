@@ -501,23 +501,32 @@ test('Email transition lifecycle: slot resets to template email on reclaim & rev
   assert.equal(updatedRevokeUser.isActive, false)
 })
 
-test('bulkValidateCredentials performs pre-flight validation on uploaded rows', async () => {
+test('bulkValidateCredentials performs pre-flight validation on uploaded rows (active slots only, ignores permanent staff)', async () => {
+  const futureDate = new Date(Date.now() + 10 * 86400 * 1000)
   const mockPoolUsers = [
     { id: 'u-1', internCode: 'INT-001', isTemporary: true, internAssignments: [] },
     { id: 'u-2', internCode: 'INT-002', isTemporary: true, internAssignments: [] },
-  ]
-  const mockStaffUsers = [
-    { email: 'staff@adyapan.com', name: 'Existing Staff' }
+    {
+      id: 'u-3',
+      internCode: 'INT-003',
+      isTemporary: true,
+      internAssignments: [
+        {
+          id: 'asgn-active-3',
+          userId: 'u-3',
+          internCode: 'INT-003',
+          internName: 'Active Trainee',
+          internEmail: 'active.trainee@gmail.com',
+          status: 'ACTIVE',
+          expiresAt: futureDate,
+        },
+      ],
+    },
   ]
 
   const mockPrisma = {
     user: {
-      findMany: async ({ where }) => {
-        if (where?.isTemporary === false) {
-          return mockStaffUsers.filter(s => where.email?.in?.includes(s.email))
-        }
-        return mockPoolUsers
-      },
+      findMany: async () => mockPoolUsers,
     },
   }
 
@@ -525,14 +534,15 @@ test('bulkValidateCredentials performs pre-flight validation on uploaded rows', 
     { internName: 'Aakash Verma', internEmail: 'aakash@gmail.com', collegeName: 'IIT Madras' },
     { internName: 'Invalid Email User', internEmail: 'notanemail', collegeName: 'DU' },
     { internName: 'Duplicate Email User', internEmail: 'aakash@gmail.com', collegeName: 'IIT Madras' },
-    { internName: 'Staff Collision User', internEmail: 'staff@adyapan.com', collegeName: 'BITS' },
+    { internName: 'Active Slot Collision', internEmail: 'Active.Trainee@gmail.com', collegeName: 'BITS' },
+    { internName: 'Staff Email Allowed', internEmail: 'staff@adyapan.com', collegeName: 'NIT' },
   ]
 
   const result = await bulkValidateCredentials(mockPrisma, { interns: rawRows })
   assert.equal(result.success, true)
   assert.equal(result.totalAvailable, 2)
-  assert.equal(result.totalRequested, 4)
-  assert.equal(result.validCount, 1)
+  assert.equal(result.totalRequested, 5)
+  assert.equal(result.validCount, 2)
   assert.equal(result.errorCount, 3)
 
   assert.equal(result.rows[0].valid, true)
@@ -542,7 +552,9 @@ test('bulkValidateCredentials performs pre-flight validation on uploaded rows', 
   assert.equal(result.rows[2].valid, false)
   assert.match(result.rows[2].error, /Duplicate email/)
   assert.equal(result.rows[3].valid, false)
-  assert.match(result.rows[3].error, /staff account/)
+  assert.match(result.rows[3].error, /Already actively assigned to slot INT-003/)
+  assert.equal(result.rows[4].valid, true)
+  assert.equal(result.rows[4].projectedSlot, 'INT-002')
 })
 
 test('bulkAllocateCredentials allocates batch atomically with email IDs and 17-day validity', async () => {
@@ -1209,6 +1221,124 @@ test('convertInternToEmployee transfers full assignment history (leads, enrollme
   assert.equal(updates.sale[0].data.salespersonId, 'emp-lg-5')
   assert.equal(updates.payment[0].data.salespersonId, 'emp-lg-5')
   assert.equal(updates.callbackReminder[0].data.assignedToId, 'emp-lg-5')
+})
+
+test('allocateCredential blocks personal email already active on another intern slot, but allows reclaimed/permanent staff emails', async () => {
+  const futureDate = new Date(Date.now() + 10 * 86400 * 1000)
+  const targetSlot = {
+    id: 'user-int-002',
+    internCode: 'INT-002',
+    email: 'intern002@adyapan.com',
+    name: 'Intern INT-002',
+    isTemporary: true,
+    internAssignments: [],
+  }
+
+  const activeRows = [
+    {
+      id: 'asgn-active-1',
+      userId: 'user-int-001',
+      internCode: 'INT-001',
+      internName: 'Active One',
+      internEmail: 'active.one@gmail.com',
+      status: 'ACTIVE',
+      expiresAt: futureDate,
+    },
+  ]
+
+  let createdAssignment = null
+  const mockPrisma = {
+    user: {
+      findFirst: async () => targetSlot,
+      update: async ({ data }) => ({ ...targetSlot, ...data }),
+    },
+    team: {
+      findFirst: async () => ({ id: 'team-1', teamLeaderId: 'tl-1' }),
+    },
+    internAssignment: {
+      findMany: async () => activeRows,
+      updateMany: async () => ({ count: 0 }),
+      create: async ({ data }) => {
+        createdAssignment = { id: 'asgn-2', ...data }
+        return createdAssignment
+      },
+    },
+    $transaction: async (fn) => fn(mockPrisma),
+  }
+
+  await assert.rejects(
+    async () => {
+      await allocateCredential(mockPrisma, {
+        internCode: 'INT-002',
+        internName: 'Duplicate Person',
+        internEmail: 'Active.One@gmail.com',
+        college: 'NIT',
+      })
+    },
+    (err) => {
+      assert.equal(err.statusCode, 409)
+      assert.equal(err.field, 'internEmail')
+      assert.match(err.message, /INT-001/)
+      return true
+    },
+  )
+
+  const okRes = await allocateCredential(mockPrisma, {
+    internCode: 'INT-002',
+    internName: 'Former Or Staff Trainee',
+    internEmail: 'staff.member@adyapan.com',
+    college: 'NIT',
+  })
+  assert.equal(okRes.success, true)
+  assert.equal(createdAssignment.internEmail, 'staff.member@adyapan.com')
+})
+
+test('bulkAllocateCredentials rejects emails already active on another intern slot', async () => {
+  const futureDate = new Date(Date.now() + 10 * 86400 * 1000)
+  const mockPoolUsers = [
+    {
+      id: 'u-1',
+      internCode: 'INT-001',
+      isTemporary: true,
+      internAssignments: [
+        {
+          id: 'asgn-active-1',
+          userId: 'u-1',
+          internCode: 'INT-001',
+          internName: 'Existing Active',
+          internEmail: 'existing.active@gmail.com',
+          status: 'ACTIVE',
+          expiresAt: futureDate,
+        },
+      ],
+    },
+    { id: 'u-2', internCode: 'INT-002', isTemporary: true, internAssignments: [] },
+  ]
+
+  const mockPrisma = {
+    user: {
+      findMany: async () => mockPoolUsers,
+    },
+    internAssignment: {
+      findMany: async () => mockPoolUsers[0].internAssignments,
+    },
+  }
+
+  await assert.rejects(
+    async () => {
+      await bulkAllocateCredentials(mockPrisma, {
+        interns: [
+          { internName: 'Dup Active', internEmail: 'Existing.Active@gmail.com', collegeName: 'IIT' },
+        ],
+      })
+    },
+    (err) => {
+      assert.equal(err.statusCode, 409)
+      assert.match(err.message, /existing\.active@gmail\.com/i)
+      assert.match(err.message, /INT-001/)
+      return true
+    },
+  )
 })
 
 

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
+import { useRouter } from 'next/navigation'
 import * as XLSX from 'xlsx'
 import {
   UserCheck, Shield, Clock, AlertTriangle, CheckCircle2, XCircle,
@@ -56,6 +57,30 @@ import { cn } from '@/lib/utils'
 import { isLeadGenAccount } from '@/lib/lead-gen'
 
 export default function InternCredentialPoolPage() {
+  const router = useRouter()
+  const [reloadKey, setReloadKey] = useState(0)
+
+  const handleReloadComponent = useCallback(() => {
+    router.refresh()
+    setReloadKey(k => k + 1)
+  }, [router])
+
+  return (
+    <InternCredentialPoolContent
+      key={reloadKey}
+      onReloadComponent={handleReloadComponent}
+      isReloaded={reloadKey > 0}
+    />
+  )
+}
+
+function InternCredentialPoolContent({
+  onReloadComponent,
+  isReloaded,
+}: {
+  onReloadComponent: () => void
+  isReloaded: boolean
+}) {
   const [summary, setSummary] = useState<InternPoolSummary>({
     totalCredentials: 50,
     available: 50,
@@ -699,27 +724,42 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
     handleCopy(text, 'bulkAll')
   }
 
+  const reloadNotifiedRef = useRef(false)
+
   // Load Data
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [sumRes, credRes] = await Promise.all([
-        fetchInternPoolSummary().catch(() => null),
-        fetchInternPoolCredentials({ status: statusFilter, search: searchQuery }).catch(() => null),
+      const [sumRes, credRes] = await Promise.allSettled([
+        fetchInternPoolSummary(),
+        fetchInternPoolCredentials({ status: statusFilter, search: searchQuery }),
       ])
 
-      if (sumRes?.success && sumRes.summary) {
-        setSummary(sumRes.summary)
+      const errors: string[] = []
+      if (sumRes.status === 'fulfilled' && sumRes.value?.success && sumRes.value.summary) {
+        setSummary(sumRes.value.summary)
+      } else if (sumRes.status === 'rejected') {
+        errors.push(sanitizeErrorMessage(sumRes.reason, 'Failed to load summary'))
       }
-      if (credRes?.success && Array.isArray(credRes.credentials)) {
-        setCredentials(credRes.credentials)
+
+      if (credRes.status === 'fulfilled' && credRes.value?.success && Array.isArray(credRes.value.credentials)) {
+        setCredentials(credRes.value.credentials)
+      } else if (credRes.status === 'rejected') {
+        errors.push(sanitizeErrorMessage(credRes.reason, 'Failed to load trainees'))
+      }
+
+      if (errors.length > 0) {
+        setFeedbackMessage({ type: 'error', text: errors[0] })
+      } else if (isReloaded && !reloadNotifiedRef.current) {
+        reloadNotifiedRef.current = true
+        toast.success('Trainees view refreshed')
       }
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to load trainees data' })
     } finally {
       setLoading(false)
     }
-  }, [statusFilter, searchQuery])
+  }, [statusFilter, searchQuery, isReloaded])
 
   // Load Team Leaders for allocation dropdown
   useEffect(() => {
@@ -1274,8 +1314,9 @@ Note: Change password on first login; subsequent sign-ins continue using your Lo
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={onReloadComponent}
             disabled={loading}
+            title="Refresh and reload the Trainees view"
             className="rounded-xl border-gray-200 dark:border-gray-800"
           >
             <RefreshCw className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
