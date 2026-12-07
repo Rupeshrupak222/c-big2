@@ -940,6 +940,22 @@ function getMockHrEmployees() {
   }
 }
 
+let mockLeadFormConfigOverride = null
+
+function getMockLeadFormConfig() {
+  return mockLeadFormConfigOverride
+}
+
+function saveMockLeadFormConfig(configData) {
+  mockLeadFormConfigOverride = configData ? { ...configData } : null
+  return mockLeadFormConfigOverride
+}
+
+function resetMockLeadFormConfig() {
+  mockLeadFormConfigOverride = null
+  return null
+}
+
 const MOCK_PAYROLL_RECORDS = new Map()
 
 function listMockPayrollRules() {
@@ -1785,5 +1801,8 @@ module.exports = {
   getMockHrPayroll,
   syncMockSalesPayroll,
   getMockSalaryCalculation,
+  getMockLeadFormConfig,
+  saveMockLeadFormConfig,
+  resetMockLeadFormConfig,
 }
 

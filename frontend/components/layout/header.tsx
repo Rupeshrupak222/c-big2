@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useEffect } from 'react'
-import { Search, Bell, Plus, Moon, Sun, Menu, X, MessageSquare, Mail } from 'lucide-react'
+import { Search, Bell, Plus, Moon, Sun, Menu, X, MessageSquare, Mail, Clock } from 'lucide-react'
 import { io as socketIO } from 'socket.io-client'
 import { apiUrl } from '@/lib/api-base'
 import { CallbackBell } from '@/components/callbacks/CallbackBell'
@@ -56,6 +56,7 @@ const teamLeadSearchRoutes = [
   { label: 'Employee', href: '/team-members', icon: 'EM' },
   { label: 'Leads', href: '/leads', icon: 'LD' },
   { label: 'Sales', href: '/sales', icon: 'SL' },
+  { label: 'Get Started', href: '/team-leads/get-started', icon: 'GS' },
   { label: 'Reports', href: '/reports', icon: 'RP' },
   { label: 'Notifications', href: '/notifications', icon: 'NT' },
   { label: 'Settings', href: '/settings', icon: 'ST' },
@@ -101,7 +102,37 @@ export function Header({ onMenuClick }: HeaderProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+  const [liveNow, setLiveNow] = useState<Date | null>(null)
   const { toasts, addToast, removeToast } = useToast()
+
+  useEffect(() => {
+    setLiveNow(new Date())
+    const interval = setInterval(() => {
+      setLiveNow(new Date())
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [])
+
+  const liveDateLabel = liveNow
+    ? liveNow.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })
+    : ''
+  const liveTimeLabel = liveNow
+    ? liveNow
+        .toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })
+        .toUpperCase()
+    : ''
 
   const initials = profile.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
@@ -255,6 +286,19 @@ export function Header({ onMenuClick }: HeaderProps) {
             >
               <Search className="h-4 w-4" />
             </Button>
+
+            {/* Live Date & Time */}
+            {liveNow && (
+              <div
+                className="hidden sm:flex items-center gap-1.5 mr-2 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/90 dark:bg-gray-800/80 text-xs text-gray-700 dark:text-gray-200 tabular-nums whitespace-nowrap select-none"
+                title="Live Date & Time (IST)"
+              >
+                <Clock className="h-3.5 w-3.5 text-orange-500 flex-shrink-0" />
+                <span className="hidden md:inline font-medium">{liveDateLabel}</span>
+                <span className="hidden md:inline text-gray-300 dark:text-gray-600">•</span>
+                <span className="font-semibold text-gray-900 dark:text-gray-100">{liveTimeLabel}</span>
+              </div>
+            )}
 
             {/* Theme Section */}
             <div className="flex items-center px-1">

@@ -893,3 +893,26 @@ model InternAssignment {
   @@index([teamLeaderId])
 }
 
+// ── Public Lead Form Configuration (edited by Manager / Team Leader) ───────
+model LeadFormConfig {
+  id                     String   @id @default("default")
+  badgeText              String   @default("Official Adyapan Program Registration")
+  title                  String   @default("Internship Certification Program — Guaranteed Stipend 2027")
+  subtitle               String   @default("Complete all required fields on this single page. Fields marked with * are mandatory.")
+  successHeadline        String   @default("Thank You for Registering!")
+  successMessage         String   @default("Your Internship Certification Program registration has been recorded in Adyapan CRM.")
+  footerNote             String   @default("By submitting this form, you confirm the details provided are accurate for the Adyapan Internship Certification Program 2027.")
+  crMandatory            Boolean  @default(true)
+  crOptionalForGrad      Boolean  @default(false)
+  referFriendsMandatory  Boolean  @default(false)
+  counselorCodeMandatory Boolean  @default(false)
+  categoriesJson         Json?
+  yearOptionsJson        Json?
+  languageOptionsJson    Json?
+  updatedById            String?
+  updatedByName          String?
+  updatedByRole          String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+

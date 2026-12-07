@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   BarChart3, Users, Target, LogOut, ChevronLeft,
   ChevronRight, X, Shield, ArrowLeft, CalendarClock,
-  LayoutDashboard, TrendingUp, GraduationCap,
+  LayoutDashboard, TrendingUp, GraduationCap, Globe, FileEdit,
 } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,8 @@ const leadGenMenuItems = [
   { icon: LayoutDashboard, label: 'Sales Dashboard', href: '/lead-gen/sales-dashboard' },
   { icon: TrendingUp, label: 'My Sales', href: '/lead-gen/my-sales' },
   { icon: GraduationCap, label: 'My Students', href: '/lead-gen/students' },
+  { icon: Globe, label: 'Get Started', href: '/lead-gen/get-started' },
+  { icon: FileEdit, label: 'Lead Form Editor', href: '/lead-gen/lead-form' },
 ]
 
 function LeadGenSidebar({
@@ -30,6 +32,10 @@ function LeadGenSidebar({
   onClose?: () => void; onCollapse?: () => void; onLogout: () => void
 }) {
   const role = getAuthRole()
+  const canEditLeadForm = role === 'admin' || role === 'superadmin' || role === 'manager' || role === 'teamlead'
+  const visibleMenuItems = canEditLeadForm
+    ? leadGenMenuItems
+    : leadGenMenuItems.filter(item => item.href !== '/lead-gen/lead-form')
   const returnDestination = (role === 'admin' || role === 'superadmin')
     ? { label: 'Back to Admin Panel', href: '/admin/dashboard' }
     : role === 'manager'
@@ -70,7 +76,7 @@ function LeadGenSidebar({
 
       {/* Navigation */}
       <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto scrollbar-hide">
-        {leadGenMenuItems.map(item => {
+        {visibleMenuItems.map(item => {
           const Icon = item.icon
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
           return (

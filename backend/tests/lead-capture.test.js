@@ -9,6 +9,10 @@ const {
   PREFERRED_LANGUAGE_OPTIONS,
   getLeadAttributionCode,
   resolveEmployeeByCode,
+  getLeadFormConfig,
+  saveLeadFormConfig,
+  resetLeadFormConfig,
+  getLiveLeadCaptureOptions,
   processPublicLeadCapture,
 } = require('../services/lead-capture-service')
 const { getLeadGenDashboard } = require('../services/lead-gen-service')
@@ -285,6 +289,8 @@ test('processPublicLeadCapture keeps referralCode separate from counselorCode an
     preferredLanguage: 'HINDI/English',
     referralCode: 'FRIEND50',
     counselorCode: 'ADP1499',
+    crName: 'Rohan CR',
+    crNumber: '9123456789',
   })
   assert.equal(dup.statusCode, 200)
   assert.equal(dup.body.duplicate, true)
@@ -349,6 +355,8 @@ test('processPublicLeadCapture saves custom Other domain, Others language, colle
     otherLanguage: 'Malayalam/English',
     referralCode: 'CAMPUS27',
     counselorCode: 'ADP1499',
+    crName: 'Vikram CR',
+    crNumber: '9876543219',
     referFriends: 'Kiran - 9123456780, Ananya - 9876543200',
   })
 
@@ -357,4 +365,100 @@ test('processPublicLeadCapture saves custom Other domain, Others language, colle
   assert.equal(leads[0].interestedDomains, 'Other (Computational Biology)')
   assert.equal(leads[0].preferredLanguages, 'Others (Malayalam/English)')
   assert.equal(leads[0].referFriends, 'Kiran - 9123456780, Ananya - 9876543200')
+})
+
+test('resolveEmployeeByCode only selects valid Prisma User model fields', async () => {
+  const { Prisma } = require('@prisma/client')
+  const userModel = Prisma.dmmf.datamodel.models.find(m => m.name === 'User')
+  const validUserFields = new Set(userModel.fields.map(f => f.name))
+
+  let capturedSelect = null
+  const schemaCheckingPrisma = {
+    user: {
+      findFirst: async ({ select }) => {
+        capturedSelect = select
+        for (const fieldName of Object.keys(select || {})) {
+          assert.ok(validUserFields.has(fieldName), `Unknown Prisma User field in select: ${fieldName}`)
+        }
+        return MOCK_DB_USERS[0]
+      },
+      findMany: async () => MOCK_DB_USERS,
+    },
+  }
+
+  const resolved = await resolveEmployeeByCode(schemaCheckingPrisma, 'ADP1499')
+  assert.equal(resolved.valid, true)
+  assert.equal(resolved.empCode, 'ADP1499')
+  assert.ok(capturedSelect && !('isLeadGen' in capturedSelect))
+})
+
+test('CR Name and CR Number are mandatory by default and toggleable via LeadFormConfig', async () => {
+  const { prisma, leads } = buildMockPrisma([], { nativeCounselorField: true })
+  let savedRow = null
+  prisma.leadFormConfig = {
+    findUnique: async () => savedRow,
+    upsert: async ({ create }) => {
+      savedRow = { ...create }
+      return savedRow
+    },
+  }
+
+  const basePayload = {
+    studentName: 'Karan Verma',
+    collegeEmail: 'karan@college.edu',
+    personalEmail: 'karan.p@gmail.com',
+    phoneNumber: '9876501234',
+    whatsappNumber: '9876501234',
+    collegeName: 'SRM Institute',
+    branchDepartment: 'CSE',
+    yearOfStudy: '3rd Year',
+    interestedDomains: ['AI'],
+    preferredLanguage: 'HINDI/English',
+    referralCode: 'STU100',
+    counselorCode: 'ADP1499',
+  }
+
+  // 1. Missing CR Name -> 400
+  const missingCrName = await processPublicLeadCapture(prisma, { ...basePayload, crNumber: '9876543211' })
+  assert.equal(missingCrName.statusCode, 400)
+
+  // 2. Placeholder CR Name ("NA") -> 400
+  const placeholderCr = await processPublicLeadCapture(prisma, { ...basePayload, crName: 'NA', crNumber: '9876543211' })
+  assert.equal(placeholderCr.statusCode, 400)
+
+  // 3. Repeated-digit fake CR Number -> 400
+  const fakeCrPhone = await processPublicLeadCapture(prisma, { ...basePayload, crName: 'Suresh CR', crNumber: '0000000000' })
+  assert.equal(fakeCrPhone.statusCode, 400)
+
+  // 4. Manager/TL saves custom config turning CR optional and adding a course
+  const saved = await saveLeadFormConfig(prisma, {
+    settings: {
+      badgeText: 'Custom Badge',
+      title: 'Adyapan Summer Program 2027',
+      crMandatory: false,
+      crOptionalForGrad: false,
+    },
+    categories: [
+      { id: 'cse', label: 'Computer Science & IT', courses: ['AI', 'AI ProductOps'] },
+    ],
+    yearOptions: ['3rd Year', 'Pass out/Graduated'],
+    languageOptions: ['HINDI/English', 'Others'],
+  }, { id: 'mgr-1', name: 'Manager User', role: 'MANAGER' })
+
+  assert.equal(saved.statusCode, 200)
+  const liveOpts = await getLiveLeadCaptureOptions(prisma)
+  assert.equal(liveOpts.settings.title, 'Adyapan Summer Program 2027')
+  assert.equal(liveOpts.settings.crMandatory, false)
+  assert.ok(liveOpts.courses.includes('AI ProductOps'))
+
+  // 5. Submission succeeds without CR once toggled optional
+  const okWithoutCr = await processPublicLeadCapture(prisma, basePayload)
+  assert.equal(okWithoutCr.statusCode, 201)
+  assert.equal(leads.length, 1)
+
+  // 6. Reset restores crMandatory: true default
+  const resetRes = await resetLeadFormConfig(prisma, { id: 'mgr-1', name: 'Manager User', role: 'MANAGER' })
+  assert.equal(resetRes.statusCode, 200)
+  const resetOpts = await getLeadFormConfig(prisma)
+  assert.equal(resetOpts.settings.crMandatory, true)
 })

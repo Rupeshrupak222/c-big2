@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Target, Users, Zap, Award, Copy, Check, Search, Calendar, Clock,
   RefreshCw, Phone, Mail, Building2, UserCheck, ArrowRight,
-  ExternalLink, Sparkles, TrendingUp, AlertCircle, Share2, Trophy
+  ExternalLink, Sparkles, TrendingUp, AlertCircle, Share2, Trophy, FileEdit,
 } from 'lucide-react'
 import { authFetch, getVerifiedAuth } from '@/lib/auth'
 import { getProfile } from '@/lib/profile-store'
@@ -809,7 +809,18 @@ export default function LeadGenDashboardPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/lead-gen/lead-form">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2 rounded-xl border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-800 dark:text-purple-300"
+            >
+              <FileEdit className="w-3.5 h-3.5" />
+              Edit Lead Form
+            </Button>
+          </Link>
+
           <Button
             onClick={() => loadDashboard()}
             variant="outline"

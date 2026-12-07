@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import {
   BookOpen, Copy, Check, Loader2, Search, Link2, Users,
   Calendar, Mail, Phone, ChevronLeft, ChevronRight, Eye, X,
-  User, GraduationCap, Building2, Clock, CheckCircle2, Download, FileText,
+  User, GraduationCap, Building2, Clock, CheckCircle2, Download, FileText, ExternalLink,
 } from 'lucide-react'
 import { authFetch } from '@/lib/auth'
 import { AdyapanLoader } from '@/components/ui/adyapan-loader'
@@ -308,13 +308,26 @@ export default function TLGetStartedPage() {
                     </p>
                   </div>
                 </div>
-                <Button
-                  onClick={copyLink}
-                  className={`flex-shrink-0 ${copied ? 'bg-green-500 hover:bg-green-600' : 'bg-orange-500 hover:bg-orange-600'} text-white`}
-                  size="sm"
-                >
-                  {copied ? <><Check className="w-4 h-4 mr-1.5" />Copied!</> : <><Copy className="w-4 h-4 mr-1.5" />Copy Link</>}
-                </Button>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Button
+                    onClick={copyLink}
+                    className={`flex-shrink-0 ${copied ? 'bg-green-500 hover:bg-green-600' : 'bg-orange-500 hover:bg-orange-600'} text-white`}
+                    size="sm"
+                  >
+                    {copied ? <><Check className="w-4 h-4 mr-1.5" />Copied!</> : <><Copy className="w-4 h-4 mr-1.5" />Copy Link</>}
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="flex-shrink-0 border-orange-300 text-orange-700 hover:bg-orange-100"
+                  >
+                    <a href={trackingLink} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="w-4 h-4 mr-1.5" />
+                      Open Form
+                    </a>
+                  </Button>
+                </div>
               </div>
               <p className="text-xs text-gray-500 mt-3">
                 Share this link with students. All registrations through this link will appear here automatically.
