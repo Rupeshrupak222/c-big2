@@ -443,6 +443,87 @@ function generateTemporaryPassword() {
 }
 
 /**
+ * Find currently ACTIVE (non-expired) intern slot assignments whose personal email
+ * matches any email in `emails`. Permanent staff (`isTemporary: false`) and
+ * completed/expired/revoked assignments are ignored.
+ */
+async function findActiveInternEmailConflicts(prisma, emails, { poolUsers = [], excludeUserId = null, nowMs = Date.now() } = {}) {
+  const emailSet = new Set(
+    (emails || [])
+      .map(e => String(e || '').trim().toLowerCase())
+      .filter(Boolean)
+  )
+  const conflicts = new Map()
+  if (emailSet.size === 0) return conflicts
+
+  const recordConflict = (row, fallbackCode = null) => {
+    if (!row || row.status !== 'ACTIVE') return
+    if (excludeUserId && row.userId === excludeUserId) return
+    const expMs = new Date(row.expiresAt).getTime()
+    if (!Number.isFinite(expMs) || expMs <= nowMs) return
+    const email = String(row.internEmail || '').trim().toLowerCase()
+    if (!email || !emailSet.has(email) || conflicts.has(email)) return
+    conflicts.set(email, {
+      internCode: row.internCode || fallbackCode || 'ACTIVE SLOT',
+      internName: row.internName || '',
+      internEmail: email,
+      expiresAt: row.expiresAt,
+      userId: row.userId || null,
+    })
+  }
+
+  for (const u of poolUsers) {
+    for (const asgn of (u?.internAssignments || [])) {
+      recordConflict({ ...asgn, userId: asgn.userId || u.id }, u.internCode)
+    }
+  }
+
+  if (prisma?.internAssignment?.findMany) {
+    const activeRows = await prisma.internAssignment.findMany({
+      where: {
+        status: 'ACTIVE',
+        expiresAt: { gt: new Date(nowMs) },
+        ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
+      },
+      select: {
+        id: true,
+        userId: true,
+        internCode: true,
+        internName: true,
+        internEmail: true,
+        status: true,
+        expiresAt: true,
+      },
+    }).catch(() => [])
+    for (const row of activeRows) {
+      recordConflict(row)
+    }
+  } else if (prisma?.internAssignment?.findFirst && emailSet.size === 1) {
+    const [targetEmail] = [...emailSet]
+    const match = await prisma.internAssignment.findFirst({
+      where: {
+        status: 'ACTIVE',
+        expiresAt: { gt: new Date(nowMs) },
+        internEmail: { equals: targetEmail, mode: 'insensitive' },
+        ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
+      },
+      select: {
+        id: true,
+        userId: true,
+        internCode: true,
+        internName: true,
+        internEmail: true,
+        status: true,
+        expiresAt: true,
+      },
+    }).catch(() => null)
+    if (match) recordConflict(match)
+  }
+
+  return conflicts
+}
+
+/**
  * Standardize system login email for a given intern code
  * e.g., 'INT-001' -> 'intern001@adyapan.com'
  */
@@ -856,6 +937,24 @@ async function allocateCredential(prisma, data) {
     throw err
   }
 
+  // Ensure personal email is not already active on another intern slot
+  const normalizedInternEmail = String(internEmail || '').trim().toLowerCase()
+  const activeEmailConflicts = await findActiveInternEmailConflicts(prisma, [normalizedInternEmail], {
+    excludeUserId: credential.id,
+    nowMs: now,
+  })
+  const existingActiveConflict = activeEmailConflicts.get(normalizedInternEmail)
+  if (existingActiveConflict) {
+    const who = existingActiveConflict.internName ? ` (${existingActiveConflict.internName})` : ''
+    const err = new Error(
+      `Personal email "${normalizedInternEmail}" is already actively assigned to slot ${existingActiveConflict.internCode}${who}. Reclaim that slot first or use another email.`
+    )
+    err.statusCode = 409
+    err.field = 'internEmail'
+    err.fieldErrors = { internEmail: err.message }
+    throw err
+  }
+
   // Validate team leader and their team if provided
   let team = null
   let selectedTeamLeader = null
@@ -1064,16 +1163,15 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
     return exp <= now || asgn.status === 'EXPIRED'
   })
 
-  // Extract all personal emails to check for DB duplicates
+  // Extract all personal emails to check against currently active intern slot assignments only
   const rawEmails = interns
     .map(i => String(i.internEmail || i.email || '').trim().toLowerCase())
     .filter(Boolean)
 
-  const existingStaff = await prisma.user.findMany({
-    where: { email: { in: rawEmails }, isTemporary: false },
-    select: { email: true, name: true },
+  const activeEmailConflicts = await findActiveInternEmailConflicts(prisma, rawEmails, {
+    poolUsers: users,
+    nowMs: now,
   })
-  const staffEmailSet = new Set(existingStaff.map(s => s.email.toLowerCase()))
 
   const seenEmails = new Set()
   let validSlotIndex = 0
@@ -1100,11 +1198,14 @@ async function bulkValidateCredentials(prisma, { interns, defaultTeamLeaderId = 
       errors.push('Personal email is required')
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.push('Invalid email format')
-    } else if (staffEmailSet.has(email)) {
-      errors.push('Email is already registered to a staff account')
-    } else if (seenEmails.has(email)) {
-      errors.push('Duplicate email within uploaded batch')
     } else {
+      if (activeEmailConflicts.has(email)) {
+        const c = activeEmailConflicts.get(email)
+        errors.push(`Already actively assigned to slot ${c.internCode}${c.internName ? ` (${c.internName})` : ''}`)
+      }
+      if (seenEmails.has(email)) {
+        errors.push('Duplicate email within uploaded batch')
+      }
       seenEmails.add(email)
     }
 
@@ -1264,7 +1365,7 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, d
     throw err
   }
 
-  // 2. Validate email uniqueness within incoming batch
+  // 2. Validate email uniqueness within incoming batch & against active intern slots
   const seenEmails = new Set()
   const duplicateEmailsInBatch = []
   for (const item of interns) {
@@ -1276,6 +1377,19 @@ async function bulkAllocateCredentials(prisma, { interns, defaultTeamLeaderId, d
   if (duplicateEmailsInBatch.length > 0) {
     const err = new Error(`Duplicate emails found in upload: ${duplicateEmailsInBatch.join(', ')}`)
     err.statusCode = 400
+    throw err
+  }
+
+  const activeEmailConflicts = await findActiveInternEmailConflicts(prisma, [...seenEmails], {
+    poolUsers: users,
+    nowMs: now,
+  })
+  if (activeEmailConflicts.size > 0) {
+    const conflictSummary = [...activeEmailConflicts.values()]
+      .map(c => `${c.internEmail} (${c.internCode})`)
+      .join(', ')
+    const err = new Error(`Email(s) already actively assigned to intern slots: ${conflictSummary}`)
+    err.statusCode = 409
     throw err
   }
 
