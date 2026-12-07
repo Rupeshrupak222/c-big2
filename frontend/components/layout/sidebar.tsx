@@ -7,7 +7,7 @@ import {
   LayoutDashboard, GraduationCap, BookOpen, TrendingUp,
   CreditCard, Users, UserCheck, BarChart3, BarChart2, Bell, Settings,
   CalendarCheck, Clock, MessageSquare, FileText, Megaphone,
-  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star, CalendarClock,
+  ChevronLeft, ChevronRight, X, LogOut, Target, Monitor, Globe, Shield, Star, CalendarClock, FileEdit,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -58,6 +58,7 @@ const teamLeadMenuItems = [
   { icon: CreditCard, label: 'Payments', href: '/payments' },
   { icon: UserCheck, label: 'Team Members', href: '/team-members' },
   { icon: Globe, label: 'Get Started', href: '/team-leads/get-started' },
+  { icon: FileEdit, label: 'Lead Form Editor', href: '/team-leads/lead-form' },
   { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },
@@ -71,6 +72,7 @@ const teamMemberMenuItems = [
   { icon: GraduationCap, label: 'My Students', href: '/students' },
   { icon: BookOpen, label: 'Courses', href: '/courses' },
   { icon: TrendingUp, label: 'My Sales', href: '/sales' },
+  { icon: Globe, label: 'Get Started', href: '/employee-dashboard/get-started' },
   { icon: Star, label: 'My Feedback', href: '/feedback' },
   { icon: Shield, label: 'T&C', href: '/terms-acceptance' },
   { icon: Settings, label: 'Settings', href: '/settings' },

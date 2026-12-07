@@ -870,9 +870,14 @@ const {
 // ── Native Single-Page Lead Capture Form ──────────────────────────────────
 const {
   ensureLeadCounselorColumn,
+  ensureLeadFormConfigTable,
+  getLeadFormConfig,
+  saveLeadFormConfig,
+  resetLeadFormConfig,
   getLeadAttributionCode,
   resolveEmployeeByCode,
   getLeadCaptureOptions,
+  getLiveLeadCaptureOptions,
   processPublicLeadCapture,
 } = require('./services/lead-capture-service')
 
@@ -1013,6 +1018,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/hr/') || path === '/api/hr') allowedRoles = ['HR', 'ADMIN']  // ADMIN can access all HR endpoints
   else if (path.startsWith('/api/certificates/templates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
+  else if (/^\/api\/team-leader\/get-started-submissions(\/[^/]+\/status)?$/.test(path)) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_MEMBER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
   else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER']
@@ -1022,6 +1028,7 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/payments')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
+  else if (path === '/api/lead-gen/lead-form-config' || path === '/api/lead-gen/lead-form-config/reset') allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER']
   else if (path.startsWith('/api/lead-gen')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/leads')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER']
   else if (path.startsWith('/api/crm/audit-logs')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
@@ -1400,7 +1407,12 @@ async function routeRequest(req, res) {
       sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
       return
     }
-    sendJson(res, 200, { success: true, ...getLeadCaptureOptions() }, req.headers)
+    try {
+      const options = await getLiveLeadCaptureOptions(prisma)
+      sendJson(res, 200, { success: true, ...options }, req.headers)
+    } catch (err) {
+      sendJson(res, 200, { success: true, ...getLeadCaptureOptions() }, req.headers)
+    }
     return
   }
 
@@ -1412,7 +1424,7 @@ async function routeRequest(req, res) {
     }
     try {
       const rawEmpCode = leadVerifyMatch[1] ? decodeURIComponent(leadVerifyMatch[1]).trim() : ''
-      const options = getLeadCaptureOptions()
+      const options = await getLiveLeadCaptureOptions(prisma)
       if (!rawEmpCode) {
         sendJson(res, 200, { success: true, valid: true, empCode: null, employeeName: null, options }, req.headers)
         return
@@ -1431,6 +1443,7 @@ async function routeRequest(req, res) {
         options,
       }, req.headers)
     } catch (err) {
+      console.error('[lead-capture] Verify error:', err?.message || err)
       sendJson(res, 500, { success: false, message: 'Failed to verify counselor link' }, req.headers)
     }
     return
@@ -1441,15 +1454,22 @@ async function routeRequest(req, res) {
       sendJson(res, 429, { success: false, message: 'Too many submissions. Please wait a minute.' }, req.headers)
       return
     }
+    let body
     try {
-      const body = await readJsonBody(req)
+      body = await readJsonBody(req)
+    } catch (err) {
+      sendJson(res, 400, { success: false, message: 'Invalid JSON request body' }, req.headers)
+      return
+    }
+    try {
       const result = await processPublicLeadCapture(prisma, body, { isGibberishName })
       if ((result.statusCode === 201 || (result.statusCode === 200 && result.body?.lead)) && result.body?.lead && io) {
         void broadcastIncomingLead(result.body.lead, result.statusCode === 201 ? 'New Lead Form Submission' : null)
       }
       sendJson(res, result.statusCode, result.body, req.headers)
     } catch (err) {
-      sendJson(res, 400, { success: false, message: 'Invalid JSON request body' }, req.headers)
+      console.error('[lead-capture] Submit error:', err?.message || err)
+      sendJson(res, 500, { success: false, message: 'Failed to submit registration. Please try again.' }, req.headers)
     }
     return
   }
@@ -1463,40 +1483,30 @@ async function routeRequest(req, res) {
     }
     try {
       const tlId = tlVerifyMatch[1]
-      let tl = await prisma.user.findFirst({
+      const tl = await prisma.user.findFirst({
         where: {
           id: tlId,
-          // A team leader who is also a manager still owns Get Started
-          // submissions keyed to their id, so accept both roles here.
-          role: { in: ['TEAM_LEADER', 'MANAGER'] },
+          // Team Leaders, Lead Gen TLs, Sales/Lead Gen Employees, and Managers
+          // all have personal Get Started tracking links keyed to their user id.
+          role: { in: ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_MEMBER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'] },
           isActive: true,
         },
         select: { id: true, name: true },
       })
       if (!tl) {
-        // Fallback: check if tlId belongs to a SALES_MEMBER, and resolve their Team Leader
-        const salesUser = await prisma.user.findFirst({
-          where: { id: tlId, isActive: true },
-          select: { id: true, name: true, role: true, teamId: true },
-        })
-        if (salesUser && salesUser.role === 'SALES_MEMBER') {
-          const team = salesUser.teamId
-            ? await prisma.team.findUnique({ where: { id: salesUser.teamId } })
-            : await prisma.team.findFirst({ where: { users: { some: { id: salesUser.id } } } })
-          if (team && team.teamLeaderId) {
-            tl = await prisma.user.findFirst({
-              where: { id: team.teamLeaderId, isActive: true },
-              select: { id: true, name: true },
-            })
-          }
-        }
-      }
-      if (!tl) {
-        sendJson(res, 404, { success: false, message: 'Team leader not found or link is invalid.' }, req.headers)
+        sendJson(res, 404, { success: false, message: 'Tracking link owner not found or link is invalid.' }, req.headers)
         return
       }
       sendJson(res, 200, { success: true, tlId: tl.id, tlName: tl.name }, req.headers)
     } catch (err) {
+      const { isDbConnectionError, MOCK_USERS } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockUser = MOCK_USERS.find(u => u.id === tlVerifyMatch[1])
+        if (mockUser) {
+          sendJson(res, 200, { success: true, tlId: mockUser.id, tlName: mockUser.name, _mock: true }, req.headers)
+          return
+        }
+      }
       sendJson(res, 500, { success: false, message: 'Failed to verify link' }, req.headers)
     }
     return
@@ -1571,11 +1581,11 @@ async function routeRequest(req, res) {
       if (!referredByTlId && fields.executiveName) {
         try {
           const execClean = String(fields.executiveName).trim()
-          // 1. Direct match with Team Leader or Manager
+          // 1. Direct match with Team Leader, Lead Gen TL, or Manager
           const matchedTl = await prisma.user.findFirst({
             where: {
               name: { equals: execClean, mode: 'insensitive' },
-              role: { in: ['TEAM_LEADER', 'MANAGER'] },
+              role: { in: ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER'] },
               isActive: true,
             },
             select: { id: true, name: true },
@@ -1584,29 +1594,18 @@ async function routeRequest(req, res) {
             referredByTlId = matchedTl.id
             referredByTlName = matchedTl.name
           } else {
-            // 2. Match with Sales Member -> resolve their Team Leader
+            // 2. Match with Sales / Lead Gen Employee directly, or resolve their Team Leader fallback
             const matchedSales = await prisma.user.findFirst({
               where: {
                 name: { contains: execClean, mode: 'insensitive' },
-                role: 'SALES_MEMBER',
+                role: { in: ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_MEMBER'] },
                 isActive: true,
               },
               select: { id: true, name: true, teamId: true },
             })
             if (matchedSales) {
-              const team = matchedSales.teamId
-                ? await prisma.team.findUnique({ where: { id: matchedSales.teamId } })
-                : await prisma.team.findFirst({ where: { users: { some: { id: matchedSales.id } } } })
-              if (team && team.teamLeaderId) {
-                const tlUser = await prisma.user.findFirst({
-                  where: { id: team.teamLeaderId, isActive: true },
-                  select: { id: true, name: true },
-                })
-                if (tlUser) {
-                  referredByTlId = tlUser.id
-                  referredByTlName = tlUser.name
-                }
-              }
+              referredByTlId = matchedSales.id
+              referredByTlName = matchedSales.name
             }
           }
         } catch (e) {
@@ -2131,6 +2130,66 @@ async function routeRequest(req, res) {
       }
       console.error('[GET /api/lead-gen/leads]', err.message)
       sendJson(res, 500, { success: false, message: err.message || 'Failed to fetch lead gen leads' })
+    }
+    return
+  }
+
+  // GET /api/lead-gen/lead-form-config — read live CRM Lead Form configuration (Manager / TL / Admin)
+  if (req.method === 'GET' && path === '/api/lead-gen/lead-form-config') {
+    try {
+      const config = await getLeadFormConfig(prisma)
+      sendJson(res, 200, { success: true, config }, req.headers)
+    } catch (err) {
+      console.error('[GET /api/lead-gen/lead-form-config]', err?.message || err)
+      sendJson(res, 500, { success: false, message: 'Failed to load Lead Form configuration' }, req.headers)
+    }
+    return
+  }
+
+  // PUT /api/lead-gen/lead-form-config — save CRM Lead Form configuration (Manager / TL / Admin)
+  if (req.method === 'PUT' && path === '/api/lead-gen/lead-form-config') {
+    try {
+      const body = await readJsonBody(req)
+      const result = await saveLeadFormConfig(prisma, body, actor)
+      if (result.statusCode === 200) {
+        const { writeCrmAuditLog } = require('./services/lead-governance-service')
+        void writeCrmAuditLog(prisma, {
+          action: 'UPDATE_LEAD_FORM_CONFIG',
+          entityType: 'LEAD_FORM_CONFIG',
+          entityId: 'default',
+          actor,
+          reason: 'Updated CRM Lead Form settings',
+          metadata: {
+            title: result.body?.config?.settings?.title,
+            crMandatory: result.body?.config?.settings?.crMandatory,
+            crOptionalForGrad: result.body?.config?.settings?.crOptionalForGrad,
+          },
+        }).catch(() => {})
+      }
+      sendJson(res, result.statusCode, result.body, req.headers)
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, message: err?.message || 'Invalid Lead Form config payload' }, req.headers)
+    }
+    return
+  }
+
+  // POST /api/lead-gen/lead-form-config/reset — restore default CRM Lead Form configuration
+  if (req.method === 'POST' && path === '/api/lead-gen/lead-form-config/reset') {
+    try {
+      const result = await resetLeadFormConfig(prisma, actor)
+      if (result.statusCode === 200) {
+        const { writeCrmAuditLog } = require('./services/lead-governance-service')
+        void writeCrmAuditLog(prisma, {
+          action: 'RESET_LEAD_FORM_CONFIG',
+          entityType: 'LEAD_FORM_CONFIG',
+          entityId: 'default',
+          actor,
+          reason: 'Reset CRM Lead Form settings to defaults',
+        }).catch(() => {})
+      }
+      sendJson(res, result.statusCode, result.body, req.headers)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: 'Failed to reset Lead Form configuration' }, req.headers)
     }
     return
   }
@@ -6840,36 +6899,60 @@ async function routeRequest(req, res) {
     return
   }
 
-  // ── Team Leader: Get Started Submissions attributed to this TL ─────────────
+  // ── Team Leader / Employee / Lead Gen: Get Started Submissions ───────────
   if (req.method === 'GET' && path === '/api/team-leader/get-started-submissions') {
+    const trackingLink = `/get-started/${actor.id}`
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
     try {
       await ensureGetStartedRegistrationColumn(prisma)
-      const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
-      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const status = url.searchParams.get('status') || null
       const search = url.searchParams.get('search') || null
-
-      // Find TL's team and team member names for attribution fallback
-      const team = await prisma.team.findFirst({
-        where: { teamLeaderId: actor.id },
-        include: { users: { select: { name: true } } },
-      })
-      const teamNames = (team?.users?.map(u => u.name).filter(Boolean) || [])
-      if (actor.name && !teamNames.includes(actor.name)) {
-        teamNames.push(actor.name)
-      }
+      const isEmployeeActor = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_MEMBER'].includes(actor.role)
+      const isLeaderActor = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(actor.role)
 
       const attributionConditions = [{ referredByTlId: actor.id }]
-      if (teamNames.length > 0) {
-        attributionConditions.push({
-          referredByTlId: null,
-          OR: teamNames.map(mName => ({
-            executiveName: { contains: mName, mode: 'insensitive' }
-          }))
+
+      if (isLeaderActor) {
+        // Team Leaders & Lead Gen TLs also see submissions from their team members
+        const teams = await prisma.team.findMany({
+          where: { teamLeaderId: actor.id },
+          include: { users: { select: { id: true, name: true } } },
         })
+        const teamMemberIds = []
+        const teamNames = []
+        teams.forEach(t => {
+          ;(t.users || []).forEach(u => {
+            if (u.id) teamMemberIds.push(u.id)
+            if (u.name) teamNames.push(u.name)
+          })
+        })
+        if (actor.name && !teamNames.includes(actor.name)) {
+          teamNames.push(actor.name)
+        }
+        if (teamMemberIds.length > 0) {
+          attributionConditions.push({ referredByTlId: { in: teamMemberIds } })
+        }
+        if (teamNames.length > 0) {
+          attributionConditions.push({
+            referredByTlId: null,
+            OR: teamNames.map(mName => ({
+              executiveName: { contains: mName, mode: 'insensitive' }
+            }))
+          })
+        }
+      } else if (isEmployeeActor) {
+        if (actor.name && actor.name.trim()) {
+          attributionConditions.push({
+            executiveName: { contains: actor.name.trim(), mode: 'insensitive' }
+          })
+        }
       }
 
-      const andConditions = [{ OR: attributionConditions }]
+      const andConditions = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(actor.role)
+        ? []
+        : [{ OR: attributionConditions }]
+
       if (status && ['PENDING', 'ONBOARDED'].includes(status.toUpperCase())) {
         andConditions.push({ status: status.toUpperCase() })
       }
@@ -6882,7 +6965,7 @@ async function routeRequest(req, res) {
           ]
         })
       }
-      const where = { AND: andConditions }
+      const where = andConditions.length > 0 ? { AND: andConditions } : {}
 
       const [submissions, total] = await Promise.all([
         prisma.getStartedSubmission.findMany({
@@ -6894,23 +6977,31 @@ async function routeRequest(req, res) {
         prisma.getStartedSubmission.count({ where }),
       ])
 
-      // Generate this TL's permanent tracking link
-      const trackingLink = `/get-started/${actor.id}`
-
       sendJson(res, 200, {
         success: true,
         submissions,
         trackingLink,
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-      })
+      }, req.headers)
     } catch (err) {
+      const { isDbConnectionError } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, {
+          success: true,
+          submissions: [],
+          trackingLink,
+          pagination: { page, limit, total: 0, totalPages: 1 },
+          _mock: true,
+        }, req.headers)
+        return
+      }
       console.error('[tl-get-started-submissions] Error:', err.message)
-      sendJson(res, 500, { success: false, message: 'Failed to load submissions' })
+      sendJson(res, 500, { success: false, message: 'Failed to load submissions' }, req.headers)
     }
     return
   }
 
-  // ── Team Leader: Update Get Started submission status ──────────────────────
+  // ── Team Leader / Employee / Lead Gen: Update Get Started status ─────────
   const tlGetStartedStatusMatch = path.match(/^\/api\/team-leader\/get-started-submissions\/([^/]+)\/status$/)
   if (req.method === 'PATCH' && tlGetStartedStatusMatch) {
     const submissionId = tlGetStartedStatusMatch[1]
@@ -6923,11 +7014,31 @@ async function routeRequest(req, res) {
         return
       }
 
-      // Ensure submission belongs to this TL
       const submission = await prisma.getStartedSubmission.findFirst({
         where: { id: submissionId },
       })
-      if (!submission || (submission.referredByTlId && submission.referredByTlId !== actor.id)) {
+      if (!submission) {
+        sendJson(res, 404, { success: false, message: 'Submission not found' }, req.headers)
+        return
+      }
+
+      const isSupervisor = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(actor.role)
+      let isAuthorized = isSupervisor || !submission.referredByTlId || submission.referredByTlId === actor.id
+      if (!isAuthorized && ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER'].includes(actor.role) && submission.referredByTlId) {
+        const team = await prisma.team.findFirst({
+          where: { teamLeaderId: actor.id },
+          include: { users: { select: { id: true } } },
+        })
+        if (team?.users?.some(u => u.id === submission.referredByTlId)) {
+          isAuthorized = true
+        }
+      }
+      if (!isAuthorized && actor.name && submission.executiveName) {
+        if (submission.executiveName.toLowerCase().includes(actor.name.trim().toLowerCase())) {
+          isAuthorized = true
+        }
+      }
+      if (!isAuthorized) {
         sendJson(res, 404, { success: false, message: 'Submission not found' }, req.headers)
         return
       }
@@ -9699,6 +9810,9 @@ server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
   ensureLeadCounselorColumn(prisma).catch(err => {
     console.warn('[lead-capture] Deferred schema ensure:', err.message)
+  })
+  ensureLeadFormConfigTable(prisma).catch(err => {
+    console.warn('[lead-capture] Deferred form config ensure:', err.message)
   })
   ensureCrmGovernanceSchema(prisma).catch(err => {
     console.warn('[crm-governance] Deferred schema ensure:', err.message)

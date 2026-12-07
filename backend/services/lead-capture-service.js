@@ -218,6 +218,371 @@ const LEAD_CAPTURE_COURSES = Array.from(
   return a.localeCompare(b, 'en', { sensitivity: 'base' })
 })
 
+const DEFAULT_LEAD_FORM_SETTINGS = {
+  badgeText: 'Official Adyapan Program Registration',
+  title: 'Internship Certification Program — Guaranteed Stipend 2027',
+  subtitle: 'Complete all required fields on this single page. Fields marked with * are mandatory.',
+  successHeadline: 'Thank You for Registering!',
+  successMessage: 'Your Internship Certification Program registration has been recorded in Adyapan CRM.',
+  footerNote: 'By submitting this form, you confirm the details provided are accurate for the Adyapan Internship Certification Program 2027.',
+  crMandatory: true,
+  crOptionalForGrad: false,
+  referFriendsMandatory: false,
+  counselorCodeMandatory: false,
+}
+
+const leadFormConfigTableReadyMap = new WeakMap()
+const leadFormConfigCacheMap = new WeakMap()
+
+function cloneDefaultCategories() {
+  return LEAD_CAPTURE_COURSE_CATEGORIES.map(cat => ({
+    id: cat.id,
+    label: cat.label,
+    courses: [...cat.courses],
+  }))
+}
+
+function flattenAndSortCourses(categories) {
+  return Array.from(
+    new Set((categories || []).flatMap(cat => Array.isArray(cat?.courses) ? cat.courses : []))
+  ).sort((a, b) => {
+    if (a === 'Other') return 1
+    if (b === 'Other') return -1
+    return a.localeCompare(b, 'en', { sensitivity: 'base' })
+  })
+}
+
+function normalizeCategoriesPayload(rawCategories) {
+  if (!Array.isArray(rawCategories) || rawCategories.length === 0) {
+    return null
+  }
+  const seenIds = new Set()
+  const normalized = []
+  for (let i = 0; i < rawCategories.length; i++) {
+    const item = rawCategories[i]
+    if (!item || typeof item !== 'object') continue
+    const label = String(item.label || '').trim()
+    if (!label) continue
+    const baseId = String(item.id || label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `cat-${i + 1}`).trim()
+    let id = baseId || `cat-${i + 1}`
+    if (seenIds.has(id)) id = `${id}-${i + 1}`
+    seenIds.add(id)
+
+    const rawCourses = Array.isArray(item.courses)
+      ? item.courses
+      : String(item.courses || '').split(',').map(s => s.trim())
+    const courses = Array.from(
+      new Set(rawCourses.map(c => String(c || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
+
+    if (courses.length > 0) {
+      normalized.push({ id, label, courses })
+    }
+  }
+  return normalized.length > 0 ? normalized : null
+}
+
+function normalizeStringList(rawList) {
+  if (!Array.isArray(rawList)) return null
+  const clean = Array.from(new Set(rawList.map(s => String(s || '').trim()).filter(Boolean)))
+  return clean.length > 0 ? clean : null
+}
+
+function buildResolvedLeadFormConfig(row = null) {
+  const categories = normalizeCategoriesPayload(row?.categoriesJson || row?.categories) || cloneDefaultCategories()
+  const yearOptions = normalizeStringList(row?.yearOptionsJson || row?.yearOptions) || [...YEAR_OF_STUDY_OPTIONS]
+  const languageOptions = normalizeStringList(row?.languageOptionsJson || row?.languageOptions) || [...PREFERRED_LANGUAGE_OPTIONS]
+
+  const settings = {
+    badgeText: String(row?.badgeText || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.badgeText,
+    title: String(row?.title || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.title,
+    subtitle: String(row?.subtitle || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.subtitle,
+    successHeadline: String(row?.successHeadline || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.successHeadline,
+    successMessage: String(row?.successMessage || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.successMessage,
+    footerNote: String(row?.footerNote || '').trim() || DEFAULT_LEAD_FORM_SETTINGS.footerNote,
+    crMandatory: typeof row?.crMandatory === 'boolean' ? row.crMandatory : DEFAULT_LEAD_FORM_SETTINGS.crMandatory,
+    crOptionalForGrad: typeof row?.crOptionalForGrad === 'boolean' ? row.crOptionalForGrad : DEFAULT_LEAD_FORM_SETTINGS.crOptionalForGrad,
+    referFriendsMandatory: typeof row?.referFriendsMandatory === 'boolean' ? row.referFriendsMandatory : DEFAULT_LEAD_FORM_SETTINGS.referFriendsMandatory,
+    counselorCodeMandatory: typeof row?.counselorCodeMandatory === 'boolean' ? row.counselorCodeMandatory : DEFAULT_LEAD_FORM_SETTINGS.counselorCodeMandatory,
+    updatedById: row?.updatedById || null,
+    updatedByName: row?.updatedByName || null,
+    updatedByRole: row?.updatedByRole || null,
+    updatedAt: row?.updatedAt ? new Date(row.updatedAt).toISOString() : null,
+  }
+
+  return {
+    categories,
+    courses: flattenAndSortCourses(categories),
+    yearOptions,
+    languageOptions,
+    settings,
+  }
+}
+
+function hasLeadFormConfigModel(prismaClient) {
+  try {
+    if (prismaClient?.leadFormConfig && typeof prismaClient.leadFormConfig.findUnique === 'function') {
+      return true
+    }
+  } catch {
+    // ignore
+  }
+  return false
+}
+
+function ensureLeadFormConfigTable(prismaClient) {
+  if (!prismaClient || typeof prismaClient.$executeRawUnsafe !== 'function') {
+    return Promise.resolve()
+  }
+  const existing = leadFormConfigTableReadyMap.get(prismaClient)
+  if (existing) return existing
+  const promise = prismaClient.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "LeadFormConfig" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "badgeText" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.badgeText.replace(/'/g, "''")}',
+      "title" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.title.replace(/'/g, "''")}',
+      "subtitle" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.subtitle.replace(/'/g, "''")}',
+      "successHeadline" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.successHeadline.replace(/'/g, "''")}',
+      "successMessage" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.successMessage.replace(/'/g, "''")}',
+      "footerNote" TEXT NOT NULL DEFAULT '${DEFAULT_LEAD_FORM_SETTINGS.footerNote.replace(/'/g, "''")}',
+      "crMandatory" BOOLEAN NOT NULL DEFAULT true,
+      "crOptionalForGrad" BOOLEAN NOT NULL DEFAULT false,
+      "referFriendsMandatory" BOOLEAN NOT NULL DEFAULT false,
+      "counselorCodeMandatory" BOOLEAN NOT NULL DEFAULT false,
+      "categoriesJson" JSONB,
+      "yearOptionsJson" JSONB,
+      "languageOptionsJson" JSONB,
+      "updatedById" TEXT,
+      "updatedByName" TEXT,
+      "updatedByRole" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `).catch(err => {
+    leadFormConfigTableReadyMap.delete(prismaClient)
+    console.warn('[lead-capture] Could not ensure LeadFormConfig table:', err?.message || err)
+  })
+  leadFormConfigTableReadyMap.set(prismaClient, promise)
+  return promise
+}
+
+async function getLeadFormConfig(prismaClient) {
+  if (prismaClient && leadFormConfigCacheMap.has(prismaClient)) {
+    return leadFormConfigCacheMap.get(prismaClient)
+  }
+
+  let row = null
+  if (prismaClient) {
+    try {
+      if (hasLeadFormConfigModel(prismaClient)) {
+        row = await prismaClient.leadFormConfig.findUnique({ where: { id: 'default' } })
+      } else if (typeof prismaClient.$queryRawUnsafe === 'function') {
+        await ensureLeadFormConfigTable(prismaClient)
+        const rows = await prismaClient.$queryRawUnsafe(
+          `SELECT * FROM "LeadFormConfig" WHERE "id" = 'default' LIMIT 1`
+        )
+        row = Array.isArray(rows) && rows[0] ? rows[0] : null
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        try {
+          const { getMockLeadFormConfig } = require('./mock-store')
+          row = getMockLeadFormConfig()
+        } catch {
+          row = null
+        }
+      } else {
+        console.warn('[lead-capture] getLeadFormConfig fallback:', err?.message || err)
+      }
+    }
+  } else if (process.env.NODE_ENV !== 'production') {
+    try {
+      const { getMockLeadFormConfig } = require('./mock-store')
+      row = getMockLeadFormConfig()
+    } catch {
+      row = null
+    }
+  }
+
+  const resolved = buildResolvedLeadFormConfig(row)
+  if (prismaClient && typeof prismaClient === 'object') {
+    leadFormConfigCacheMap.set(prismaClient, resolved)
+  }
+  return resolved
+}
+
+async function getLiveLeadCaptureOptions(prismaClient) {
+  const config = await getLeadFormConfig(prismaClient)
+  return {
+    categories: config.categories,
+    courses: config.courses,
+    yearOptions: config.yearOptions,
+    languageOptions: config.languageOptions,
+    settings: config.settings,
+  }
+}
+
+async function saveLeadFormConfig(prismaClient, body = {}, actor = null) {
+  if (!body || typeof body !== 'object') {
+    return { statusCode: 400, body: { success: false, message: 'Invalid configuration payload' } }
+  }
+
+  const srcSettings = body.settings && typeof body.settings === 'object' ? body.settings : body
+  const badgeText = String(srcSettings.badgeText ?? DEFAULT_LEAD_FORM_SETTINGS.badgeText).trim()
+  const title = String(srcSettings.title ?? DEFAULT_LEAD_FORM_SETTINGS.title).trim()
+  const subtitle = String(srcSettings.subtitle ?? DEFAULT_LEAD_FORM_SETTINGS.subtitle).trim()
+  const successHeadline = String(srcSettings.successHeadline ?? DEFAULT_LEAD_FORM_SETTINGS.successHeadline).trim()
+  const successMessage = String(srcSettings.successMessage ?? DEFAULT_LEAD_FORM_SETTINGS.successMessage).trim()
+  const footerNote = String(srcSettings.footerNote ?? DEFAULT_LEAD_FORM_SETTINGS.footerNote).trim()
+
+  if (!title) {
+    return { statusCode: 400, body: { success: false, message: 'Form Title cannot be empty' } }
+  }
+
+  const categories = normalizeCategoriesPayload(body.categories)
+  if (!categories || categories.length === 0) {
+    return { statusCode: 400, body: { success: false, message: 'At least one course category with at least one course is required' } }
+  }
+
+  const yearOptions = normalizeStringList(body.yearOptions)
+  if (!yearOptions || yearOptions.length === 0) {
+    return { statusCode: 400, body: { success: false, message: 'At least one Year of Study option is required' } }
+  }
+
+  const languageOptions = normalizeStringList(body.languageOptions)
+  if (!languageOptions || languageOptions.length === 0) {
+    return { statusCode: 400, body: { success: false, message: 'At least one Preferred Language option is required' } }
+  }
+
+  const crMandatory = typeof srcSettings.crMandatory === 'boolean' ? srcSettings.crMandatory : DEFAULT_LEAD_FORM_SETTINGS.crMandatory
+  const crOptionalForGrad = typeof srcSettings.crOptionalForGrad === 'boolean' ? srcSettings.crOptionalForGrad : DEFAULT_LEAD_FORM_SETTINGS.crOptionalForGrad
+  const referFriendsMandatory = typeof srcSettings.referFriendsMandatory === 'boolean' ? srcSettings.referFriendsMandatory : DEFAULT_LEAD_FORM_SETTINGS.referFriendsMandatory
+  const counselorCodeMandatory = typeof srcSettings.counselorCodeMandatory === 'boolean' ? srcSettings.counselorCodeMandatory : DEFAULT_LEAD_FORM_SETTINGS.counselorCodeMandatory
+
+  const now = new Date()
+  const recordData = {
+    badgeText: badgeText || DEFAULT_LEAD_FORM_SETTINGS.badgeText,
+    title,
+    subtitle: subtitle || DEFAULT_LEAD_FORM_SETTINGS.subtitle,
+    successHeadline: successHeadline || DEFAULT_LEAD_FORM_SETTINGS.successHeadline,
+    successMessage: successMessage || DEFAULT_LEAD_FORM_SETTINGS.successMessage,
+    footerNote: footerNote || DEFAULT_LEAD_FORM_SETTINGS.footerNote,
+    crMandatory,
+    crOptionalForGrad,
+    referFriendsMandatory,
+    counselorCodeMandatory,
+    categoriesJson: categories,
+    yearOptionsJson: yearOptions,
+    languageOptionsJson: languageOptions,
+    updatedById: actor?.id || null,
+    updatedByName: actor?.name || null,
+    updatedByRole: actor?.role || null,
+    updatedAt: now,
+  }
+
+  try {
+    if (prismaClient && typeof prismaClient === 'object') {
+      leadFormConfigCacheMap.delete(prismaClient)
+    }
+
+    if (hasLeadFormConfigModel(prismaClient) && typeof prismaClient.leadFormConfig.upsert === 'function') {
+      await prismaClient.leadFormConfig.upsert({
+        where: { id: 'default' },
+        create: { id: 'default', ...recordData },
+        update: recordData,
+      })
+    } else if (prismaClient && typeof prismaClient.$executeRawUnsafe === 'function') {
+      await ensureLeadFormConfigTable(prismaClient)
+      await prismaClient.$executeRawUnsafe(
+        `
+        INSERT INTO "LeadFormConfig" (
+          "id", "badgeText", "title", "subtitle", "successHeadline", "successMessage", "footerNote",
+          "crMandatory", "crOptionalForGrad", "referFriendsMandatory", "counselorCodeMandatory",
+          "categoriesJson", "yearOptionsJson", "languageOptionsJson",
+          "updatedById", "updatedByName", "updatedByRole", "createdAt", "updatedAt"
+        ) VALUES (
+          'default', $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10,
+          $11::jsonb, $12::jsonb, $13::jsonb,
+          $14, $15, $16, NOW(), NOW()
+        )
+        ON CONFLICT ("id") DO UPDATE SET
+          "badgeText" = EXCLUDED."badgeText",
+          "title" = EXCLUDED."title",
+          "subtitle" = EXCLUDED."subtitle",
+          "successHeadline" = EXCLUDED."successHeadline",
+          "successMessage" = EXCLUDED."successMessage",
+          "footerNote" = EXCLUDED."footerNote",
+          "crMandatory" = EXCLUDED."crMandatory",
+          "crOptionalForGrad" = EXCLUDED."crOptionalForGrad",
+          "referFriendsMandatory" = EXCLUDED."referFriendsMandatory",
+          "counselorCodeMandatory" = EXCLUDED."counselorCodeMandatory",
+          "categoriesJson" = EXCLUDED."categoriesJson",
+          "yearOptionsJson" = EXCLUDED."yearOptionsJson",
+          "languageOptionsJson" = EXCLUDED."languageOptionsJson",
+          "updatedById" = EXCLUDED."updatedById",
+          "updatedByName" = EXCLUDED."updatedByName",
+          "updatedByRole" = EXCLUDED."updatedByRole",
+          "updatedAt" = NOW()
+        `,
+        recordData.badgeText,
+        recordData.title,
+        recordData.subtitle,
+        recordData.successHeadline,
+        recordData.successMessage,
+        recordData.footerNote,
+        recordData.crMandatory,
+        recordData.crOptionalForGrad,
+        recordData.referFriendsMandatory,
+        recordData.counselorCodeMandatory,
+        JSON.stringify(recordData.categoriesJson),
+        JSON.stringify(recordData.yearOptionsJson),
+        JSON.stringify(recordData.languageOptionsJson),
+        recordData.updatedById,
+        recordData.updatedByName,
+        recordData.updatedByRole
+      )
+    }
+
+    const resolved = buildResolvedLeadFormConfig(recordData)
+    if (prismaClient && typeof prismaClient === 'object') {
+      leadFormConfigCacheMap.set(prismaClient, resolved)
+    }
+    return {
+      statusCode: 200,
+      body: { success: true, message: 'Lead Form configuration updated successfully.', config: resolved },
+    }
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+      const { saveMockLeadFormConfig } = require('./mock-store')
+      saveMockLeadFormConfig(recordData)
+      const resolved = buildResolvedLeadFormConfig(recordData)
+      if (prismaClient && typeof prismaClient === 'object') {
+        leadFormConfigCacheMap.set(prismaClient, resolved)
+      }
+      return {
+        statusCode: 200,
+        body: { success: true, message: 'Lead Form configuration saved (dev offline mode).', config: resolved, _mock: true },
+      }
+    }
+    console.error('[lead-capture] Failed to save LeadFormConfig:', err?.message || err)
+    return { statusCode: 500, body: { success: false, message: 'Failed to save Lead Form configuration.' } }
+  }
+}
+
+async function resetLeadFormConfig(prismaClient, actor = null) {
+  return saveLeadFormConfig(
+    prismaClient,
+    {
+      settings: { ...DEFAULT_LEAD_FORM_SETTINGS },
+      categories: cloneDefaultCategories(),
+      yearOptions: [...YEAR_OF_STUDY_OPTIONS],
+      languageOptions: [...PREFERRED_LANGUAGE_OPTIONS],
+    },
+    actor
+  )
+}
+
 let leadCounselorSchemaReadyPromise = null
 
 function hasLeadField(prismaClient, fieldName) {
@@ -400,10 +765,10 @@ async function resolveEmployeeByCode(prisma, rawCode) {
           employeeId: true,
           internCode: true,
           isTemporary: true,
-          isLeadGen: true,
           designation: true,
           specialization: true,
           teamId: true,
+          employeeProfile: { select: { department: true } },
           team: { select: { id: true, name: true, teamLeader: { select: { name: true, employeeId: true } } } },
           leadingTeam: { select: { id: true, name: true } },
         },
@@ -447,6 +812,7 @@ async function resolveEmployeeByCode(prisma, rawCode) {
       }
     } catch (err) {
       if (!isDbConnectionError(err)) {
+        console.error('[lead-capture] resolveEmployeeByCode DB error:', err?.message || err)
         throw err
       }
       // Fall through to mock fallback in dev mode
@@ -587,7 +953,13 @@ async function processPublicLeadCapture(prisma, body = {}, options = {}) {
     preferredLanguages = `Others (${otherLanguage})`
   }
 
+  const liveConfig = await getLeadFormConfig(prisma)
+  const formSettings = liveConfig?.settings || DEFAULT_LEAD_FORM_SETTINGS
+
   const referFriends = String(body.referFriends || '').trim() || null
+  if (formSettings.referFriendsMandatory && !referFriends) {
+    return { statusCode: 400, body: { success: false, message: 'Refer to Friends details are required' } }
+  }
 
   // Distinct codes:
   //   1. referralCode = Student referral code (required input)
@@ -599,23 +971,30 @@ async function processPublicLeadCapture(prisma, body = {}, options = {}) {
 
   const rawCounselorCode = String(body.counselorCode || body.empCode || '').trim()
   let counselorCode = rawCounselorCode ? rawCounselorCode.toUpperCase().replace(/\s+/g, '') : null
+  if (formSettings.counselorCodeMandatory && !counselorCode) {
+    return { statusCode: 400, body: { success: false, message: 'Counselor Code (Emp ID) is required' } }
+  }
   let counselorInfo = null
 
   if (counselorCode) {
-    const resolvedEmp = await resolveEmployeeByCode(prisma, counselorCode)
-    if (resolvedEmp.valid) {
-      counselorCode = resolvedEmp.empCode
-      counselorInfo = {
-        id: resolvedEmp.userId || null,
-        code: resolvedEmp.empCode,
-        name: resolvedEmp.employeeName,
-        email: resolvedEmp.email || null,
-        isTeamLeader: Boolean(resolvedEmp.isTeamLeader),
-        isTemporary: Boolean(resolvedEmp.isTemporary),
-        internCode: resolvedEmp.internCode || null,
-        teamLeader: resolvedEmp.teamLeader || null,
-        teamLeaderCode: resolvedEmp.teamLeaderCode || null,
+    try {
+      const resolvedEmp = await resolveEmployeeByCode(prisma, counselorCode)
+      if (resolvedEmp.valid) {
+        counselorCode = resolvedEmp.empCode
+        counselorInfo = {
+          id: resolvedEmp.userId || null,
+          code: resolvedEmp.empCode,
+          name: resolvedEmp.employeeName,
+          email: resolvedEmp.email || null,
+          isTeamLeader: Boolean(resolvedEmp.isTeamLeader),
+          isTemporary: Boolean(resolvedEmp.isTemporary),
+          internCode: resolvedEmp.internCode || null,
+          teamLeader: resolvedEmp.teamLeader || null,
+          teamLeaderCode: resolvedEmp.teamLeaderCode || null,
+        }
       }
+    } catch (err) {
+      console.warn('[lead-capture] Counselor verification skipped on submit:', err?.message || err)
     }
   }
 
@@ -624,6 +1003,31 @@ async function processPublicLeadCapture(prisma, body = {}, options = {}) {
     crName: body.crName,
     crNumber: body.crNumber,
   })
+
+  const isGraduated = /pass\s*out|graduat/i.test(yearOfStudy)
+  const crRequired = Boolean(formSettings.crMandatory) && !(Boolean(formSettings.crOptionalForGrad) && isGraduated)
+  const placeholderCrNames = new Set(['na', 'n/a', 'none', 'nil', 'null', '-', '--'])
+  const cleanCrPhone10 = normalizePhone10(crNumber)
+
+  if (crRequired) {
+    if (!crName || crName.length < 2 || placeholderCrNames.has(crName.toLowerCase())) {
+      return {
+        statusCode: 400,
+        body: { success: false, message: 'Class Representative (CR) Name is required' },
+      }
+    }
+    if (!cleanCrPhone10 || cleanCrPhone10.length !== 10 || /^(\d)\1{9}$/.test(cleanCrPhone10)) {
+      return {
+        statusCode: 400,
+        body: { success: false, message: 'Valid 10-digit Class Representative (CR) Number is required' },
+      }
+    }
+  } else if (crNumber && (!cleanCrPhone10 || cleanCrPhone10.length !== 10)) {
+    return {
+      statusCode: 400,
+      body: { success: false, message: 'Class Representative (CR) Number must be a valid 10-digit phone number' },
+    }
+  }
 
   // Guard schema column & execute DB workflow
   try {
@@ -720,7 +1124,7 @@ async function processPublicLeadCapture(prisma, body = {}, options = {}) {
       interestedDomains,
       preferredLanguages,
       crName,
-      crNumber,
+      crNumber: cleanCrPhone10 || crNumber,
       referralCode,
       ...(useNativeCounselorField ? { counselorCode } : {}),
       ...(useNativeReferFriendsField ? { referFriends } : {}),
@@ -841,13 +1245,19 @@ module.exports = {
   PREFERRED_LANGUAGE_OPTIONS,
   LEAD_CAPTURE_COURSE_CATEGORIES,
   LEAD_CAPTURE_COURSES,
+  DEFAULT_LEAD_FORM_SETTINGS,
   hasLeadField,
   hasLeadCounselorField,
   ensureLeadCounselorColumn,
+  ensureLeadFormConfigTable,
+  getLeadFormConfig,
+  saveLeadFormConfig,
+  resetLeadFormConfig,
   getLeadAttributionCode,
   attachCounselorCodesIfUnmapped,
   parseCrDetails,
   resolveEmployeeByCode,
   getLeadCaptureOptions,
+  getLiveLeadCaptureOptions,
   processPublicLeadCapture,
 }
