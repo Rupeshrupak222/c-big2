@@ -237,6 +237,7 @@ const {
   recordLeadActivity,
   listLeadActivities,
   addLeadNoteActivity,
+  recordLeadCallResponse,
   findDuplicateLead,
   handleDuplicateInquiryOnLead,
   listDuplicateLeadGroups,
@@ -374,8 +375,8 @@ function formatFriendlyError(error, fallbackStatus = 500) {
 
   // Handle Prisma database connectivity errors
   if (
-    ['P1001', 'P1002', 'P1008', 'P1017'].includes(code) ||
-    /Can't reach database server|ECONNREFUSED|ETIMEDOUT|Connection terminated unexpectedly/i.test(msg)
+    ['P1000', 'P1001', 'P1002', 'P1008', 'P1010', 'P1017'].includes(code) ||
+    /Can't reach database server|ECONNREFUSED|ETIMEDOUT|Connection terminated unexpectedly|denied access|authentication failed|permission denied/i.test(msg)
   ) {
     return { statusCode: 503, message: 'Database connection is temporarily unavailable. Please try again in a moment.' }
   }
@@ -866,6 +867,15 @@ const {
   getFailedSubmissions,
 } = require('./services/google-forms-service')
 
+// ── Native Single-Page Lead Capture Form ──────────────────────────────────
+const {
+  ensureLeadCounselorColumn,
+  getLeadAttributionCode,
+  resolveEmployeeByCode,
+  getLeadCaptureOptions,
+  processPublicLeadCapture,
+} = require('./services/lead-capture-service')
+
 // ── Login lockout: 5 failed attempts → 3 min block ──────────────────────────
 const _loginAttempts = new Map() // email → { count, lockedUntil }
 const LOGIN_MAX_ATTEMPTS = 5
@@ -1005,10 +1015,10 @@ async function routeRequest(req, res) {
   else if (path.startsWith('/api/certificates')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/team-leader')) allowedRoles = ['TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN']
   else if (path.startsWith('/api/tech-leader')) allowedRoles = ['TECH_LEAD', 'ADMIN']
-  else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER']
-  else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
-  else if (path === '/api/sales/records' || /^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
-  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'ADMIN']
+  else if (path === '/api/sales/discount-approvals' || /^\/api\/sales\/records\/[^/]+\/discount-decision$/.test(path)) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER']
+  else if (path === '/api/sales/cancelled' || /^\/api\/sales\/records\/[^/]+\/restore$/.test(path)) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (path === '/api/sales/records' || /^\/api\/sales\/records\/[^/]+$/.test(path)) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
+  else if (path.startsWith('/api/sales')) allowedRoles = ['SALES_MEMBER', 'LEAD_GEN_EMPLOYEE', 'LEAD_GEN_TEAM_LEADER', 'TEAM_LEADER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']
   else if (path.startsWith('/api/operations')) allowedRoles = ['OPERATIONAL_HEAD', 'ADMIN']
   else if (path.startsWith('/api/payments')) allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'TEAM_LEADER', 'LEAD_GEN_TEAM_LEADER', 'MANAGER']
   else if (path.startsWith('/api/manager')) allowedRoles = ['MANAGER', 'TEAM_LEADER', 'ADMIN']
@@ -1380,6 +1390,66 @@ async function routeRequest(req, res) {
       sendJson(res, 200, result, req.headers)
     } catch (err) {
       sendError(res, err, req.headers)
+    }
+    return
+  }
+
+  // ── Public: Native CRM Single-Page Lead Capture Form (/lead-form & /lead-form/[empCode]) ──
+  if (req.method === 'GET' && path === '/api/public/lead-capture/options') {
+    if (checkRateLimit(req, 200)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    sendJson(res, 200, { success: true, ...getLeadCaptureOptions() }, req.headers)
+    return
+  }
+
+  const leadVerifyMatch = path.match(/^\/api\/public\/lead-capture\/verify(?:\/([^/]+))?$/)
+  if (req.method === 'GET' && leadVerifyMatch) {
+    if (checkRateLimit(req, 200)) {
+      sendJson(res, 429, { success: false, message: 'Too many requests' }, req.headers)
+      return
+    }
+    try {
+      const rawEmpCode = leadVerifyMatch[1] ? decodeURIComponent(leadVerifyMatch[1]).trim() : ''
+      const options = getLeadCaptureOptions()
+      if (!rawEmpCode) {
+        sendJson(res, 200, { success: true, valid: true, empCode: null, employeeName: null, options }, req.headers)
+        return
+      }
+      const resolved = await resolveEmployeeByCode(prisma, rawEmpCode)
+      if (!resolved.valid) {
+        sendJson(res, 404, { success: false, valid: false, empCode: rawEmpCode.toUpperCase(), message: resolved.message || 'Employee code not found', options }, req.headers)
+        return
+      }
+      sendJson(res, 200, {
+        success: true,
+        valid: true,
+        empCode: resolved.empCode,
+        employeeName: resolved.employeeName,
+        isTeamLeader: resolved.isTeamLeader,
+        options,
+      }, req.headers)
+    } catch (err) {
+      sendJson(res, 500, { success: false, message: 'Failed to verify counselor link' }, req.headers)
+    }
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/public/lead-capture') {
+    if (checkFormRateLimit(req)) {
+      sendJson(res, 429, { success: false, message: 'Too many submissions. Please wait a minute.' }, req.headers)
+      return
+    }
+    try {
+      const body = await readJsonBody(req)
+      const result = await processPublicLeadCapture(prisma, body, { isGibberishName })
+      if ((result.statusCode === 201 || (result.statusCode === 200 && result.body?.lead)) && result.body?.lead && io) {
+        void broadcastIncomingLead(result.body.lead, result.statusCode === 201 ? 'New Lead Form Submission' : null)
+      }
+      sendJson(res, result.statusCode, result.body, req.headers)
+    } catch (err) {
+      sendJson(res, 400, { success: false, message: 'Invalid JSON request body' }, req.headers)
     }
     return
   }
@@ -1950,47 +2020,7 @@ async function routeRequest(req, res) {
 
     // Realtime broadcast: notify connected managers and admins immediately without page refresh
     if ((result.statusCode === 201 || (result.statusCode === 200 && result.body?.lead)) && result.body && result.body.lead && io) {
-      try {
-        const fullLead = await prisma.lead.findUnique({
-          where: { id: result.body.lead.id },
-          include: {
-            assignedTo: { select: { id: true, name: true, email: true, role: true } },
-            team: { select: { id: true, name: true, teamLeader: { select: { id: true, name: true, email: true } } } },
-            courseInterested: { select: { id: true, name: true } },
-          },
-        }).catch(() => null)
-        const rawLead = fullLead || result.body.lead
-        let leadToBroadcast = rawLead
-        if (rawLead) {
-          try {
-            const { resolveLeadGenAsync } = require('./services/lead-gen-directory')
-            leadToBroadcast = {
-              ...rawLead,
-              leadGen: rawLead.referralCode
-                ? (rawLead.leadGen || await resolveLeadGenAsync(prisma, rawLead.referralCode))
-                : (rawLead.leadGen || null),
-            }
-          } catch (_) {
-            leadToBroadcast = rawLead
-          }
-        }
-        if (leadToBroadcast) {
-          io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
-          io.emit('NEW_LEAD', leadToBroadcast)
-          console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
-          if (result.statusCode === 201) {
-            void notifyLeadersAndAdmins(prisma, io, {
-              type: 'NEW_LEAD',
-              title: 'New Google Form Lead',
-              message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
-              linkUrl: '/manager/leads',
-              metadata: { leadId: leadToBroadcast.id },
-            }).catch(() => { })
-          }
-        }
-      } catch (broadcastErr) {
-        console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
-      }
+      await broadcastIncomingLead(result.body.lead, result.statusCode === 201 ? 'New Google Form Lead' : null)
     }
 
     sendJson(res, result.statusCode, result.body, req.headers)
@@ -5199,6 +5229,11 @@ async function routeRequest(req, res) {
       const result = await getInternAccessStatus(prisma, actor.id)
       sendJson(res, 200, result)
     } catch (err) {
+      const { isDbConnectionError } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, { isTemporary: Boolean(actor?.isTemporary), _mock: true })
+        return
+      }
       sendJson(res, err.statusCode || 500, { success: false, message: err.message })
     }
     return
@@ -7444,7 +7479,16 @@ async function routeRequest(req, res) {
   if (req.method === 'GET' && path === '/api/sales/my-students') {
     const middleDrop = url.searchParams.get('middleDrop') === 'true'
     const refund = url.searchParams.get('refund') === 'true'
-    sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop, refund }))
+    try {
+      sendJson(res, 200, await getSalesStudents(prisma, actor.id, { middleDrop, refund }))
+    } catch (err) {
+      const { isDbConnectionError } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        sendJson(res, 200, { success: true, enrollments: [], _mock: true })
+        return
+      }
+      throw err
+    }
     return
   }
 
@@ -7927,6 +7971,29 @@ async function routeRequest(req, res) {
     return
   }
 
+  const leadCallResponseMatch = path.match(/^\/api\/leads\/([^/]+)\/call-response$/)
+  if ((req.method === 'POST' || req.method === 'PATCH') && leadCallResponseMatch) {
+    const leadId = decodeURIComponent(leadCallResponseMatch[1])
+    const body = await readJsonBody(req)
+    try {
+      sendJson(res, 200, await recordLeadCallResponse(prisma, io, actor, leadId, body))
+    } catch (err) {
+      if (err.statusCode) { sendJson(res, err.statusCode, { success: false, message: err.message }); return }
+      const { isDbConnectionError, recordMockLeadCallResponse } = require('./services/mock-store')
+      if (process.env.NODE_ENV !== 'production' && isDbConnectionError(err)) {
+        const mockRes = recordMockLeadCallResponse(actor, leadId, body)
+        if (mockRes.success && io) {
+          io.to('leads-room').emit('LEAD_UPDATED', mockRes.lead)
+          io.emit('LEAD_UPDATED', mockRes.lead)
+        }
+        sendJson(res, mockRes.statusCode || 200, mockRes)
+        return
+      }
+      sendJson(res, 500, { success: false, message: err.message })
+    }
+    return
+  }
+
   // Admin: Get all CRM leads (with date filter support)
   if (req.method === 'GET' && path === '/api/admin/leads') {
     const dateParam = url.searchParams.get('date') // YYYY-MM-DD format
@@ -7940,7 +8007,8 @@ async function routeRequest(req, res) {
 
     try {
       const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
-      const [leads, leadGenEntries] = await Promise.all([
+      const { attachCounselorCodesIfUnmapped } = require('./services/lead-capture-service')
+      const [rawLeads, leadGenEntries] = await Promise.all([
         prisma.lead.findMany({
           where,
           take: 300,
@@ -7949,12 +8017,16 @@ async function routeRequest(req, res) {
         }),
         getLeadGenDirectory(prisma),
       ])
+      const leads = await attachCounselorCodesIfUnmapped(prisma, rawLeads)
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => enrichLeadWithSla({
-          ...l,
-          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-        })),
+        leads: leads.map(l => {
+          const attrCode = getLeadAttributionCode(l)
+          return enrichLeadWithSla({
+            ...l,
+            leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+          })
+        }),
       })
     } catch {
       const { getMockLeads } = require('./services/mock-store')
@@ -8106,13 +8178,14 @@ async function routeRequest(req, res) {
     const dateParam = url.searchParams.get('date')
     try {
       const { getLeadGenDirectory, resolveLeadGen } = require('./services/lead-gen-directory')
+      const { attachCounselorCodesIfUnmapped } = require('./services/lead-capture-service')
       const team = await prisma.team.findFirst({ where: { teamLeaderId: actor.id } })
       const dateWhere = dateParam
         ? { createdAt: { gte: new Date(dateParam + 'T00:00:00.000Z'), lte: new Date(dateParam + 'T23:59:59.999Z') } }
         : {}
       const scopeConditions = [{ assignedToId: actor.id }]
       if (team?.id) scopeConditions.push({ teamId: team.id })
-      const [leads, leadGenEntries] = await Promise.all([
+      const [rawLeads, leadGenEntries] = await Promise.all([
         prisma.lead.findMany({
           where: {
             ...dateWhere,
@@ -8125,12 +8198,16 @@ async function routeRequest(req, res) {
         }),
         getLeadGenDirectory(prisma),
       ])
+      const leads = await attachCounselorCodesIfUnmapped(prisma, rawLeads)
       sendJson(res, 200, {
         success: true,
-        leads: leads.map(l => enrichLeadWithSla({
-          ...l,
-          leadGen: l.referralCode ? resolveLeadGen(l.referralCode, leadGenEntries) : null,
-        })),
+        leads: leads.map(l => {
+          const attrCode = getLeadAttributionCode(l)
+          return enrichLeadWithSla({
+            ...l,
+            leadGen: attrCode ? resolveLeadGen(attrCode, leadGenEntries) : null,
+          })
+        }),
       })
     } catch (err) {
       const { isDbConnectionError, getMockLeads, MOCK_TEAMS } = require('./services/mock-store')
@@ -8779,10 +8856,23 @@ async function routeRequest(req, res) {
       return
     }
 
-    // PATCH /api/mobile/sales/leads/:id — update own lead status
+    // PATCH /api/mobile/sales/leads/:id — update own lead status / callResponse
     const mobileSalesLeadMatch = path.match(/^\/api\/mobile\/sales\/leads\/([^/]+)$/)
     if (req.method === 'PATCH' && mobileSalesLeadMatch) {
       const body = await readJsonBody(req)
+      if (body.callResponse) {
+        try {
+          const resObj = await recordLeadCallResponse(prisma, io, mobileActor, mobileSalesLeadMatch[1], {
+            callResponse: body.callResponse,
+            note: body.note || body.lastCallNote || body.notes || '',
+            callbackScheduledAt: body.callbackScheduledAt || null,
+          })
+          sendJson(res, 200, resObj)
+        } catch (err) {
+          sendJson(res, err.statusCode || 400, { success: false, message: err.message })
+        }
+        return
+      }
       const lead = await prisma.lead.findFirst({
         where: { id: mobileSalesLeadMatch[1], assignedToId: mobileActor.id },
       })
@@ -9551,6 +9641,52 @@ displayNamespace.on('connection', (socket) => {
   })
 })
 
+async function broadcastIncomingLead(rawLeadInput, notificationTitle) {
+  if (!rawLeadInput || !io) return
+  try {
+    const fullLead = await prisma.lead.findUnique({
+      where: { id: rawLeadInput.id },
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true, role: true } },
+        team: { select: { id: true, name: true, teamLeader: { select: { id: true, name: true, email: true } } } },
+        courseInterested: { select: { id: true, name: true } },
+      },
+    }).catch(() => null)
+
+    const mergedRaw = fullLead ? { ...fullLead, counselorCode: fullLead.counselorCode || rawLeadInput.counselorCode || null } : rawLeadInput
+    const attrCode = getLeadAttributionCode(mergedRaw)
+    let leadToBroadcast = mergedRaw
+    try {
+      const { resolveLeadGenAsync } = require('./services/lead-gen-directory')
+      leadToBroadcast = {
+        ...mergedRaw,
+        leadGen: attrCode
+          ? (rawLeadInput.leadGen || await resolveLeadGenAsync(prisma, attrCode))
+          : (rawLeadInput.leadGen || null),
+      }
+    } catch (_) {
+      leadToBroadcast = mergedRaw
+    }
+
+    if (leadToBroadcast) {
+      io.to('leads-room').emit('NEW_LEAD', leadToBroadcast)
+      io.emit('NEW_LEAD', leadToBroadcast)
+      console.log(`📡 [Socket.IO] Real-time lead broadcast: ${leadToBroadcast.name || 'Anonymous'} (${leadToBroadcast.id})${leadToBroadcast.leadGen ? ` [Lead Gen: ${leadToBroadcast.leadGen.name}]` : ''}`)
+      if (notificationTitle) {
+        void notifyLeadersAndAdmins(prisma, io, {
+          type: 'NEW_LEAD',
+          title: notificationTitle,
+          message: `${leadToBroadcast.name || 'Student'} submitted an enquiry${leadToBroadcast.leadGen ? ` via ${leadToBroadcast.leadGen.name}` : ''}.`,
+          linkUrl: '/manager/leads',
+          metadata: { leadId: leadToBroadcast.id },
+        }).catch(() => { })
+      }
+    }
+  } catch (broadcastErr) {
+    console.error('[Socket.IO NEW_LEAD broadcast error]:', broadcastErr.message)
+  }
+}
+
 // ── Helper: Emit SALE_CREATED to all connected displays ──────────────────────
 function emitSaleToDisplays(salePayload) {
   if (io) {
@@ -9561,6 +9697,9 @@ function emitSaleToDisplays(salePayload) {
 
 server.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`)
+  ensureLeadCounselorColumn(prisma).catch(err => {
+    console.warn('[lead-capture] Deferred schema ensure:', err.message)
+  })
   ensureCrmGovernanceSchema(prisma).catch(err => {
     console.warn('[crm-governance] Deferred schema ensure:', err.message)
   })

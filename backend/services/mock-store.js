@@ -305,10 +305,13 @@ function getMockLeads() {
   const { resolveLeadGen } = require('./lead-gen-directory')
   const { enrichLeadWithSla } = require('./lead-governance-service')
   const entries = getMockLeadGenDirectory()
-  return MOCK_LEADS.map(l => enrichLeadWithSla({
-    ...l,
-    leadGen: l.referralCode ? resolveLeadGen(l.referralCode, entries) : null,
-  }))
+  return MOCK_LEADS.map(l => {
+    const attrCode = l.counselorCode || (l.source === 'crm_lead_form' ? null : l.referralCode)
+    return enrichLeadWithSla({
+      ...l,
+      leadGen: attrCode ? resolveLeadGen(attrCode, entries) : null,
+    })
+  })
 }
 
 function addMockLead(data) {
@@ -316,13 +319,25 @@ function addMockLead(data) {
     id: 'lead-mock-' + Date.now(),
     name: data.name || 'Unknown',
     email: data.email || null,
+    personalEmail: data.personalEmail || null,
     mobile: data.mobile || data.phone || '',
+    whatsappNumber: data.whatsappNumber || null,
     source: data.source || 'google_form',
     status: data.status || 'NEW',
     collegeName: data.collegeName || null,
     branchDepartment: data.branchDepartment || null,
     yearOfStudy: data.yearOfStudy || null,
+    interestedDomains: data.interestedDomains || null,
+    preferredLanguages: data.preferredLanguages || null,
+    crName: data.crName || null,
+    crNumber: data.crNumber || null,
+    referFriends: data.referFriends || null,
     referralCode: data.referralCode || null,
+    counselorCode: data.counselorCode || null,
+    callResponse: data.callResponse || null,
+    lastCallAt: data.lastCallAt || null,
+    callAttempts: Number(data.callAttempts || 0),
+    lastCallNote: data.lastCallNote || null,
     courseInterestedId: data.courseInterestedId || 'course-01',
     courseInterested: MOCK_COURSES.find((c) => c.id === data.courseInterestedId) || { id: 'course-01', name: 'Full Stack Web Development' },
     assignedToId: data.assignedToId || null,
@@ -335,9 +350,10 @@ function addMockLead(data) {
   MOCK_LEADS.unshift(newLead)
   const { resolveLeadGen } = require('./lead-gen-directory')
   const entries = getMockLeadGenDirectory()
+  const attrCode = newLead.counselorCode || (newLead.source === 'crm_lead_form' ? null : newLead.referralCode)
   return {
     ...newLead,
-    leadGen: newLead.referralCode ? resolveLeadGen(newLead.referralCode, entries) : null,
+    leadGen: attrCode ? resolveLeadGen(attrCode, entries) : null,
   }
 }
 
@@ -410,7 +426,7 @@ function getMockLeadGenDashboard(actor, options = {}) {
   const config = getLeadGenConfig()
   const allEntries = getMockLeadGenDirectory()
   const members = allEntries.filter(m => !m.isTeamLeader)
-  const enriched = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  const enriched = getMockLeads().filter(l => l.counselorCode || l.referralCode || l.source === 'google_form' || l.source === 'crm_lead_form')
   const now = new Date()
   const codeStats = {}
   for (const e of allEntries) codeStats[e.code] = { today: 0, month: 0, total: 0 }
@@ -507,11 +523,11 @@ function getMockLeadGenDashboard(actor, options = {}) {
 function getMockLeadGenLeads(options = {}) {
   const { employeeCode, employee, search } = options
   const target = String(employeeCode || employee || '').trim()
-  let leads = getMockLeads().filter(l => l.referralCode || l.source === 'google_form')
+  let leads = getMockLeads().filter(l => l.counselorCode || l.referralCode || l.source === 'google_form' || l.source === 'crm_lead_form')
   if (target === '__direct__') {
-    leads = leads.filter(l => !l.referralCode && !l.leadGen)
+    leads = leads.filter(l => !l.counselorCode && !l.leadGen && (l.source === 'crm_lead_form' || !l.referralCode))
   } else if (target && target !== 'all') {
-    leads = leads.filter(l => (l.leadGen?.code || l.referralCode || '').toUpperCase().includes(target.toUpperCase()))
+    leads = leads.filter(l => (l.leadGen?.code || l.counselorCode || l.referralCode || '').toUpperCase().includes(target.toUpperCase()))
   }
   if (search) {
     const q = String(search).toLowerCase()
@@ -552,11 +568,11 @@ function getMockManagerLeads(options = {}) {
   else if (status === 'ASSIGNED') leads = leads.filter(l => Boolean(l.teamId || l.assignedToId))
   else if (status && status !== 'all') leads = leads.filter(l => l.status === status)
   if (referralCode && referralCode !== 'all') {
-    leads = leads.filter(l => (l.referralCode || l.leadGen?.code || '').toUpperCase().includes(referralCode.toUpperCase()))
+    leads = leads.filter(l => (l.counselorCode || l.referralCode || l.leadGen?.code || '').toUpperCase().includes(referralCode.toUpperCase()))
   }
   if (search) {
     const q = String(search).toLowerCase()
-    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q))
+    leads = leads.filter(l => (l.name || '').toLowerCase().includes(q) || (l.mobile || '').includes(q) || (l.collegeName || '').toLowerCase().includes(q) || (l.counselorCode || '').toLowerCase().includes(q))
   }
   return { success: true, _mock: true, count: leads.length, leads, leadGenList: getMockLeadGenDirectory() }
 }
@@ -567,7 +583,7 @@ function getMockDashboardData() {
   const newLeads = leads.filter((l) => l.status === 'NEW').length
   const convertedLeads = leads.filter((l) => l.status === 'CONVERTED').length
   const unassignedLeads = leads.filter((l) => !l.assignedToId && !l.teamId).length
-  const googleFormsLeads = leads.filter((l) => l.source === 'google_form').length
+  const googleFormsLeads = leads.filter((l) => l.source === 'google_form' || l.source === 'crm_lead_form').length
 
   return {
     _mock: true,
@@ -1383,6 +1399,76 @@ function addMockLeadNoteActivity(actor, leadId, { note = '', outcome = '', nextS
   return listMockLeadActivities(leadId)
 }
 
+function recordMockLeadCallResponse(actor, leadId, { callResponse, note = '', callbackScheduledAt = null } = {}) {
+  const { normalizeCallResponseMeta, CALL_RESPONSE_OPTIONS, enrichLeadWithSla } = require('./lead-governance-service')
+  const meta = normalizeCallResponseMeta(callResponse)
+  if (!meta) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: `Invalid call response. Must be one of: ${CALL_RESPONSE_OPTIONS.map(o => o.label).join(', ')}`,
+    }
+  }
+  const cleanNote = String(note || '').trim()
+  if (meta.requiresNote && !cleanNote) {
+    return { success: false, statusCode: 400, message: `Please enter a short note/reason when marking "${meta.label}".` }
+  }
+  let parsedCb = null
+  if (meta.requiresCallback) {
+    if (!callbackScheduledAt) {
+      return { success: false, statusCode: 400, message: 'Please select a callback Date & Time for "Call Back Later".' }
+    }
+    parsedCb = new Date(callbackScheduledAt)
+    if (Number.isNaN(parsedCb.getTime())) {
+      return { success: false, statusCode: 400, message: 'Invalid callback Date & Time format.' }
+    }
+  }
+  const lead = MOCK_LEADS.find(l => l.id === leadId)
+  if (!lead) return { success: false, statusCode: 404, message: 'Lead not found' }
+
+  const nowIso = new Date().toISOString()
+  const nextAttempts = Number(lead.callAttempts || 0) + 1
+  const prevStatus = lead.status || 'NEW'
+  let nextStatus = prevStatus
+  if (meta.key === 'CALL_PICKED' && prevStatus === 'NEW') nextStatus = 'CONNECTED'
+  else if (meta.key === 'INTERESTED' && (prevStatus === 'NEW' || prevStatus === 'CONNECTED')) nextStatus = 'INTERESTED'
+  else if (meta.key === 'PAID') nextStatus = 'CONVERTED'
+
+  lead.callResponse = meta.key
+  lead.lastCallAt = nowIso
+  lead.callAttempts = nextAttempts
+  lead.lastCallNote = cleanNote || lead.lastCallNote || null
+  lead.status = nextStatus
+  lead.updatedAt = nowIso
+
+  pushMockLeadActivity({
+    leadId,
+    type: 'CALL_RESPONSE',
+    title: `Attempt #${nextAttempts} — ${meta.label}`,
+    description: cleanNote || (parsedCb ? `Callback scheduled for ${parsedCb.toLocaleString('en-IN')}` : null),
+    actor,
+    metadata: { callResponse: meta.key, attempt: nextAttempts, callbackScheduledAt: parsedCb ? parsedCb.toISOString() : null },
+  })
+  let createdCallback = null
+  if (meta.key === 'CALL_BACK_LATER' && parsedCb) {
+    try {
+      const { createCallback } = require('./callback-service')
+      const targetUserId = lead.assignedToId || actor?.id
+      if (targetUserId) {
+        Promise.resolve(
+          createCallback(null, targetUserId, {
+            leadId,
+            scheduledAt: parsedCb.toISOString(),
+            note: cleanNote || `Call Back Later (${actor?.name || 'Counselor'})`,
+          })
+        ).then(r => { createdCallback = r?.callback || null }).catch(() => {})
+      }
+    } catch {}
+  }
+  const tl = listMockLeadActivities(leadId)
+  return { success: true, _mock: true, lead: enrichLeadWithSla(lead), callback: createdCallback, activities: tl.activities || [] }
+}
+
 function listMockDuplicateLeads() {
   const { normalizePhone10, normalizeEmailClean, enrichLeadWithSla } = require('./lead-governance-service')
   const byKey = new Map()
@@ -1655,6 +1741,7 @@ module.exports = {
   findMockUserByEmail,
   findMockUserById,
   isValidMockPassword,
+  getMockLeadGenDirectory,
   getMockLeads,
   addMockLead,
   assignMockLeads,
@@ -1680,6 +1767,7 @@ module.exports = {
   markMockCrmNotificationsRead,
   listMockLeadActivities,
   addMockLeadNoteActivity,
+  recordMockLeadCallResponse,
   listMockDuplicateLeads,
   mergeMockLeads,
   pushMockNotification,

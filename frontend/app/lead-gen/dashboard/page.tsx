@@ -40,6 +40,7 @@ interface LeadItem {
   status: string
   source: string
   referralCode?: string | null
+  counselorCode?: string | null
   leadGen?: {
     name: string
     code: string
@@ -104,13 +105,20 @@ interface DashboardData {
   myRecentLeads?: LeadItem[]
 }
 
-function buildGoogleFormUrl(employeeId: string, baseUrl: string, entryParam: string) {
-  const trimmedBase = baseUrl.trim()
-  if (!trimmedBase) return ''
-  const trimmedEntry = entryParam.trim()
-  if (!trimmedEntry || !employeeId) return trimmedBase
-  const sep = trimmedBase.includes('?') ? '&' : '?'
-  return `${trimmedBase}${sep}usp=pp_url&${trimmedEntry}=${encodeURIComponent(employeeId)}`
+function buildLeadCaptureUrl(employeeId: string) {
+  if (typeof window === 'undefined') return ''
+  const origin = window.location.origin
+  const trimmed = String(employeeId || '').trim()
+  return trimmed ? `${origin}/lead-form/${encodeURIComponent(trimmed)}` : `${origin}/lead-form`
+}
+
+function getLeadAttrCode(lead: Pick<LeadItem, 'counselorCode' | 'referralCode' | 'source' | 'leadGen'>) {
+  return (
+    lead.counselorCode ||
+    lead.leadGen?.code ||
+    (lead.source !== 'crm_lead_form' ? lead.referralCode : null) ||
+    ''
+  ).trim()
 }
 
 export default function LeadGenDashboardPage() {
@@ -205,7 +213,7 @@ export default function LeadGenDashboardPage() {
         // If the new lead has an attributed lead gen member, update counts live
         setData(prev => {
           if (!prev) return prev
-          const refCode = (newLead.referralCode || newLead.leadGen?.code || '').toUpperCase().trim()
+          const refCode = getLeadAttrCode(newLead).toUpperCase()
 
           const alreadyInRecent = prev.recentLeads.some(l => l.id === newLead.id)
           const updatedRecent = alreadyInRecent
@@ -229,7 +237,7 @@ export default function LeadGenDashboardPage() {
             return m
           })
 
-          const isNewLead = !alreadyInRecent && (Boolean(refCode) || newLead.source === 'google_form')
+          const isNewLead = !alreadyInRecent && (Boolean(refCode) || newLead.source === 'google_form' || newLead.source === 'crm_lead_form')
 
           // Update personal stats for individual employee view
           let updatedCurrentEmployee = prev.currentEmployee
@@ -289,13 +297,11 @@ export default function LeadGenDashboardPage() {
     }
   }, [])
 
-  const googleFormUrl = data?.config?.googleFormUrl || process.env.NEXT_PUBLIC_GOOGLE_FORM_URL || ''
-  const referralEntryParam = data?.config?.referralEntryParam || process.env.NEXT_PUBLIC_GOOGLE_FORM_REFERRAL_ENTRY || ''
   const dailyTarget = data?.config?.dailyTarget ?? 0
   const monthlyTarget = data?.config?.monthlyTarget ?? 0
 
   function handleCopyShareLink(employeeId: string) {
-    const link = buildGoogleFormUrl(employeeId, googleFormUrl, referralEntryParam)
+    const link = buildLeadCaptureUrl(employeeId)
     if (!link) return
     navigator.clipboard.writeText(link)
     setCopiedCode(employeeId)
@@ -306,10 +312,10 @@ export default function LeadGenDashboardPage() {
   const filteredRecentLeads = useMemo(() => {
     if (!data?.recentLeads) return []
     return data.recentLeads.filter(lead => {
+      const leadCode = getLeadAttrCode(lead).toUpperCase()
       if (selectedMemberFilter === '__direct__') {
-        if (lead.referralCode || lead.leadGen) return false
+        if (leadCode || lead.leadGen) return false
       } else if (selectedMemberFilter !== 'all') {
-        const leadCode = (lead.referralCode || lead.leadGen?.code || '').toUpperCase()
         if (!leadCode.includes(selectedMemberFilter.toUpperCase())) return false
       }
       if (searchQuery.trim()) {
@@ -317,7 +323,7 @@ export default function LeadGenDashboardPage() {
         const name = (lead.name || '').toLowerCase()
         const mobile = (lead.mobile || '').toLowerCase()
         const college = (lead.collegeName || '').toLowerCase()
-        const emp = (lead.leadGen?.name || lead.referralCode || '').toLowerCase()
+        const emp = (lead.leadGen?.name || leadCode || '').toLowerCase()
         return name.includes(q) || mobile.includes(q) || college.includes(q) || emp.includes(q)
       }
       return true
@@ -367,7 +373,7 @@ export default function LeadGenDashboardPage() {
     const empStats = currentEmp.stats
     const empDailyTarget = empStats.dailyTarget || dailyTarget
     const empMonthlyTarget = empStats.monthlyTarget || monthlyTarget
-    const formUrl = buildGoogleFormUrl(currentEmp.employeeId, googleFormUrl, referralEntryParam)
+    const formUrl = buildLeadCaptureUrl(currentEmp.employeeId)
 
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -533,11 +539,11 @@ export default function LeadGenDashboardPage() {
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs border border-white/20 transition-all"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Test Form
+                Open Form
               </a>
             </div>
             ) : (
-              <span className="text-xs text-amber-200 font-medium">Configure GOOGLE_FORM_URL in environment to enable sharing</span>
+              <span className="text-xs text-purple-100 font-medium">Loading personal capture link...</span>
             )}
           </div>
         </div>
@@ -766,9 +772,7 @@ export default function LeadGenDashboardPage() {
   // ══════════════════════════════════════════════════════════════════════════
   // 2. TEAM LEADER & ADMIN VIEW
   // ══════════════════════════════════════════════════════════════════════════
-  const tlFormUrl = teamLeader?.employeeId
-    ? buildGoogleFormUrl(teamLeader.employeeId, googleFormUrl, referralEntryParam)
-    : googleFormUrl
+  const tlFormUrl = buildLeadCaptureUrl(teamLeader?.employeeId || '')
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -918,7 +922,7 @@ export default function LeadGenDashboardPage() {
               Team Leader Form Share Link ({teamLeader.employeeId})
             </div>
             <h2 className="text-base font-bold text-white">
-              Share Google Form directly as Lead Gen Team Leader — all submissions flow into TL, Manager & Admin feeds
+              Share CRM Lead Form directly as Lead Gen Team Leader — all submissions flow into TL, Manager & Admin feeds
             </h2>
             <p className="text-xs text-purple-100/90">
               Direct TL link leads today: <strong>{teamLeader.stats?.todayCount ?? 0}</strong> • All-time: <strong>{teamLeader.stats?.totalCount ?? 0}</strong>
@@ -962,7 +966,7 @@ export default function LeadGenDashboardPage() {
             </a>
           </div>
           ) : (
-            <span className="text-xs text-amber-200 font-medium">Configure GOOGLE_FORM_URL in environment to enable link sharing</span>
+            <span className="text-xs text-purple-100 font-medium">Loading team leader link...</span>
           )}
         </div>
       </div>
@@ -1115,7 +1119,7 @@ export default function LeadGenDashboardPage() {
                       <button
                         onClick={() => handleCopyShareLink(member.employeeId)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-900/30 dark:text-purple-300 transition-colors"
-                        title="Copy pre-filled Google Form link with this employee code"
+                        title="Copy pre-filled CRM Lead Form link with this employee code"
                       >
                         <Copy className="w-3 h-3" />
                         Copy Link
@@ -1135,7 +1139,7 @@ export default function LeadGenDashboardPage() {
           <div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">Recent Incoming Leads Feed</h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Live responses submitted by students across Lead Gen share links & direct Google Form entries.
+              Live responses submitted by students across Lead Gen share links, CRM Lead Form &amp; Google Form entries.
             </p>
           </div>
 
@@ -1158,7 +1162,7 @@ export default function LeadGenDashboardPage() {
               className="px-3 py-1.5 text-xs rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium"
             >
               <option value="all">All Employees ({data?.members?.length ?? 0})</option>
-              <option value="__direct__">Direct Google Form (No Code)</option>
+              <option value="__direct__">Direct Form (No Counselor Code)</option>
               {(data?.members || []).map(m => (
                 <option key={m.employeeId} value={m.employeeId}>
                   {m.name} ({m.employeeId})
@@ -1211,14 +1215,30 @@ export default function LeadGenDashboardPage() {
 
                     {/* Attributed Lead Gen Employee */}
                     <td className="py-2.5 px-3">
-                      {lead.referralCode ? (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-900/30 dark:text-purple-300">
-                          <UserCheck className="w-3 h-3 text-purple-600" />
-                          <span>{lead.leadGen?.name || lead.referralCode}</span>
-                          <span className="text-[9px] font-mono font-bold opacity-70">({lead.leadGen?.code || lead.referralCode})</span>
+                      {getLeadAttrCode(lead) ? (
+                        <div className="space-y-0.5">
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-900/30 dark:text-purple-300">
+                            <UserCheck className="w-3 h-3 text-purple-600" />
+                            <span>{lead.leadGen?.name || getLeadAttrCode(lead)}</span>
+                            <span className="text-[9px] font-mono font-bold opacity-70">({lead.leadGen?.code || getLeadAttrCode(lead)})</span>
+                          </div>
+                          {lead.source === 'crm_lead_form' && lead.referralCode && (
+                            <div className="text-[10px] text-gray-400 font-mono">
+                              Ref: {lead.referralCode}
+                            </div>
+                          )}
                         </div>
                       ) : (
-                        <span className="text-gray-400 text-[10px]">Direct Google Form</span>
+                        <div className="space-y-0.5">
+                          <span className="text-gray-400 text-[10px]">
+                            {lead.source === 'crm_lead_form' ? 'Direct Lead Form' : 'Direct Google Form'}
+                          </span>
+                          {lead.source === 'crm_lead_form' && lead.referralCode && (
+                            <div className="text-[10px] text-gray-400 font-mono">
+                              Ref: {lead.referralCode}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </td>
 
